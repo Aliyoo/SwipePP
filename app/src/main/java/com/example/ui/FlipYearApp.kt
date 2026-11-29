@@ -1015,9 +1015,12 @@ fun FlipYearApp(
                 // MainActivity's window so system bars, cutouts, and bottom docks never clip.
                 FullScreenOverlayLayer(host = fullScreenOverlayHost)
 
-                // Stage 1.4: Bottom Material 3 Snackbar positioned above the Floating Gallery Dock,
-                // carrying each message's own bound UndoSnapshot and explicit undo copy (>=4s).
+                // Stage 1.4: Bottom Material 3 Snackbar positioned above the Floating Gallery Dock;
+                // while a full-screen lightbox is open, lift it above the detail action rail instead.
+                // Each message carries its own bound UndoSnapshot and explicit undo copy (>=4s).
+                val isFullScreenOverlayVisible = fullScreenOverlayHost.entries.isNotEmpty()
                 val snackbarBottomPadding = when {
+                    isFullScreenOverlayVisible -> 152.dp
                     showTopLevelNav && !useNavigationRail && !isGallerySelectionMode -> 84.dp
                     isGallerySelectionMode -> 92.dp
                     else -> 16.dp
