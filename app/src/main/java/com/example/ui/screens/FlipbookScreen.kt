@@ -968,7 +968,8 @@ fun FlipbookScreen(
             onDismiss = { lightboxPhoto = null },
             onKeep = onKeepPhoto,
             onTrash = onTrashPhoto,
-            onToggleFavorite = onToggleFavorite
+            onToggleFavorite = onToggleFavorite,
+            livePhotoSource = allPhotos
         )
     }
 }
