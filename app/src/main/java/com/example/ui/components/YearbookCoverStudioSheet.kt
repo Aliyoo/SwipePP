@@ -1229,6 +1229,7 @@ private fun MiniBookCoverPreview(
                     photo = photo,
                     contentDescription = null,
                     showVideoBadge = false,
+                    showFormatBadge = false,
                     downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
                     targetSizePx = 384,
                     modifier = Modifier.fillMaxSize()
