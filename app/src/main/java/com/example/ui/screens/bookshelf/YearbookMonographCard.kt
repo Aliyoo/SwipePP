@@ -321,7 +321,8 @@ internal fun ModernYearbook3DCard(
             // 中部画面不再整卡罩暗（旧版顶部 0.46/底部 0.80，叠暗角后四角发黑）。
             // 拼贴封面的画片落在亮纸上、照片已被衬纸框提亮，压字带比单图封面再降一档。
             val scrimTop = if (showCollage) 0.08f else 0.18f
-            val scrimBottom = if (showCollage) 0.44f else 0.62f
+            // 归档摘要小字落在亮雪景照片上仍要 ≥3:1，拼贴带不能压得太浅
+            val scrimBottom = if (showCollage) 0.56f else 0.62f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -329,7 +330,7 @@ internal fun ModernYearbook3DCard(
                         Brush.verticalGradient(
                             0.0f to DecoScrimInk.copy(alpha = scrimTop),
                             0.14f to Color.Transparent,
-                            0.56f to Color.Transparent,
+                            0.50f to Color.Transparent,
                             1.0f to DecoScrimInk.copy(alpha = scrimBottom)
                         )
                     )
