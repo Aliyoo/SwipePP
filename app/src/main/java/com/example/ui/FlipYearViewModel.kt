@@ -641,7 +641,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         inCleanerSession: Boolean,
         showFeedback: Boolean,
         successText: String,
-        afterFavoriteApplied: suspend () -> Unit = {}
+        afterFavoriteApplied: suspend () -> Unit = {},
+        applyLocalFavorite: suspend (ids: List<Long>, isFavorite: Boolean, favoritedAtMillis: Long?) -> Unit = { ids, isFavorite, favoritedAtMillis ->
+            repository.togglePhotosFavorite(ids, isFavorite, favoritedAtMillis)
+        }
     ) {
         val targets = photos.filter { it.isFavorite != newFavorite }
         val operationAtMillis = System.currentTimeMillis()
@@ -657,10 +660,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             photos = targets,
             newFavorite = newFavorite,
             onApplied = {
-                repository.togglePhotosFavorite(
-                    ids = targets.map { it.id },
-                    isFavorite = newFavorite,
-                    favoritedAtMillis = if (newFavorite) operationAtMillis else null
+                applyLocalFavorite(
+                    targets.map { it.id },
+                    newFavorite,
+                    if (newFavorite) operationAtMillis else null
                 )
                 pushUndo(snapshot, inCleanerSession = inCleanerSession)
                 afterFavoriteApplied()
@@ -1150,7 +1153,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     inCleanerSession = fromCleanerSession,
                     showFeedback = !fromCleanerSession,
                     successText = "已收入珍藏并保留 1 项",
-                    afterFavoriteApplied = { completeKeep() }
+                    applyLocalFavorite = { ids, isFavorite, favoritedAtMillis ->
+                        val newlyStamped = repository.setPhotosFavoriteAndStatus(
+                            ids = ids,
+                            isFavorite = isFavorite,
+                            favoritedAtMillis = favoritedAtMillis,
+                            status = PhotoStatus.KEPT,
+                            affectedMonths = setOf(photo.year to photo.month)
+                        )
+                        if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
+                    }
                 )
             } else {
                 pushUndo(snapshot, inCleanerSession = fromCleanerSession)

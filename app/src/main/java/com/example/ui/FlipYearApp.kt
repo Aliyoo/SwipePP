@@ -903,6 +903,7 @@ fun FlipYearApp(
                                     viewModel.keepPhoto(photo, fav, fromCleanerSession = true)
                                 },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
+                                lightboxPhotoStateSource = uiState.allPhotos,
                                 onTrashPhoto = { photo ->
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = true)
                                 },

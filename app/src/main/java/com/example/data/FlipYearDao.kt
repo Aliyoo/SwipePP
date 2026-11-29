@@ -213,6 +213,18 @@ interface FlipYearDao {
     @Query("UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis WHERE id IN (:ids)")
     suspend fun updatePhotosFavorite(ids: List<Long>, isFavorite: Boolean, favoritedAtMillis: Long?)
 
+    @Query(
+        "UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, " +
+            "status = :status, trashedAtMillis = :trashedAtMillis WHERE id IN (:ids)"
+    )
+    suspend fun updatePhotosFavoriteAndStatus(
+        ids: List<Long>,
+        isFavorite: Boolean,
+        favoritedAtMillis: Long?,
+        status: String,
+        trashedAtMillis: Long?
+    )
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFavoriteTimestampTombstones(rows: List<DeviceFavoriteTimestampEntity>)
 

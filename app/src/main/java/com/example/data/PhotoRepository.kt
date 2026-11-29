@@ -397,6 +397,25 @@ class PhotoRepository(
         }
     }
 
+    suspend fun setPhotosFavoriteAndStatus(
+        ids: List<Long>,
+        isFavorite: Boolean,
+        favoritedAtMillis: Long?,
+        status: PhotoStatus,
+        affectedMonths: Set<Pair<Int, Int>>
+    ): Boolean {
+        if (ids.isEmpty()) return false
+        val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
+        ids.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
+            dao.updatePhotosFavoriteAndStatus(chunk, isFavorite, favoritedAtMillis, status.name, trashedAt)
+        }
+        var newlyStamped = false
+        affectedMonths.forEach { (y, m) ->
+            if (syncMonthStamp(y, m)) newlyStamped = true
+        }
+        return newlyStamped
+    }
+
     suspend fun movePhotos(
         photos: List<PhotoItemEntity>,
         targetAlbumName: String?,

@@ -212,6 +212,7 @@ fun ArcCleanerScreen(
     initialFocusDay: Int? = null,
     timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
+    lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1096,14 +1097,6 @@ fun ArcCleanerScreen(
         val startIdx = remember(photo, flatPhotos) {
             flatPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
         }
-        val liveLightboxPhotos = remember(queue) {
-            queue.flatMap { item ->
-                when (item) {
-                    is CleanupCardItem.SinglePhoto -> listOf(item.photo)
-                    is CleanupCardItem.BurstStack -> item.photos
-                }
-            }
-        }
         val isFromBurstStack = resumeBurstGroupIdAfterLightbox != null ||
             displayedQueue.any { it is CleanupCardItem.BurstStack && it.photos.any { p -> p.id == photo.id } }
         PhotoDetailLightbox(
@@ -1143,7 +1136,7 @@ fun ArcCleanerScreen(
                     onToggleFavorite(target, newFavorite)
                 }
             },
-            livePhotoSource = liveLightboxPhotos
+            livePhotoSource = lightboxPhotoStateSource
         )
     }
 
