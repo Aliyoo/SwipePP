@@ -1326,6 +1326,9 @@ fun FootprintMapScreen(
     lightboxPhoto?.let { photo ->
         val list = lightboxPhotos.ifEmpty { listOf(photo) }
         val startIdx = list.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
+        val liveLightboxPhotos = remember(clusters, unlocatedPhotos) {
+            clusters.flatMap { it.photos } + unlocatedPhotos
+        }
         PhotoDetailLightbox(
             photo = photo,
             photos = list,
@@ -1333,7 +1336,8 @@ fun FootprintMapScreen(
             onDismiss = { lightboxPhoto = null },
             onKeep = onKeepPhoto,
             onTrash = onTrashPhoto,
-            onToggleFavorite = onToggleFavorite
+            onToggleFavorite = onToggleFavorite,
+            livePhotoSource = liveLightboxPhotos
         )
     }
 }

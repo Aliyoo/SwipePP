@@ -130,7 +130,8 @@ fun PhotoDetailLightbox(
     onRestore: ((PhotoItemEntity) -> Unit)? = null,
     photos: List<PhotoItemEntity> = listOf(photo),
     initialIndex: Int = 0,
-    onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null
+    onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
+    livePhotoSource: List<PhotoItemEntity>? = null
 ) {
     val overlayHost = LocalFullScreenOverlayHost.current
     if (overlayHost != null) {
@@ -143,6 +144,7 @@ fun PhotoDetailLightbox(
         val latestOnTrash by rememberUpdatedState(onTrash)
         val latestOnRestore by rememberUpdatedState(onRestore)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
+        val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
 
         DisposableEffect(overlayHost, entryId) {
             overlayHost.upsert(entryId) {
@@ -154,7 +156,8 @@ fun PhotoDetailLightbox(
                     onKeep = latestOnKeep,
                     onTrash = latestOnTrash,
                     onRestore = latestOnRestore,
-                    onToggleFavorite = latestOnToggleFavorite
+                    onToggleFavorite = latestOnToggleFavorite,
+                    livePhotoSource = latestLivePhotoSource
                 )
             }
             onDispose {
@@ -204,7 +207,8 @@ fun PhotoDetailLightbox(
             onKeep = onKeep,
             onTrash = onTrash,
             onRestore = onRestore,
-            onToggleFavorite = onToggleFavorite
+            onToggleFavorite = onToggleFavorite,
+            livePhotoSource = livePhotoSource
         )
     }
 }
@@ -218,7 +222,8 @@ private fun PhotoDetailLightboxContent(
     onKeep: ((PhotoItemEntity, Boolean) -> Unit)?,
     onTrash: ((PhotoItemEntity) -> Unit)?,
     onRestore: ((PhotoItemEntity) -> Unit)?,
-    onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?
+    onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
+    livePhotoSource: List<PhotoItemEntity>?
 ) {
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -287,9 +292,13 @@ private fun PhotoDetailLightboxContent(
         if (base.any { it.id == photo.id }) base else listOf(photo)
     }
     val sessionPhotos = remember { mutableStateListOf<PhotoItemEntity>().apply { addAll(initialList) } }
-    LaunchedEffect(photos) {
+    val photoStateSource = livePhotoSource ?: photos
+    // Several callers capture a browsing context once (annual treasures, burst sheets, map
+    // clusters). Keep the local session copies aligned with live Room emissions so undo or
+    // consent rollback repaints favorite/status controls instead of leaving a stale seal.
+    LaunchedEffect(photoStateSource) {
         val sessionIndexById = sessionPhotos.mapIndexed { index, item -> item.id to index }.toMap()
-        photos.forEach { updated ->
+        photoStateSource.forEach { updated ->
             val index = sessionIndexById[updated.id]
             if (index != null && sessionPhotos[index] != updated) {
                 sessionPhotos[index] = updated
@@ -372,6 +381,7 @@ private fun PhotoDetailLightboxContent(
                             if (idx >= 0) {
                                 sessionPhotos[idx] = sessionPhotos[idx].copy(
                                     isFavorite = nextFav,
+                                    favoritedAtMillis = if (nextFav) System.currentTimeMillis() else null,
                                     status = PhotoStatus.KEPT.name
                                 )
                             }
@@ -727,6 +737,35 @@ private fun PhotoDetailLightboxContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (currentPhoto.isFavorite) {
+                        Surface(
+                            shape = RoundedCornerShape(3.dp),
+                            color = DecoGold,
+                            border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.36f)),
+                            modifier = Modifier.testTag("lightbox_treasure_status_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                DecoIcon(
+                                    kind = DecoIconKind.FAVORITE,
+                                    color = DecoGroundDeep,
+                                    iconSize = 13.dp
+                                )
+                                Text(
+                                    text = "已珍藏",
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                    color = DecoGroundDeep
+                                )
+                            }
+                        }
+                    }
+
                     if (currentPhoto.isLivePhoto) {
                         LivePhotoDetailBadge()
                     }
@@ -915,6 +954,19 @@ private fun LightboxBottomHud(
                                 )
                             }
                         }
+                        if (photo.isFavorite) {
+                            Text(
+                                text = formatTreasurePickupStatus(photo.favoritedAtMillis),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                                color = DecoGoldOnPhoto,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("lightbox_treasure_pickup_status")
+                            )
+                        }
                     }
 
                     if (!photo.isVideo && zoomScale > 1.05f) {
@@ -995,9 +1047,9 @@ private fun LightboxBottomHud(
                                     if (onFavorite != null) {
                                         // 珍藏：金环小章；已珍藏加外圈余辉（原型印钮纯美术字）
                                         DecoSealOrb(
-                                            label = "珍藏",
+                                            label = if (photo.isFavorite) "已珍藏" else "珍藏",
                                             orbSize = 54.dp,
-                                            tone = if (photo.isFavorite) DecoOrbTone.GOLD_RING_HALO else DecoOrbTone.GOLD_RING,
+                                            tone = if (photo.isFavorite) DecoOrbTone.GOLD_SOLID else DecoOrbTone.GOLD_RING,
                                             onClick = onFavorite,
                                             testTag = "lightbox_favorite_button",
                                             accessibilityLabel = if (photo.isFavorite) {

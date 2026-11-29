@@ -641,9 +641,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         inCleanerSession: Boolean,
         showFeedback: Boolean,
         successText: String,
-        afterFavoriteApplied: suspend () -> Unit = {}
+        afterFavoriteApplied: suspend () -> Unit = {},
+        applyLocalFavorite: suspend (ids: List<Long>, isFavorite: Boolean, favoritedAtMillis: Long?) -> Unit = { ids, isFavorite, favoritedAtMillis ->
+            repository.togglePhotosFavorite(ids, isFavorite, favoritedAtMillis)
+        }
     ) {
         val targets = photos.filter { it.isFavorite != newFavorite }
+        val operationAtMillis = System.currentTimeMillis()
         if (targets.isEmpty()) {
             pushUndo(snapshot, inCleanerSession = inCleanerSession)
             afterFavoriteApplied()
@@ -656,7 +660,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             photos = targets,
             newFavorite = newFavorite,
             onApplied = {
-                repository.togglePhotosFavorite(targets.map { it.id }, newFavorite)
+                applyLocalFavorite(
+                    targets.map { it.id },
+                    newFavorite,
+                    if (newFavorite) operationAtMillis else null
+                )
                 pushUndo(snapshot, inCleanerSession = inCleanerSession)
                 afterFavoriteApplied()
                 if (showFeedback) {
@@ -1088,6 +1096,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = photo.status,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName
                 )
             ),
@@ -1122,6 +1131,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = photo.status,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName,
                     favoriteTouched = markFavorite && !photo.isFavorite
                 )
@@ -1143,7 +1153,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     inCleanerSession = fromCleanerSession,
                     showFeedback = !fromCleanerSession,
                     successText = "已收入珍藏并保留 1 项",
-                    afterFavoriteApplied = { completeKeep() }
+                    applyLocalFavorite = { ids, isFavorite, favoritedAtMillis ->
+                        val newlyStamped = repository.setPhotosFavoriteAndStatus(
+                            ids = ids,
+                            isFavorite = isFavorite,
+                            favoritedAtMillis = favoritedAtMillis,
+                            status = PhotoStatus.KEPT,
+                            affectedMonths = setOf(photo.year to photo.month)
+                        )
+                        if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
+                    }
                 )
             } else {
                 pushUndo(snapshot, inCleanerSession = fromCleanerSession)
@@ -1159,7 +1178,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleFavoritePhoto(photo: PhotoItemEntity, newFavorite: Boolean) {
-        val actionText = if (newFavorite) "收藏" else "取消收藏"
+        val actionText = if (newFavorite) "珍藏" else "取消珍藏"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
                 PhotoStateBackup(
@@ -1168,6 +1187,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = photo.status,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName,
                     favoriteTouched = newFavorite != photo.isFavorite
                 )
@@ -1208,6 +1228,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName,
                     favoriteTouched = markFavorite && it.id == stack.bestPhoto.id && !it.isFavorite
                 )
@@ -1263,6 +1284,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName
                 )
             },
@@ -1312,6 +1334,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName
                 )
             },
@@ -1347,6 +1370,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName
                 )
             },
@@ -1383,12 +1407,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName,
                     favoriteTouched = markFavorite && !it.isFavorite
                 )
             },
-            description = if (markFavorite) "已撤回批量收藏 (${photos.size} 项)" else "已撤回批量保留 (${photos.size} 项)",
-            actionLabel = if (markFavorite) "撤销：收藏 ${photos.size} 项" else "撤销：保留 ${photos.size} 项"
+            description = if (markFavorite) "已撤回批量珍藏 (${photos.size} 项)" else "已撤回批量保留 (${photos.size} 项)",
+            actionLabel = if (markFavorite) "撤销：批量珍藏 ${photos.size} 项" else "撤销：保留 ${photos.size} 项"
         )
         viewModelScope.launch {
             val ids = photos.map { it.id }
@@ -1440,6 +1465,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = it.month,
                     previousStatus = it.status,
                     previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
                     previousBucketName = it.bucketName
                 )
             },
@@ -1643,6 +1669,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = photo.status,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName,
                     restoreLocation = true,
                     previousLocationName = photo.locationName,
@@ -1787,6 +1814,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 status = targetStatus.name,
                 trashedAtMillis = if (targetStatus == PhotoStatus.TRASHED) System.currentTimeMillis() else null,
                 isFavorite = backup.previousFavorite,
+                favoritedAtMillis = backup.previousFavoritedAtMillis,
                 bucketName = backup.previousBucketName,
                 year = backup.year,
                 month = backup.month,
@@ -1816,6 +1844,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = PhotoStatus.TRASHED.name,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName
                 )
             ),
@@ -1842,6 +1871,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     month = photo.month,
                     previousStatus = PhotoStatus.TRASHED.name,
                     previousFavorite = photo.isFavorite,
+                    previousFavoritedAtMillis = photo.favoritedAtMillis,
                     previousBucketName = photo.bucketName
                 )
             },

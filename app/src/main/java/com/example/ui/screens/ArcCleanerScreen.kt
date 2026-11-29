@@ -212,6 +212,7 @@ fun ArcCleanerScreen(
     initialFocusDay: Int? = null,
     timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
+    lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1134,7 +1135,8 @@ fun ArcCleanerScreen(
                 } else {
                     onToggleFavorite(target, newFavorite)
                 }
-            }
+            },
+            livePhotoSource = lightboxPhotoStateSource
         )
     }
 
