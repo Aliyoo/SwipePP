@@ -40,6 +40,7 @@ import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -160,8 +161,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var cleanerMutationRejectionSerial = 0L
     private val cleanerSessionUndoNotice = MutableStateFlow<CleanerSessionUndoNotice?>(null)
     private var cleanerSessionUndoNoticeSerial = 0L
+    private data class CleanerSessionMutation(
+        val action: suspend () -> Unit,
+        val completion: CompletableDeferred<Unit>
+    )
+
     private val cleanerSessionDbMutex = Mutex()
-    private val cleanerSessionMutations = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val cleanerSessionMutations = Channel<CleanerSessionMutation>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
     @Volatile private var smartTagRerunRequested = false
@@ -526,18 +532,23 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-    private fun enqueueCleanerSessionMutation(mutation: suspend () -> Unit) {
-        cleanerSessionMutations.trySend(mutation)
+    private fun enqueueCleanerSessionMutation(mutation: suspend () -> Unit): CompletableDeferred<Unit> {
+        val completion = CompletableDeferred<Unit>()
+        cleanerSessionMutations.trySend(CleanerSessionMutation(mutation, completion))
+        return completion
     }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             for (mutation in cleanerSessionMutations) {
                 try {
-                    cleanerSessionDbMutex.withLock { mutation() }
+                    cleanerSessionDbMutex.withLock { mutation.action() }
+                    mutation.completion.complete(Unit)
                 } catch (ce: kotlinx.coroutines.CancellationException) {
+                    mutation.completion.completeExceptionally(ce)
                     throw ce
                 } catch (t: Throwable) {
+                    mutation.completion.completeExceptionally(t)
                     android.util.Log.w("FlipYearViewModel", "cleaner session mutation failed", t)
                 }
             }
@@ -2149,7 +2160,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     trashedPhotoIds = cleanerRollback.trashedPhotoIds,
                     updatedAtMillis = System.currentTimeMillis()
                 )
-            }
+            }.await()
             cleanerSessionUndoNoticeSerial += 1L
             cleanerSessionUndoNotice.value = CleanerSessionUndoNotice(
                 sessionId = cleanerRollback.sessionId,
