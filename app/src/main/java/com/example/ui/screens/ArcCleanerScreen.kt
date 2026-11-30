@@ -147,6 +147,7 @@ data class SessionDecisionRecord(
 
 private data class CleanerSessionRestoredSnapshot(
     val processedCount: Int,
+    val processedKeys: Set<String>,
     val totalCount: Int,
     val keptCount: Int,
     val favoritedCount: Int,
@@ -244,6 +245,7 @@ fun ArcCleanerScreen(
         if (restoredSnapshot == null && session != null) {
             restoredSnapshot = CleanerSessionRestoredSnapshot(
                 processedCount = session.processedCount,
+                processedKeys = session.cards.filter { it.processed }.mapTo(HashSet()) { it.cardKey },
                 totalCount = session.totalCount,
                 keptCount = session.entity.keptCount,
                 favoritedCount = session.entity.favoritedCount,
@@ -253,6 +255,7 @@ fun ArcCleanerScreen(
         }
     }
     val restoredProcessedCount = restoredSnapshot?.processedCount ?: 0
+    val restoredProcessedKeys = restoredSnapshot?.processedKeys ?: emptySet()
     val restoredTotalCount = restoredSnapshot?.totalCount ?: 0
     val restoredKeptCount = restoredSnapshot?.keptCount ?: 0
     val restoredFavoritedCount = restoredSnapshot?.favoritedCount ?: 0
@@ -288,9 +291,10 @@ fun ArcCleanerScreen(
 
     var onlyFocusedDay by rememberSaveable(initialFocusDay) { mutableStateOf(false) }
 
-    val activeSessionQueue = remember(queue, processedCardKeys) {
-        if (processedCardKeys.isEmpty()) queue
-        else queue.filter { it.stableKey !in processedCardKeys }
+    val activeSessionQueue = remember(queue, processedCardKeys, restoredProcessedKeys) {
+        val hiddenKeys = processedCardKeys + restoredProcessedKeys
+        if (hiddenKeys.isEmpty()) queue
+        else queue.filter { it.stableKey !in hiddenKeys }
     }
 
     val focusedDayCount = remember(activeSessionQueue, initialFocusDay) {
