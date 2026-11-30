@@ -10,6 +10,7 @@ import com.example.data.MediaVisibility
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.ReclaimStage
+import com.example.data.TrashSource
 import com.example.data.PhotoRepository
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -198,6 +199,32 @@ class MediaVisibilityRobolectricTest {
             assertEquals(PhotoStatus.PURGED, it.photoStatus)
             assertEquals(ReclaimStage.SYSTEM_TRASH_PENDING, it.reclaimStageKind)
         }
+    }
+
+    @Test
+    fun compressionOriginalsAreTaggedAndManualRetrashResetsSource() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        val compressedCopy = photo(2L).copy(
+            mediaStoreKey = "img_compressed_2",
+            fileSizeBytes = 500L,
+            caption = "照片 · 已压缩"
+        )
+
+        dao.applySafeCompressedPhotosBatch(
+            newCompressedPhotos = listOf(compressedCopy),
+            originalPhotoIdsToTrash = listOf(1L),
+            trashedAtMillis = 5_000L
+        )
+
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.TRASHED, it.photoStatus)
+            assertEquals(TrashSource.COMPRESSION_ORIGINAL, it.trashSourceKind)
+        }
+
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.UNREVIEWED.name, null)
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 6_000L)
+        assertEquals(TrashSource.USER, dao.getPhotosByIds(listOf(1L)).single().trashSourceKind)
     }
 
     @Test
