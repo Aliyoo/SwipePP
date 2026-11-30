@@ -533,13 +533,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-    private data class CleanerReconcileInput(
-        val session: ActiveCleanerSession?,
-        val photos: List<PhotoItemEntity>,
-        val sortOrder: TimelineSortOrder,
-        val undoRestoreInProgress: Int
-    )
-
     private fun enqueueCleanerSessionMutation(mutation: suspend () -> Unit): CompletableDeferred<Unit> {
         val completion = CompletableDeferred<Unit>()
         cleanerSessionMutations.trySend(CleanerSessionMutation(mutation, completion))
@@ -596,14 +589,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             combine(
                 activeCleanerSessionFlow,
                 repository.allActivePhotos,
-                timelineSortOrder,
-                cleanerSessionUndoRestoreInProgress
-            ) { session, photos, order, undoRestoring -> CleanerReconcileInput(session, photos, order, undoRestoring) }
-                .collect { input ->
-                    if (input.undoRestoreInProgress > 0) return@collect
-                    val session = input.session ?: return@collect
-                    val photos = input.photos
-                    val order = input.sortOrder
+                timelineSortOrder
+            ) { session, photos, order -> Triple(session, photos, order) }
+                .collect { (session, photos, order) ->
+                    if (cleanerSessionUndoRestoreInProgress.value > 0) return@collect
+                    session ?: return@collect
                     val spec = session.spec
                     val visiblePhotos = photos.filter { it.isSample || it.mediaVisibilityKind == MediaVisibility.VISIBLE }
                     val currentKeys = LibraryDerivationEngine.buildArcQueue(
