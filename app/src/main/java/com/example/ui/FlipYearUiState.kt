@@ -366,6 +366,7 @@ data class FlipYearUiState(
     val mediaFilter: MediaFilter = MediaFilter.ALL,
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     val allPhotos: List<PhotoItemEntity> = emptyList(),
+    val allAccessiblePhotos: List<PhotoItemEntity> = emptyList(),
     val galleryEntries: List<GalleryEntry> = emptyList(),
     val galleryIndex: PrecomputedGalleryIndex = PrecomputedGalleryIndex.EMPTY,
     val yearbooks: List<YearbookSummary> = emptyList(),

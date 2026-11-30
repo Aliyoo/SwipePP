@@ -256,6 +256,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val filter: MediaFilter,
         val sortOrder: TimelineSortOrder,
         val allPhotos: List<PhotoItemEntity>,
+        val allAccessiblePhotos: List<PhotoItemEntity>,
         val galleryEntries: List<GalleryEntry>,
         val galleryIndex: PrecomputedGalleryIndex,
         val yearbooks: List<YearbookSummary>,
@@ -419,6 +420,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             filter = filter,
             sortOrder = sortOrder,
             allPhotos = filtered,
+            allAccessiblePhotos = accessibleActivePhotos,
             galleryEntries = galleryEntries,
             galleryIndex = galleryIndex,
             yearbooks = yearbooks,
@@ -1284,7 +1286,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         customPhotoIds: Set<Long>? = null
     ): List<CleanupCardItem> {
         return LibraryDerivationEngine.buildArcQueue(
-            allPhotos = state.allPhotos,
+            allPhotos = state.allAccessiblePhotos,
             year = year,
             month = month,
             locationName = locationName,
