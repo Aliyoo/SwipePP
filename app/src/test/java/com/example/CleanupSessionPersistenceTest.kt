@@ -1,0 +1,150 @@
+package com.example
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.CleanupSessionEntity
+import com.example.data.CleanupSessionState
+import com.example.data.FlipYearDatabase
+import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
+import com.example.data.CleanupSessionCardEntity
+import com.example.ui.ActiveCleanerSession
+import com.example.ui.CleanupCardItem
+import com.example.ui.restoreCleanerQueueOrder
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CleanupSessionPersistenceTest {
+    private lateinit var db: FlipYearDatabase
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            FlipYearDatabase::class.java
+        ).allowMainThreadQueries().build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun session(id: String, created: Long = 1_000L) = CleanupSessionEntity(
+        sessionId = id,
+        title = "整理 2026年11月",
+        source = "bookshelf",
+        year = 2026,
+        month = 11,
+        day = null,
+        locationKey = null,
+        includeReviewed = false,
+        isCustom = false,
+        customPhotoIdsCsv = "",
+        createdAtMillis = created,
+        updatedAtMillis = created
+    )
+
+    @Test
+    fun decisionAndRollbackPersistProgressAndSummary() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("s1"), listOf("single_1", "single_2", "burst_a"))
+
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 1,
+            favoritedDelta = 1,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            processedAtMillis = 2_000L
+        )
+
+        var cards = dao.getCleanupSessionCards("s1")
+        assertTrue(cards.single { it.cardKey == "single_1" }.processed)
+        assertFalse(cards.single { it.cardKey == "single_2" }.processed)
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(1, active.keptCount)
+            assertEquals(1, active.favoritedCount)
+        }
+
+        dao.completeCleanupSession("s1", 3_000L)
+        dao.rollbackCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 1,
+            favoritedDelta = 1,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            updatedAtMillis = 4_000L
+        )
+
+        cards = dao.getCleanupSessionCards("s1")
+        assertFalse(cards.single { it.cardKey == "single_1" }.processed)
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(CleanupSessionState.ACTIVE.name, active.state)
+            assertEquals(0, active.keptCount)
+            assertEquals(0, active.favoritedCount)
+        }
+    }
+
+    @Test
+    fun creatingSecondSessionAbandonsFirstAndSyncAppendsOnlyMissingCards() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("s1", 1_000L), listOf("single_1"))
+        dao.createCleanupSession(session("s2", 2_000L), listOf("single_2"))
+
+        assertEquals("s2", dao.getActiveCleanupSession()!!.sessionId)
+
+        dao.syncCleanupSessionCards("s2", listOf("single_2", "single_3"), 3_000L)
+        dao.syncCleanupSessionCards("s2", listOf("single_2", "single_3"), 4_000L)
+
+        val cards = dao.getCleanupSessionCards("s2")
+        assertEquals(listOf("single_2", "single_3"), cards.map { it.cardKey })
+        assertEquals(listOf(0, 1), cards.map { it.ordinal })
+    }
+
+    @Test
+    fun restoredQueueKeepsPersistedOrderAndAppendsNewMedia() {
+        fun photo(id: Long) = PhotoItemEntity(
+            id = id,
+            year = 2026,
+            month = 11,
+            day = 30,
+            takenAtMillis = id,
+            fileSizeBytes = 100L,
+            widthPx = 10,
+            heightPx = 10,
+            status = PhotoStatus.UNREVIEWED.name
+        )
+        val entity = session("s1")
+        val active = ActiveCleanerSession(
+            entity = entity,
+            cards = listOf(
+                CleanupSessionCardEntity("s1", "single_1", 0, processed = true),
+                CleanupSessionCardEntity("s1", "single_3", 1),
+                CleanupSessionCardEntity("s1", "single_2", 2)
+            )
+        )
+        val currentQueue = listOf(
+            CleanupCardItem.SinglePhoto(photo(99L)),
+            CleanupCardItem.SinglePhoto(photo(2L)),
+            CleanupCardItem.SinglePhoto(photo(1L)),
+            CleanupCardItem.SinglePhoto(photo(3L))
+        )
+
+        val restored = restoreCleanerQueueOrder(active, currentQueue)
+
+        assertEquals(listOf("single_3", "single_2", "single_99"), restored.map { it.stableKey })
+    }
+}

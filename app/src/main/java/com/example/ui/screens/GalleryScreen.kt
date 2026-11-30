@@ -91,6 +91,7 @@ import com.example.ui.TimelineSearchQuery
 import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
 import com.example.ui.components.BurstGalleryGrid
+import com.example.ui.components.ContinueCleanupCard
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
@@ -315,6 +316,7 @@ fun GalleryScreen(
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
+    onContinueCleanup: () -> Unit = {},
     onResetGlobalMediaFilter: () -> Unit = {},
     onConsumeTreasureGalleryRequest: () -> Unit = {},
     galleryColumns: Int = 3,
@@ -838,6 +840,16 @@ fun GalleryScreen(
                                         }
                                     }
                                 }
+                            }
+
+                            uiState.activeCleanerSession?.let { session ->
+                                ContinueCleanupCard(
+                                    session = session,
+                                    onClick = onContinueCleanup,
+                                    modifier = Modifier
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 8.dp)
+                                )
                             }
 
                             // Unified Search Bar + Filter Drawer trigger

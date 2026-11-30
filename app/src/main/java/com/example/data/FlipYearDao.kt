@@ -375,6 +375,169 @@ interface FlipYearDao {
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     suspend fun getCleanupStatsSync(): CleanupStatsEntity?
 
+    // ---- Resumable cleanup sessions ----
+
+    @Query("SELECT * FROM cleanup_sessions WHERE state = 'ACTIVE' ORDER BY updatedAtMillis DESC LIMIT 1")
+    fun observeActiveCleanupSession(): Flow<CleanupSessionEntity?>
+
+    @Query("SELECT * FROM cleanup_sessions WHERE state = 'ACTIVE' ORDER BY updatedAtMillis DESC LIMIT 1")
+    suspend fun getActiveCleanupSession(): CleanupSessionEntity?
+
+    @Query("SELECT * FROM cleanup_session_cards WHERE sessionId = :sessionId ORDER BY ordinal")
+    fun observeCleanupSessionCards(sessionId: String): Flow<List<CleanupSessionCardEntity>>
+
+    @Query("SELECT * FROM cleanup_session_cards WHERE sessionId = :sessionId ORDER BY ordinal")
+    suspend fun getCleanupSessionCards(sessionId: String): List<CleanupSessionCardEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCleanupSession(session: CleanupSessionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCleanupSessionCards(cards: List<CleanupSessionCardEntity>)
+
+    @Query("UPDATE cleanup_sessions SET state = 'ABANDONED', updatedAtMillis = :updatedAtMillis WHERE state = 'ACTIVE'")
+    suspend fun abandonActiveCleanupSessions(updatedAtMillis: Long)
+
+    @Query("UPDATE cleanup_sessions SET state = 'ABANDONED', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
+    suspend fun abandonCleanupSession(sessionId: String, updatedAtMillis: Long)
+
+    @Query("UPDATE cleanup_sessions SET state = 'COMPLETED', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
+    suspend fun completeCleanupSession(sessionId: String, updatedAtMillis: Long)
+
+    @Query(
+        "UPDATE cleanup_sessions SET state = 'ACTIVE', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId AND " +
+            "NOT EXISTS (SELECT 1 FROM cleanup_sessions AS other WHERE other.state = 'ACTIVE' AND other.sessionId != :sessionId)"
+    )
+    suspend fun reopenCleanupSession(sessionId: String, updatedAtMillis: Long)
+
+    @Query("SELECT COALESCE(MAX(ordinal), -1) FROM cleanup_session_cards WHERE sessionId = :sessionId")
+    suspend fun getCleanupSessionMaxCardOrdinal(sessionId: String): Int
+
+    @Query("UPDATE cleanup_sessions SET updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
+    suspend fun touchCleanupSession(sessionId: String, updatedAtMillis: Long)
+
+    @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis WHERE sessionId = :sessionId AND cardKey = :cardKey")
+    suspend fun markCleanupSessionCardProcessed(sessionId: String, cardKey: String, processedAtMillis: Long)
+
+    @Query("UPDATE cleanup_session_cards SET processed = 0, processedAtMillis = NULL WHERE sessionId = :sessionId AND cardKey = :cardKey")
+    suspend fun markCleanupSessionCardUnprocessed(sessionId: String, cardKey: String)
+
+    @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis WHERE sessionId = :sessionId AND cardKey IN (:cardKeys)")
+    suspend fun markCleanupSessionCardsProcessed(sessionId: String, cardKeys: List<String>, processedAtMillis: Long)
+
+    @Transaction
+    suspend fun skipCleanupSessionCards(sessionId: String, cardKeys: List<String>, processedAtMillis: Long) {
+        cardKeys.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            markCleanupSessionCardsProcessed(sessionId, chunk, processedAtMillis)
+        }
+    }
+
+    @Query(
+        "UPDATE cleanup_sessions SET " +
+            "keptCount = MAX(0, keptCount + :keptDelta), " +
+            "favoritedCount = MAX(0, favoritedCount + :favoritedDelta), " +
+            "trashedCount = MAX(0, trashedCount + :trashedDelta), " +
+            "trashedBytes = MAX(0, trashedBytes + :trashedBytesDelta), " +
+            "updatedAtMillis = :updatedAtMillis " +
+            "WHERE sessionId = :sessionId"
+    )
+    suspend fun applyCleanupSessionSummaryDelta(
+        sessionId: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        updatedAtMillis: Long
+    )
+
+    @Transaction
+    suspend fun createCleanupSession(session: CleanupSessionEntity, cardKeys: List<String>) {
+        abandonActiveCleanupSessions(session.createdAtMillis)
+        upsertCleanupSession(session)
+        insertCleanupSessionCards(
+            cardKeys.mapIndexed { index, key ->
+                CleanupSessionCardEntity(
+                    sessionId = session.sessionId,
+                    cardKey = key,
+                    ordinal = index
+                )
+            }
+        )
+    }
+
+    @Transaction
+    suspend fun syncCleanupSessionCards(sessionId: String, cardKeys: List<String>, updatedAtMillis: Long) {
+        val existingKeys = getCleanupSessionCards(sessionId).mapTo(HashSet()) { it.cardKey }
+        val missingKeys = cardKeys.filter { it !in existingKeys }
+        if (missingKeys.isNotEmpty()) {
+            val maxOrdinal = getCleanupSessionMaxCardOrdinal(sessionId)
+            insertCleanupSessionCards(
+                missingKeys.mapIndexed { index, key ->
+                    CleanupSessionCardEntity(
+                        sessionId = sessionId,
+                        cardKey = key,
+                        ordinal = maxOrdinal + index + 1
+                    )
+                }
+            )
+            touchCleanupSession(sessionId, updatedAtMillis)
+        }
+    }
+
+    @Transaction
+    suspend fun recordCleanupSessionDecision(
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        processedAtMillis: Long
+    ) {
+        insertCleanupSessionCards(
+            listOf(
+                CleanupSessionCardEntity(
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    ordinal = getCleanupSessionMaxCardOrdinal(sessionId) + 1,
+                    processed = true,
+                    processedAtMillis = processedAtMillis
+                )
+            )
+        )
+        markCleanupSessionCardProcessed(sessionId, cardKey, processedAtMillis)
+        applyCleanupSessionSummaryDelta(
+            sessionId = sessionId,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = trashedDelta,
+            trashedBytesDelta = trashedBytesDelta,
+            updatedAtMillis = processedAtMillis
+        )
+    }
+
+    @Transaction
+    suspend fun rollbackCleanupSessionDecision(
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        updatedAtMillis: Long
+    ) {
+        markCleanupSessionCardUnprocessed(sessionId, cardKey)
+        reopenCleanupSession(sessionId, updatedAtMillis)
+        applyCleanupSessionSummaryDelta(
+            sessionId = sessionId,
+            keptDelta = -keptDelta,
+            favoritedDelta = -favoritedDelta,
+            trashedDelta = -trashedDelta,
+            trashedBytesDelta = -trashedBytesDelta,
+            updatedAtMillis = updatedAtMillis
+        )
+    }
+
     @Query("DELETE FROM photos WHERE isSample = 1")
     suspend fun deleteSamplePhotos(): Int
 

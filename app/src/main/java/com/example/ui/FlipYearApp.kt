@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +62,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -126,6 +128,7 @@ import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
+import kotlinx.coroutines.launch
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoGold
@@ -156,34 +159,19 @@ object FlipYearRoutes {
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
     const val FLIPBOOK = "flipbook/{year}"
-    const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}"
+    const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}"
 
     fun flipbook(year: Int) = "flipbook/$year"
 
-    fun cleanerForYear(
-        year: Int,
-        includeReviewed: Boolean,
-        source: CleanerEntrySource = CleanerEntrySource.BOOKSHELF
-    ) = "arc_cleaner?year=$year&month=-1&day=-1&location=&includeReviewed=$includeReviewed&source=${source.routeKey}&custom=false"
+    fun cleanerForSpec(spec: CleanerSessionSpec): String =
+        "arc_cleaner?year=${spec.year ?: -1}&month=${spec.month ?: -1}&day=${spec.day ?: -1}" +
+            "&location=${Uri.encode(spec.locationKey ?: "")}" +
+            "&includeReviewed=${spec.includeReviewed}" +
+            "&source=${spec.source.routeKey}" +
+            "&custom=${spec.isCustom}"
 
-    fun cleanerForMonth(
-        year: Int,
-        month: Int,
-        includeReviewed: Boolean,
-        focusDay: Int? = null,
-        source: CleanerEntrySource = CleanerEntrySource.FLIPBOOK
-    ) = "arc_cleaner?year=$year&month=$month&day=${focusDay ?: -1}&location=&includeReviewed=$includeReviewed&source=${source.routeKey}&custom=false"
-
-    fun cleanerForLocation(
-        location: String,
-        includeReviewed: Boolean,
-        source: CleanerEntrySource = CleanerEntrySource.MAP
-    ) = "arc_cleaner?year=-1&month=-1&day=-1&location=${Uri.encode(location)}&includeReviewed=$includeReviewed&source=${source.routeKey}&custom=false"
-
-    fun cleanerForCustom(
-        includeReviewed: Boolean = true,
-        source: CleanerEntrySource = CleanerEntrySource.GALLERY
-    ) = "arc_cleaner?year=-1&month=-1&day=-1&location=&includeReviewed=$includeReviewed&source=${source.routeKey}&custom=true"
+    fun cleanerForSession(spec: CleanerSessionSpec, sessionId: String): String =
+        cleanerForSpec(spec) + "&sessionId=${Uri.encode(sessionId)}"
 }
 
 private val TOP_LEVEL_ROUTE_ORDER = listOf(
@@ -413,9 +401,44 @@ fun FlipYearApp(
         }
     }
 
-    val startCleanerSession: (String) -> Unit = { route ->
+    val cleanerLaunchScope = rememberCoroutineScope()
+    var cleanerSessionConflict by remember {
+        mutableStateOf<Pair<CleanerSessionSpec, ActiveCleanerSession>?>(null)
+    }
+
+    fun openCleanerSession(session: ActiveCleanerSession) {
+        val spec = session.spec
+        if (spec.isCustom) {
+            viewModel.setCustomCleanerSession(spec.title, spec.customPhotoIds, spec.includeReviewed)
+        }
         viewModel.resetCleanerSessionUndo()
-        navController.navigate(route)
+        navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId))
+    }
+
+    fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
+        cleanerLaunchScope.launch {
+            val initialQueue = viewModel.buildArcQueue(
+                year = spec.year,
+                month = spec.month,
+                locationName = spec.locationKey,
+                includeReviewed = spec.includeReviewed,
+                state = uiState,
+                customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom }
+            )
+            when (val result = viewModel.prepareCleanerSession(
+                spec = spec,
+                initialCardKeys = initialQueue.map { it.stableKey },
+                replaceExisting = replaceExisting
+            )) {
+                is CleanerSessionStartResult.Conflict -> {
+                    cleanerSessionConflict = spec to result.activeSession
+                }
+                is CleanerSessionStartResult.Ready -> {
+                    cleanerSessionConflict = null
+                    openCleanerSession(result.session)
+                }
+            }
+        }
     }
 
     BoxWithConstraints(
@@ -635,13 +658,17 @@ fun FlipYearApp(
                                     navController.navigate(FlipYearRoutes.flipbook(year))
                                 },
                                 onStartYearCleanup = { year, includeReviewed ->
-                                    startCleanerSession(
-                                        FlipYearRoutes.cleanerForYear(
+                                    launchCleanerSession(
+                                        CleanerSessionSpec(
+                                            title = if (includeReviewed) "重温 ${year}年影集" else "整理 ${year}年影集",
+                                            source = CleanerEntrySource.BOOKSHELF,
                                             year = year,
-                                            includeReviewed = includeReviewed,
-                                            source = CleanerEntrySource.BOOKSHELF
+                                            includeReviewed = includeReviewed
                                         )
                                     )
+                                },
+                                onContinueCleanup = {
+                                    uiState.activeCleanerSession?.let(::openCleanerSession)
                                 },
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
@@ -689,29 +716,30 @@ fun FlipYearApp(
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
                                 onStartCustomCleanup = { sessionTitle, photoIds, includeRev ->
                                     if (photoIds.isNotEmpty()) {
-                                        viewModel.setCustomCleanerSession(
-                                            title = sessionTitle,
-                                            photoIds = photoIds,
-                                            includeReviewed = includeRev
-                                        )
-                                        startCleanerSession(
-                                            FlipYearRoutes.cleanerForCustom(
+                                        launchCleanerSession(
+                                            CleanerSessionSpec(
+                                                title = sessionTitle,
+                                                source = CleanerEntrySource.GALLERY,
                                                 includeReviewed = includeRev,
-                                                source = CleanerEntrySource.GALLERY
+                                                isCustom = true,
+                                                customPhotoIds = photoIds
                                             )
                                         )
                                     }
                                 },
                                 onStartMonthCleanup = { y, m, includeRev ->
-                                    startCleanerSession(
-                                        FlipYearRoutes.cleanerForMonth(
+                                    launchCleanerSession(
+                                        CleanerSessionSpec(
+                                            title = "整理 ${y}年${monthChineseName(m)}",
+                                            source = CleanerEntrySource.GALLERY,
                                             year = y,
                                             month = m,
-                                            includeReviewed = includeRev,
-                                            focusDay = null,
-                                            source = CleanerEntrySource.GALLERY
+                                            includeReviewed = includeRev
                                         )
                                     )
+                                },
+                                onContinueCleanup = {
+                                    uiState.activeCleanerSession?.let(::openCleanerSession)
                                 },
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest
@@ -722,11 +750,12 @@ fun FlipYearApp(
                             FootprintMapScreen(
                                 uiState = uiState,
                                 onCleanLocation = { locName, includeReviewed ->
-                                    startCleanerSession(
-                                        FlipYearRoutes.cleanerForLocation(
-                                            location = locName,
-                                            includeReviewed = includeReviewed,
-                                            source = CleanerEntrySource.MAP
+                                    launchCleanerSession(
+                                        CleanerSessionSpec(
+                                            title = if (locName == UNLOCATED_LOCATION_KEY) "清理无定位媒体" else "清理足迹 · $locName",
+                                            source = CleanerEntrySource.MAP,
+                                            locationKey = locName,
+                                            includeReviewed = includeReviewed
                                         )
                                     )
                                 },
@@ -804,13 +833,14 @@ fun FlipYearApp(
                                 allPhotos = uiState.allPhotos,
                                 onBack = { navController.popBackStack() },
                                 onStartMonthCleanup = { y, m, includeReviewed, focusDay ->
-                                    startCleanerSession(
-                                        FlipYearRoutes.cleanerForMonth(
+                                    launchCleanerSession(
+                                        CleanerSessionSpec(
+                                            title = "整理 ${y}年${monthChineseName(m)}",
+                                            source = CleanerEntrySource.FLIPBOOK,
                                             year = y,
                                             month = m,
-                                            includeReviewed = includeReviewed,
-                                            focusDay = focusDay,
-                                            source = CleanerEntrySource.FLIPBOOK
+                                            day = focusDay,
+                                            includeReviewed = includeReviewed
                                         )
                                     )
                                 },
@@ -848,7 +878,8 @@ fun FlipYearApp(
                                 navArgument("location") { type = NavType.StringType; defaultValue = "" },
                                 navArgument("includeReviewed") { type = NavType.BoolType; defaultValue = false },
                                 navArgument("source") { type = NavType.StringType; defaultValue = CleanerEntrySource.BOOKSHELF.routeKey },
-                                navArgument("custom") { type = NavType.BoolType; defaultValue = false }
+                                navArgument("custom") { type = NavType.BoolType; defaultValue = false },
+                                navArgument("sessionId") { type = NavType.StringType; defaultValue = "" }
                             )
                         ) { entry ->
                             val yearArg = entry.arguments?.getInt("year")?.takeIf { it > 0 }
@@ -858,9 +889,31 @@ fun FlipYearApp(
                             val includeReviewed = entry.arguments?.getBoolean("includeReviewed") ?: false
                             val entrySource = CleanerEntrySource.fromRouteKey(entry.arguments?.getString("source"))
                             val isCustomSession = entry.arguments?.getBoolean("custom") ?: false
-                            val customSession = if (isCustomSession) uiState.customCleanerSession else null
+                            val cleanerSessionId = entry.arguments?.getString("sessionId").orEmpty()
+                            val activeCleanerSession = uiState.activeCleanerSession?.takeIf { session ->
+                                val entity = session.entity
+                                entity.sessionId == cleanerSessionId &&
+                                    entity.year == yearArg &&
+                                    entity.month == monthArg &&
+                                    entity.day == dayArg &&
+                                    entity.locationKey == locArg &&
+                                    entity.includeReviewed == includeReviewed &&
+                                    entity.isCustom == isCustomSession
+                            }
+                            val persistedCustomSession = activeCleanerSession?.takeIf { it.entity.isCustom }?.let { session ->
+                                CustomCleanerSession(
+                                    title = session.title,
+                                    photoIds = session.entity.customPhotoIds,
+                                    includeReviewed = session.entity.includeReviewed
+                                )
+                            }
+                            val customSession = if (isCustomSession) {
+                                uiState.customCleanerSession ?: persistedCustomSession
+                            } else {
+                                null
+                            }
 
-                            val queue = remember(
+                            val rawQueue = remember(
                                 yearArg,
                                 monthArg,
                                 locArg,
@@ -869,17 +922,36 @@ fun FlipYearApp(
                                 uiState.allPhotos,
                                 uiState.timelineSortOrder
                             ) {
-                                viewModel.buildArcQueue(
-                                    year = yearArg,
-                                    month = monthArg,
-                                    locationName = locArg,
-                                    includeReviewed = customSession?.includeReviewed ?: includeReviewed,
-                                    state = uiState,
-                                    customPhotoIds = customSession?.photoIds
-                                )
+                                if (isCustomSession && customSession == null) {
+                                    emptyList()
+                                } else {
+                                    viewModel.buildArcQueue(
+                                        year = yearArg,
+                                        month = monthArg,
+                                        locationName = locArg,
+                                        includeReviewed = customSession?.includeReviewed ?: includeReviewed,
+                                        state = uiState,
+                                        customPhotoIds = customSession?.photoIds
+                                    )
+                                }
+                            }
+                            val queue = remember(rawQueue, activeCleanerSession?.cards) {
+                                activeCleanerSession?.let { restoreCleanerQueueOrder(it, rawQueue) } ?: rawQueue
+                            }
+                            val missingSessionCardKeys = remember(rawQueue, activeCleanerSession?.cards) {
+                                val session = activeCleanerSession ?: return@remember emptyList()
+                                val persistedKeys = session.cards.mapTo(HashSet()) { it.cardKey }
+                                rawQueue.map { it.stableKey }.filter { it !in persistedKeys }
+                            }
+                            LaunchedEffect(activeCleanerSession?.sessionId, missingSessionCardKeys) {
+                                val session = activeCleanerSession
+                                if (session != null && missingSessionCardKeys.isNotEmpty()) {
+                                    viewModel.syncCleanerSessionQueue(session.sessionId, missingSessionCardKeys)
+                                }
                             }
 
                             val headerTitle = when {
+                                activeCleanerSession != null -> activeCleanerSession.title
                                 customSession != null -> customSession.title
                                 locArg == UNLOCATED_LOCATION_KEY -> "清理无定位媒体"
                                 locArg != null -> "清理足迹 · $locArg"
@@ -919,6 +991,35 @@ fun FlipYearApp(
                                 },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
                                 lightboxPhotoStateSource = uiState.allPhotos,
+                                restoredSession = activeCleanerSession,
+                                canPersistCompletion = !uiState.isLoading && cleanerSessionId.isNotEmpty(),
+                                onSessionDecision = { record ->
+                                    if (cleanerSessionId.isNotEmpty()) {
+                                        viewModel.recordCleanerSessionDecision(
+                                            sessionId = cleanerSessionId,
+                                            cardKey = record.cardKey,
+                                            keptDelta = record.keptDelta,
+                                            favoritedDelta = record.treasuredKeptDelta,
+                                            trashedDelta = record.trashedIds.size,
+                                            trashedBytesDelta = record.trashedBytes
+                                        )
+                                    }
+                                },
+                                onSessionDecisionRollback = { record ->
+                                    if (cleanerSessionId.isNotEmpty()) {
+                                        viewModel.rollbackCleanerSessionDecision(
+                                            sessionId = cleanerSessionId,
+                                            cardKey = record.cardKey,
+                                            keptDelta = record.keptDelta,
+                                            favoritedDelta = record.treasuredKeptDelta,
+                                            trashedDelta = record.trashedIds.size,
+                                            trashedBytesDelta = record.trashedBytes
+                                        )
+                                    }
+                                },
+                                onSessionCompleted = {
+                                    if (cleanerSessionId.isNotEmpty()) viewModel.completeCleanerSession(cleanerSessionId)
+                                },
                                 onTrashPhoto = { photo ->
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = true)
                                 },
@@ -995,6 +1096,57 @@ fun FlipYearApp(
                     }
 
                 }
+                }
+
+                cleanerSessionConflict?.let { conflict ->
+                    val requestedSpec = conflict.first
+                    val activeSession = conflict.second
+                    AlertDialog(
+                        onDismissRequest = { cleanerSessionConflict = null },
+                        title = {
+                            Text(
+                                text = "已有未完成整理",
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "「${activeSession.title}」还剩 ${activeSession.remainingCount} 项。要继续上次整理，还是放弃进度并开始新会话？",
+                                    color = DecoInkOnGround
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextButton(onClick = { cleanerSessionConflict = null }) {
+                                        Text("取消")
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            cleanerSessionConflict = null
+                                            launchCleanerSession(requestedSpec, replaceExisting = true)
+                                        },
+                                        modifier = Modifier.testTag("cleaner_conflict_restart_button")
+                                    ) {
+                                        Text("放弃并开始", color = DecoVermInk)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    cleanerSessionConflict = null
+                                    openCleanerSession(activeSession)
+                                },
+                                modifier = Modifier.testTag("cleaner_conflict_continue_button")
+                            ) {
+                                Text("继续上次", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    )
                 }
 
                 // Truly floating pill bar overlaid directly above full-bleed content (zero opaque dock background)

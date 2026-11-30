@@ -8,6 +8,7 @@ import android.content.IntentSender
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BatchMediaEditor
+import com.example.data.CleanupSessionEntity
 import com.example.data.CleanupStatsEntity
 import com.example.data.CompressionPreset
 import com.example.data.FlipYearDatabase
@@ -42,14 +43,21 @@ import com.example.ui.theme.YearbookCoverStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 
 // Zero-centered semantic lift constants calibrated on Chinese-CLIP RN50 + CLC2 neutral baseline.
 // Each photo's Hubness baseline `dot(imgVec, neutralMean)` is subtracted from `dot(imgVec, queryVec)`,
@@ -103,6 +111,17 @@ internal fun selectSemanticMatchesByLift(
     return out
 }
 
+sealed interface CleanerSessionStartResult {
+    data class Ready(
+        val session: ActiveCleanerSession,
+        val resumedExisting: Boolean
+    ) : CleanerSessionStartResult
+
+    data class Conflict(
+        val activeSession: ActiveCleanerSession
+    ) : CleanerSessionStartResult
+}
+
 class FlipYearViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = FlipYearDatabase.getInstance(application)
@@ -137,6 +156,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var treasureGalleryRequestSerial = 0L
     private val cleanerMutationRejection = MutableStateFlow<CleanerMutationRejection?>(null)
     private var cleanerMutationRejectionSerial = 0L
+    private val cleanerSessionDbMutex = Mutex()
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
     @Volatile private var smartTagRerunRequested = false
@@ -222,6 +242,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val recentStamp: String?,
         val vaultSessionFilter: Set<Long>?,
         val customSession: CustomCleanerSession?,
+        val activeCleanerSession: ActiveCleanerSession?,
         val treasureRequest: TreasureGalleryRequest?,
         val cleanerRejection: CleanerMutationRejection?
     )
@@ -258,6 +279,18 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         CleanerSessionEvents(treasureRequest, cleanerRejection)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val activeCleanerSessionFlow = database.flipYearDao().observeActiveCleanupSession()
+        .flatMapLatest { session ->
+            if (session == null) {
+                flowOf<ActiveCleanerSession?>(null)
+            } else {
+                database.flipYearDao().observeCleanupSessionCards(session.sessionId).map { cards ->
+                    ActiveCleanerSession(session, cards)
+                }
+            }
+        }
+
     private val metaFlow = combine(
         combine(undoStack, cleanerSessionUndoStack) { global, session -> global.size to session.size },
         combine(mediaAccessLevel, hasMediaLocationPermission) { a, loc -> a to loc },
@@ -266,8 +299,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         },
         combine(snackbarMessage, recentlyStampedMonthKey, vaultSessionFilterIds, customCleanerSession, cleanerSessionEventsFlow) { snack, stamp, filterIds, custom, events ->
             listOf(snack, stamp, filterIds, custom, events)
-        }
-    ) { undoPair, accessPair, workList, feedbackList ->
+        },
+        activeCleanerSessionFlow
+    ) { undoPair, accessPair, workList, feedbackList, activeCleanerSession ->
         @Suppress("UNCHECKED_CAST")
         UiMeta(
             undoDepth = undoPair.first,
@@ -282,6 +316,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             recentStamp = feedbackList[1] as String?,
             vaultSessionFilter = feedbackList[2] as Set<Long>?,
             customSession = feedbackList[3] as CustomCleanerSession?,
+            activeCleanerSession = activeCleanerSession,
             treasureRequest = (feedbackList[4] as CleanerSessionEvents).treasureRequest,
             cleanerRejection = (feedbackList[4] as CleanerSessionEvents).cleanerRejection
         )
@@ -439,6 +474,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             recentlyStampedMonthKey = meta.recentStamp,
             vaultSessionFilterIds = meta.vaultSessionFilter,
             customCleanerSession = meta.customSession,
+            activeCleanerSession = meta.activeCleanerSession,
             pendingTreasureGalleryRequest = meta.treasureRequest,
             pendingCleanerMutationRejection = meta.cleanerRejection,
             batchTaskMessage = meta.batchProgress.message,
@@ -494,6 +530,43 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         // Same for the media probe: without it, a permission-less upgrade leaves rows
         // unprobed forever and probe-gated features (compression, EXIF writes) never unlock.
         startMediaProbeBackfill()
+
+        // Persisted cleanup queues are reconciled against the live library: cards whose media
+        // left the session filter, became invisible under partial access, or were deleted are
+        // skipped rather than resurfacing at the front after a restart. When no valid cards
+        // remain, the single active session is archived.
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                activeCleanerSessionFlow,
+                repository.allActivePhotos,
+                timelineSortOrder
+            ) { session, photos, order -> Triple(session, photos, order) }
+                .collect { (session, photos, order) ->
+                    session ?: return@collect
+                    val spec = session.spec
+                    val visiblePhotos = photos.filter { it.isSample || it.mediaVisibilityKind == MediaVisibility.VISIBLE }
+                    val currentKeys = LibraryDerivationEngine.buildArcQueue(
+                        allPhotos = visiblePhotos,
+                        year = spec.year,
+                        month = spec.month,
+                        locationName = spec.locationKey,
+                        includeReviewed = spec.includeReviewed,
+                        customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom },
+                        sortOrder = order
+                    ).mapTo(HashSet()) { it.stableKey }
+                    val missingKeys = session.cards
+                        .filter { !it.processed && it.cardKey !in currentKeys }
+                        .map { it.cardKey }
+                    val now = System.currentTimeMillis()
+                    if (missingKeys.isNotEmpty()) {
+                        database.flipYearDao().skipCleanupSessionCards(session.sessionId, missingKeys, now)
+                    }
+                    val remainingCount = session.cards.count { !it.processed && it.cardKey !in missingKeys }
+                    if (session.cards.isEmpty() || remainingCount == 0) {
+                        database.flipYearDao().completeCleanupSession(session.sessionId, now)
+                    }
+                }
+        }
     }
 
     override fun onCleared() {
@@ -1051,6 +1124,120 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun clearCustomCleanerSession() {
         customCleanerSession.value = null
+    }
+
+    suspend fun prepareCleanerSession(
+        spec: CleanerSessionSpec,
+        initialCardKeys: List<String>,
+        replaceExisting: Boolean = false
+    ): CleanerSessionStartResult {
+        val dao = database.flipYearDao()
+        val activeEntity = dao.getActiveCleanupSession()
+        var reusableActive: ActiveCleanerSession? = null
+        if (activeEntity != null && !replaceExisting) {
+            val activeCards = dao.getCleanupSessionCards(activeEntity.sessionId)
+            val active = ActiveCleanerSession(activeEntity, activeCards)
+            if (activeCards.all { it.processed }) {
+                dao.completeCleanupSession(activeEntity.sessionId, System.currentTimeMillis())
+            } else if (!spec.matches(activeEntity)) {
+                return CleanerSessionStartResult.Conflict(active)
+            } else {
+                reusableActive = active
+            }
+        }
+        if (reusableActive != null) {
+            val active = reusableActive
+            dao.syncCleanupSessionCards(
+                sessionId = active.sessionId,
+                cardKeys = initialCardKeys.distinct(),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            return CleanerSessionStartResult.Ready(
+                session = active.copy(cards = dao.getCleanupSessionCards(active.sessionId)),
+                resumedExisting = true
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        val entity = spec.toEntity(
+            sessionId = UUID.randomUUID().toString(),
+            nowMillis = now
+        )
+        val distinctCardKeys = initialCardKeys.distinct()
+        dao.createCleanupSession(entity, distinctCardKeys)
+        if (distinctCardKeys.isEmpty()) {
+            dao.completeCleanupSession(entity.sessionId, now)
+        }
+        return CleanerSessionStartResult.Ready(
+            session = ActiveCleanerSession(entity, dao.getCleanupSessionCards(entity.sessionId)),
+            resumedExisting = false
+        )
+    }
+
+    fun recordCleanerSessionDecision(
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanerSessionDbMutex.withLock {
+                database.flipYearDao().recordCleanupSessionDecision(
+                sessionId = sessionId,
+                cardKey = cardKey,
+                keptDelta = keptDelta,
+                favoritedDelta = favoritedDelta,
+                trashedDelta = trashedDelta,
+                trashedBytesDelta = trashedBytesDelta,
+                processedAtMillis = System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
+    fun rollbackCleanerSessionDecision(
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanerSessionDbMutex.withLock {
+                database.flipYearDao().rollbackCleanupSessionDecision(
+                sessionId = sessionId,
+                cardKey = cardKey,
+                keptDelta = keptDelta,
+                favoritedDelta = favoritedDelta,
+                trashedDelta = trashedDelta,
+                trashedBytesDelta = trashedBytesDelta,
+                updatedAtMillis = System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
+    fun syncCleanerSessionQueue(sessionId: String, cardKeys: List<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.flipYearDao().syncCleanupSessionCards(
+                sessionId = sessionId,
+                cardKeys = cardKeys.distinct(),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun completeCleanerSession(sessionId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.flipYearDao().completeCleanupSession(sessionId, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun abandonCleanerSession(sessionId: String) {
+        database.flipYearDao().abandonCleanupSession(sessionId, System.currentTimeMillis())
     }
 
     fun requestTreasureGalleryView(year: Int?, month: Int?) {

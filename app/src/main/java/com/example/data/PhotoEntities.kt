@@ -273,6 +273,51 @@ data class CleanupStatsEntity(
     val pendingSystemTrashCount: Int = 0
 )
 
+enum class CleanupSessionState {
+    ACTIVE,
+    COMPLETED,
+    ABANDONED
+}
+
+@Entity(tableName = "cleanup_sessions")
+data class CleanupSessionEntity(
+    @PrimaryKey val sessionId: String,
+    val title: String,
+    val source: String,
+    val year: Int?,
+    val month: Int?,
+    val day: Int?,
+    val locationKey: String?,
+    val includeReviewed: Boolean,
+    val isCustom: Boolean,
+    val customPhotoIdsCsv: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val state: String = CleanupSessionState.ACTIVE.name,
+    val keptCount: Int = 0,
+    val favoritedCount: Int = 0,
+    val trashedCount: Int = 0,
+    val trashedBytes: Long = 0L
+) {
+    val customPhotoIds: Set<Long>
+        get() = customPhotoIdsCsv.split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+}
+
+@Entity(
+    tableName = "cleanup_session_cards",
+    primaryKeys = ["sessionId", "cardKey"],
+    indices = [Index(value = ["sessionId", "processed"])]
+)
+data class CleanupSessionCardEntity(
+    val sessionId: String,
+    val cardKey: String,
+    val ordinal: Int,
+    val processed: Boolean = false,
+    val processedAtMillis: Long? = null
+)
+
 enum class YearbookCoverMode(val label: String) {
     SMART_CAROUSEL("智能默认"),
     CUSTOM_COLLAGE("不规则拼图"),

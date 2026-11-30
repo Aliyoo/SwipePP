@@ -78,6 +78,7 @@ import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoVermStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
+import com.example.ui.components.ContinueCleanupCard
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.ThemeAppearanceSheet
 import com.example.ui.components.YearbookCoverStudioSheet
@@ -131,6 +132,7 @@ fun BookshelfScreen(
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
+    onContinueCleanup: () -> Unit = {},
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
     onRescanDeviceMedia: () -> Unit,
@@ -505,6 +507,16 @@ fun BookshelfScreen(
                         color = gold.copy(alpha = 0.30f)
                     )
                 }
+            }
+
+            uiState.activeCleanerSession?.let { session ->
+                ContinueCleanupCard(
+                    session = session,
+                    onClick = onContinueCleanup,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp)
+                )
             }
 
             if (books.isEmpty()) {

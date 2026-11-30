@@ -88,6 +88,7 @@ import com.example.sensor.ShakeDetector
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerEntrySource
 import com.example.ui.CleanerMutationRejection
+import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
 import com.example.ui.components.ArcTimeScaleScrubber
 import com.example.ui.components.DecoIcon
@@ -132,7 +133,7 @@ private fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
     is CleanupCardItem.BurstStack -> primaryPhoto.day == day || photos.any { it.day == day }
 }
 
-private data class SessionDecisionRecord(
+data class SessionDecisionRecord(
     val cardKey: String,
     val keptDelta: Int = 0,
     val treasuredKeptDelta: Int = 0,
@@ -143,6 +144,15 @@ private data class SessionDecisionRecord(
         private const val serialVersionUID = 1L
     }
 }
+
+private data class CleanerSessionRestoredSnapshot(
+    val processedCount: Int,
+    val totalCount: Int,
+    val keptCount: Int,
+    val favoritedCount: Int,
+    val trashedCount: Int,
+    val trashedBytes: Long
+)
 
 // ---------------------------------------------------------------------------
 // 摩登画报 · 屏内一次性构件（design-demos/deco-app.html：PaperGround / SealBtn / 印钮）
@@ -213,6 +223,11 @@ fun ArcCleanerScreen(
     timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
+    restoredSession: ActiveCleanerSession? = null,
+    canPersistCompletion: Boolean = true,
+    onSessionDecision: (SessionDecisionRecord) -> Unit = {},
+    onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
+    onSessionCompleted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -223,23 +238,50 @@ fun ArcCleanerScreen(
 
     var processedCardKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
     var sessionHistory by rememberSaveable { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
-    val sessionKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
-    val sessionFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.treasuredKeptDelta } }
+    var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
+    LaunchedEffect(restoredSession?.sessionId, restoredSession?.totalCount) {
+        val session = restoredSession
+        if (restoredSnapshot == null && session != null) {
+            restoredSnapshot = CleanerSessionRestoredSnapshot(
+                processedCount = session.processedCount,
+                totalCount = session.totalCount,
+                keptCount = session.entity.keptCount,
+                favoritedCount = session.entity.favoritedCount,
+                trashedCount = session.entity.trashedCount,
+                trashedBytes = session.entity.trashedBytes
+            )
+        }
+    }
+    val restoredProcessedCount = restoredSnapshot?.processedCount ?: 0
+    val restoredTotalCount = restoredSnapshot?.totalCount ?: 0
+    val restoredKeptCount = restoredSnapshot?.keptCount ?: 0
+    val restoredFavoritedCount = restoredSnapshot?.favoritedCount ?: 0
+    val restoredTrashedCount = restoredSnapshot?.trashedCount ?: 0
+    val restoredTrashedBytes = restoredSnapshot?.trashedBytes ?: 0L
+    val localKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
+    val localFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.treasuredKeptDelta } }
     val sessionTrashedIds = remember(sessionHistory) {
         sessionHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
     }
-    val sessionTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
+    val localTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
+    val sessionKeptCount = restoredKeptCount + localKeptCount
+    val sessionFavoritedCount = restoredFavoritedCount + localFavoritedCount
+    val sessionTrashedCount = restoredTrashedCount + sessionTrashedIds.size
+    val sessionTrashedBytes = restoredTrashedBytes + localTrashedBytes
 
     fun recordDecision(record: SessionDecisionRecord) {
         processedCardKeys = processedCardKeys + record.cardKey
         sessionHistory = sessionHistory + record
+        onSessionDecision(record)
     }
 
     LaunchedEffect(cleanerMutationRejection) {
         val rejection = cleanerMutationRejection ?: return@LaunchedEffect
         if (rejection.cardKey in processedCardKeys) {
             processedCardKeys = processedCardKeys - rejection.cardKey
+            val rejectedRecord = sessionHistory.lastOrNull { it.cardKey == rejection.cardKey }
             sessionHistory = sessionHistory.filterNot { it.cardKey == rejection.cardKey }
+            rejectedRecord?.let(onSessionDecisionRollback)
         }
         onConsumeCleanerMutationRejection()
     }
@@ -270,20 +312,29 @@ fun ArcCleanerScreen(
     var previousQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
     var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
     var awaitingUndoRestore by remember { mutableStateOf(false) }
-    val initialQueueCount = remember(onlyFocusedDay, queue.isNotEmpty()) {
-        (displayedQueue.size + processedCardKeys.size).coerceAtLeast(1)
-    }
+    val initialQueueCount = maxOf(
+        restoredTotalCount,
+        displayedQueue.size + restoredProcessedCount + processedCardKeys.size,
+        1
+    )
 
     fun performSessionUndo(triggeredByShake: Boolean): Boolean {
         val restoredKey = onUndoSession(triggeredByShake) ?: return false
         awaitingUndoRestore = true
         processedCardKeys = processedCardKeys - restoredKey
         val lastIdx = sessionHistory.indexOfLast { it.cardKey == restoredKey }
-        if (lastIdx >= 0) {
-            sessionHistory = sessionHistory.toMutableList().also { it.removeAt(lastIdx) }
+        val rolledBackRecord = if (lastIdx >= 0) {
+            sessionHistory[lastIdx].also {
+                sessionHistory = sessionHistory.toMutableList().also { mutable -> mutable.removeAt(lastIdx) }
+            }
         } else if (sessionHistory.isNotEmpty()) {
-            sessionHistory = sessionHistory.dropLast(1)
+            sessionHistory.last().also {
+                sessionHistory = sessionHistory.dropLast(1)
+            }
+        } else {
+            null
         }
+        rolledBackRecord?.let(onSessionDecisionRollback)
         pendingRestoreFocusKey = restoredKey
         return true
     }
@@ -419,7 +470,9 @@ fun ArcCleanerScreen(
                             text = when {
                                 displayedQueue.isEmpty() -> "本次整理完毕"
                                 onlyFocusedDay && initialFocusDay != null -> "${initialFocusDay}日 · 剩余 ${displayedQueue.size} 项"
+                                includeReviewed && restoredProcessedCount > 0 -> "已恢复上次进度 · 剩余 ${displayedQueue.size} 项"
                                 includeReviewed -> "重温模式 · 剩余 ${displayedQueue.size} 项"
+                                restoredProcessedCount > 0 -> "已恢复上次进度 · 剩余 ${displayedQueue.size} 项待整理"
                                 else -> "剩余 ${displayedQueue.size} 项待整理"
                             },
                             fontSize = 12.sp,
@@ -551,6 +604,16 @@ fun ArcCleanerScreen(
                 }
             }
 
+            var completionPersisted by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion) {
+                if (!completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
+                    (processedCardKeys.isNotEmpty() || restoredTotalCount > 0)
+                ) {
+                    completionPersisted = true
+                    onSessionCompleted()
+                }
+            }
+
             if (displayedQueue.isEmpty()) {
                 CleanupCompletedCelebration(
                     title = title,
@@ -559,7 +622,7 @@ fun ArcCleanerScreen(
                     remainingInFullQueue = if (onlyFocusedDay) activeSessionQueue.size else 0,
                     sessionKeptCount = sessionKeptCount,
                     sessionFavoritedCount = sessionFavoritedCount,
-                    sessionTrashedCount = sessionTrashedIds.size,
+                    sessionTrashedCount = sessionTrashedCount,
                     sessionTrashedBytes = sessionTrashedBytes,
                     entrySource = entrySource,
                     onContinueFullMonth = { onlyFocusedDay = false },
