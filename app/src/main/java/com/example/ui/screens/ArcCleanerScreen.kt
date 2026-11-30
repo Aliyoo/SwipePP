@@ -281,6 +281,11 @@ fun ArcCleanerScreen(
     val sessionTrashedBytes = restoredTrashedBytes + localTrashedBytes
 
     fun recordDecision(record: SessionDecisionRecord) {
+        val supersededRecord = sessionHistory.lastOrNull { it.cardKey == record.cardKey }
+        if (supersededRecord != null) {
+            sessionHistory = sessionHistory.filterNot { it.cardKey == record.cardKey }
+            onSessionDecisionRollback(supersededRecord)
+        }
         processedCardKeys = processedCardKeys + record.cardKey
         sessionHistory = sessionHistory + record
         onSessionDecision(record)

@@ -182,6 +182,48 @@ class CleanupSessionPersistenceTest {
         assertTrue(dao.getCleanupSessionCards("s1").single().decisionRecorded)
     }
 
+
+    @Test
+    fun supersededDecisionCanBeRolledBackAndReplaced() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("s1"), listOf("single_1"))
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 1,
+            favoritedDelta = 1,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            processedAtMillis = 2_000L
+        )
+        dao.rollbackCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 1,
+            favoritedDelta = 1,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            updatedAtMillis = 2_100L
+        )
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 100L,
+            trashedPhotoIds = setOf(1L),
+            processedAtMillis = 2_200L
+        )
+
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(0, active.keptCount)
+            assertEquals(0, active.favoritedCount)
+            assertEquals(1, active.trashedCount)
+            assertEquals(setOf(1L), active.trashedPhotoIds)
+        }
+    }
+
     @Test
     fun creatingSecondSessionAbandonsFirstAndSyncAppendsOnlyMissingCards() = runTest {
         val dao = db.flipYearDao()
