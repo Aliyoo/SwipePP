@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +80,7 @@ import com.example.data.CompressionPreset
 import com.example.data.ImageFormat
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
@@ -483,6 +486,17 @@ fun GalleryScreen(
                 is GalleryEntry.Single -> 1
                 is GalleryEntry.Burst -> entry.photos.size
             }
+        }
+    }
+    val treasureOrganizeTarget = remember(allEntries) {
+        fun GalleryEntry.mediaPhotos(): List<PhotoItemEntity> = when (this) {
+            is GalleryEntry.Single -> listOf(photo)
+            is GalleryEntry.Burst -> photos
+        }
+        allEntries.firstNotNullOfOrNull { entry ->
+            entry.mediaPhotos().firstOrNull { it.photoStatus == PhotoStatus.UNREVIEWED }
+        } ?: allEntries.firstNotNullOfOrNull { entry ->
+            entry.mediaPhotos().firstOrNull { it.photoStatus != PhotoStatus.TRASHED }
         }
     }
     val largePhotoEntries = precomputed?.largePhotoEntries ?: remember(allEntries) {
@@ -993,6 +1007,7 @@ fun GalleryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .verticalScroll(rememberScrollState())
                             .padding(
                                 start = 32.dp,
                                 end = 32.dp,
@@ -1064,6 +1079,23 @@ fun GalleryScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
+                        if (smartFilter == GallerySmartFilter.TREASURED && treasuredMediaCount == 0) {
+                            treasureOrganizeTarget?.let { target ->
+                                GalleryActionButton(
+                                    text = "去整理相册",
+                                    tone = GalleryButtonTone.IMMERSIVE,
+                                    onClick = {
+                                        onStartMonthCleanup(
+                                            target.year,
+                                            target.month,
+                                            target.photoStatus != PhotoStatus.UNREVIEWED
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("gallery_empty_treasure_organize_button")
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
                         if (searchQuery.isActive || smartFilter != GallerySmartFilter.ALL || selectedAlbumFilter != null) {
                             GalleryActionButton(
                                 text = if (searchQuery.isActive) "清除搜索与筛选" else "查看全部媒体",

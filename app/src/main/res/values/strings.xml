@@ -16,12 +16,12 @@
     <string name="action_undo">撤销</string>
     <string name="action_keep">保留</string>
     <string name="action_trash">移入回收站</string>
-    <string name="action_favorite">收藏</string>
+    <string name="action_favorite">珍藏</string>
     <string name="action_keep_best">仅保留最佳</string>
     <string name="action_compare_stack">对比连拍</string>
     <string name="action_restore">还原</string>
     <string name="action_restore_all">全部还原</string>
-    <string name="action_purge_confirm">确认释放空间</string>
+    <string name="action_purge_confirm">确认清理</string>
     <string name="action_clean_location">清理此地媒体</string>
     <string name="action_load_demo">加载示例影集</string>
     <string name="shake_hint">摇一摇手机即可撤销误删</string>
