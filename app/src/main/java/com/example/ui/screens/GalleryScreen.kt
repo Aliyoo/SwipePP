@@ -487,8 +487,15 @@ fun GalleryScreen(
         }
     }
     val treasureOrganizeTarget = remember(allEntries) {
-        allEntries.firstOrNull { it.primaryPhoto.photoStatus == PhotoStatus.UNREVIEWED }?.primaryPhoto
-            ?: allEntries.firstOrNull()?.primaryPhoto
+        fun GalleryEntry.mediaPhotos(): List<PhotoItemEntity> = when (this) {
+            is GalleryEntry.Single -> listOf(photo)
+            is GalleryEntry.Burst -> photos
+        }
+        allEntries.firstNotNullOfOrNull { entry ->
+            entry.mediaPhotos().firstOrNull { it.photoStatus == PhotoStatus.UNREVIEWED }
+        } ?: allEntries.firstNotNullOfOrNull { entry ->
+            entry.mediaPhotos().firstOrNull { it.photoStatus != PhotoStatus.TRASHED }
+        }
     }
     val largePhotoEntries = precomputed?.largePhotoEntries ?: remember(allEntries) {
         allEntries.filter { entry ->
