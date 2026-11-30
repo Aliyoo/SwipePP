@@ -1122,25 +1122,25 @@ private fun AnnualTreasureOverview(
                                         downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                            .size(24.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(DecoGold)
-                                            .clickable { onTreasureRecommendation(photo) }
-                                            .testTag("treasure_recommendation_accept_${photo.id}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "收",
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            color = DecoInkOnGround
-                                        )
-                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .border(1.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                                        .clickable { onTreasureRecommendation(photo) }
+                                        .testTag("treasure_recommendation_accept_${photo.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "收入珍藏",
+                                        fontFamily = DecoDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = DecoInkOnGround,
+                                        maxLines = 1
+                                    )
                                 }
                                 Text(
                                     text = recommendation.reason,
