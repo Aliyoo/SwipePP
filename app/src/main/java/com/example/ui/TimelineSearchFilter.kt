@@ -659,6 +659,35 @@ fun countDescriptiveTagMatches(entries: List<GalleryEntry>): Map<DescriptiveTag,
 }
 
 /**
+ * Parses a keyword against the exact library slice being filtered. This must stay aligned with
+ * [filterGalleryEntriesBySearch]: a location/album visible only outside the current slice remains
+ * a visual/lexical token rather than becoming a hard structured qualifier.
+ */
+fun parseTimelineKeywordForEntries(
+    rawKeyword: String,
+    entries: List<GalleryEntry>,
+    nowMillis: Long = System.currentTimeMillis()
+): ParsedSearchKeyword {
+    val knownLocs = HashSet<String>(32)
+    val knownAlbums = HashSet<String>(32)
+    for (entry in entries) {
+        when (entry) {
+            is GalleryEntry.Single -> {
+                entry.photo.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
+                entry.photo.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
+            }
+            is GalleryEntry.Burst -> {
+                for (p in entry.photos) {
+                    p.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
+                    p.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
+                }
+            }
+        }
+    }
+    return parseTimelineKeyword(rawKeyword, knownLocs, knownAlbums, nowMillis)
+}
+
+/**
  * High-speed O(N) filter & relevance ranker for [GalleryEntry] items across date range, locations,
  * descriptive tags, structured keyword decomposition, and debiased semantic search scores.
  *
@@ -687,28 +716,7 @@ fun filterGalleryEntriesBySearch(
 
     val hasKeyword = query.keyword.isNotBlank()
     val parsed = if (hasKeyword) {
-        val knownLocs = HashSet<String>(32)
-        val knownAlbums = HashSet<String>(32)
-        for (entry in entries) {
-            when (entry) {
-                is GalleryEntry.Single -> {
-                    entry.photo.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
-                    entry.photo.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
-                }
-                is GalleryEntry.Burst -> {
-                    for (p in entry.photos) {
-                        p.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
-                        p.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
-                    }
-                }
-            }
-        }
-        parseTimelineKeyword(
-            rawKeyword = query.keyword,
-            knownLocations = knownLocs,
-            knownAlbums = knownAlbums,
-            nowMillis = nowMillis
-        )
+        parseTimelineKeywordForEntries(query.keyword, entries, nowMillis)
     } else {
         null
     }

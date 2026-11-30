@@ -117,7 +117,7 @@ import com.example.ui.countDescriptiveTagMatches
 import com.example.ui.extractDescriptiveKeywordTags
 import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.filterTreasuredGalleryEntries
-import com.example.ui.parseTimelineKeyword
+import com.example.ui.parseTimelineKeywordForEntries
 import com.example.ui.splitWeakSemanticOnlyEntries
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
@@ -445,42 +445,6 @@ fun GalleryScreen(
         counts.entries.sortedByDescending { it.value }.map { it.key }
     }
 
-    val knownLocationNames = remember(uiState.locationClusters) {
-        uiState.locationClusters.map { it.locationName }
-    }
-
-    val parsedSearchKeyword = remember(searchQuery.keyword, knownLocationNames, existingAlbums) {
-        parseTimelineKeyword(
-            rawKeyword = searchQuery.keyword,
-            knownLocations = knownLocationNames,
-            knownAlbums = existingAlbums
-        )
-    }
-
-    var semanticRetryNonce by remember { mutableIntStateOf(0) }
-    val semanticSearchResult by produceState<SemanticSearchResult>(
-        SemanticSearchResult(),
-        parsedSearchKeyword.semanticQuery,
-        uiState.smartTagRevision,
-        semanticRetryNonce
-    ) {
-        val visualQuery = parsedSearchKeyword.semanticQuery
-        if (visualQuery.isBlank()) {
-            value = SemanticSearchResult()
-        } else {
-            value = SemanticSearchResult(
-                status = SemanticSearchStatus.SEARCHING,
-                indexedCount = uiState.smartTagIndexedCount,
-                totalCount = uiState.smartTagTotalCount
-            )
-            // Debounce past keystroke settling; only the clean visual residual (stripped of
-            // dates, tag qualifiers, and known locations) is sent to the Chinese-CLIP text tower.
-            delay(280L)
-            value = onComputeSemanticSearchResult(visualQuery)
-        }
-    }
-    val semanticScores = semanticSearchResult.matches
-
     LaunchedEffect(existingAlbums, selectedAlbumFilter) {
         if (selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
             selectedAlbumFilter = null
@@ -576,6 +540,34 @@ fun GalleryScreen(
             missingLocationEntries = missingLocationEntries
         )
     }
+
+    val parsedSearchKeyword = remember(searchQuery.keyword, chipFilteredEntries) {
+        parseTimelineKeywordForEntries(searchQuery.keyword, chipFilteredEntries)
+    }
+
+    var semanticRetryNonce by remember { mutableIntStateOf(0) }
+    val semanticSearchResult by produceState<SemanticSearchResult>(
+        SemanticSearchResult(),
+        parsedSearchKeyword.semanticQuery,
+        uiState.smartTagRevision,
+        semanticRetryNonce
+    ) {
+        val visualQuery = parsedSearchKeyword.semanticQuery
+        if (visualQuery.isBlank()) {
+            value = SemanticSearchResult()
+        } else {
+            value = SemanticSearchResult(
+                status = SemanticSearchStatus.SEARCHING,
+                indexedCount = uiState.smartTagIndexedCount,
+                totalCount = uiState.smartTagTotalCount
+            )
+            // Debounce past keystroke settling; only the clean visual residual (stripped of
+            // dates, tag qualifiers, and known locations) is sent to the Chinese-CLIP text tower.
+            delay(280L)
+            value = onComputeSemanticSearchResult(visualQuery)
+        }
+    }
+    val semanticScores = semanticSearchResult.matches
 
     val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
         filterGalleryEntriesBySearch(chipFilteredEntries, searchQuery, semanticScores)
