@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -80,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -397,8 +399,10 @@ private fun PhotoDetailLightboxContent(
                 val scrimAlpha = reveal
                 drawRect(Color(0xFF0A0C12).copy(alpha = scrimAlpha))
             }
+            .focusable()
             .semantics(mergeDescendants = false) {
                 isTraversalGroup = true
+                contentDescription = "照片预览，第 ${currentIndex + 1} 项，共 ${sessionPhotos.size} 项"
                 customActions = buildList {
                     if (currentIndex > 0) {
                         add(
