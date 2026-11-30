@@ -363,10 +363,6 @@ fun ArcCleanerScreen(
             sessionHistory[lastIdx].also {
                 sessionHistory = sessionHistory.toMutableList().also { mutable -> mutable.removeAt(lastIdx) }
             }
-        } else if (sessionHistory.isNotEmpty()) {
-            sessionHistory.last().also {
-                sessionHistory = sessionHistory.dropLast(1)
-            }
         } else {
             null
         }
