@@ -235,6 +235,7 @@ fun ArcCleanerScreen(
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
     onSessionCompleted: () -> Unit = {},
+    shakeUndoEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -427,7 +428,8 @@ fun ArcCleanerScreen(
     }
 
     val shakeDetector = remember(context) { ShakeDetector(context) }
-    LaunchedEffect(shakeDetector) {
+    LaunchedEffect(shakeDetector, shakeUndoEnabled) {
+        if (!shakeUndoEnabled) return@LaunchedEffect
         shakeDetector.shakeEvents.collect {
             val undone = performSessionUndo(triggeredByShake = true)
             if (undone) {

@@ -21,12 +21,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,9 +78,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -118,7 +120,7 @@ import java.util.Locale
 
 /**
  * Editorial full-screen darkroom photo & video inspection lightbox.
- * Supports left/right paging across the current photo collection, swipe-down to close,
+ * Supports left/right paging across the current photo collection, button/back dismissal,
  * pinch/double-tap zoom, favorite toggle, and auto-advancing after triage actions.
  */
 @Composable
@@ -229,11 +231,7 @@ private fun PhotoDetailLightboxContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
-    val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 112.dp.toPx() }
-
     val revealAnim = remember { Animatable(0f) }
-    val dismissDragY = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -243,19 +241,11 @@ private fun PhotoDetailLightboxContent(
         )
     }
 
-    fun requestAnimatedDismiss(fromSwipe: Boolean = false) {
+    fun requestAnimatedDismiss() {
         if (isDismissing) return
         isDismissing = true
         scope.launch {
             try {
-                if (fromSwipe) {
-                    launch {
-                        dismissDragY.animateTo(
-                            targetValue = dismissDragY.value + dismissThresholdPx * 0.85f,
-                            animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
-                        )
-                    }
-                }
                 revealAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
@@ -401,18 +391,43 @@ private fun PhotoDetailLightboxContent(
             )
         }
 
-    val dismissScaleRangePx = dismissThresholdPx * 2.4f
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
                 val reveal = revealAnim.value.coerceIn(0f, 1f)
-                val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                val scrimAlpha = (1f - dragProgress * 0.65f).coerceIn(0.35f, 1f) * reveal
+                val scrimAlpha = reveal
                 drawRect(Color(0xFF0A0C12).copy(alpha = scrimAlpha))
             }
-            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+            .focusable()
+            .semantics(mergeDescendants = false) {
+                isTraversalGroup = true
+                contentDescription = "照片预览，第 ${currentIndex + 1} 项，共 ${sessionPhotos.size} 项"
+                customActions = buildList {
+                    if (currentIndex > 0) {
+                        add(
+                            CustomAccessibilityAction("上一张") {
+                                scope.launch { pagerState.animateScrollToPage(currentIndex - 1) }
+                                true
+                            }
+                        )
+                    }
+                    if (currentIndex < sessionPhotos.lastIndex) {
+                        add(
+                            CustomAccessibilityAction("下一张") {
+                                scope.launch { pagerState.animateScrollToPage(currentIndex + 1) }
+                                true
+                            }
+                        )
+                    }
+                    add(
+                        CustomAccessibilityAction("关闭预览") {
+                            requestAnimatedDismiss()
+                            true
+                        }
+                    )
+                }
+            }
             .pointerInput(Unit) {}
             .testTag("photo_detail_lightbox")
     ) {
@@ -425,8 +440,7 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .graphicsLayer {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    alpha = (1f - dragProgress * 0.5f) * reveal
+                    alpha = reveal
                 }
         )
         Box(
@@ -434,13 +448,13 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .drawBehind {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    val veilAlpha = (0.76f * (1f - dragProgress * 0.45f)).coerceIn(0.25f, 0.76f) * reveal
+                    val veilAlpha = 0.76f * reveal
                     drawRect(Color(0xFF090B10).copy(alpha = veilAlpha))
                 }
         )
 
-        // HorizontalPager for prev/next photo browsing + vertical swipe-down to close (100% GPU-driven)
+        // HorizontalPager for prev/next photo browsing. Closing is intentionally button/back-only
+        // so a downward drag never conflicts with the cleaner screen's keep gesture contract.
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = scale <= 1.05f,
@@ -449,41 +463,10 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .graphicsLayer {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    val apertureScale = lerp(0.93f, 1f, reveal)
-                    val dragScale = (1f - dragProgress * 0.11f).coerceIn(0.87f, 1f)
-                    val combinedScale = apertureScale * dragScale
-                    translationY = dismissDragY.value
+                    val combinedScale = lerp(0.93f, 1f, reveal)
                     scaleX = combinedScale
                     scaleY = combinedScale
                     alpha = reveal
-                }
-                .pointerInput(scale <= 1.05f, dismissThresholdPx) {
-                    if (scale > 1.05f) return@pointerInput
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { change, dragAmount ->
-                            val nextY = (dismissDragY.value + dragAmount).coerceAtLeast(0f)
-                            if (nextY > 0f) {
-                                change.consume()
-                                scope.launch { dismissDragY.snapTo(nextY) }
-                            }
-                        },
-                        onDragEnd = {
-                            if (dismissDragY.value >= dismissThresholdPx) {
-                                requestAnimatedDismiss(fromSwipe = true)
-                            } else {
-                                scope.launch {
-                                    dismissDragY.animateTo(
-                                        0f,
-                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { dismissDragY.animateTo(0f) }
-                        }
-                    )
                 }
                 .testTag("lightbox_pager")
         ) { pageIndex ->

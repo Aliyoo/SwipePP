@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -114,6 +115,38 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(kept)
         composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+    }
+
+    @Test
+    fun photoLightbox_exposesPagingAndCloseAsCustomAccessibilityActions() {
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PhotoDetailLightbox(
+                            photo = sampleMedia(isVideo = false),
+                            photos = listOf(
+                                sampleMedia(isVideo = false),
+                                sampleMedia(isVideo = false).copy(id = 102L, caption = "20261109_092000")
+                            ),
+                            initialIndex = 0,
+                            onDismiss = {}
+                        )
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val actions = composeRule.onNodeWithTag("photo_detail_lightbox")
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+        val labels = actions.map { it.label }
+
+        assertTrue(labels.contains("下一张"))
+        assertTrue(labels.contains("关闭预览"))
     }
 
     @Test

@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
                     onSelectFlipbookDefaultView = themePreferences::setFlipbookDefaultView,
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
-                    onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle
+                    onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,
+                    onToggleShakeUndo = themePreferences::setShakeUndoEnabled
                 )
             }
         }
