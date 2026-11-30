@@ -861,7 +861,12 @@ fun FlipbookScreen(
                     lightboxContextPhotos = contextPhotos
                     lightboxPhoto = photo
                 },
-                onOrganize = (activeMonthPage?.takeIf { it.totalPhotos > 0 } ?: monthPages.firstOrNull { it.totalPhotos > 0 })?.let { page ->
+                onOrganize = (
+                    activeMonthPage?.takeIf { it.unreviewedCount > 0 }
+                        ?: monthPages.firstOrNull { it.unreviewedCount > 0 }
+                        ?: activeMonthPage?.takeIf { it.totalPhotos > it.trashedCount }
+                        ?: monthPages.firstOrNull { it.totalPhotos > it.trashedCount }
+                    )?.let { page ->
                     {
                         showAnnualTreasure = false
                         onStartMonthCleanup(year, page.month, page.unreviewedCount == 0, null)
