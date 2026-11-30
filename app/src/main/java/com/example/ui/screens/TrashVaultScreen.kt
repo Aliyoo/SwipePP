@@ -161,6 +161,8 @@ fun TrashVaultScreen(
     modifier: Modifier = Modifier
 ) {
     var showPurgeDialog by remember { mutableStateOf(false) }
+    var savedPurgeSelectionIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var resumePurgeSheetAfterPreview by remember { mutableStateOf(false) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val haptics = rememberHapticEngine()
@@ -542,7 +544,10 @@ fun TrashVaultScreen(
                             title = if (isPartialSelection) "清理已选" else "确认清理",
                             badgeText = "${targets.size} 项 · ${formatStorageSize(targetBytes)}",
                             leadingIconKind = DecoIconKind.DELETE_FOREVER,
-                            onClick = { showPurgeDialog = true },
+                            onClick = {
+                                savedPurgeSelectionIds = null
+                                showPurgeDialog = true
+                            },
                             modifier = Modifier
                                 .weight(1.45f)
                                 .testTag("vault_purge_button")
@@ -559,7 +564,13 @@ fun TrashVaultScreen(
             photo = photo,
             photos = displayedTrashed,
             initialIndex = startIdx,
-            onDismiss = { lightboxPhoto = null },
+            onDismiss = {
+                lightboxPhoto = null
+                if (resumePurgeSheetAfterPreview) {
+                    resumePurgeSheetAfterPreview = false
+                    showPurgeDialog = true
+                }
+            },
             onRestore = onRestorePhoto
         )
     }
@@ -567,10 +578,20 @@ fun TrashVaultScreen(
     if (showPurgeDialog && targets.isNotEmpty()) {
         VaultPurgeConfirmationSheet(
             initialTargets = targets,
-            onDismiss = { showPurgeDialog = false },
-            onRestorePhoto = onRestorePhoto,
+            initialSelectedIds = savedPurgeSelectionIds,
+            onDismiss = {
+                savedPurgeSelectionIds = null
+                showPurgeDialog = false
+            },
+            onPreview = { photo, currentSelection ->
+                savedPurgeSelectionIds = currentSelection
+                resumePurgeSheetAfterPreview = true
+                showPurgeDialog = false
+                lightboxPhoto = photo
+            },
             onConfirm = { confirmedTargets ->
                 haptics.swipeDeleteConfirm()
+                savedPurgeSelectionIds = null
                 showPurgeDialog = false
                 onConfirmPurgeTargets(confirmedTargets)
                 selectedIds = selectedIds - confirmedTargets.map { it.id }.toSet()
@@ -599,14 +620,14 @@ private fun PhotoItemEntity.vaultPurgeGroup(): VaultPurgeGroup = when {
 @Composable
 private fun VaultPurgeConfirmationSheet(
     initialTargets: List<PhotoItemEntity>,
+    initialSelectedIds: Set<Long>?,
     onDismiss: () -> Unit,
-    onRestorePhoto: (PhotoItemEntity) -> Unit,
+    onPreview: (PhotoItemEntity, Set<Long>) -> Unit,
     onConfirm: (List<PhotoItemEntity>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetTargetIds = remember { initialTargets.map { it.id }.toSet() }
-    var sheetSelectedIds by remember { mutableStateOf(sheetTargetIds) }
-    var previewPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+    var sheetSelectedIds by remember { mutableStateOf(initialSelectedIds?.intersect(sheetTargetIds) ?: sheetTargetIds) }
     val sheetTargets = initialTargets.filter { it.id in sheetTargetIds }
 
     val selectedTargets = sheetTargets.filter { it.id in sheetSelectedIds }
@@ -725,7 +746,7 @@ private fun VaultPurgeConfirmationSheet(
                                     sheetSelectedIds + photo.id
                                 }
                             },
-                            onPreview = { previewPhoto = photo }
+                            onPreview = { onPreview(photo, sheetSelectedIds) }
                         )
                     }
                 }
@@ -766,16 +787,6 @@ private fun VaultPurgeConfirmationSheet(
                         .testTag("vault_dialog_confirm_purge")
                 )
             }
-        }
-
-        previewPhoto?.let { photo ->
-            PhotoDetailLightbox(
-                photo = photo,
-                photos = sheetTargets,
-                initialIndex = sheetTargets.indexOfFirst { it.id == photo.id }.coerceAtLeast(0),
-                onDismiss = { previewPhoto = null },
-                onRestore = onRestorePhoto
-            )
         }
     }
 }
