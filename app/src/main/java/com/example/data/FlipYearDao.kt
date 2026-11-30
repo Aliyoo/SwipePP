@@ -221,6 +221,7 @@ interface FlipYearDao {
     @Query(
         "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
             "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "trashSource = CASE WHEN :status = 'TRASHED' THEN 'USER' ELSE trashSource END, " +
             "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
             "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
             "WHERE id = :id"
@@ -230,11 +231,15 @@ interface FlipYearDao {
     @Query(
         "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
             "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "trashSource = CASE WHEN :status = 'TRASHED' THEN 'USER' ELSE trashSource END, " +
             "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
             "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
             "WHERE id IN (:ids)"
     )
     suspend fun updatePhotosStatus(ids: List<Long>, status: String, trashedAtMillis: Long?)
+
+    @Query("UPDATE photos SET trashSource = 'COMPRESSION_ORIGINAL' WHERE id IN (:ids)")
+    suspend fun markCompressionOriginalTrashSources(ids: List<Long>)
 
     @Query(
         "UPDATE photos SET status = 'PURGED', trashedAtMillis = NULL, reclaimStage = :stage, " +
@@ -272,6 +277,7 @@ interface FlipYearDao {
         "UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, " +
             "status = :status, trashedAtMillis = :trashedAtMillis, " +
             "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "trashSource = CASE WHEN :status = 'TRASHED' THEN 'USER' ELSE trashSource END, " +
             "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
             "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
             "WHERE id IN (:ids)"
@@ -594,6 +600,7 @@ interface FlipYearDao {
                     status = PhotoStatus.TRASHED.name,
                     trashedAtMillis = trashedAtMillis
                 )
+                markCompressionOriginalTrashSources(chunk)
             }
         }
     }

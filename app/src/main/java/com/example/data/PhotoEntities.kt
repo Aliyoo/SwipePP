@@ -27,6 +27,12 @@ enum class ReclaimStage {
     UNKNOWN
 }
 
+enum class TrashSource {
+    NONE,
+    USER,
+    COMPRESSION_ORIGINAL
+}
+
 enum class MediaType {
     IMAGE,
     VIDEO
@@ -108,6 +114,7 @@ data class PhotoItemEntity(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val trashedAtMillis: Long? = null,
+    val trashSource: String = TrashSource.NONE.name,
     val mediaVisibility: String = MediaVisibility.VISIBLE.name,
     val lastSeenAtMillis: Long? = null,
     val missingSinceMillis: Long? = null,
@@ -151,6 +158,9 @@ data class PhotoItemEntity(
 
     val motionPhotoKind: MotionPhotoType
         get() = MotionPhotoType.entries.firstOrNull { it.name == motionPhotoType } ?: MotionPhotoType.NONE
+
+    val trashSourceKind: TrashSource
+        get() = TrashSource.entries.firstOrNull { it.name == trashSource } ?: TrashSource.NONE
 
     val isLivePhoto: Boolean
         get() = !isVideo && motionPhotoKind != MotionPhotoType.NONE && !motionVideoUri.isNullOrBlank()

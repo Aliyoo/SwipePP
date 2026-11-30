@@ -38,21 +38,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
+import com.example.data.TrashSource
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocalFloatingDockInset
@@ -98,7 +104,9 @@ import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.daysStagedInVault
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.formatVaultStagedLabel
+import com.example.ui.components.DecoSheetDragHandle
 import com.example.ui.components.decoPaperGroundBackground
+import com.example.ui.components.modalSheetTopClearance
 import com.example.ui.components.isMachineGeneratedFilename
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
@@ -557,79 +565,298 @@ fun TrashVaultScreen(
     }
 
     if (showPurgeDialog && targets.isNotEmpty()) {
-        val deviceTargetCount = targets.count { !it.isSample }
-        val sampleTargetCount = targets.size - deviceTargetCount
-        val isSampleOnly = deviceTargetCount == 0
-        val isMixedSelection = deviceTargetCount > 0 && sampleTargetCount > 0
-        val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
-            targets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
+        VaultPurgeConfirmationSheet(
+            initialTargets = targets,
+            onDismiss = { showPurgeDialog = false },
+            onPreview = { lightboxPhoto = it },
+            onConfirm = { confirmedTargets ->
+                haptics.swipeDeleteConfirm()
+                showPurgeDialog = false
+                onConfirmPurgeTargets(confirmedTargets)
+                selectedIds = selectedIds - confirmedTargets.map { it.id }.toSet()
+            }
+        )
+    }
+}
 
-        AlertDialog(
-            onDismissRequest = { showPurgeDialog = false },
-            containerColor = DecoMat,
-            shape = VaultDecoShape,
-            titleContentColor = DecoInkOnGround,
-            textContentColor = DecoInkOnGround.copy(alpha = 0.78f),
-            icon = {
-                DecoIcon(
-                    kind = DecoIconKind.CLEAN,
-                    color = DecoVerm,
-                    iconSize = 26.dp
+private enum class VaultPurgeGroup(val label: String) {
+    SAMPLE("示例媒体"),
+    COMPRESSION_ORIGINAL("压缩原图"),
+    LIVE_PHOTO("Live 图成对文件"),
+    VIDEO("真实视频"),
+    PHOTO("真实照片")
+}
+
+private fun PhotoItemEntity.vaultPurgeGroup(): VaultPurgeGroup = when {
+    isSample -> VaultPurgeGroup.SAMPLE
+    trashSourceKind == TrashSource.COMPRESSION_ORIGINAL -> VaultPurgeGroup.COMPRESSION_ORIGINAL
+    isLivePhoto -> VaultPurgeGroup.LIVE_PHOTO
+    isVideo -> VaultPurgeGroup.VIDEO
+    else -> VaultPurgeGroup.PHOTO
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VaultPurgeConfirmationSheet(
+    initialTargets: List<PhotoItemEntity>,
+    onDismiss: () -> Unit,
+    onPreview: (PhotoItemEntity) -> Unit,
+    onConfirm: (List<PhotoItemEntity>) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var sheetSelectedIds by remember(initialTargets) {
+        mutableStateOf(initialTargets.map { it.id }.toSet())
+    }
+
+    val selectedTargets = initialTargets.filter { it.id in sheetSelectedIds }
+    val selectedBytes = selectedTargets.sumOf { it.fileSizeBytes }
+    val deviceTargetCount = selectedTargets.count { !it.isSample }
+    val sampleTargetCount = selectedTargets.size - deviceTargetCount
+    val realPhotoCount = selectedTargets.count { !it.isSample && !it.isVideo }
+    val realVideoCount = selectedTargets.count { !it.isSample && it.isVideo }
+    val isSampleOnly = deviceTargetCount == 0
+    val isMixedSelection = deviceTargetCount > 0 && sampleTargetCount > 0
+    val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+        selectedTargets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
+
+    val groupedTargets = remember(initialTargets) { initialTargets.groupBy { it.vaultPurgeGroup() } }
+    val orderedGroups = remember(groupedTargets) {
+        listOf(
+            VaultPurgeGroup.SAMPLE,
+            VaultPurgeGroup.COMPRESSION_ORIGINAL,
+            VaultPurgeGroup.LIVE_PHOTO,
+            VaultPurgeGroup.VIDEO,
+            VaultPurgeGroup.PHOTO
+        ).mapNotNull { group -> groupedTargets[group]?.let { group to it } }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = DecoMat,
+        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+        dragHandle = { DecoSheetDragHandle() },
+        modifier = Modifier
+            .modalSheetTopClearance()
+            .testTag("vault_purge_confirmation_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DecoIcon(
+                        kind = DecoIconKind.CLEAN,
+                        color = DecoVerm,
+                        iconSize = 24.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isLegacyPermanentDelete) "确认永久删除" else "确认清理",
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        color = DecoInkOnGround
+                    )
+                }
+                Text(
+                    text = buildString {
+                        append("已选择 ${selectedTargets.size} 项 · ${formatStorageSize(selectedBytes)}")
+                        if (realPhotoCount > 0) append(" · 照片 $realPhotoCount")
+                        if (realVideoCount > 0) append(" · 视频 $realVideoCount")
+                        if (sampleTargetCount > 0) append(" · 示例 $sampleTargetCount")
+                    },
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 12.sp,
+                    color = DecoInkOnGround.copy(alpha = 0.68f)
                 )
-            },
-            title = {
                 Text(
                     text = when {
-                        isLegacyPermanentDelete -> "永久删除 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
-                        isSampleOnly -> "移除 ${targets.size} 项示例媒体？"
-                        isMixedSelection -> "清理 ${targets.size} 项媒体？"
-                        else -> "移入系统回收站 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
+                        selectedTargets.isEmpty() -> "取消勾选后不会处理任何项目；可重新勾选或关闭此确认页。"
+                        isLegacyPermanentDelete -> "当前系统版本不支持移入系统回收站。确认后所选真实本地文件将被永久删除，无法恢复；示例媒体只会从应用中移除。"
+                        isSampleOnly -> "所选内容都是应用内置示例媒体，不包含真实本地文件；确认后只会从示例影集移除，不会进入 Android 系统回收站，也不会计入已释放空间。"
+                        isMixedSelection -> "其中 $deviceTargetCount 项真实本地文件将请求移入 Android 系统回收站，通常约 30 天后由系统删除，具体以系统为准；另外 $sampleTargetCount 项示例媒体只会从应用中移除，不计入释放空间。"
+                        else -> "所选真实本地文件将请求移入 Android 系统回收站，通常约 30 天后由系统删除，具体以系统为准；在此之前仍可在系统相册恢复。"
                     },
-                    fontFamily = DecoDisplayFontFamily,
-                    color = DecoInkOnGround
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = DecoInkOnGround.copy(alpha = 0.76f)
                 )
-            },
-            text = {
-                Text(
-                    text = when {
-                        isLegacyPermanentDelete -> "当前系统版本不支持移入系统回收站。确认后这 ${targets.size} 项本地文件将被永久删除，无法恢复；未能删除的文件会留在回收站并提示原因。"
-                        isSampleOnly -> "这些是应用内置示例媒体，不包含真实本地文件；确认后只会从示例影集移除，不会进入 Android 系统回收站，也不会计入已释放空间。"
-                        isMixedSelection -> "其中 $deviceTargetCount 项真实本地文件将请求移入 Android 系统回收站，30 天内仍可在系统相册恢复；另外 $sampleTargetCount 项示例媒体只会从应用中移除，不计入释放空间。"
-                        else -> "即将清理这 ${targets.size} 项照片与视频（系统将请求将真实本地文件移入 Android 系统回收站，30 天内仍可在系统相册恢复）。"
-                    },
-                    color = DecoInkOnGround.copy(alpha = 0.78f)
-                )
-            },
-            confirmButton = {
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .testTag("vault_purge_sheet_list"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                orderedGroups.forEach { (group, groupItems) ->
+                    item(key = "purge_group_${group.name}") {
+                        Text(
+                            text = "${group.label} · ${groupItems.size} 项",
+                            fontFamily = DecoDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = DecoGold,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 3.dp)
+                        )
+                    }
+                    items(groupItems, key = { it.id }) { photo ->
+                        val isSelected = photo.id in sheetSelectedIds
+                        VaultPurgeConfirmationRow(
+                            photo = photo,
+                            groupLabel = group.label,
+                            isSelected = isSelected,
+                            onToggle = {
+                                sheetSelectedIds = if (isSelected) {
+                                    sheetSelectedIds - photo.id
+                                } else {
+                                    sheetSelectedIds + photo.id
+                                }
+                            },
+                            onPreview = { onPreview(photo) }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("vault_purge_sheet_cancel")
+                ) {
+                    Text(
+                        text = "取消",
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoInkOnGround.copy(alpha = 0.72f)
+                    )
+                }
                 VaultDecoVermilionButton(
                     title = when {
+                        selectedTargets.isEmpty() -> "未选择项目"
                         isLegacyPermanentDelete -> "永久删除，无法恢复"
                         isSampleOnly -> "移除示例媒体"
                         isMixedSelection -> "确认清理"
                         else -> "移入系统回收站"
                     },
-                    onClick = {
-                        haptics.swipeDeleteConfirm()
-                        showPurgeDialog = false
-                        onConfirmPurgeTargets(targets)
-                        selectedIds = emptySet()
-                    },
-                    modifier = Modifier.testTag("vault_dialog_confirm_purge")
+                    badgeText = if (selectedTargets.isEmpty()) null else "${selectedTargets.size} 项 · ${formatStorageSize(selectedBytes)}",
+                    leadingIconKind = DecoIconKind.DELETE_FOREVER,
+                    enabled = selectedTargets.isNotEmpty(),
+                    onClick = { onConfirm(selectedTargets) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("vault_dialog_confirm_purge")
                 )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showPurgeDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "取消",
-                        fontFamily = DecoDisplayFontFamily,
-                        color = DecoInkOnGround.copy(alpha = 0.72f)
-                    )
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun VaultPurgeConfirmationRow(
+    photo: PhotoItemEntity,
+    groupLabel: String,
+    isSelected: Boolean,
+    onToggle: () -> Unit,
+    onPreview: () -> Unit
+) {
+    val title = photo.caption.ifBlank {
+        if (photo.isVideo) "视频 ${photo.year}/${photo.month}/${photo.day}" else "照片 ${photo.year}/${photo.month}/${photo.day}"
+    }
+    val stateLabel = if (isSelected) "已选择" else "未选择"
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(VaultDecoShape)
+            .background(if (isSelected) DecoGold.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$stateLabel，$groupLabel，$title，${formatStorageSize(photo.fileSizeBytes)}"
+            }
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .testTag("vault_purge_row_${photo.id}")
+    ) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = null,
+            modifier = Modifier
+                .size(54.dp)
+                .clip(VaultTileShape),
+            targetSizePx = 162
         )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = DecoDisplayFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = DecoInkOnGround.copy(alpha = if (isSelected) 1f else 0.56f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "$groupLabel · ${formatStorageSize(photo.fileSizeBytes)}",
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                color = DecoInkOnGround.copy(alpha = 0.58f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(
+            onClick = onPreview,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("vault_purge_preview_${photo.id}")
+        ) {
+            Text(
+                text = "预览",
+                fontFamily = DecoDisplayFontFamily,
+                color = DecoGold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(VaultTileShape)
+                .background(if (isSelected) DecoVerm else Color.Transparent)
+                .border(
+                    width = 1.5.dp,
+                    color = if (isSelected) DecoVerm else DecoInkOnGround.copy(alpha = 0.34f),
+                    shape = VaultTileShape
+                )
+        ) {
+            if (isSelected) {
+                DecoIcon(
+                    kind = DecoIconKind.CHECK,
+                    color = DecoPaperCream,
+                    iconSize = 16.dp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(6.dp))
     }
 }
 
@@ -1108,10 +1335,11 @@ private fun VaultDecoVermilionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     badgeText: String? = null,
-    leadingIconKind: DecoIconKind? = null
+    leadingIconKind: DecoIconKind? = null,
+    enabled: Boolean = true
 ) {
-    val verm = DecoVerm
-    val cream = DecoPaperCream
+    val verm = if (enabled) DecoVerm else DecoVerm.copy(alpha = 0.48f)
+    val cream = if (enabled) DecoPaperCream else DecoPaperCream.copy(alpha = 0.62f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -1133,7 +1361,7 @@ private fun VaultDecoVermilionButton(
                     strokeWidth = 1.dp.toPx()
                 )
             }
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Row(
