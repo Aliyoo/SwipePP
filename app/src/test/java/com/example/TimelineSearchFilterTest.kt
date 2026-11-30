@@ -9,10 +9,12 @@ import com.example.ui.DescriptiveTag
 import com.example.ui.GalleryEntry
 import com.example.ui.SEARCH_UNLOCATED_TOKEN
 import com.example.ui.TimelineSearchQuery
+import com.example.ui.buildSearchHitExplanation
 import com.example.ui.countDescriptiveTagMatches
 import com.example.ui.extractDescriptiveKeywordTags
 import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.parseTimelineKeyword
+import com.example.ui.splitWeakSemanticOnlyEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -274,6 +276,62 @@ class TimelineSearchFilterTest {
         val surfaced = result[0] as GalleryEntry.Burst
         assertEquals(10L, surfaced.bestPhoto.id)
         assertEquals(10L, surfaced.representativePhoto.id)
+    }
+
+    @Test
+    fun weakSemanticOnlyResultsSplitFromStrongAndLexicalMatches() {
+        val entries = sampleEntries()
+        val filtered = filterGalleryEntriesBySearch(
+            entries,
+            TimelineSearchQuery(keyword = "雪山"),
+            semanticScores = mapOf(3L to 0.095f, 4L to 0.030f)
+        )
+        val split = splitWeakSemanticOnlyEntries(
+            filtered,
+            visualTokens = listOf("雪山"),
+            semanticScores = mapOf(3L to 0.095f, 4L to 0.030f)
+        )
+
+        assertEquals(1, split.primary.size)
+        assertEquals(3L, (split.primary[0] as GalleryEntry.Single).photo.id)
+        assertEquals(1, split.weakSemantic.size)
+        assertEquals(4L, (split.weakSemantic[0] as GalleryEntry.Single).photo.id)
+    }
+
+    @Test
+    fun lexicalMatchesStayPrimaryEvenWithWeakSemanticScores() {
+        val entries = sampleEntries()
+        val filtered = filterGalleryEntriesBySearch(
+            entries,
+            TimelineSearchQuery(keyword = "手冲"),
+            semanticScores = mapOf(3L to 0.030f)
+        )
+        val split = splitWeakSemanticOnlyEntries(
+            filtered,
+            visualTokens = listOf("手冲"),
+            semanticScores = mapOf(3L to 0.030f)
+        )
+
+        assertTrue(split.weakSemantic.isEmpty())
+        assertTrue(split.primary.any { it is GalleryEntry.Single && it.photo.id == 3L })
+    }
+
+    @Test
+    fun searchHitExplanationNamesConcreteAndSemanticEvidence() {
+        val entries = sampleEntries()
+        val parsed = parseTimelineKeyword(
+            rawKeyword = "东京 雪山",
+            knownLocations = listOf("东京 · 表参道")
+        )
+        val explanation = buildSearchHitExplanation(
+            entries = entries.filterIsInstance<GalleryEntry.Single>(),
+            parsed = parsed,
+            semanticScores = mapOf(3L to 0.095f, 4L to 0.030f)
+        )
+
+        assertTrue(explanation!!.contains("包含地点“东京”"))
+        assertTrue(explanation.contains("画面语义相近（高）"))
+        assertTrue(explanation.contains("画面语义相近（可能）"))
     }
 
     @Test

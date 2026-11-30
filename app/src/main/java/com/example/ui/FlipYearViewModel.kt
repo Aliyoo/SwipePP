@@ -232,6 +232,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val isIndexing: Boolean = false,
         val processed: Int = 0,
         val total: Int = 0,
+        val tagged: Int = 0,
+        val failed: Int = 0,
+        val lastError: String? = null,
         val revision: Int = 0
     )
 
@@ -937,6 +940,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             isIndexing = progress.isRunning && progress.total > 0,
                             processed = progress.processed,
                             total = progress.total,
+                            tagged = progress.tagged,
+                            failed = progress.failed,
+                            lastError = progress.lastError,
                             revision = bumpedRev
                         )
                     }
@@ -948,6 +954,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             } catch (t: Throwable) {
                 if (t !is kotlinx.coroutines.CancellationException) {
                     android.util.Log.w("FlipYearViewModel", "smart tag backfill failed", t)
+                    val prev = smartTagProgress.value
+                    smartTagProgress.value = prev.copy(lastError = t.message ?: "智能标签索引失败")
                 }
             } finally {
                 val prev = smartTagProgress.value
@@ -959,25 +967,45 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     /**
      * Encodes [keyword] with the cn-clip text tower and computes Hubness-debiased zero-centered
      * lift (`dot(imgVec, queryVec) - dot(imgVec, neutralMean)`) against every visible stored
-     * embedding. Returns `photoId -> lift` ordered by relevance descending.
+     * embedding. The structured result lets search UI distinguish indexing, unavailable models,
+     * missing embeddings, true empty matches, and runtime failures instead of conflating them all
+     * with an empty score map.
      */
-    suspend fun computeSemanticMatches(keyword: String): Map<Long, Float> {
+    suspend fun computeSemanticSearchResult(keyword: String): SemanticSearchResult {
         val trimmed = keyword.trim()
-        if (trimmed.isBlank()) return emptyMap()
+        val progress = smartTagProgress.value
+        if (trimmed.isBlank()) return SemanticSearchResult()
         return try {
             val cached = lastSemanticQuery
             val queryVec = if (cached != null && cached.first == trimmed) {
                 cached.second
             } else {
-                (smartTagAnalyzer.encodeText(trimmed) ?: return emptyMap()).also {
+                smartTagAnalyzer.encodeText(trimmed)?.also {
                     lastSemanticQuery = trimmed to it
-                }
+                } ?: return SemanticSearchResult(
+                    status = SemanticSearchStatus.MODEL_UNAVAILABLE,
+                    indexedCount = progress.processed,
+                    totalCount = progress.total,
+                    taggedCount = progress.tagged,
+                    failedCount = progress.failed,
+                    indexError = progress.lastError,
+                    errorMessage = "文本语义模型暂不可用"
+                )
             }
             val expectedBytes = queryVec.size * 2
             val rows = semanticEmbeddingCache ?: loadDebiasedEmbeddingCache(expectedBytes).also {
                 semanticEmbeddingCache = it
             }
-            if (rows.isEmpty()) return emptyMap()
+            if (rows.isEmpty()) {
+                return SemanticSearchResult(
+                    status = if (progress.isIndexing) SemanticSearchStatus.INDEXING else SemanticSearchStatus.NO_INDEX,
+                    indexedCount = progress.processed,
+                    totalCount = progress.total,
+                    taggedCount = progress.tagged,
+                    failedCount = progress.failed,
+                    indexError = progress.lastError
+                )
+            }
 
             val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val out = ArrayList<ScoredSemanticCandidate>(rows.size)
@@ -1003,14 +1031,37 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 out
             }
-            selectSemanticMatchesByLift(candidates)
+            val matches = selectSemanticMatchesByLift(candidates)
+            SemanticSearchResult(
+                status = when {
+                    progress.isIndexing -> SemanticSearchStatus.INDEXING
+                    matches.isEmpty() -> SemanticSearchStatus.EMPTY_NO_MATCH
+                    else -> SemanticSearchStatus.READY
+                },
+                matches = matches,
+                indexedCount = progress.processed.coerceAtLeast(rows.size),
+                totalCount = progress.total,
+                taggedCount = progress.tagged,
+                failedCount = progress.failed,
+                indexError = progress.lastError
+            )
         } catch (t: Throwable) {
-            if (t !is kotlinx.coroutines.CancellationException) {
-                android.util.Log.w("FlipYearViewModel", "semantic search failed", t)
-            }
-            emptyMap()
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            android.util.Log.w("FlipYearViewModel", "semantic search failed", t)
+            SemanticSearchResult(
+                status = SemanticSearchStatus.MODEL_UNAVAILABLE,
+                indexedCount = progress.processed,
+                totalCount = progress.total,
+                taggedCount = progress.tagged,
+                failedCount = progress.failed,
+                indexError = progress.lastError,
+                errorMessage = t.message ?: "语义搜索失败"
+            )
         }
     }
+
+    suspend fun computeSemanticMatches(keyword: String): Map<Long, Float> =
+        computeSemanticSearchResult(keyword).matches
 
     private suspend fun loadDebiasedEmbeddingCache(expectedBytes: Int): List<CachedEmbeddingRow> {
         val rawRows = database.flipYearDao().getAllEmbeddings()

@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -90,6 +91,8 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
+import com.example.ui.SemanticSearchResult
+import com.example.ui.SemanticSearchStatus
 import com.example.ui.TimelineSearchQuery
 import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
@@ -109,11 +112,13 @@ import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
 import com.example.ui.components.TimelineSearchFilterSheet
 import com.example.ui.components.defaultGalleryZoomTier
+import com.example.ui.buildSearchHitExplanation
 import com.example.ui.countDescriptiveTagMatches
 import com.example.ui.extractDescriptiveKeywordTags
 import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.filterTreasuredGalleryEntries
 import com.example.ui.parseTimelineKeyword
+import com.example.ui.splitWeakSemanticOnlyEntries
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
@@ -314,7 +319,7 @@ fun GalleryScreen(
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
-    onComputeSemanticMatches: suspend (String) -> Map<Long, Float> = { emptyMap() },
+    onComputeSemanticSearchResult: suspend (String) -> SemanticSearchResult = { SemanticSearchResult() },
     onSelectionModeChanged: (Boolean) -> Unit = {},
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
@@ -452,21 +457,29 @@ fun GalleryScreen(
         )
     }
 
-    val semanticScores by produceState<Map<Long, Float>>(
-        emptyMap(),
+    var semanticRetryNonce by remember { mutableIntStateOf(0) }
+    val semanticSearchResult by produceState<SemanticSearchResult>(
+        SemanticSearchResult(),
         parsedSearchKeyword.semanticQuery,
-        uiState.smartTagRevision
+        uiState.smartTagRevision,
+        semanticRetryNonce
     ) {
         val visualQuery = parsedSearchKeyword.semanticQuery
         if (visualQuery.isBlank()) {
-            value = emptyMap()
+            value = SemanticSearchResult()
         } else {
+            value = SemanticSearchResult(
+                status = SemanticSearchStatus.SEARCHING,
+                indexedCount = uiState.smartTagIndexedCount,
+                totalCount = uiState.smartTagTotalCount
+            )
             // Debounce past keystroke settling; only the clean visual residual (stripped of
             // dates, tag qualifiers, and known locations) is sent to the Chinese-CLIP text tower.
             delay(280L)
-            value = onComputeSemanticMatches(visualQuery)
+            value = onComputeSemanticSearchResult(visualQuery)
         }
     }
+    val semanticScores = semanticSearchResult.matches
 
     LaunchedEffect(existingAlbums, selectedAlbumFilter) {
         if (selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
@@ -564,8 +577,24 @@ fun GalleryScreen(
         )
     }
 
-    val displayedEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
+    val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
         filterGalleryEntriesBySearch(chipFilteredEntries, searchQuery, semanticScores)
+    }
+    val searchResultSplit = remember(fullSearchEntries, parsedSearchKeyword.visualTokens, semanticScores) {
+        splitWeakSemanticOnlyEntries(fullSearchEntries, parsedSearchKeyword.visualTokens, semanticScores)
+    }
+    var showWeakSemanticResults by rememberSaveable(parsedSearchKeyword.semanticQuery) {
+        mutableStateOf(false)
+    }
+    val displayedEntries = remember(searchResultSplit, showWeakSemanticResults) {
+        if (showWeakSemanticResults) {
+            searchResultSplit.primary + searchResultSplit.weakSemantic
+        } else {
+            searchResultSplit.primary
+        }
+    }
+    val searchHitExplanation = remember(fullSearchEntries, parsedSearchKeyword, semanticScores) {
+        buildSearchHitExplanation(fullSearchEntries, parsedSearchKeyword, semanticScores)
     }
 
     val isRelevanceRanked = searchQuery.keyword.isNotBlank() &&
@@ -906,6 +935,121 @@ fun GalleryScreen(
                                     smartTagTotalCount = uiState.smartTagTotalCount
                                 )
 
+                                if (parsedSearchKeyword.semanticQuery.isNotBlank()) {
+                                    val semanticStatusText = when (semanticSearchResult.status) {
+                                        SemanticSearchStatus.SEARCHING -> "语义搜索中…"
+                                        SemanticSearchStatus.INDEXING -> "已识别 ${semanticSearchResult.indexedCount}/${semanticSearchResult.totalCount}，正在先搜索已索引部分"
+                                        SemanticSearchStatus.NO_INDEX -> "尚无可用语义索引；当前保留文字与筛选结果"
+                                        SemanticSearchStatus.MODEL_UNAVAILABLE -> "语义模型暂不可用；当前保留文字与筛选结果"
+                                        SemanticSearchStatus.EMPTY_NO_MATCH -> "语义索引已就绪，未找到画面语义匹配；已保留文字与筛选结果"
+                                        SemanticSearchStatus.READY,
+                                        SemanticSearchStatus.INACTIVE -> null
+                                    }
+                                    if (semanticStatusText != null) {
+                                        Surface(
+                                            shape = GalleryTileOutline,
+                                            color = if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
+                                                DecoVerm.copy(alpha = 0.10f)
+                                            } else {
+                                                DecoGold.copy(alpha = 0.08f)
+                                            },
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
+                                                    DecoVerm.copy(alpha = 0.42f)
+                                                } else {
+                                                    DecoGold.copy(alpha = 0.30f)
+                                                }
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp)
+                                                .padding(bottom = 8.dp)
+                                                .testTag("semantic_search_state_banner")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 11.dp, end = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = semanticStatusText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
+                                                    TextButton(
+                                                        onClick = { semanticRetryNonce++ },
+                                                        modifier = Modifier
+                                                            .heightIn(min = 40.dp)
+                                                            .testTag("semantic_search_retry_button")
+                                                    ) {
+                                                        Text(
+                                                            text = "重试",
+                                                            fontFamily = DecoDisplayFontFamily,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = DecoVerm
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (searchHitExplanation != null) {
+                                    Text(
+                                        text = "命中：$searchHitExplanation",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = DecoDisplayFontFamily,
+                                        color = DecoInkOnGround.copy(alpha = 0.64f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 22.dp)
+                                            .padding(bottom = 7.dp)
+                                            .testTag("timeline_search_hit_explanation")
+                                    )
+                                }
+
+                                if (searchResultSplit.weakSemantic.isNotEmpty()) {
+                                    Surface(
+                                        onClick = { showWeakSemanticResults = !showWeakSemanticResults },
+                                        shape = GalleryTileOutline,
+                                        color = DecoGold.copy(alpha = 0.09f),
+                                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.34f)),
+                                        modifier = Modifier
+                                            .padding(horizontal = 20.dp)
+                                            .padding(bottom = 8.dp)
+                                            .heightIn(min = 40.dp)
+                                            .testTag("semantic_weak_results_toggle")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (showWeakSemanticResults) {
+                                                    "收起可能相关 (${searchResultSplit.weakSemantic.size})"
+                                                } else {
+                                                    "展开更多可能相关 (${searchResultSplit.weakSemantic.size})"
+                                                },
+                                                fontFamily = DecoDisplayFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                color = DecoInkOnGround
+                                            )
+                                        }
+                                    }
+                                }
+
                                 // One-tap Quick Smart Filter Strip right below Search Bar
                                 val quickSmartChoices = remember(
                                     burstEntries.size,
@@ -1045,6 +1189,14 @@ fun GalleryScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = when {
+                                searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
+                                    "有 ${searchResultSplit.weakSemantic.size} 个可能相关结果已折叠"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.EMPTY_NO_MATCH ->
+                                    "索引已完成，确实没有找到匹配"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE ->
+                                    "暂时无法完成语义搜索"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.INDEXING ->
+                                    "语义索引仍在建立"
                                 searchQuery.isActive -> "未找到匹配的照片与视频"
                                 selectedAlbumFilter != null -> "「$selectedAlbumFilter」相册暂无媒体"
                                 smartFilter == GallerySmartFilter.TREASURED -> "暂无珍藏媒体"
@@ -1065,6 +1217,14 @@ fun GalleryScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = when {
+                                searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
+                                    "可点击上方“展开更多可能相关”查看低置信度结果。"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.EMPTY_NO_MATCH ->
+                                    "不是索引缺失：当前索引已完成。可尝试更短关键词，或清除日期、地点与描述标签筛选。"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE ->
+                                    "可点击上方“重试”；文字命中与结构化筛选结果仍会继续显示。"
+                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.INDEXING ->
+                                    "当前先搜索已索引部分；索引完成后会自动扩大语义覆盖范围。"
                                 searchQuery.isActive -> "尝试调整搜索关键词、放宽日期范围，或清除部分地点与描述标签筛选。"
                                 selectedAlbumFilter != null -> "可以切换回全部媒体，或长按照片批量移动到此相册。"
                                 smartFilter == GallerySmartFilter.TREASURED -> "在清理或详情页收入珍藏后，珍藏媒体会汇聚在这里。"
