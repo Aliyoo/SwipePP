@@ -164,6 +164,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                         "`ordinal` INTEGER NOT NULL, " +
                         "`processed` INTEGER NOT NULL DEFAULT 0, " +
                         "`processedAtMillis` INTEGER, " +
+                        "`decisionRecorded` INTEGER NOT NULL DEFAULT 0, " +
                         "PRIMARY KEY(`sessionId`, `cardKey`))"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_cleanup_session_cards_sessionId_processed ON cleanup_session_cards(sessionId, processed)")

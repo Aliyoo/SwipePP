@@ -321,7 +321,8 @@ data class CleanupSessionCardEntity(
     val cardKey: String,
     val ordinal: Int,
     val processed: Boolean = false,
-    val processedAtMillis: Long? = null
+    val processedAtMillis: Long? = null,
+    val decisionRecorded: Boolean = false
 )
 
 enum class YearbookCoverMode(val label: String) {

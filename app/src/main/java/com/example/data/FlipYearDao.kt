@@ -428,7 +428,10 @@ interface FlipYearDao {
     @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis WHERE sessionId = :sessionId AND cardKey = :cardKey")
     suspend fun markCleanupSessionCardProcessed(sessionId: String, cardKey: String, processedAtMillis: Long)
 
-    @Query("UPDATE cleanup_session_cards SET processed = 0, processedAtMillis = NULL WHERE sessionId = :sessionId AND cardKey = :cardKey")
+    @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis, decisionRecorded = 1 WHERE sessionId = :sessionId AND cardKey = :cardKey")
+    suspend fun markCleanupSessionDecisionProcessed(sessionId: String, cardKey: String, processedAtMillis: Long)
+
+    @Query("UPDATE cleanup_session_cards SET processed = 0, processedAtMillis = NULL, decisionRecorded = 0 WHERE sessionId = :sessionId AND cardKey = :cardKey")
     suspend fun markCleanupSessionCardUnprocessed(sessionId: String, cardKey: String)
 
     @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis WHERE sessionId = :sessionId AND cardKey IN (:cardKeys)")
@@ -513,14 +516,15 @@ interface FlipYearDao {
                         cardKey = cardKey,
                         ordinal = getCleanupSessionMaxCardOrdinal(sessionId) + 1,
                         processed = true,
-                        processedAtMillis = processedAtMillis
+                        processedAtMillis = processedAtMillis,
+                        decisionRecorded = true
                     )
                 )
             )
         } else {
-            markCleanupSessionCardProcessed(sessionId, cardKey, processedAtMillis)
+            markCleanupSessionDecisionProcessed(sessionId, cardKey, processedAtMillis)
         }
-        if (existingCard?.processed == true) return
+        if (existingCard?.decisionRecorded == true) return
 
         val session = getCleanupSession(sessionId)
         if (session != null && trashedPhotoIds.isNotEmpty()) {
@@ -552,10 +556,7 @@ interface FlipYearDao {
         updatedAtMillis: Long
     ) {
         val existingCard = getCleanupSessionCard(sessionId, cardKey) ?: return
-        if (!existingCard.processed) {
-            reopenCleanupSession(sessionId, updatedAtMillis)
-            return
-        }
+        if (!existingCard.decisionRecorded) return
         markCleanupSessionCardUnprocessed(sessionId, cardKey)
         reopenCleanupSession(sessionId, updatedAtMillis)
 
