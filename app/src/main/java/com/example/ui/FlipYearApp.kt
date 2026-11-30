@@ -203,6 +203,7 @@ fun FlipYearApp(
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
+    onToggleShakeUndo: (Boolean) -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -647,6 +648,7 @@ fun FlipYearApp(
                                     viewModel.setTimelineSortOrder(order)
                                 },
                                 onToggleShowEmptyMonths = onToggleShowEmptyMonths,
+                                onToggleShakeUndo = onToggleShakeUndo,
                                 onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,
@@ -974,6 +976,7 @@ fun FlipYearApp(
                                 includeReviewed = includeReviewed,
                                 entrySource = entrySource,
                                 timelineSortOrder = uiState.timelineSortOrder,
+                                shakeUndoEnabled = userPreferences.shakeUndoEnabled,
                                 queue = queue,
                                 undoStackDepth = uiState.cleanerSessionUndoDepth,
                                 onBack = {

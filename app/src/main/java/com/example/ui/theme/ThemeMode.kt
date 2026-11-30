@@ -133,7 +133,8 @@ data class UserPreferences(
     val flipbookDefaultView: FlipbookDefaultView = FlipbookDefaultView.CALENDAR,
     val showEmptyMonths: Boolean = false,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
-    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE
+    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+    val shakeUndoEnabled: Boolean = true
 )
 
 fun resolveIsDarkTheme(mode: AppThemeMode, isSystemInDarkTheme: Boolean): Boolean =
@@ -190,7 +191,8 @@ class ThemePreferences(context: Context) {
             ),
             yearbookCoverStyle = YearbookCoverStyle.fromStorageKey(
                 prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
-            )
+            ),
+            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, true)
         )
     )
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
@@ -243,6 +245,12 @@ class ThemePreferences(context: Context) {
         prefs.edit().putString(KEY_YEARBOOK_COVER_STYLE, style.storageKey).apply()
     }
 
+    fun setShakeUndoEnabled(enabled: Boolean) {
+        if (_userPreferences.value.shakeUndoEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(shakeUndoEnabled = enabled)
+        prefs.edit().putBoolean(KEY_SHAKE_UNDO_ENABLED, enabled).apply()
+    }
+
     fun markOnboardingGuideSeen() {
         if (_hasSeenOnboardingGuide.value) return
         _hasSeenOnboardingGuide.value = true
@@ -258,6 +266,7 @@ class ThemePreferences(context: Context) {
         private const val KEY_SHOW_EMPTY_MONTHS = "show_empty_months"
         private const val KEY_GALLERY_GRID_DENSITY = "gallery_grid_density"
         private const val KEY_YEARBOOK_COVER_STYLE = "yearbook_cover_style"
+        private const val KEY_SHAKE_UNDO_ENABLED = "shake_undo_enabled"
         private const val KEY_ONBOARDING_SEEN = "has_seen_onboarding_guide_v1"
     }
 }

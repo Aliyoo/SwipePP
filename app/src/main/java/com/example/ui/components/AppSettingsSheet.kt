@@ -99,6 +99,7 @@ fun AppSettingsSheet(
     hasSamplePhotos: Boolean,
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit,
     onToggleShowEmptyMonths: (Boolean) -> Unit,
+    onToggleShakeUndo: (Boolean) -> Unit = {},
     onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
@@ -365,6 +366,63 @@ fun AppSettingsSheet(
                             uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
                         ),
                         modifier = Modifier.testTag("settings_show_empty_months_switch")
+                    )
+                }
+
+                HorizontalDivider(
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
+
+                // Shake undo remains an optional shortcut; the visible undo button is always available.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleShakeUndo(!preferences.shakeUndoEnabled)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("settings_shake_undo_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "摇一摇撤销",
+                            fontFamily = DecoDisplayFontFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = "关闭后仍可使用整理页撤销按钮",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.sp,
+                            color = InkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = preferences.shakeUndoEnabled,
+                        onCheckedChange = { enabled ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleShakeUndo(enabled)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                            checkedTrackColor = DecoGold,
+                            uncheckedThumbColor = DecoGold,
+                            uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                            uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.testTag("settings_shake_undo_switch")
                     )
                 }
 

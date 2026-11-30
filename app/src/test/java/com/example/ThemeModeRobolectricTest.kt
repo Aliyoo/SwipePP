@@ -68,6 +68,25 @@ class ThemeModeRobolectricTest {
     }
 
     @Test
+    fun themePreferences_persistsShakeUndoEnabledAcrossColdStart() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("flipyear_theme_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        assertTrue(ThemePreferences(context).userPreferences.value.shakeUndoEnabled)
+
+        val prefs = ThemePreferences(context)
+        prefs.setShakeUndoEnabled(false)
+        assertFalse(prefs.userPreferences.value.shakeUndoEnabled)
+        assertFalse(ThemePreferences(context).userPreferences.value.shakeUndoEnabled)
+
+        prefs.setShakeUndoEnabled(true)
+        assertTrue(ThemePreferences(context).userPreferences.value.shakeUndoEnabled)
+    }
+
+    @Test
     fun flipYearTheme_switchesPaletteTokensReactivelyBetweenLightAndDark() {
         val modeState = mutableStateOf(AppThemeMode.LIGHT)
         var observedIsDark = false
