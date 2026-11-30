@@ -2,6 +2,8 @@ package com.example.ui
 
 import android.app.PendingIntent
 import androidx.compose.runtime.Immutable
+import com.example.data.CleanupSessionCardEntity
+import com.example.data.CleanupSessionEntity
 import com.example.data.CleanupStatsEntity
 import com.example.data.CollageBackdropStyle
 import com.example.data.CollageSlotTransform
@@ -126,7 +128,8 @@ data class UndoSnapshot(
     val photoStates: List<PhotoStateBackup>,
     val description: String,
     val actionLabel: String = "撤销",
-    val cardKey: String? = null
+    val cardKey: String? = null,
+    val cleanerSessionId: String? = null
 )
 
 @Immutable
@@ -245,6 +248,83 @@ data class CustomCleanerSession(
 )
 
 @Immutable
+data class CleanerSessionSpec(
+    val title: String,
+    val source: CleanerEntrySource,
+    val year: Int? = null,
+    val month: Int? = null,
+    val day: Int? = null,
+    val locationKey: String? = null,
+    val includeReviewed: Boolean = false,
+    val isCustom: Boolean = false,
+    val customPhotoIds: Set<Long> = emptySet()
+) {
+    fun matches(session: CleanupSessionEntity): Boolean {
+        return year == session.year &&
+            month == session.month &&
+            day == session.day &&
+            locationKey == session.locationKey &&
+            includeReviewed == session.includeReviewed &&
+            isCustom == session.isCustom &&
+            (!isCustom || customPhotoIds == session.customPhotoIds)
+    }
+
+    fun toEntity(sessionId: String, nowMillis: Long): CleanupSessionEntity = CleanupSessionEntity(
+        sessionId = sessionId,
+        title = title,
+        source = source.routeKey,
+        year = year,
+        month = month,
+        day = day,
+        locationKey = locationKey,
+        includeReviewed = includeReviewed,
+        isCustom = isCustom,
+        customPhotoIdsCsv = customPhotoIds.sorted().joinToString(","),
+        createdAtMillis = nowMillis,
+        updatedAtMillis = nowMillis
+    )
+}
+
+@Immutable
+data class ActiveCleanerSession(
+    val entity: CleanupSessionEntity,
+    val cards: List<CleanupSessionCardEntity>
+) {
+    val sessionId: String get() = entity.sessionId
+    val title: String get() = entity.title
+    val processedCount: Int get() = cards.count { it.processed }
+    val remainingCount: Int get() = cards.count { !it.processed }
+    val totalCount: Int get() = cards.size
+
+    val spec: CleanerSessionSpec
+        get() = CleanerSessionSpec(
+            title = entity.title,
+            source = CleanerEntrySource.fromRouteKey(entity.source),
+            year = entity.year,
+            month = entity.month,
+            day = entity.day,
+            locationKey = entity.locationKey,
+            includeReviewed = entity.includeReviewed,
+            isCustom = entity.isCustom,
+            customPhotoIds = entity.customPhotoIds
+        )
+}
+
+fun restoreCleanerQueueOrder(
+    session: ActiveCleanerSession,
+    currentQueue: List<CleanupCardItem>
+): List<CleanupCardItem> {
+    if (session.cards.isEmpty() || currentQueue.isEmpty()) return currentQueue
+    val currentByKey = currentQueue.associateBy { it.stableKey }
+    val persistedKeys = session.cards.mapTo(HashSet()) { it.cardKey }
+    val restored = session.cards
+        .filter { !it.processed }
+        .mapNotNull { currentByKey[it.cardKey] }
+    val appended = currentQueue.filter { it.stableKey !in persistedKeys }
+    return restored + appended
+}
+
+@Immutable
 data class PrecomputedGalleryIndex(
     val sourceEntries: List<GalleryEntry> = emptyList(),
     val existingAlbums: List<String> = emptyList(),
@@ -276,6 +356,13 @@ data class CleanerMutationRejection(
 )
 
 @Immutable
+data class CleanerSessionUndoNotice(
+    val sessionId: String,
+    val cardKey: String,
+    val requestId: Long = 0L
+)
+
+@Immutable
 data class FlipYearUiState(
     val isLoading: Boolean = true,
     val isScanningDevice: Boolean = false,
@@ -287,6 +374,7 @@ data class FlipYearUiState(
     val mediaFilter: MediaFilter = MediaFilter.ALL,
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     val allPhotos: List<PhotoItemEntity> = emptyList(),
+    val allAccessiblePhotos: List<PhotoItemEntity> = emptyList(),
     val galleryEntries: List<GalleryEntry> = emptyList(),
     val galleryIndex: PrecomputedGalleryIndex = PrecomputedGalleryIndex.EMPTY,
     val yearbooks: List<YearbookSummary> = emptyList(),
@@ -308,8 +396,10 @@ data class FlipYearUiState(
     val recentlyStampedMonthKey: String? = null,
     val vaultSessionFilterIds: Set<Long>? = null,
     val customCleanerSession: CustomCleanerSession? = null,
+    val activeCleanerSession: ActiveCleanerSession? = null,
     val pendingTreasureGalleryRequest: TreasureGalleryRequest? = null,
     val pendingCleanerMutationRejection: CleanerMutationRejection? = null,
+    val pendingCleanerSessionUndoNotice: CleanerSessionUndoNotice? = null,
     val batchTaskMessage: String? = null,
     val batchTaskProcessed: Int = 0,
     val batchTaskTotal: Int = 0,

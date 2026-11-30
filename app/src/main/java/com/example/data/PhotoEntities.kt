@@ -27,6 +27,12 @@ enum class ReclaimStage {
     UNKNOWN
 }
 
+enum class TrashSource {
+    NONE,
+    USER,
+    COMPRESSION_ORIGINAL
+}
+
 enum class MediaType {
     IMAGE,
     VIDEO
@@ -108,6 +114,7 @@ data class PhotoItemEntity(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val trashedAtMillis: Long? = null,
+    val trashSource: String = TrashSource.NONE.name,
     val mediaVisibility: String = MediaVisibility.VISIBLE.name,
     val lastSeenAtMillis: Long? = null,
     val missingSinceMillis: Long? = null,
@@ -151,6 +158,9 @@ data class PhotoItemEntity(
 
     val motionPhotoKind: MotionPhotoType
         get() = MotionPhotoType.entries.firstOrNull { it.name == motionPhotoType } ?: MotionPhotoType.NONE
+
+    val trashSourceKind: TrashSource
+        get() = TrashSource.entries.firstOrNull { it.name == trashSource } ?: TrashSource.NONE
 
     val isLivePhoto: Boolean
         get() = !isVideo && motionPhotoKind != MotionPhotoType.NONE && !motionVideoUri.isNullOrBlank()
@@ -261,6 +271,58 @@ data class CleanupStatsEntity(
     val totalCompressedCount: Int = 0,
     val pendingSystemTrashBytes: Long = 0L,
     val pendingSystemTrashCount: Int = 0
+)
+
+enum class CleanupSessionState {
+    ACTIVE,
+    COMPLETED,
+    ABANDONED
+}
+
+@Entity(tableName = "cleanup_sessions")
+data class CleanupSessionEntity(
+    @PrimaryKey val sessionId: String,
+    val title: String,
+    val source: String,
+    val year: Int?,
+    val month: Int?,
+    val day: Int?,
+    val locationKey: String?,
+    val includeReviewed: Boolean,
+    val isCustom: Boolean,
+    val customPhotoIdsCsv: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val state: String = CleanupSessionState.ACTIVE.name,
+    val keptCount: Int = 0,
+    val favoritedCount: Int = 0,
+    val trashedCount: Int = 0,
+    val trashedBytes: Long = 0L,
+    val trashedPhotoIdsCsv: String = ""
+) {
+    val customPhotoIds: Set<Long>
+        get() = customPhotoIdsCsv.split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+
+    val trashedPhotoIds: Set<Long>
+        get() = trashedPhotoIdsCsv.split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+}
+
+@Entity(
+    tableName = "cleanup_session_cards",
+    primaryKeys = ["sessionId", "cardKey"],
+    indices = [Index(value = ["sessionId", "processed"])]
+)
+data class CleanupSessionCardEntity(
+    val sessionId: String,
+    val cardKey: String,
+    val ordinal: Int,
+    val processed: Boolean = false,
+    val processedAtMillis: Long? = null,
+    val decisionRecorded: Boolean = false
 )
 
 enum class YearbookCoverMode(val label: String) {

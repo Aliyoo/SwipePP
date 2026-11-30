@@ -14,9 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PhotoEmbeddingEntity::class,
         MonthStampEntity::class,
         CleanupStatsEntity::class,
+        CleanupSessionEntity::class,
+        CleanupSessionCardEntity::class,
         YearbookCoverConfigEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -124,6 +126,51 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN trashSource TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("UPDATE photos SET trashSource = 'USER' WHERE status = 'TRASHED'")
+            }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cleanup_sessions` (" +
+                        "`sessionId` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`source` TEXT NOT NULL, " +
+                        "`year` INTEGER, " +
+                        "`month` INTEGER, " +
+                        "`day` INTEGER, " +
+                        "`locationKey` TEXT, " +
+                        "`includeReviewed` INTEGER NOT NULL, " +
+                        "`isCustom` INTEGER NOT NULL, " +
+                        "`customPhotoIdsCsv` TEXT NOT NULL, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "`state` TEXT NOT NULL DEFAULT 'ACTIVE', " +
+                        "`keptCount` INTEGER NOT NULL DEFAULT 0, " +
+                        "`favoritedCount` INTEGER NOT NULL DEFAULT 0, " +
+                        "`trashedCount` INTEGER NOT NULL DEFAULT 0, " +
+                        "`trashedBytes` INTEGER NOT NULL DEFAULT 0, " +
+                        "`trashedPhotoIdsCsv` TEXT NOT NULL DEFAULT '', " +
+                        "PRIMARY KEY(`sessionId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cleanup_session_cards` (" +
+                        "`sessionId` TEXT NOT NULL, " +
+                        "`cardKey` TEXT NOT NULL, " +
+                        "`ordinal` INTEGER NOT NULL, " +
+                        "`processed` INTEGER NOT NULL DEFAULT 0, " +
+                        "`processedAtMillis` INTEGER, " +
+                        "`decisionRecorded` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`sessionId`, `cardKey`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cleanup_session_cards_sessionId_processed ON cleanup_session_cards(sessionId, processed)")
+            }
+        }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -146,7 +193,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .build()
                     .also { INSTANCE = it }
             }
