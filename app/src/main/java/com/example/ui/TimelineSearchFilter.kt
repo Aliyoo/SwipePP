@@ -905,7 +905,7 @@ fun splitWeakSemanticOnlyEntries(
 
     fun isStrongEntry(entry: GalleryEntry): Boolean = when (entry) {
         is GalleryEntry.Single -> isStrongPhoto(entry.photo)
-        is GalleryEntry.Burst -> entry.photos.any(::isStrongPhoto)
+        is GalleryEntry.Burst -> isStrongPhoto(entry.bestPhoto)
     }
 
     val primary = ArrayList<GalleryEntry>(entries.size)
