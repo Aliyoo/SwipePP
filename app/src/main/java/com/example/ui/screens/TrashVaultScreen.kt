@@ -557,6 +557,10 @@ fun TrashVaultScreen(
     }
 
     if (showPurgeDialog && targets.isNotEmpty()) {
+        val deviceTargetCount = targets.count { !it.isSample }
+        val sampleTargetCount = targets.size - deviceTargetCount
+        val isSampleOnly = deviceTargetCount == 0
+        val isMixedSelection = deviceTargetCount > 0 && sampleTargetCount > 0
         val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
             targets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
 
@@ -575,10 +579,11 @@ fun TrashVaultScreen(
             },
             title = {
                 Text(
-                    text = if (isLegacyPermanentDelete) {
-                        "永久删除 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
-                    } else {
-                        "确认释放 ${formatStorageSize(targetBytes)}？"
+                    text = when {
+                        isLegacyPermanentDelete -> "永久删除 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
+                        isSampleOnly -> "移除 ${targets.size} 项示例媒体？"
+                        isMixedSelection -> "清理 ${targets.size} 项媒体？"
+                        else -> "移入系统回收站 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
                     },
                     fontFamily = DecoDisplayFontFamily,
                     color = DecoInkOnGround
@@ -586,17 +591,23 @@ fun TrashVaultScreen(
             },
             text = {
                 Text(
-                    text = if (isLegacyPermanentDelete) {
-                        "当前系统版本不支持移入系统回收站。确认后这 ${targets.size} 项本地文件将被永久删除，无法恢复；未能删除的文件会留在回收站并提示原因。"
-                    } else {
-                        "即将清理这 ${targets.size} 项照片与视频（系统将请求将真实本地文件移入 Android 系统回收站，30 天内仍可在系统相册恢复）。"
+                    text = when {
+                        isLegacyPermanentDelete -> "当前系统版本不支持移入系统回收站。确认后这 ${targets.size} 项本地文件将被永久删除，无法恢复；未能删除的文件会留在回收站并提示原因。"
+                        isSampleOnly -> "这些是应用内置示例媒体，不包含真实本地文件；确认后只会从示例影集移除，不会进入 Android 系统回收站，也不会计入已释放空间。"
+                        isMixedSelection -> "其中 $deviceTargetCount 项真实本地文件将请求移入 Android 系统回收站，30 天内仍可在系统相册恢复；另外 $sampleTargetCount 项示例媒体只会从应用中移除，不计入释放空间。"
+                        else -> "即将清理这 ${targets.size} 项照片与视频（系统将请求将真实本地文件移入 Android 系统回收站，30 天内仍可在系统相册恢复）。"
                     },
                     color = DecoInkOnGround.copy(alpha = 0.78f)
                 )
             },
             confirmButton = {
                 VaultDecoVermilionButton(
-                    title = if (isLegacyPermanentDelete) "永久删除，无法恢复" else stringResource(R.string.action_purge_confirm),
+                    title = when {
+                        isLegacyPermanentDelete -> "永久删除，无法恢复"
+                        isSampleOnly -> "移除示例媒体"
+                        isMixedSelection -> "确认清理"
+                        else -> "移入系统回收站"
+                    },
                     onClick = {
                         haptics.swipeDeleteConfirm()
                         showPurgeDialog = false
