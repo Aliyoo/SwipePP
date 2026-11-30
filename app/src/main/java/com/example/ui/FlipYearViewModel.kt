@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -160,6 +161,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val cleanerSessionUndoNotice = MutableStateFlow<CleanerSessionUndoNotice?>(null)
     private var cleanerSessionUndoNoticeSerial = 0L
     private val cleanerSessionDbMutex = Mutex()
+    private val cleanerSessionMutations = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
     @Volatile private var smartTagRerunRequested = false
@@ -524,7 +526,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+    private fun enqueueCleanerSessionMutation(mutation: suspend () -> Unit) {
+        cleanerSessionMutations.trySend(mutation)
+    }
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            for (mutation in cleanerSessionMutations) {
+                try {
+                    cleanerSessionDbMutex.withLock { mutation() }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    android.util.Log.w("FlipYearViewModel", "cleaner session mutation failed", t)
+                }
+            }
+        }
         // Any write to photos/photo_embeddings (scan, trash, undo, demo removal, purge,
         // backfill upserts — including paths added in the future) invalidates the
         // semantic embedding cache, instead of hooking every mutation site by hand.
@@ -1204,9 +1221,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         trashedBytesDelta: Long,
         trashedPhotoIds: Set<Long>
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            cleanerSessionDbMutex.withLock {
-                database.flipYearDao().recordCleanupSessionDecision(
+        enqueueCleanerSessionMutation {
+            database.flipYearDao().recordCleanupSessionDecision(
                 sessionId = sessionId,
                 cardKey = cardKey,
                 keptDelta = keptDelta,
@@ -1215,8 +1231,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 trashedBytesDelta = trashedBytesDelta,
                 trashedPhotoIds = trashedPhotoIds,
                 processedAtMillis = System.currentTimeMillis()
-                )
-            }
+            )
         }
     }
 
@@ -1229,9 +1244,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         trashedBytesDelta: Long,
         trashedPhotoIds: Set<Long>
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            cleanerSessionDbMutex.withLock {
-                database.flipYearDao().rollbackCleanupSessionDecision(
+        enqueueCleanerSessionMutation {
+            database.flipYearDao().rollbackCleanupSessionDecision(
                 sessionId = sessionId,
                 cardKey = cardKey,
                 keptDelta = keptDelta,
@@ -1240,8 +1254,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 trashedBytesDelta = trashedBytesDelta,
                 trashedPhotoIds = trashedPhotoIds,
                 updatedAtMillis = System.currentTimeMillis()
-                )
-            }
+            )
         }
     }
 
@@ -1261,29 +1274,27 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         trashedBytesDelta: Long,
         trashedPhotoIds: Set<Long>
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            cleanerSessionDbMutex.withLock {
-                database.flipYearDao().rollbackCleanupSessionDecision(
-                    sessionId = sessionId,
-                    cardKey = supersededCardKey,
-                    keptDelta = supersededKeptDelta,
-                    favoritedDelta = supersededFavoritedDelta,
-                    trashedDelta = supersededTrashedDelta,
-                    trashedBytesDelta = supersededTrashedBytesDelta,
-                    trashedPhotoIds = supersededTrashedPhotoIds,
-                    updatedAtMillis = System.currentTimeMillis()
-                )
-                database.flipYearDao().recordCleanupSessionDecision(
-                    sessionId = sessionId,
-                    cardKey = cardKey,
-                    keptDelta = keptDelta,
-                    favoritedDelta = favoritedDelta,
-                    trashedDelta = trashedDelta,
-                    trashedBytesDelta = trashedBytesDelta,
-                    trashedPhotoIds = trashedPhotoIds,
-                    processedAtMillis = System.currentTimeMillis()
-                )
-            }
+        enqueueCleanerSessionMutation {
+            database.flipYearDao().rollbackCleanupSessionDecision(
+                sessionId = sessionId,
+                cardKey = supersededCardKey,
+                keptDelta = supersededKeptDelta,
+                favoritedDelta = supersededFavoritedDelta,
+                trashedDelta = supersededTrashedDelta,
+                trashedBytesDelta = supersededTrashedBytesDelta,
+                trashedPhotoIds = supersededTrashedPhotoIds,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            database.flipYearDao().recordCleanupSessionDecision(
+                sessionId = sessionId,
+                cardKey = cardKey,
+                keptDelta = keptDelta,
+                favoritedDelta = favoritedDelta,
+                trashedDelta = trashedDelta,
+                trashedBytesDelta = trashedBytesDelta,
+                trashedPhotoIds = trashedPhotoIds,
+                processedAtMillis = System.currentTimeMillis()
+            )
         }
     }
 
@@ -2127,7 +2138,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val affectedMonths = snapshot.photoStates.map { it.year to it.month }.toSet()
         repository.restorePhotoStatesBatch(specs, affectedMonths)
         if (cleanerRollback != null) {
-            cleanerSessionDbMutex.withLock {
+            enqueueCleanerSessionMutation {
                 database.flipYearDao().rollbackCleanupSessionDecision(
                     sessionId = cleanerRollback.sessionId,
                     cardKey = cleanerRollback.cardKey,
