@@ -568,7 +568,7 @@ fun TrashVaultScreen(
         VaultPurgeConfirmationSheet(
             initialTargets = targets,
             onDismiss = { showPurgeDialog = false },
-            onPreview = { lightboxPhoto = it },
+            onRestorePhoto = onRestorePhoto,
             onConfirm = { confirmedTargets ->
                 haptics.swipeDeleteConfirm()
                 showPurgeDialog = false
@@ -600,15 +600,16 @@ private fun PhotoItemEntity.vaultPurgeGroup(): VaultPurgeGroup = when {
 private fun VaultPurgeConfirmationSheet(
     initialTargets: List<PhotoItemEntity>,
     onDismiss: () -> Unit,
-    onPreview: (PhotoItemEntity) -> Unit,
+    onRestorePhoto: (PhotoItemEntity) -> Unit,
     onConfirm: (List<PhotoItemEntity>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var sheetSelectedIds by remember(initialTargets) {
-        mutableStateOf(initialTargets.map { it.id }.toSet())
-    }
+    val sheetTargetIds = remember { initialTargets.map { it.id }.toSet() }
+    var sheetSelectedIds by remember { mutableStateOf(sheetTargetIds) }
+    var previewPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+    val sheetTargets = initialTargets.filter { it.id in sheetTargetIds }
 
-    val selectedTargets = initialTargets.filter { it.id in sheetSelectedIds }
+    val selectedTargets = sheetTargets.filter { it.id in sheetSelectedIds }
     val selectedBytes = selectedTargets.sumOf { it.fileSizeBytes }
     val deviceTargetCount = selectedTargets.count { !it.isSample }
     val sampleTargetCount = selectedTargets.size - deviceTargetCount
@@ -619,7 +620,7 @@ private fun VaultPurgeConfirmationSheet(
     val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
         selectedTargets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
 
-    val groupedTargets = remember(initialTargets) { initialTargets.groupBy { it.vaultPurgeGroup() } }
+    val groupedTargets = remember(sheetTargets) { sheetTargets.groupBy { it.vaultPurgeGroup() } }
     val orderedGroups = remember(groupedTargets) {
         listOf(
             VaultPurgeGroup.SAMPLE,
@@ -695,6 +696,7 @@ private fun VaultPurgeConfirmationSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(max = 380.dp)
                     .testTag("vault_purge_sheet_list"),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -723,7 +725,7 @@ private fun VaultPurgeConfirmationSheet(
                                     sheetSelectedIds + photo.id
                                 }
                             },
-                            onPreview = { onPreview(photo) }
+                            onPreview = { previewPhoto = photo }
                         )
                     }
                 }
@@ -764,6 +766,16 @@ private fun VaultPurgeConfirmationSheet(
                         .testTag("vault_dialog_confirm_purge")
                 )
             }
+        }
+
+        previewPhoto?.let { photo ->
+            PhotoDetailLightbox(
+                photo = photo,
+                photos = sheetTargets,
+                initialIndex = sheetTargets.indexOfFirst { it.id == photo.id }.coerceAtLeast(0),
+                onDismiss = { previewPhoto = null },
+                onRestore = onRestorePhoto
+            )
         }
     }
 }
