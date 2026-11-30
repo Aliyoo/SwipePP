@@ -161,6 +161,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var cleanerMutationRejectionSerial = 0L
     private val cleanerSessionUndoNotice = MutableStateFlow<CleanerSessionUndoNotice?>(null)
     private var cleanerSessionUndoNoticeSerial = 0L
+    private val cleanerSessionUndoRestoreInProgress = MutableStateFlow(0)
     private data class CleanerSessionMutation(
         val action: suspend () -> Unit,
         val completion: CompletableDeferred<Unit>
@@ -532,6 +533,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+    private data class CleanerReconcileInput(
+        val session: ActiveCleanerSession?,
+        val photos: List<PhotoItemEntity>,
+        val sortOrder: TimelineSortOrder,
+        val undoRestoreInProgress: Int
+    )
+
     private fun enqueueCleanerSessionMutation(mutation: suspend () -> Unit): CompletableDeferred<Unit> {
         val completion = CompletableDeferred<Unit>()
         cleanerSessionMutations.trySend(CleanerSessionMutation(mutation, completion))
@@ -588,10 +596,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             combine(
                 activeCleanerSessionFlow,
                 repository.allActivePhotos,
-                timelineSortOrder
-            ) { session, photos, order -> Triple(session, photos, order) }
-                .collect { (session, photos, order) ->
-                    session ?: return@collect
+                timelineSortOrder,
+                cleanerSessionUndoRestoreInProgress
+            ) { session, photos, order, undoRestoring -> CleanerReconcileInput(session, photos, order, undoRestoring) }
+                .collect { input ->
+                    if (input.undoRestoreInProgress > 0) return@collect
+                    val session = input.session ?: return@collect
+                    val photos = input.photos
+                    val order = input.sortOrder
                     val spec = session.spec
                     val visiblePhotos = photos.filter { it.isSample || it.mediaVisibilityKind == MediaVisibility.VISIBLE }
                     val currentKeys = LibraryDerivationEngine.buildArcQueue(
@@ -2028,13 +2040,27 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
      * Stage 1.4: Message-bound undo restores ONLY the exact snapshot attached to a Snackbar,
      * leaving any other unrelated undo entries intact.
      */
+    private fun launchUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+        val guardCleanerSession = snapshot.cleanerSessionId != null
+        if (guardCleanerSession) {
+            cleanerSessionUndoRestoreInProgress.value += 1
+        }
+        viewModelScope.launch {
+            try {
+                applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
+            } finally {
+                if (guardCleanerSession) {
+                    cleanerSessionUndoRestoreInProgress.value -= 1
+                }
+            }
+        }
+    }
+
     fun undoBySnapshot(snapshot: UndoSnapshot) {
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
         dismissBanner()
-        viewModelScope.launch {
-            applyUndoSnapshot(snapshot, triggeredByShake = false)
-        }
+        launchUndoSnapshot(snapshot, triggeredByShake = false)
     }
 
     /**
@@ -2048,9 +2074,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val snapshot = current.last()
         cleanerSessionUndoStack.value = current.dropLast(1)
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
-        viewModelScope.launch {
-            applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
-        }
+        launchUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
         return snapshot.cardKey
     }
 
@@ -2060,9 +2084,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val snapshot = current.last()
         undoStack.value = current.dropLast(1)
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
-        viewModelScope.launch {
-            applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
-        }
+        launchUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
         return true
     }
 
