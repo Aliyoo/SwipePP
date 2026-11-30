@@ -846,11 +846,11 @@ fun filterGalleryEntriesBySearch(
                     }
                 }
                 if (bestPhotoMatch != null) {
-                    val surfaced = if (bestPhotoMatch.id == entry.bestPhoto.id) {
+                    val surfaced = (if (bestPhotoMatch.id == entry.bestPhoto.id) {
                         entry
                     } else {
                         entry.copy(bestPhoto = bestPhotoMatch)
-                    }
+                    }).copy(searchMatchedPhotoIds = matchScores.keys.toSet())
                     val representativeMatches = matchScores.containsKey(surfaced.representativePhoto.id)
                     scored.add(
                         if (representativeMatches) {
@@ -913,7 +913,12 @@ fun splitWeakSemanticOnlyEntries(
 
     fun isStrongEntry(entry: GalleryEntry): Boolean = when (entry) {
         is GalleryEntry.Single -> isStrongPhoto(entry.photo)
-        is GalleryEntry.Burst -> isStrongPhoto(entry.bestPhoto)
+        is GalleryEntry.Burst -> {
+            val matchedPhotos = entry.searchMatchedPhotoIds?.let { ids ->
+                entry.photos.filter { it.id in ids }
+            }.orEmpty().ifEmpty { listOf(entry.bestPhoto) }
+            matchedPhotos.any(::isStrongPhoto)
+        }
     }
 
     val primary = ArrayList<GalleryEntry>(entries.size)

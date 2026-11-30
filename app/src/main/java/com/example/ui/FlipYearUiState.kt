@@ -195,7 +195,8 @@ sealed interface GalleryEntry {
         val groupId: String,
         val photos: List<PhotoItemEntity>,
         val bestPhoto: PhotoItemEntity,
-        val preferredRepresentativePhotoId: Long? = null
+        val preferredRepresentativePhotoId: Long? = null,
+        val searchMatchedPhotoIds: Set<Long>? = null
     ) : GalleryEntry {
         override val stableKey: String = "gal_burst_$groupId"
         override val latestTimestamp: Long = photos.maxOf { it.takenAtMillis }
