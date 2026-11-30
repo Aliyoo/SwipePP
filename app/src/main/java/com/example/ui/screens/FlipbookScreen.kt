@@ -332,10 +332,6 @@ fun FlipbookScreen(
             sortOrder = timelineSortOrder
         )
     }
-    val annualTreasureCount = annualTreasureGroups.sumOf { it.photos.size }
-    LaunchedEffect(annualTreasureCount) {
-        if (annualTreasureCount == 0) showAnnualTreasure = false
-    }
     BackHandler(enabled = showAnnualTreasure) {
         showAnnualTreasure = false
     }
@@ -452,25 +448,19 @@ fun FlipbookScreen(
                             )
                         }
 
-                        AnimatedVisibility(
-                            visible = annualTreasureCount > 0,
-                            enter = fadeIn(tween(160)),
-                            exit = fadeOut(tween(120))
-                        ) {
-                            DecoSealButton(
-                                labelTop = "珍",
-                                labelBottom = "藏",
-                                onClick = {
-                                    haptics.pageFlipLift()
-                                    focusManager.clearFocus(force = true)
-                                    showAnnualTreasure = true
-                                },
-                                testTag = "annual_treasure_button",
-                                contentDescriptionText = "查看年度珍藏",
-                                size = 40.dp,
-                                fontSize = 14.sp
-                            )
-                        }
+                        DecoSealButton(
+                            labelTop = "珍",
+                            labelBottom = "藏",
+                            onClick = {
+                                haptics.pageFlipLift()
+                                focusManager.clearFocus(force = true)
+                                showAnnualTreasure = true
+                            },
+                            testTag = "annual_treasure_button",
+                            contentDescriptionText = "查看年度珍藏",
+                            size = 40.dp,
+                            fontSize = 14.sp
+                        )
 
                         FlipbookViewModeSwitch(
                             showGalleryMode = showGalleryMode,
@@ -870,6 +860,12 @@ fun FlipbookScreen(
                 onPhotoClick = { photo, contextPhotos ->
                     lightboxContextPhotos = contextPhotos
                     lightboxPhoto = photo
+                },
+                onOrganize = (activeMonthPage?.takeIf { it.totalPhotos > 0 } ?: monthPages.firstOrNull { it.totalPhotos > 0 })?.let { page ->
+                    {
+                        showAnnualTreasure = false
+                        onStartMonthCleanup(year, page.month, page.unreviewedCount == 0, null)
+                    }
                 }
             )
         }
@@ -981,7 +977,8 @@ private fun AnnualTreasureOverview(
     recommendations: List<TreasureRecommendation>,
     onBack: () -> Unit,
     onTreasureRecommendation: (PhotoItemEntity) -> Unit,
-    onPhotoClick: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit
+    onPhotoClick: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
+    onOrganize: (() -> Unit)? = null
 ) {
     val totalCount = groups.sumOf { it.photos.size }
     val continuousTreasurePhotos = remember(groups) { groups.flatMap { it.photos } }
@@ -1051,7 +1048,11 @@ private fun AnnualTreasureOverview(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$totalCount 项 · ${groups.size} 个月 · 详情可连续滑动",
+                        text = when {
+                            totalCount > 0 -> "$totalCount 项 · ${groups.size} 个月 · 详情可连续滑动"
+                            recommendations.isNotEmpty() -> "0 项 · 可从智能推荐开始"
+                            else -> "0 项 · 本年度暂无珍藏"
+                        },
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         color = DecoInkOnGround.copy(alpha = 0.66f),
@@ -1198,6 +1199,58 @@ private fun AnnualTreasureOverview(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (groups.isEmpty()) {
+                    item(key = "annual_treasure_empty") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 56.dp, bottom = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = if (recommendations.isNotEmpty()) "今年还没有已珍藏媒体" else "本年度暂无可推荐媒体",
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = DecoInkOnGround,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (recommendations.isNotEmpty()) {
+                                    "可先从上方智能推荐收入珍藏，或去整理时点击“珍藏”。"
+                                } else {
+                                    "整理时点击“珍藏”后，年度高光会汇聚在这里。"
+                                },
+                                fontFamily = DecoDisplayFontFamily,
+                                fontSize = 13.sp,
+                                color = DecoInkOnGround.copy(alpha = 0.68f),
+                                textAlign = TextAlign.Center
+                            )
+                            if (onOrganize != null) {
+                                Spacer(modifier = Modifier.height(18.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .border(1.dp, DecoGold, RoundedCornerShape(3.dp))
+                                        .clickable { onOrganize() }
+                                        .padding(horizontal = 22.dp)
+                                        .testTag("annual_treasure_empty_organize_button")
+                                ) {
+                                    Text(
+                                        text = "去整理相册",
+                                        fontFamily = DecoDisplayFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = DecoInkOnGround
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 groups.forEach { group ->
                     item(key = "annual_treasure_month_${group.month}") {
                         Row(

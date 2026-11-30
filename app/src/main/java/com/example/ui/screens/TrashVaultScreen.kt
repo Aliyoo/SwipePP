@@ -348,7 +348,7 @@ fun TrashVaultScreen(
                         text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
                             "回收站中还有 ${uiState.trashedPhotos.size} 项历史暂存项目，可点击上方查看全部。"
                         } else {
-                            "整理时上滑舍弃的照片和视频会先暂存于此，你可随时还原或确认释放空间。"
+                            "整理时上滑舍弃的照片和视频会先暂存于此，你可随时还原或确认清理。"
                         },
                         fontSize = 13.sp,
                         color = DecoInkOnGround.copy(alpha = 0.66f),

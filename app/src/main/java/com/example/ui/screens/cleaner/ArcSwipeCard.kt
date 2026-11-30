@@ -437,7 +437,7 @@ internal fun ModernArcSwipeCard(
                                     iconSize = 12.dp
                                 )
                                 Text(
-                                    text = "${item.photos.size} 张连拍",
+                                    text = "连拍组 · ${item.photos.size} 张",
                                     fontSize = 12.sp,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
@@ -472,10 +472,14 @@ internal fun ModernArcSwipeCard(
                                 )
                             }
                         }
-                    } else if (item.primaryPhoto.widthPx > 0 && item.primaryPhoto.heightPx > 0) {
+                    } else {
                         DecoPhotoChip {
                             Text(
-                                text = "${item.primaryPhoto.widthPx}×${item.primaryPhoto.heightPx}",
+                                text = if (item.primaryPhoto.widthPx > 0 && item.primaryPhoto.heightPx > 0) {
+                                    "单张 · ${item.primaryPhoto.widthPx}×${item.primaryPhoto.heightPx}"
+                                } else {
+                                    "单张"
+                                },
                                 fontSize = 12.sp,
                                 color = DecoPaperCream,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

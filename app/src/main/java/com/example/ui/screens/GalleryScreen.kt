@@ -78,6 +78,7 @@ import com.example.data.CompressionPreset
 import com.example.data.ImageFormat
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
@@ -484,6 +485,10 @@ fun GalleryScreen(
                 is GalleryEntry.Burst -> entry.photos.size
             }
         }
+    }
+    val treasureOrganizeTarget = remember(allEntries) {
+        allEntries.firstOrNull { it.primaryPhoto.photoStatus == PhotoStatus.UNREVIEWED }?.primaryPhoto
+            ?: allEntries.firstOrNull()?.primaryPhoto
     }
     val largePhotoEntries = precomputed?.largePhotoEntries ?: remember(allEntries) {
         allEntries.filter { entry ->
@@ -1064,6 +1069,23 @@ fun GalleryScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
+                        if (smartFilter == GallerySmartFilter.TREASURED && treasuredMediaCount == 0) {
+                            treasureOrganizeTarget?.let { target ->
+                                GalleryActionButton(
+                                    text = "去整理相册",
+                                    tone = GalleryButtonTone.IMMERSIVE,
+                                    onClick = {
+                                        onStartMonthCleanup(
+                                            target.year,
+                                            target.month,
+                                            target.photoStatus != PhotoStatus.UNREVIEWED
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("gallery_empty_treasure_organize_button")
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        }
                         if (searchQuery.isActive || smartFilter != GallerySmartFilter.ALL || selectedAlbumFilter != null) {
                             GalleryActionButton(
                                 text = if (searchQuery.isActive) "清除搜索与筛选" else "查看全部媒体",
