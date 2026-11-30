@@ -1262,14 +1262,14 @@ fun FlipYearApp(
                                     }
                                 }
                             },
-                            modifier = Modifier.clickable { viewModel.dismissBanner() }
                         ) {
                             Text(
                                 text = snack.text,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = DecoInkOnGround,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { viewModel.dismissBanner() }
                             )
                         }
                     }
