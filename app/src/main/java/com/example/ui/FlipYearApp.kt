@@ -919,7 +919,7 @@ fun FlipYearApp(
                                 locArg,
                                 includeReviewed,
                                 customSession,
-                                uiState.allPhotos,
+                                uiState.allAccessiblePhotos,
                                 uiState.timelineSortOrder
                             ) {
                                 if (isCustomSession && customSession == null) {
