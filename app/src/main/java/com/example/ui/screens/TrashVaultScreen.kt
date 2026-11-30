@@ -162,6 +162,7 @@ fun TrashVaultScreen(
 ) {
     var showPurgeDialog by remember { mutableStateOf(false) }
     var savedPurgeSelectionIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var savedPurgeTargetIds by remember { mutableStateOf<Set<Long>?>(null) }
     var resumePurgeSheetAfterPreview by remember { mutableStateOf(false) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -179,6 +180,9 @@ fun TrashVaultScreen(
 
     val targets = remember(displayedTrashed, selectedIds) {
         if (selectedIds.isNotEmpty()) displayedTrashed.filter { it.id in selectedIds } else displayedTrashed
+    }
+    val purgeSheetTargets = remember(targets, savedPurgeTargetIds) {
+        savedPurgeTargetIds?.let { ids -> targets.filter { it.id in ids } } ?: targets
     }
     val displayedBytes = remember(displayedTrashed) { displayedTrashed.sumOf { it.fileSizeBytes } }
     val targetBytes = remember(targets) { targets.sumOf { it.fileSizeBytes } }
@@ -546,6 +550,7 @@ fun TrashVaultScreen(
                             leadingIconKind = DecoIconKind.DELETE_FOREVER,
                             onClick = {
                                 savedPurgeSelectionIds = null
+                                savedPurgeTargetIds = null
                                 showPurgeDialog = true
                             },
                             modifier = Modifier
@@ -559,10 +564,14 @@ fun TrashVaultScreen(
     }
 
     lightboxPhoto?.let { photo ->
-        val startIdx = displayedTrashed.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
+        val lightboxPhotos = savedPurgeTargetIds
+            ?.takeIf { resumePurgeSheetAfterPreview }
+            ?.let { ids -> displayedTrashed.filter { it.id in ids } }
+            ?: displayedTrashed
+        val startIdx = lightboxPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
         PhotoDetailLightbox(
             photo = photo,
-            photos = displayedTrashed,
+            photos = lightboxPhotos,
             initialIndex = startIdx,
             onDismiss = {
                 lightboxPhoto = null
@@ -575,15 +584,17 @@ fun TrashVaultScreen(
         )
     }
 
-    if (showPurgeDialog && targets.isNotEmpty()) {
+    if (showPurgeDialog && purgeSheetTargets.isNotEmpty()) {
         VaultPurgeConfirmationSheet(
-            initialTargets = targets,
+            initialTargets = purgeSheetTargets,
             initialSelectedIds = savedPurgeSelectionIds,
             onDismiss = {
                 savedPurgeSelectionIds = null
+                savedPurgeTargetIds = null
                 showPurgeDialog = false
             },
-            onPreview = { photo, currentSelection ->
+            onPreview = { photo, currentTargetIds, currentSelection ->
+                savedPurgeTargetIds = currentTargetIds
                 savedPurgeSelectionIds = currentSelection
                 resumePurgeSheetAfterPreview = true
                 showPurgeDialog = false
@@ -592,6 +603,7 @@ fun TrashVaultScreen(
             onConfirm = { confirmedTargets ->
                 haptics.swipeDeleteConfirm()
                 savedPurgeSelectionIds = null
+                savedPurgeTargetIds = null
                 showPurgeDialog = false
                 onConfirmPurgeTargets(confirmedTargets)
                 selectedIds = selectedIds - confirmedTargets.map { it.id }.toSet()
@@ -622,7 +634,7 @@ private fun VaultPurgeConfirmationSheet(
     initialTargets: List<PhotoItemEntity>,
     initialSelectedIds: Set<Long>?,
     onDismiss: () -> Unit,
-    onPreview: (PhotoItemEntity, Set<Long>) -> Unit,
+    onPreview: (PhotoItemEntity, Set<Long>, Set<Long>) -> Unit,
     onConfirm: (List<PhotoItemEntity>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -746,7 +758,7 @@ private fun VaultPurgeConfirmationSheet(
                                     sheetSelectedIds + photo.id
                                 }
                             },
-                            onPreview = { onPreview(photo, sheetSelectedIds) }
+                            onPreview = { onPreview(photo, sheetTargets.map { it.id }.toSet(), sheetSelectedIds) }
                         )
                     }
                 }
