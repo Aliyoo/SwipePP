@@ -2291,7 +2291,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private fun bindUndoSnapshotToCleanerSession(snapshot: UndoSnapshot): UndoSnapshot {
         if (snapshot.cardKey == null || snapshot.cleanerSessionId != null) return snapshot
-        val sessionId = currentCleanerSessionId.value ?: uiState.value.activeCleanerSession?.sessionId
+        val sessionId = currentCleanerSessionId.value
         return if (sessionId == null) snapshot else snapshot.copy(cleanerSessionId = sessionId)
     }
 
