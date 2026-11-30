@@ -1001,7 +1001,8 @@ fun FlipYearApp(
                                             keptDelta = record.keptDelta,
                                             favoritedDelta = record.treasuredKeptDelta,
                                             trashedDelta = record.trashedIds.size,
-                                            trashedBytesDelta = record.trashedBytes
+                                            trashedBytesDelta = record.trashedBytes,
+                                            trashedPhotoIds = record.trashedIds
                                         )
                                     }
                                 },
@@ -1013,7 +1014,8 @@ fun FlipYearApp(
                                             keptDelta = record.keptDelta,
                                             favoritedDelta = record.treasuredKeptDelta,
                                             trashedDelta = record.trashedIds.size,
-                                            trashedBytesDelta = record.trashedBytes
+                                            trashedBytesDelta = record.trashedBytes,
+                                            trashedPhotoIds = record.trashedIds
                                         )
                                     }
                                 },

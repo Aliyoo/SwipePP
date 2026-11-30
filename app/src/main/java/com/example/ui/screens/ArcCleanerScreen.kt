@@ -152,7 +152,8 @@ private data class CleanerSessionRestoredSnapshot(
     val keptCount: Int,
     val favoritedCount: Int,
     val trashedCount: Int,
-    val trashedBytes: Long
+    val trashedBytes: Long,
+    val trashedPhotoIds: Set<Long>
 )
 
 // ---------------------------------------------------------------------------
@@ -250,7 +251,8 @@ fun ArcCleanerScreen(
                 keptCount = session.entity.keptCount,
                 favoritedCount = session.entity.favoritedCount,
                 trashedCount = session.entity.trashedCount,
-                trashedBytes = session.entity.trashedBytes
+                trashedBytes = session.entity.trashedBytes,
+                trashedPhotoIds = session.entity.trashedPhotoIds
             )
         }
     }
@@ -261,15 +263,17 @@ fun ArcCleanerScreen(
     val restoredFavoritedCount = restoredSnapshot?.favoritedCount ?: 0
     val restoredTrashedCount = restoredSnapshot?.trashedCount ?: 0
     val restoredTrashedBytes = restoredSnapshot?.trashedBytes ?: 0L
+    val restoredTrashedPhotoIds = restoredSnapshot?.trashedPhotoIds ?: emptySet()
     val localKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
     val localFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.treasuredKeptDelta } }
-    val sessionTrashedIds = remember(sessionHistory) {
+    val localTrashedIds = remember(sessionHistory) {
         sessionHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
     }
+    val sessionTrashedIds = restoredTrashedPhotoIds + localTrashedIds
     val localTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
     val sessionKeptCount = restoredKeptCount + localKeptCount
     val sessionFavoritedCount = restoredFavoritedCount + localFavoritedCount
-    val sessionTrashedCount = restoredTrashedCount + sessionTrashedIds.size
+    val sessionTrashedCount = restoredTrashedCount + localTrashedIds.count { it !in restoredTrashedPhotoIds }
     val sessionTrashedBytes = restoredTrashedBytes + localTrashedBytes
 
     fun recordDecision(record: SessionDecisionRecord) {

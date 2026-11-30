@@ -154,6 +154,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                         "`favoritedCount` INTEGER NOT NULL DEFAULT 0, " +
                         "`trashedCount` INTEGER NOT NULL DEFAULT 0, " +
                         "`trashedBytes` INTEGER NOT NULL DEFAULT 0, " +
+                        "`trashedPhotoIdsCsv` TEXT NOT NULL DEFAULT '', " +
                         "PRIMARY KEY(`sessionId`))"
                 )
                 db.execSQL(

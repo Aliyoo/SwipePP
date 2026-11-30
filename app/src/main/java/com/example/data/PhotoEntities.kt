@@ -297,10 +297,16 @@ data class CleanupSessionEntity(
     val keptCount: Int = 0,
     val favoritedCount: Int = 0,
     val trashedCount: Int = 0,
-    val trashedBytes: Long = 0L
+    val trashedBytes: Long = 0L,
+    val trashedPhotoIdsCsv: String = ""
 ) {
     val customPhotoIds: Set<Long>
         get() = customPhotoIdsCsv.split(',')
+            .mapNotNull { it.trim().toLongOrNull() }
+            .toSet()
+
+    val trashedPhotoIds: Set<Long>
+        get() = trashedPhotoIdsCsv.split(',')
             .mapNotNull { it.trim().toLongOrNull() }
             .toSet()
 }

@@ -389,6 +389,12 @@ interface FlipYearDao {
     @Query("SELECT * FROM cleanup_session_cards WHERE sessionId = :sessionId ORDER BY ordinal")
     suspend fun getCleanupSessionCards(sessionId: String): List<CleanupSessionCardEntity>
 
+    @Query("SELECT * FROM cleanup_sessions WHERE sessionId = :sessionId")
+    suspend fun getCleanupSession(sessionId: String): CleanupSessionEntity?
+
+    @Query("SELECT * FROM cleanup_session_cards WHERE sessionId = :sessionId AND cardKey = :cardKey")
+    suspend fun getCleanupSessionCard(sessionId: String, cardKey: String): CleanupSessionCardEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCleanupSession(session: CleanupSessionEntity)
 
@@ -415,6 +421,9 @@ interface FlipYearDao {
 
     @Query("UPDATE cleanup_sessions SET updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
     suspend fun touchCleanupSession(sessionId: String, updatedAtMillis: Long)
+
+    @Query("UPDATE cleanup_sessions SET trashedPhotoIdsCsv = :trashedPhotoIdsCsv, updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
+    suspend fun updateCleanupSessionTrashedPhotoIds(sessionId: String, trashedPhotoIdsCsv: String, updatedAtMillis: Long)
 
     @Query("UPDATE cleanup_session_cards SET processed = 1, processedAtMillis = :processedAtMillis WHERE sessionId = :sessionId AND cardKey = :cardKey")
     suspend fun markCleanupSessionCardProcessed(sessionId: String, cardKey: String, processedAtMillis: Long)
@@ -492,20 +501,35 @@ interface FlipYearDao {
         favoritedDelta: Int,
         trashedDelta: Int,
         trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long> = emptySet(),
         processedAtMillis: Long
     ) {
-        insertCleanupSessionCards(
-            listOf(
-                CleanupSessionCardEntity(
-                    sessionId = sessionId,
-                    cardKey = cardKey,
-                    ordinal = getCleanupSessionMaxCardOrdinal(sessionId) + 1,
-                    processed = true,
-                    processedAtMillis = processedAtMillis
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        if (existingCard == null) {
+            insertCleanupSessionCards(
+                listOf(
+                    CleanupSessionCardEntity(
+                        sessionId = sessionId,
+                        cardKey = cardKey,
+                        ordinal = getCleanupSessionMaxCardOrdinal(sessionId) + 1,
+                        processed = true,
+                        processedAtMillis = processedAtMillis
+                    )
                 )
             )
-        )
-        markCleanupSessionCardProcessed(sessionId, cardKey, processedAtMillis)
+        } else {
+            markCleanupSessionCardProcessed(sessionId, cardKey, processedAtMillis)
+        }
+        if (existingCard?.processed == true) return
+
+        val session = getCleanupSession(sessionId)
+        if (session != null && trashedPhotoIds.isNotEmpty()) {
+            updateCleanupSessionTrashedPhotoIds(
+                sessionId = sessionId,
+                trashedPhotoIdsCsv = (session.trashedPhotoIds + trashedPhotoIds).joinToString(","),
+                updatedAtMillis = processedAtMillis
+            )
+        }
         applyCleanupSessionSummaryDelta(
             sessionId = sessionId,
             keptDelta = keptDelta,
@@ -524,10 +548,25 @@ interface FlipYearDao {
         favoritedDelta: Int,
         trashedDelta: Int,
         trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long> = emptySet(),
         updatedAtMillis: Long
     ) {
+        val existingCard = getCleanupSessionCard(sessionId, cardKey) ?: return
+        if (!existingCard.processed) {
+            reopenCleanupSession(sessionId, updatedAtMillis)
+            return
+        }
         markCleanupSessionCardUnprocessed(sessionId, cardKey)
         reopenCleanupSession(sessionId, updatedAtMillis)
+
+        val session = getCleanupSession(sessionId)
+        if (session != null && trashedPhotoIds.isNotEmpty()) {
+            updateCleanupSessionTrashedPhotoIds(
+                sessionId = sessionId,
+                trashedPhotoIdsCsv = (session.trashedPhotoIds - trashedPhotoIds).joinToString(","),
+                updatedAtMillis = updatedAtMillis
+            )
+        }
         applyCleanupSessionSummaryDelta(
             sessionId = sessionId,
             keptDelta = -keptDelta,

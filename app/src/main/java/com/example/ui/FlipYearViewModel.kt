@@ -1182,7 +1182,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         keptDelta: Int,
         favoritedDelta: Int,
         trashedDelta: Int,
-        trashedBytesDelta: Long
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             cleanerSessionDbMutex.withLock {
@@ -1193,6 +1194,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 favoritedDelta = favoritedDelta,
                 trashedDelta = trashedDelta,
                 trashedBytesDelta = trashedBytesDelta,
+                trashedPhotoIds = trashedPhotoIds,
                 processedAtMillis = System.currentTimeMillis()
                 )
             }
@@ -1205,7 +1207,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         keptDelta: Int,
         favoritedDelta: Int,
         trashedDelta: Int,
-        trashedBytesDelta: Long
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             cleanerSessionDbMutex.withLock {
@@ -1216,6 +1219,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 favoritedDelta = favoritedDelta,
                 trashedDelta = trashedDelta,
                 trashedBytesDelta = trashedBytesDelta,
+                trashedPhotoIds = trashedPhotoIds,
                 updatedAtMillis = System.currentTimeMillis()
                 )
             }
