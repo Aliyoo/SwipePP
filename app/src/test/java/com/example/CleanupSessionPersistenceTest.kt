@@ -159,6 +159,29 @@ class CleanupSessionPersistenceTest {
         }
     }
 
+
+    @Test
+    fun decisionStillCountsWhenReconciliationSkippedCardFirst() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("s1"), listOf("single_1"))
+        dao.skipCleanupSessionCards("s1", listOf("single_1"), 1_500L)
+
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 1,
+            favoritedDelta = 0,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            processedAtMillis = 2_000L
+        )
+
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(1, active.keptCount)
+        }
+        assertTrue(dao.getCleanupSessionCards("s1").single().decisionRecorded)
+    }
+
     @Test
     fun creatingSecondSessionAbandonsFirstAndSyncAppendsOnlyMissingCards() = runTest {
         val dao = db.flipYearDao()
