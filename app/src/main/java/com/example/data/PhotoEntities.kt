@@ -230,7 +230,9 @@ data class DeviceMediaSyncRow(
     val favoritedAtMillis: Long?,
     val mediaVisibility: String = MediaVisibility.VISIBLE.name,
     val missingSinceMillis: Long? = null,
-    val missingScanCount: Int = 0
+    val missingScanCount: Int = 0,
+    val status: String = PhotoStatus.UNREVIEWED.name,
+    val reclaimStage: String = ReclaimStage.NONE.name
 )
 
 data class LocationBatchUpdate(

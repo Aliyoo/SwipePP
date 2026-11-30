@@ -3,6 +3,7 @@ package com.example
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BatchMediaEditor
+import com.example.data.CleanupStatsEntity
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
 import com.example.data.MediaVisibility
@@ -124,6 +125,59 @@ class MediaVisibilityRobolectricTest {
     }
 
     @Test
+    fun externallyDeletedTrashedMediaLeavesVaultAndCountsAsFreed() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = listOf(1L),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            externallyDeletedTrashedIds = listOf(1L),
+            scannedAtMillis = 10_000L,
+            externallyDeletedBytes = 1_000L
+        )
+
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.FREED_CONFIRMED, it.reclaimStageKind)
+        }
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(1_000L, stats.totalPurgedBytes)
+        assertEquals(1, stats.totalPurgedCount)
+    }
+
+    @Test
+    fun systemTrashRestoreReturnsToAppTrashAndDeductsPendingBytes() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.markPhotosPurgedPendingRelease(listOf(1L), ReclaimStage.SYSTEM_TRASH_PENDING.name, 5_000L)
+        dao.upsertCleanupStats(CleanupStatsEntity(pendingSystemTrashBytes = 1_000L, pendingSystemTrashCount = 1))
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = emptyList(),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            scannedMediaKeys = listOf("img_1"),
+            restoredSystemTrashIds = listOf(1L),
+            scannedAtMillis = 10_000L,
+            restoredSystemTrashBytes = 1_000L
+        )
+
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.TRASHED, it.photoStatus)
+            assertEquals(ReclaimStage.APP_STAGED, it.reclaimStageKind)
+            assertEquals(MediaVisibility.VISIBLE, it.mediaVisibilityKind)
+        }
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(0L, stats.pendingSystemTrashBytes)
+        assertEquals(0, stats.pendingSystemTrashCount)
+    }
+
+    @Test
     fun systemTrashPurgeCountsPendingRatherThanReleasedSpace() = runTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val dao = db.flipYearDao()
@@ -143,6 +197,27 @@ class MediaVisibilityRobolectricTest {
         dao.getPhotosByIds(listOf(1L)).single().let {
             assertEquals(PhotoStatus.PURGED, it.photoStatus)
             assertEquals(ReclaimStage.SYSTEM_TRASH_PENDING, it.reclaimStageKind)
+        }
+    }
+
+    @Test
+    fun sampleMediaPurgeDoesNotEnterSystemTrashLedger() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dao = db.flipYearDao()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+        val sample = photo(1L).copy(isSample = true, mediaStoreKey = null, contentUri = null)
+        dao.insertPhotos(listOf(sample))
+
+        val countedBytes = repository.purgeTrashedPhotos(listOf(sample))
+
+        assertEquals(0L, countedBytes)
+        val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
+        assertEquals(0L, stats.pendingSystemTrashBytes)
+        assertEquals(0, stats.pendingSystemTrashCount)
+        assertEquals(0L, stats.totalPurgedBytes)
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.FREED_CONFIRMED, it.reclaimStageKind)
         }
     }
 }

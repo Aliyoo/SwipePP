@@ -30,6 +30,12 @@ enum class MediaAccessLevel {
     FULL
 }
 
+enum class MediaStoreVisibilityCheck {
+    VISIBLE,
+    MISSING,
+    ERROR
+}
+
 data class ResolvedGeoLocation(
     val latitude: Double,
     val longitude: Double,
@@ -690,16 +696,19 @@ class LocalMediaScanner(private val context: Context) {
             )
         }
 
-    fun isMediaStoreEntryVisible(contentUri: String): Boolean {
+    fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {
         return runCatching {
-            context.contentResolver.query(
+            val cursor = context.contentResolver.query(
                 Uri.parse(contentUri),
                 arrayOf(BaseColumns._ID),
                 null,
                 null,
                 null
-            )?.use { cursor -> cursor.moveToFirst() } == true
-        }.getOrDefault(false)
+            ) ?: return@runCatching MediaStoreVisibilityCheck.ERROR
+            cursor.use {
+                if (it.moveToFirst()) MediaStoreVisibilityCheck.VISIBLE else MediaStoreVisibilityCheck.MISSING
+            }
+        }.getOrDefault(MediaStoreVisibilityCheck.ERROR)
     }
 
     companion object {

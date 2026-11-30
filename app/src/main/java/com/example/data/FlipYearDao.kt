@@ -41,7 +41,7 @@ interface FlipYearDao {
         "SELECT id, mediaStoreKey, durationMs, mimeType, imageFormat, mediaSubtype, isAnimated, " +
             "motionPhotoType, motionVideoUri, motionVideoDurationMs, motionVideoOffset, motionVideoLength, " +
             "pairedMediaStoreKey, takenAtMillis, fileSizeBytes, widthPx, heightPx, caption, bucketName, isFavorite, favoritedAtMillis, " +
-            "mediaVisibility, missingSinceMillis, missingScanCount " +
+            "mediaVisibility, missingSinceMillis, missingScanCount, status, reclaimStage " +
             "FROM photos WHERE isSample = 0"
     )
     suspend fun getAllDeviceMediaSyncRowsSync(): List<DeviceMediaSyncRow>
@@ -250,6 +250,18 @@ interface FlipYearDao {
     )
     suspend fun updatePhotosReclaimStage(ids: List<Long>, stage: String, verifiedAtMillis: Long?)
 
+    @Query(
+        "UPDATE photos SET status = 'TRASHED', trashedAtMillis = :restoredAtMillis, reclaimStage = 'APP_STAGED', " +
+            "systemTrashedAtMillis = NULL, spaceReleaseVerifiedAtMillis = NULL WHERE id IN (:ids)"
+    )
+    suspend fun restoreSystemTrashPendingPhotos(ids: List<Long>, restoredAtMillis: Long)
+
+    @Query(
+        "UPDATE photos SET status = 'PURGED', trashedAtMillis = NULL, reclaimStage = 'FREED_CONFIRMED', " +
+            "spaceReleaseVerifiedAtMillis = :verifiedAtMillis WHERE id IN (:ids)"
+    )
+    suspend fun markExternallyDeletedPhotosFreed(ids: List<Long>, verifiedAtMillis: Long)
+
     @Query("UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis WHERE id = :id")
     suspend fun updatePhotoFavorite(id: Long, isFavorite: Boolean, favoritedAtMillis: Long?)
 
@@ -412,7 +424,11 @@ interface FlipYearDao {
         temporarilyInaccessibleIds: List<Long> = emptyList(),
         missingGraceIds: List<Long> = emptyList(),
         confirmedRemovedIds: List<Long> = emptyList(),
-        scannedAtMillis: Long = 0L
+        externallyDeletedTrashedIds: List<Long> = emptyList(),
+        restoredSystemTrashIds: List<Long> = emptyList(),
+        scannedAtMillis: Long = 0L,
+        externallyDeletedBytes: Long = 0L,
+        restoredSystemTrashBytes: Long = 0L
     ) {
         if (favoriteTimestampTombstones.isNotEmpty()) {
             upsertFavoriteTimestampTombstones(favoriteTimestampTombstones)
@@ -440,6 +456,30 @@ interface FlipYearDao {
         }
         confirmedRemovedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             markDeviceMediaMissing(chunk, "CONFIRMED_REMOVED", scannedAtMillis)
+        }
+        if (externallyDeletedTrashedIds.isNotEmpty()) {
+            externallyDeletedTrashedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+                markExternallyDeletedPhotosFreed(chunk, scannedAtMillis)
+            }
+            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+            upsertCleanupStats(
+                current.copy(
+                    totalPurgedBytes = current.totalPurgedBytes + externallyDeletedBytes,
+                    totalPurgedCount = current.totalPurgedCount + externallyDeletedTrashedIds.size
+                )
+            )
+        }
+        if (restoredSystemTrashIds.isNotEmpty()) {
+            restoredSystemTrashIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+                restoreSystemTrashPendingPhotos(chunk, scannedAtMillis)
+            }
+            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+            upsertCleanupStats(
+                current.copy(
+                    pendingSystemTrashBytes = (current.pendingSystemTrashBytes - restoredSystemTrashBytes).coerceAtLeast(0L),
+                    pendingSystemTrashCount = (current.pendingSystemTrashCount - restoredSystemTrashIds.size).coerceAtLeast(0)
+                )
+            )
         }
         if (newItems.isNotEmpty()) {
             newItems.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
