@@ -12,6 +12,21 @@ enum class PhotoStatus {
     PURGED
 }
 
+enum class MediaVisibility {
+    VISIBLE,
+    TEMPORARILY_INACCESSIBLE,
+    MISSING_GRACE,
+    CONFIRMED_REMOVED
+}
+
+enum class ReclaimStage {
+    NONE,
+    APP_STAGED,
+    SYSTEM_TRASH_PENDING,
+    FREED_CONFIRMED,
+    UNKNOWN
+}
+
 enum class MediaType {
     IMAGE,
     VIDEO
@@ -93,6 +108,13 @@ data class PhotoItemEntity(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val trashedAtMillis: Long? = null,
+    val mediaVisibility: String = MediaVisibility.VISIBLE.name,
+    val lastSeenAtMillis: Long? = null,
+    val missingSinceMillis: Long? = null,
+    val missingScanCount: Int = 0,
+    val reclaimStage: String = ReclaimStage.NONE.name,
+    val systemTrashedAtMillis: Long? = null,
+    val spaceReleaseVerifiedAtMillis: Long? = null,
     val isSample: Boolean = true,
     val gpsScanned: Boolean = false,
     val contentLabels: String = "",
@@ -111,6 +133,12 @@ data class PhotoItemEntity(
             "PURGED" -> PhotoStatus.PURGED
             else -> PhotoStatus.UNREVIEWED
         }
+
+    val mediaVisibilityKind: MediaVisibility
+        get() = MediaVisibility.entries.firstOrNull { it.name == mediaVisibility } ?: MediaVisibility.VISIBLE
+
+    val reclaimStageKind: ReclaimStage
+        get() = ReclaimStage.entries.firstOrNull { it.name == reclaimStage } ?: ReclaimStage.NONE
 
     val isVideo: Boolean
         get() = mediaType == MediaType.VIDEO.name
@@ -199,7 +227,12 @@ data class DeviceMediaSyncRow(
     val caption: String,
     val bucketName: String?,
     val isFavorite: Boolean,
-    val favoritedAtMillis: Long?
+    val favoritedAtMillis: Long?,
+    val mediaVisibility: String = MediaVisibility.VISIBLE.name,
+    val missingSinceMillis: Long? = null,
+    val missingScanCount: Int = 0,
+    val status: String = PhotoStatus.UNREVIEWED.name,
+    val reclaimStage: String = ReclaimStage.NONE.name
 )
 
 data class LocationBatchUpdate(
@@ -225,7 +258,9 @@ data class CleanupStatsEntity(
     val totalPurgedCount: Int = 0,
     val cleanedStreakDays: Int = 1,
     val totalCompressedSavedBytes: Long = 0L,
-    val totalCompressedCount: Int = 0
+    val totalCompressedCount: Int = 0,
+    val pendingSystemTrashBytes: Long = 0L,
+    val pendingSystemTrashCount: Int = 0
 )
 
 enum class YearbookCoverMode(val label: String) {

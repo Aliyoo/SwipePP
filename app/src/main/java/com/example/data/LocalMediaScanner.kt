@@ -11,6 +11,7 @@ import android.location.Geocoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.provider.BaseColumns
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
@@ -27,6 +28,12 @@ enum class MediaAccessLevel {
     NONE,
     PARTIAL,
     FULL
+}
+
+enum class MediaStoreVisibilityCheck {
+    VISIBLE,
+    MISSING,
+    ERROR
 }
 
 data class ResolvedGeoLocation(
@@ -688,6 +695,21 @@ class LocalMediaScanner(private val context: Context) {
                 recoverableIntentSender = null
             )
         }
+
+    fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {
+        return runCatching {
+            val cursor = context.contentResolver.query(
+                Uri.parse(contentUri),
+                arrayOf(BaseColumns._ID),
+                null,
+                null,
+                null
+            ) ?: return@runCatching MediaStoreVisibilityCheck.ERROR
+            cursor.use {
+                if (it.moveToFirst()) MediaStoreVisibilityCheck.VISIBLE else MediaStoreVisibilityCheck.MISSING
+            }
+        }.getOrDefault(MediaStoreVisibilityCheck.ERROR)
+    }
 
     companion object {
         private const val MOTION_DETECT_CONCURRENCY = 8

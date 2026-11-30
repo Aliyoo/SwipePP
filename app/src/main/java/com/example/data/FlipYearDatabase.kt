@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CleanupStatsEntity::class,
         YearbookCoverConfigEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -108,6 +108,22 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN mediaVisibility TEXT NOT NULL DEFAULT 'VISIBLE'")
+                db.execSQL("ALTER TABLE photos ADD COLUMN lastSeenAtMillis INTEGER")
+                db.execSQL("ALTER TABLE photos ADD COLUMN missingSinceMillis INTEGER")
+                db.execSQL("ALTER TABLE photos ADD COLUMN missingScanCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE photos ADD COLUMN reclaimStage TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE photos ADD COLUMN systemTrashedAtMillis INTEGER")
+                db.execSQL("ALTER TABLE photos ADD COLUMN spaceReleaseVerifiedAtMillis INTEGER")
+                db.execSQL("ALTER TABLE cleanup_stats ADD COLUMN pendingSystemTrashBytes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE cleanup_stats ADD COLUMN pendingSystemTrashCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE photos SET reclaimStage = 'APP_STAGED' WHERE status = 'TRASHED'")
+                db.execSQL("UPDATE photos SET reclaimStage = 'FREED_CONFIRMED', systemTrashedAtMillis = COALESCE(trashedAtMillis, 0), spaceReleaseVerifiedAtMillis = COALESCE(trashedAtMillis, 0) WHERE status = 'PURGED'")
+            }
+        }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -130,8 +146,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .build()
                     .also { INSTANCE = it }
             }

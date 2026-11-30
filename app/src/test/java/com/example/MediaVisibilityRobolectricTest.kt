@@ -1,0 +1,223 @@
+package com.example
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.BatchMediaEditor
+import com.example.data.CleanupStatsEntity
+import com.example.data.FlipYearDatabase
+import com.example.data.LocalMediaScanner
+import com.example.data.MediaVisibility
+import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
+import com.example.data.ReclaimStage
+import com.example.data.PhotoRepository
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class MediaVisibilityRobolectricTest {
+    private lateinit var db: FlipYearDatabase
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            FlipYearDatabase::class.java
+        ).allowMainThreadQueries().build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun photo(id: Long): PhotoItemEntity = PhotoItemEntity(
+        id = id,
+        mediaStoreKey = "img_$id",
+        year = 2026,
+        month = 11,
+        day = 30,
+        takenAtMillis = 1_000L + id,
+        fileSizeBytes = 1_000L,
+        widthPx = 100,
+        heightPx = 100,
+        status = PhotoStatus.KEPT.name,
+        isFavorite = true,
+        favoritedAtMillis = 123L,
+        isSample = false
+    )
+
+    @Test
+    fun partialAccessMarksMissingRowInaccessibleWithoutLosingDecisions() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = listOf(1L),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            temporarilyInaccessibleIds = listOf(1L),
+            scannedAtMillis = 10_000L
+        )
+
+        val row = dao.getPhotosByIds(listOf(1L)).single()
+        assertEquals(PhotoStatus.KEPT, row.photoStatus)
+        assertEquals(true, row.isFavorite)
+        assertEquals(123L, row.favoritedAtMillis)
+        assertEquals(MediaVisibility.TEMPORARILY_INACCESSIBLE, row.mediaVisibilityKind)
+    }
+
+    @Test
+    fun reappearingMediaBecomesVisibleAndClearsMissingEvidence() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.syncDeviceMediaBatch(
+            vanishedIds = listOf(1L),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            missingGraceIds = listOf(1L),
+            scannedAtMillis = 10_000L
+        )
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = emptyList(),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            scannedMediaKeys = listOf("img_1"),
+            scannedAtMillis = 20_000L
+        )
+
+        val row = dao.getPhotosByIds(listOf(1L)).single()
+        assertEquals(MediaVisibility.VISIBLE, row.mediaVisibilityKind)
+        assertEquals(20_000L, row.lastSeenAtMillis)
+        assertNull(row.missingSinceMillis)
+        assertEquals(0, row.missingScanCount)
+    }
+
+    @Test
+    fun trashAndSystemPurgeUseSeparateReclaimStages() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(ReclaimStage.APP_STAGED, it.reclaimStageKind)
+            assertNull(it.systemTrashedAtMillis)
+        }
+
+        dao.markPhotosPurgedPendingRelease(listOf(1L), ReclaimStage.SYSTEM_TRASH_PENDING.name, 6_000L)
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.SYSTEM_TRASH_PENDING, it.reclaimStageKind)
+            assertEquals(6_000L, it.systemTrashedAtMillis)
+        }
+    }
+
+    @Test
+    fun externallyDeletedTrashedMediaLeavesVaultAndCountsAsFreed() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = listOf(1L),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            externallyDeletedTrashedIds = listOf(1L),
+            scannedAtMillis = 10_000L,
+            externallyDeletedBytes = 1_000L
+        )
+
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.FREED_CONFIRMED, it.reclaimStageKind)
+        }
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(1_000L, stats.totalPurgedBytes)
+        assertEquals(1, stats.totalPurgedCount)
+    }
+
+    @Test
+    fun systemTrashRestoreReturnsToAppTrashAndDeductsPendingBytes() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.markPhotosPurgedPendingRelease(listOf(1L), ReclaimStage.SYSTEM_TRASH_PENDING.name, 5_000L)
+        dao.upsertCleanupStats(CleanupStatsEntity(pendingSystemTrashBytes = 1_000L, pendingSystemTrashCount = 1))
+
+        dao.syncDeviceMediaBatch(
+            vanishedIds = emptyList(),
+            newItems = emptyList(),
+            invalidateMonthKeys = emptyList(),
+            deleteSamples = false,
+            scannedMediaKeys = listOf("img_1"),
+            restoredSystemTrashIds = listOf(1L),
+            scannedAtMillis = 10_000L,
+            restoredSystemTrashBytes = 1_000L
+        )
+
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.TRASHED, it.photoStatus)
+            assertEquals(ReclaimStage.APP_STAGED, it.reclaimStageKind)
+            assertEquals(MediaVisibility.VISIBLE, it.mediaVisibilityKind)
+        }
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(0L, stats.pendingSystemTrashBytes)
+        assertEquals(0, stats.pendingSystemTrashCount)
+    }
+
+    @Test
+    fun systemTrashPurgeCountsPendingRatherThanReleasedSpace() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dao = db.flipYearDao()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+        val target = photo(1L)
+        dao.insertPhotos(listOf(target))
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+
+        val expectedBytes = repository.purgeTrashedPhotos(listOf(target))
+
+        assertEquals(1_000L, expectedBytes)
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(0L, stats.totalPurgedBytes)
+        assertEquals(0, stats.totalPurgedCount)
+        assertEquals(1_000L, stats.pendingSystemTrashBytes)
+        assertEquals(1, stats.pendingSystemTrashCount)
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.SYSTEM_TRASH_PENDING, it.reclaimStageKind)
+        }
+    }
+
+    @Test
+    fun sampleMediaPurgeDoesNotEnterSystemTrashLedger() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dao = db.flipYearDao()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+        val sample = photo(1L).copy(isSample = true, mediaStoreKey = null, contentUri = null)
+        dao.insertPhotos(listOf(sample))
+
+        val countedBytes = repository.purgeTrashedPhotos(listOf(sample))
+
+        assertEquals(0L, countedBytes)
+        val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
+        assertEquals(0L, stats.pendingSystemTrashBytes)
+        assertEquals(0, stats.pendingSystemTrashCount)
+        assertEquals(0L, stats.totalPurgedBytes)
+        dao.getPhotosByIds(listOf(1L)).single().let {
+            assertEquals(PhotoStatus.PURGED, it.photoStatus)
+            assertEquals(ReclaimStage.FREED_CONFIRMED, it.reclaimStageKind)
+        }
+    }
+}
