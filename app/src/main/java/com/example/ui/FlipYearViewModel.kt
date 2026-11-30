@@ -472,6 +472,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             mediaFilter = data.filter,
             timelineSortOrder = data.sortOrder,
             allPhotos = data.allPhotos,
+            allAccessiblePhotos = data.allAccessiblePhotos,
             galleryEntries = data.galleryEntries,
             galleryIndex = data.galleryIndex,
             yearbooks = data.yearbooks,
