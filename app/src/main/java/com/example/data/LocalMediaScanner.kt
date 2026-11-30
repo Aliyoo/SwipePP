@@ -11,6 +11,7 @@ import android.location.Geocoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.provider.BaseColumns
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
@@ -688,6 +689,18 @@ class LocalMediaScanner(private val context: Context) {
                 recoverableIntentSender = null
             )
         }
+
+    fun isMediaStoreEntryVisible(contentUri: String): Boolean {
+        return runCatching {
+            context.contentResolver.query(
+                Uri.parse(contentUri),
+                arrayOf(BaseColumns._ID),
+                null,
+                null,
+                null
+            )?.use { cursor -> cursor.moveToFirst() } == true
+        }.getOrDefault(false)
+    }
 
     companion object {
         private const val MOTION_DETECT_CONCURRENCY = 8

@@ -399,7 +399,11 @@ fun BookshelfScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "当前仅授权部分媒体，点击开放全部本地相册",
+                            text = if (uiState.inaccessibleMediaCount > 0) {
+                                "当前仅授权部分媒体，${uiState.inaccessibleMediaCount} 项已整理媒体暂时隐藏；点击开放全部本地相册"
+                            } else {
+                                "当前仅授权部分媒体，点击开放全部本地相册"
+                            },
                             fontSize = 12.sp,
                             letterSpacing = 0.2.sp,
                             color = groundInk.copy(alpha = 0.88f),

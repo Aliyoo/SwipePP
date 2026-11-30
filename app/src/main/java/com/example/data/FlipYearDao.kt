@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface FlipYearDao {
 
-    @Query("SELECT * FROM photos WHERE status != 'PURGED' ORDER BY takenAtMillis DESC")
+    @Query("SELECT * FROM photos WHERE status != 'PURGED' AND mediaVisibility != 'CONFIRMED_REMOVED' ORDER BY takenAtMillis DESC")
     fun observeAllActivePhotos(): Flow<List<PhotoItemEntity>>
 
     @Query("SELECT * FROM photos WHERE status = 'TRASHED' ORDER BY trashedAtMillis DESC")
@@ -40,7 +40,8 @@ interface FlipYearDao {
     @Query(
         "SELECT id, mediaStoreKey, durationMs, mimeType, imageFormat, mediaSubtype, isAnimated, " +
             "motionPhotoType, motionVideoUri, motionVideoDurationMs, motionVideoOffset, motionVideoLength, " +
-            "pairedMediaStoreKey, takenAtMillis, fileSizeBytes, widthPx, heightPx, caption, bucketName, isFavorite, favoritedAtMillis " +
+            "pairedMediaStoreKey, takenAtMillis, fileSizeBytes, widthPx, heightPx, caption, bucketName, isFavorite, favoritedAtMillis, " +
+            "mediaVisibility, missingSinceMillis, missingScanCount " +
             "FROM photos WHERE isSample = 0"
     )
     suspend fun getAllDeviceMediaSyncRowsSync(): List<DeviceMediaSyncRow>
@@ -201,11 +202,53 @@ interface FlipYearDao {
     @Query("DELETE FROM photos WHERE id IN (:ids)")
     suspend fun deletePhotosByIds(ids: List<Long>)
 
-    @Query("UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis WHERE id = :id")
+    @Query(
+        "UPDATE photos SET mediaVisibility = 'VISIBLE', lastSeenAtMillis = :seenAtMillis, " +
+            "missingSinceMillis = NULL, missingScanCount = 0 WHERE mediaStoreKey IN (:keys)"
+    )
+    suspend fun markDeviceMediaVisible(keys: List<String>, seenAtMillis: Long)
+
+    @Query("UPDATE photos SET mediaVisibility = 'TEMPORARILY_INACCESSIBLE' WHERE id IN (:ids)")
+    suspend fun markDeviceMediaTemporarilyInaccessible(ids: List<Long>)
+
+    @Query(
+        "UPDATE photos SET mediaVisibility = :visibility, " +
+            "missingSinceMillis = COALESCE(missingSinceMillis, :scanAtMillis), " +
+            "missingScanCount = missingScanCount + 1 WHERE id IN (:ids)"
+    )
+    suspend fun markDeviceMediaMissing(ids: List<Long>, visibility: String, scanAtMillis: Long)
+
+    @Query(
+        "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
+            "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
+            "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
+            "WHERE id = :id"
+    )
     suspend fun updatePhotoStatus(id: Long, status: String, trashedAtMillis: Long?)
 
-    @Query("UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis WHERE id IN (:ids)")
+    @Query(
+        "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
+            "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
+            "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
+            "WHERE id IN (:ids)"
+    )
     suspend fun updatePhotosStatus(ids: List<Long>, status: String, trashedAtMillis: Long?)
+
+    @Query(
+        "UPDATE photos SET status = 'PURGED', trashedAtMillis = NULL, reclaimStage = :stage, " +
+            "systemTrashedAtMillis = :systemTrashedAtMillis, spaceReleaseVerifiedAtMillis = NULL WHERE id IN (:ids)"
+    )
+    suspend fun markPhotosPurgedPendingRelease(ids: List<Long>, stage: String, systemTrashedAtMillis: Long)
+
+    @Query("SELECT * FROM photos WHERE status = 'PURGED' AND reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN') AND isSample = 0")
+    suspend fun getPendingSystemReleasePhotos(): List<PhotoItemEntity>
+
+    @Query(
+        "UPDATE photos SET reclaimStage = :stage, spaceReleaseVerifiedAtMillis = :verifiedAtMillis WHERE id IN (:ids)"
+    )
+    suspend fun updatePhotosReclaimStage(ids: List<Long>, stage: String, verifiedAtMillis: Long?)
 
     @Query("UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis WHERE id = :id")
     suspend fun updatePhotoFavorite(id: Long, isFavorite: Boolean, favoritedAtMillis: Long?)
@@ -215,7 +258,11 @@ interface FlipYearDao {
 
     @Query(
         "UPDATE photos SET isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, " +
-            "status = :status, trashedAtMillis = :trashedAtMillis WHERE id IN (:ids)"
+            "status = :status, trashedAtMillis = :trashedAtMillis, " +
+            "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
+            "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
+            "WHERE id IN (:ids)"
     )
     suspend fun updatePhotosFavoriteAndStatus(
         ids: List<Long>,
@@ -245,7 +292,10 @@ interface FlipYearDao {
 
     @Query(
         "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
-            "isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, bucketName = :bucketName, year = :year, month = :month " +
+            "isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, bucketName = :bucketName, year = :year, month = :month, " +
+            "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
+            "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
             "WHERE id = :id"
     )
     suspend fun restorePhotoState(
@@ -262,7 +312,10 @@ interface FlipYearDao {
     @Query(
         "UPDATE photos SET status = :status, trashedAtMillis = :trashedAtMillis, " +
             "isFavorite = :isFavorite, favoritedAtMillis = :favoritedAtMillis, bucketName = :bucketName, year = :year, month = :month, " +
-            "locationName = :locationName, latitude = :latitude, longitude = :longitude, gpsScanned = :gpsScanned " +
+            "locationName = :locationName, latitude = :latitude, longitude = :longitude, gpsScanned = :gpsScanned, " +
+            "reclaimStage = CASE WHEN :status = 'TRASHED' THEN 'APP_STAGED' WHEN :status = 'PURGED' THEN reclaimStage ELSE 'NONE' END, " +
+            "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
+            "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
             "WHERE id = :id"
     )
     suspend fun restorePhotoStateWithLocation(
@@ -355,7 +408,11 @@ interface FlipYearDao {
         favoriteFalseIds: List<Long> = emptyList(),
         favoriteTrueAtMillis: Long? = null,
         favoriteTimestampTombstones: List<DeviceFavoriteTimestampEntity> = emptyList(),
-        scannedMediaKeys: List<String> = emptyList()
+        scannedMediaKeys: List<String> = emptyList(),
+        temporarilyInaccessibleIds: List<Long> = emptyList(),
+        missingGraceIds: List<Long> = emptyList(),
+        confirmedRemovedIds: List<Long> = emptyList(),
+        scannedAtMillis: Long = 0L
     ) {
         if (favoriteTimestampTombstones.isNotEmpty()) {
             upsertFavoriteTimestampTombstones(favoriteTimestampTombstones)
@@ -372,10 +429,17 @@ interface FlipYearDao {
         if (metadataUpdates.isNotEmpty()) {
             updateDeviceMediaMetadataBatch(metadataUpdates)
         }
-        if (vanishedIds.isNotEmpty()) {
-            vanishedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                deletePhotosByIds(chunk)
-            }
+        scannedMediaKeys.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            markDeviceMediaVisible(chunk, scannedAtMillis)
+        }
+        temporarilyInaccessibleIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            markDeviceMediaTemporarilyInaccessible(chunk)
+        }
+        missingGraceIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            markDeviceMediaMissing(chunk, "MISSING_GRACE", scannedAtMillis)
+        }
+        confirmedRemovedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            markDeviceMediaMissing(chunk, "CONFIRMED_REMOVED", scannedAtMillis)
         }
         if (newItems.isNotEmpty()) {
             newItems.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->

@@ -287,7 +287,9 @@ fun TrashVaultScreen(
                                 displayBytes = 0L,
                                 targetsCount = 0,
                                 totalPurgedBytes = uiState.stats.totalPurgedBytes,
-                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes
+                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
+                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
+                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount
                             )
                         }
 
@@ -390,7 +392,9 @@ fun TrashVaultScreen(
                                 displayBytes = if (isPartialSelection) targetBytes else displayedBytes,
                                 targetsCount = targets.size,
                                 totalPurgedBytes = uiState.stats.totalPurgedBytes,
-                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes
+                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
+                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
+                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount
                             )
                         }
                     }
@@ -625,7 +629,9 @@ private fun VaultCompactSummaryContent(
     displayBytes: Long,
     targetsCount: Int,
     totalPurgedBytes: Long,
-    totalCompressedSavedBytes: Long
+    totalCompressedSavedBytes: Long,
+    pendingSystemTrashBytes: Long,
+    pendingSystemTrashCount: Int
 ) {
     // 零释放数走主题金弱化态（画报色板；弃 Emerald 绿旧语义色）
     val numberColor = if (hasItems) DecoVerm else DecoGold
@@ -680,7 +686,12 @@ private fun VaultCompactSummaryContent(
         )
 
         Text(
-            text = "历史累计已释放 ${formatStorageSize(totalPurgedBytes)} · 压缩节省 ${formatStorageSize(totalCompressedSavedBytes)}",
+            text = buildString {
+                append("历史累计已释放 ${formatStorageSize(totalPurgedBytes)} · 压缩节省 ${formatStorageSize(totalCompressedSavedBytes)}")
+                if (pendingSystemTrashCount > 0) {
+                    append(" · 系统回收站待释放 ${formatStorageSize(pendingSystemTrashBytes)}")
+                }
+            },
             fontFamily = DecoDisplayFontFamily,
             fontSize = 12.sp,
             color = DecoInkOnGround.copy(alpha = 0.66f),

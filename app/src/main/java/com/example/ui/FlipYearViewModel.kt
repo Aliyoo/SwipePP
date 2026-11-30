@@ -19,6 +19,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoRepository
 import com.example.data.PhotoRestoreSpec
 import com.example.data.PhotoStatus
+import com.example.data.MediaVisibility
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.SystemFavoriteWriteStatus
@@ -246,7 +247,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val totalVideoCount: Int,
         val hasDeviceMedia: Boolean,
         val hasSamplePhotos: Boolean,
-        val pendingTrashBytes: Long
+        val pendingTrashBytes: Long,
+        val inaccessibleMediaCount: Int
     )
 
     private val cleanerSessionEventsFlow = combine(
@@ -305,9 +307,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         var totalVideoCount = 0
         var hasDeviceMedia = false
         var hasSamplePhotos = false
+        var inaccessibleMediaCount = 0
+        val accessibleActivePhotos = ArrayList<PhotoItemEntity>(activePhotos.size)
         for (p in activePhotos) {
+            if (p.isSample) {
+                hasSamplePhotos = true
+                accessibleActivePhotos.add(p)
+            } else {
+                hasDeviceMedia = true
+                if (p.mediaVisibilityKind == MediaVisibility.VISIBLE) {
+                    accessibleActivePhotos.add(p)
+                } else {
+                    inaccessibleMediaCount++
+                    continue
+                }
+            }
             if (p.isVideo) totalVideoCount++ else totalImageCount++
-            if (p.isSample) hasSamplePhotos = true else hasDeviceMedia = true
         }
         if (!hasSamplePhotos) {
             for (t in trashed) {
@@ -319,9 +334,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
 
         val filtered = when (filter) {
-            MediaFilter.ALL -> activePhotos
-            MediaFilter.PHOTOS -> activePhotos.filter { !it.isVideo }
-            MediaFilter.VIDEOS -> activePhotos.filter { it.isVideo }
+            MediaFilter.ALL -> accessibleActivePhotos
+            MediaFilter.PHOTOS -> accessibleActivePhotos.filter { !it.isVideo }
+            MediaFilter.VIDEOS -> accessibleActivePhotos.filter { it.isVideo }
         }
 
         val stampMap = HashMap<String, MonthStampEntity>(stamps.size * 2)
@@ -381,7 +396,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             totalVideoCount = totalVideoCount,
             hasDeviceMedia = hasDeviceMedia,
             hasSamplePhotos = hasSamplePhotos,
-            pendingTrashBytes = pendingBytes
+            pendingTrashBytes = pendingBytes,
+            inaccessibleMediaCount = inaccessibleMediaCount
         )
     }
         .conflate()
@@ -415,6 +431,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             hasDeviceMedia = data.hasDeviceMedia,
             hasSamplePhotos = data.hasSamplePhotos,
             pendingTrashBytes = data.pendingTrashBytes,
+            inaccessibleMediaCount = data.inaccessibleMediaCount,
             undoStackDepth = meta.undoDepth,
             cleanerSessionUndoDepth = meta.cleanerSessionUndoDepth,
             snackbarMessage = meta.snackbar,
@@ -519,6 +536,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val result = repository.syncLocalDeviceMedia(
                     preserveLocalFavorites = migrationPending || !systemFavoritesSupported
                 )
+                repository.reconcileSystemTrashReleases()
                 if (migrationPending) {
                     migrateLegacyFavoritesIfNeeded(result.favoriteExportCandidates)
                 }
@@ -537,6 +555,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 startSmartTagBackfill()
                 startMediaProbeBackfill()
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "device media scan failed", t)
+                if (!silent) {
+                    showBanner("本地媒体扫描失败，已保留现有整理数据；请稍后重试")
+                }
             } finally {
                 isScanningDevice.value = false
             }
@@ -1900,7 +1924,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             cleanerSessionUndoStack.value = emptyList()
             vaultSessionFilterIds.value = vaultSessionFilterIds.value?.minus(targets.map { it.id }.toSet())?.takeIf { it.isNotEmpty() }
             val mb = freedBytes / (1024.0 * 1024.0)
-            showSnackbar(String.format("成功释放 %.1f MB 空间（%d 项）", mb, targets.size))
+            showSnackbar(String.format("已移入系统回收站（%d 项，预计 %.1f MB），系统清空后才会真正释放空间", targets.size, mb))
         }
     }
 

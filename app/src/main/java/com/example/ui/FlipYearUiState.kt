@@ -300,6 +300,7 @@ data class FlipYearUiState(
     val hasDeviceMedia: Boolean = false,
     val hasSamplePhotos: Boolean = false,
     val pendingTrashBytes: Long = 0L,
+    val inaccessibleMediaCount: Int = 0,
     val undoStackDepth: Int = 0,
     val cleanerSessionUndoDepth: Int = 0,
     val snackbarMessage: SnackbarMessage? = null,
