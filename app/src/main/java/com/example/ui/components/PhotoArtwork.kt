@@ -101,6 +101,8 @@ fun PhotoArtwork(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     showVideoBadge: Boolean = true,
+    // 影集封面/拼贴关角标：格式徽标（HEIC/AVIF/RAW/LIVE）在深底胶片观感上是一块块黑斑
+    showFormatBadge: Boolean = true,
     downsampleTier: ImageDownsampleTier = ImageDownsampleTier.PREVIEW_CARD,
     targetSizePx: Int? = null,
     enableCrossfade: Boolean = false,
@@ -123,7 +125,8 @@ fun PhotoArtwork(
         photo.imageFormatKind == com.example.data.ImageFormat.RAW -> "RAW"
         else -> null
     }
-    val needsOverlayBox = (showVideoBadge && photo.isVideo) || mediaBadgeLabel != null || variant != null
+    val needsOverlayBox = (showVideoBadge && photo.isVideo) ||
+        (showFormatBadge && mediaBadgeLabel != null) || variant != null
     val contentUri = photo.contentUri
 
     if (!needsOverlayBox) {
@@ -234,7 +237,7 @@ fun PhotoArtwork(
             }
         }
 
-        if (!photo.isVideo && mediaBadgeLabel != null) {
+        if (!photo.isVideo && mediaBadgeLabel != null && showFormatBadge) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)

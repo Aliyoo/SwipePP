@@ -227,6 +227,7 @@ internal fun ModernYearbook3DCard(
                         photo = slidePhoto,
                         contentDescription = stringResource(R.string.cd_yearbook_cover),
                         showVideoBadge = false,
+                        showFormatBadge = false,
                         downsampleTier = ImageDownsampleTier.HERO_CARD,
                         targetSizePx = 768,
                         modifier = Modifier
@@ -250,9 +251,12 @@ internal fun ModernYearbook3DCard(
                 Box(modifier = Modifier.fillMaxSize().background(ground))
             }
 
-            // 放射太阳纹：24 扇形（每 15° 一瓣、瓣宽 6.5°），金色 alpha 0.12~0.16，压在画片左下角。
+            // 放射太阳纹：24 扇形（每 15° 一瓣、瓣宽 6.5°），亮香槟金压在画片左下角。
             // drawWithCache：合并后的单条 Path 与两个径向 wash 画刷只随尺寸重建一次，
             // 此前 Canvas 每次重绘分配 24 个 Path + Rect，Ken Burns/3D 翻页期间持续触发 GC 抖动
+            // 浅色主题下主题金是深古铜 #7E6018，盖在照片上偏暗发黄；光线纹理一律用亮香槟金
+            val onPhotoRay = DecoGoldOnPhoto
+            val vignetteAlpha = if (showCollage) 0.10f else 0.15f
             Spacer(
                 modifier = Modifier
                     .fillMaxSize()
@@ -260,7 +264,7 @@ internal fun ModernYearbook3DCard(
                         val sunburstSize = size.width * 0.92f
                         val radius = sunburstSize / 2f
                         val center = Offset(-sunburstSize * 0.10f, size.height + sunburstSize * 0.07f)
-                        val wedgeColor = gold.copy(alpha = 0.14f)
+                        val wedgeColor = onPhotoRay.copy(alpha = 0.12f)
                         val wedgeRect = Rect(
                             left = center.x - radius,
                             top = center.y - radius,
@@ -286,10 +290,11 @@ internal fun ModernYearbook3DCard(
                             angleDeg += 15f
                         }
 
-                        // 金色柔光 wash + 暗角：径向画刷随尺寸预建（原 drawBehind 每帧重建）
+                        // 暖纸柔光 wash + 弱暗角：径向画刷随尺寸预建（原 drawBehind 每帧重建）
+                        // 柔光改用奶油纸色真提亮，不再用深色主题金压暗
                         val goldWashBrush = Brush.radialGradient(
                             colors = listOf(
-                                gold.copy(alpha = 0.16f),
+                                DecoPaperCream.copy(alpha = 0.12f),
                                 Color.Transparent
                             ),
                             center = Offset(size.width * 0.50f, size.height * 0.30f),
@@ -298,7 +303,7 @@ internal fun ModernYearbook3DCard(
                         val vignetteBrush = Brush.radialGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                DecoScrimInk.copy(alpha = 0.36f)
+                                DecoScrimInk.copy(alpha = vignetteAlpha)
                             ),
                             center = Offset(size.width * 0.50f, size.height * 0.42f),
                             radius = size.width * 0.95f
@@ -312,15 +317,21 @@ internal fun ModernYearbook3DCard(
                     }
             )
 
-            // 可读性红线：压照片文字必须暗 scrim（线性 0.46 → 透明 → 0.80，整体调透亮一档）
+            // 可读性红线：压照片文字必须暗 scrim，但暗幕只压在文字所在的顶部细带与底部压字带，
+            // 中部画面不再整卡罩暗（旧版顶部 0.46/底部 0.80，叠暗角后四角发黑）。
+            // 拼贴封面的画片落在亮纸上、照片已被衬纸框提亮，压字带比单图封面再降一档。
+            val scrimTop = if (showCollage) 0.08f else 0.18f
+            // 归档摘要小字落在亮雪景照片上仍要 ≥3:1，拼贴带不能压得太浅
+            val scrimBottom = if (showCollage) 0.56f else 0.62f
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to DecoScrimInk.copy(alpha = 0.46f),
-                            0.42f to Color.Transparent,
-                            1.0f to DecoScrimInk.copy(alpha = 0.80f)
+                            0.0f to DecoScrimInk.copy(alpha = scrimTop),
+                            0.14f to Color.Transparent,
+                            0.50f to Color.Transparent,
+                            1.0f to DecoScrimInk.copy(alpha = scrimBottom)
                         )
                     )
             )

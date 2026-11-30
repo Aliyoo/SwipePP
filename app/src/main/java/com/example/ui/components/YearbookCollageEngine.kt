@@ -738,6 +738,7 @@ fun YearbookCollageCanvas(
                                         photo = photo,
                                         contentDescription = photo.caption,
                                         showVideoBadge = false,
+                                        showFormatBadge = false,
                                         downsampleTier = downsampleTier,
                                         targetSizePx = targetSizePx,
                                         modifier = Modifier
@@ -799,6 +800,7 @@ fun YearbookCollageCanvas(
                                     photo = photo,
                                     contentDescription = photo.caption,
                                     showVideoBadge = false,
+                                    showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
                                     modifier = Modifier
@@ -826,6 +828,7 @@ fun YearbookCollageCanvas(
                                     photo = photo,
                                     contentDescription = photo.caption,
                                     showVideoBadge = false,
+                                    showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
                                     modifier = Modifier
