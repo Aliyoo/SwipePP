@@ -77,7 +77,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -119,7 +118,7 @@ import java.util.Locale
 
 /**
  * Editorial full-screen darkroom photo & video inspection lightbox.
- * Supports left/right paging across the current photo collection, swipe-down to close,
+ * Supports left/right paging across the current photo collection, button/back dismissal,
  * pinch/double-tap zoom, favorite toggle, and auto-advancing after triage actions.
  */
 @Composable
@@ -230,11 +229,7 @@ private fun PhotoDetailLightboxContent(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
-    val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 112.dp.toPx() }
-
     val revealAnim = remember { Animatable(0f) }
-    val dismissDragY = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -244,19 +239,11 @@ private fun PhotoDetailLightboxContent(
         )
     }
 
-    fun requestAnimatedDismiss(fromSwipe: Boolean = false) {
+    fun requestAnimatedDismiss() {
         if (isDismissing) return
         isDismissing = true
         scope.launch {
             try {
-                if (fromSwipe) {
-                    launch {
-                        dismissDragY.animateTo(
-                            targetValue = dismissDragY.value + dismissThresholdPx * 0.85f,
-                            animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
-                        )
-                    }
-                }
                 revealAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
@@ -402,15 +389,12 @@ private fun PhotoDetailLightboxContent(
             )
         }
 
-    val dismissScaleRangePx = dismissThresholdPx * 2.4f
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
                 val reveal = revealAnim.value.coerceIn(0f, 1f)
-                val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                val scrimAlpha = (1f - dragProgress * 0.65f).coerceIn(0.35f, 1f) * reveal
+                val scrimAlpha = reveal
                 drawRect(Color(0xFF0A0C12).copy(alpha = scrimAlpha))
             }
             .semantics(mergeDescendants = false) {
@@ -452,8 +436,7 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .graphicsLayer {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    alpha = (1f - dragProgress * 0.5f) * reveal
+                    alpha = reveal
                 }
         )
         Box(
@@ -461,8 +444,7 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .drawBehind {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    val veilAlpha = (0.76f * (1f - dragProgress * 0.45f)).coerceIn(0.25f, 0.76f) * reveal
+                    val veilAlpha = 0.76f * reveal
                     drawRect(Color(0xFF090B10).copy(alpha = veilAlpha))
                 }
         )
@@ -477,11 +459,7 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .graphicsLayer {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val dragProgress = (dismissDragY.value / dismissScaleRangePx).coerceIn(0f, 1f)
-                    val apertureScale = lerp(0.93f, 1f, reveal)
-                    val dragScale = (1f - dragProgress * 0.11f).coerceIn(0.87f, 1f)
-                    val combinedScale = apertureScale * dragScale
-                    translationY = dismissDragY.value
+                    val combinedScale = lerp(0.93f, 1f, reveal)
                     scaleX = combinedScale
                     scaleY = combinedScale
                     alpha = reveal
