@@ -233,6 +233,7 @@ fun ArcCleanerScreen(
     canPersistCompletion: Boolean = true,
     onSessionDecision: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
+    onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
     onSessionCompleted: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -284,11 +285,14 @@ fun ArcCleanerScreen(
         val supersededRecord = sessionHistory.lastOrNull { it.cardKey == record.cardKey }
         if (supersededRecord != null) {
             sessionHistory = sessionHistory.filterNot { it.cardKey == record.cardKey }
-            onSessionDecisionRollback(supersededRecord)
         }
         processedCardKeys = processedCardKeys + record.cardKey
         sessionHistory = sessionHistory + record
-        onSessionDecision(record)
+        if (supersededRecord != null) {
+            onSessionDecisionReplace(supersededRecord, record)
+        } else {
+            onSessionDecision(record)
+        }
     }
 
     LaunchedEffect(cleanerMutationRejection) {

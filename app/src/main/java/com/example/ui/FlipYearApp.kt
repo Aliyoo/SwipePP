@@ -1028,6 +1028,25 @@ fun FlipYearApp(
                                         )
                                     }
                                 },
+                                onSessionDecisionReplace = { superseded, record ->
+                                    if (cleanerSessionId.isNotEmpty()) {
+                                        viewModel.replaceCleanerSessionDecision(
+                                            sessionId = cleanerSessionId,
+                                            supersededCardKey = superseded.cardKey,
+                                            supersededKeptDelta = superseded.keptDelta,
+                                            supersededFavoritedDelta = superseded.treasuredKeptDelta,
+                                            supersededTrashedDelta = superseded.trashedIds.size,
+                                            supersededTrashedBytesDelta = superseded.trashedBytes,
+                                            supersededTrashedPhotoIds = superseded.trashedIds,
+                                            cardKey = record.cardKey,
+                                            keptDelta = record.keptDelta,
+                                            favoritedDelta = record.treasuredKeptDelta,
+                                            trashedDelta = record.trashedIds.size,
+                                            trashedBytesDelta = record.trashedBytes,
+                                            trashedPhotoIds = record.trashedIds
+                                        )
+                                    }
+                                },
                                 onSessionCompleted = {
                                     if (cleanerSessionId.isNotEmpty()) viewModel.completeCleanerSession(cleanerSessionId)
                                 },

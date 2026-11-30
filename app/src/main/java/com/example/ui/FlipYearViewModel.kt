@@ -1245,6 +1245,48 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+
+    fun replaceCleanerSessionDecision(
+        sessionId: String,
+        supersededCardKey: String,
+        supersededKeptDelta: Int,
+        supersededFavoritedDelta: Int,
+        supersededTrashedDelta: Int,
+        supersededTrashedBytesDelta: Long,
+        supersededTrashedPhotoIds: Set<Long>,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanerSessionDbMutex.withLock {
+                database.flipYearDao().rollbackCleanupSessionDecision(
+                    sessionId = sessionId,
+                    cardKey = supersededCardKey,
+                    keptDelta = supersededKeptDelta,
+                    favoritedDelta = supersededFavoritedDelta,
+                    trashedDelta = supersededTrashedDelta,
+                    trashedBytesDelta = supersededTrashedBytesDelta,
+                    trashedPhotoIds = supersededTrashedPhotoIds,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+                database.flipYearDao().recordCleanupSessionDecision(
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    keptDelta = keptDelta,
+                    favoritedDelta = favoritedDelta,
+                    trashedDelta = trashedDelta,
+                    trashedBytesDelta = trashedBytesDelta,
+                    trashedPhotoIds = trashedPhotoIds,
+                    processedAtMillis = System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
     fun syncCleanerSessionQueue(sessionId: String, cardKeys: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
             database.flipYearDao().syncCleanupSessionCards(
