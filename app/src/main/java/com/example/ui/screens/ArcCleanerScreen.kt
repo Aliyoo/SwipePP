@@ -242,8 +242,8 @@ fun ArcCleanerScreen(
 
     BackHandler { onBack() }
 
-    var processedCardKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
-    var sessionHistory by rememberSaveable { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
+    var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
     var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
     LaunchedEffect(restoredSession?.sessionId, restoredSession?.totalCount) {
         val session = restoredSession
@@ -310,8 +310,12 @@ fun ArcCleanerScreen(
 
     var onlyFocusedDay by rememberSaveable(initialFocusDay) { mutableStateOf(false) }
 
-    val activeSessionQueue = remember(queue, processedCardKeys, restoredProcessedKeys) {
-        val hiddenKeys = processedCardKeys + restoredProcessedKeys
+    val liveProcessedSessionKeys = restoredSession?.cards
+        ?.filter { it.processed }
+        ?.mapTo(HashSet()) { it.cardKey }
+        ?: emptySet()
+    val activeSessionQueue = remember(queue, processedCardKeys, restoredProcessedKeys, liveProcessedSessionKeys) {
+        val hiddenKeys = processedCardKeys + restoredProcessedKeys + liveProcessedSessionKeys
         if (hiddenKeys.isEmpty()) queue
         else queue.filter { it.stableKey !in hiddenKeys }
     }
