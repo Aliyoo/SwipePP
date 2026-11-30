@@ -26,7 +26,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +80,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -412,7 +413,33 @@ private fun PhotoDetailLightboxContent(
                 val scrimAlpha = (1f - dragProgress * 0.65f).coerceIn(0.35f, 1f) * reveal
                 drawRect(Color(0xFF0A0C12).copy(alpha = scrimAlpha))
             }
-            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+            .semantics(mergeDescendants = false) {
+                isTraversalGroup = true
+                customActions = buildList {
+                    if (currentIndex > 0) {
+                        add(
+                            CustomAccessibilityAction("上一张") {
+                                scope.launch { pagerState.animateScrollToPage(currentIndex - 1) }
+                                true
+                            }
+                        )
+                    }
+                    if (currentIndex < sessionPhotos.lastIndex) {
+                        add(
+                            CustomAccessibilityAction("下一张") {
+                                scope.launch { pagerState.animateScrollToPage(currentIndex + 1) }
+                                true
+                            }
+                        )
+                    }
+                    add(
+                        CustomAccessibilityAction("关闭预览") {
+                            requestAnimatedDismiss()
+                            true
+                        }
+                    )
+                }
+            }
             .pointerInput(Unit) {}
             .testTag("photo_detail_lightbox")
     ) {
@@ -440,7 +467,8 @@ private fun PhotoDetailLightboxContent(
                 }
         )
 
-        // HorizontalPager for prev/next photo browsing + vertical swipe-down to close (100% GPU-driven)
+        // HorizontalPager for prev/next photo browsing. Closing is intentionally button/back-only
+        // so a downward drag never conflicts with the cleaner screen's keep gesture contract.
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = scale <= 1.05f,
@@ -457,33 +485,6 @@ private fun PhotoDetailLightboxContent(
                     scaleX = combinedScale
                     scaleY = combinedScale
                     alpha = reveal
-                }
-                .pointerInput(scale <= 1.05f, dismissThresholdPx) {
-                    if (scale > 1.05f) return@pointerInput
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { change, dragAmount ->
-                            val nextY = (dismissDragY.value + dragAmount).coerceAtLeast(0f)
-                            if (nextY > 0f) {
-                                change.consume()
-                                scope.launch { dismissDragY.snapTo(nextY) }
-                            }
-                        },
-                        onDragEnd = {
-                            if (dismissDragY.value >= dismissThresholdPx) {
-                                requestAnimatedDismiss(fromSwipe = true)
-                            } else {
-                                scope.launch {
-                                    dismissDragY.animateTo(
-                                        0f,
-                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                    )
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { dismissDragY.animateTo(0f) }
-                        }
-                    )
                 }
                 .testTag("lightbox_pager")
         ) { pageIndex ->
