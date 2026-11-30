@@ -128,7 +128,8 @@ data class UndoSnapshot(
     val photoStates: List<PhotoStateBackup>,
     val description: String,
     val actionLabel: String = "撤销",
-    val cardKey: String? = null
+    val cardKey: String? = null,
+    val cleanerSessionId: String? = null
 )
 
 @Immutable
@@ -355,6 +356,13 @@ data class CleanerMutationRejection(
 )
 
 @Immutable
+data class CleanerSessionUndoNotice(
+    val sessionId: String,
+    val cardKey: String,
+    val requestId: Long = 0L
+)
+
+@Immutable
 data class FlipYearUiState(
     val isLoading: Boolean = true,
     val isScanningDevice: Boolean = false,
@@ -391,6 +399,7 @@ data class FlipYearUiState(
     val activeCleanerSession: ActiveCleanerSession? = null,
     val pendingTreasureGalleryRequest: TreasureGalleryRequest? = null,
     val pendingCleanerMutationRejection: CleanerMutationRejection? = null,
+    val pendingCleanerSessionUndoNotice: CleanerSessionUndoNotice? = null,
     val batchTaskMessage: String? = null,
     val batchTaskProcessed: Int = 0,
     val batchTaskTotal: Int = 0,

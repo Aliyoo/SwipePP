@@ -135,6 +135,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
+    private val currentCleanerSessionId = MutableStateFlow<String?>(null)
     private val mediaFilter = MutableStateFlow(MediaFilter.ALL)
     private val timelineSortOrder = MutableStateFlow(
         ThemePreferences(application).userPreferences.value.timelineSortOrder
@@ -156,6 +157,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var treasureGalleryRequestSerial = 0L
     private val cleanerMutationRejection = MutableStateFlow<CleanerMutationRejection?>(null)
     private var cleanerMutationRejectionSerial = 0L
+    private val cleanerSessionUndoNotice = MutableStateFlow<CleanerSessionUndoNotice?>(null)
+    private var cleanerSessionUndoNoticeSerial = 0L
     private val cleanerSessionDbMutex = Mutex()
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
@@ -244,12 +247,24 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val customSession: CustomCleanerSession?,
         val activeCleanerSession: ActiveCleanerSession?,
         val treasureRequest: TreasureGalleryRequest?,
-        val cleanerRejection: CleanerMutationRejection?
+        val cleanerRejection: CleanerMutationRejection?,
+        val cleanerUndoNotice: CleanerSessionUndoNotice?
     )
 
     private data class CleanerSessionEvents(
         val treasureRequest: TreasureGalleryRequest?,
-        val cleanerRejection: CleanerMutationRejection?
+        val cleanerRejection: CleanerMutationRejection?,
+        val cleanerUndoNotice: CleanerSessionUndoNotice?
+    )
+
+    private data class CleanerUndoRollback(
+        val sessionId: String,
+        val cardKey: String,
+        val keptDelta: Int,
+        val favoritedDelta: Int,
+        val trashedDelta: Int,
+        val trashedBytesDelta: Long,
+        val trashedPhotoIds: Set<Long>
     )
 
     private data class DerivedLibraryData(
@@ -275,9 +290,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val cleanerSessionEventsFlow = combine(
         treasureGalleryRequest,
-        cleanerMutationRejection
-    ) { treasureRequest, cleanerRejection ->
-        CleanerSessionEvents(treasureRequest, cleanerRejection)
+        cleanerMutationRejection,
+        cleanerSessionUndoNotice
+    ) { treasureRequest, cleanerRejection, undoNotice ->
+        CleanerSessionEvents(treasureRequest, cleanerRejection, undoNotice)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -319,7 +335,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             customSession = feedbackList[3] as CustomCleanerSession?,
             activeCleanerSession = activeCleanerSession,
             treasureRequest = (feedbackList[4] as CleanerSessionEvents).treasureRequest,
-            cleanerRejection = (feedbackList[4] as CleanerSessionEvents).cleanerRejection
+            cleanerRejection = (feedbackList[4] as CleanerSessionEvents).cleanerRejection,
+            cleanerUndoNotice = (feedbackList[4] as CleanerSessionEvents).cleanerUndoNotice
         )
     }
 
@@ -479,6 +496,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             activeCleanerSession = meta.activeCleanerSession,
             pendingTreasureGalleryRequest = meta.treasureRequest,
             pendingCleanerMutationRejection = meta.cleanerRejection,
+            pendingCleanerSessionUndoNotice = meta.cleanerUndoNotice,
             batchTaskMessage = meta.batchProgress.message,
             batchTaskProcessed = meta.batchProgress.processed,
             batchTaskTotal = meta.batchProgress.total,
@@ -1263,6 +1281,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         cleanerMutationRejection.value = null
     }
 
+    fun consumeCleanerSessionUndoNotice() {
+        cleanerSessionUndoNotice.value = null
+    }
+
     fun setTimelineSortOrder(order: TimelineSortOrder) {
         timelineSortOrder.value = order
     }
@@ -2042,8 +2064,45 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 gpsScanned = backup.previousGpsScanned
             )
         }
+        val cleanerRollback = snapshot.cleanerSessionId?.takeIf { it.isNotEmpty() }?.let { sessionId ->
+            snapshot.cardKey?.let { cardKey ->
+                val photosBeforeRestore = repository.getPhotosByIds(snapshot.photoStates.map { it.photoId })
+                val keptDelta = photosBeforeRestore.count { it.photoStatus == PhotoStatus.KEPT }
+                val favoritedDelta = photosBeforeRestore.count { it.photoStatus == PhotoStatus.KEPT && it.isFavorite }
+                val trashedPhotos = photosBeforeRestore.filter { it.photoStatus == PhotoStatus.TRASHED }
+                CleanerUndoRollback(
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    keptDelta = keptDelta,
+                    favoritedDelta = favoritedDelta,
+                    trashedDelta = trashedPhotos.size,
+                    trashedBytesDelta = trashedPhotos.sumOf { it.fileSizeBytes },
+                    trashedPhotoIds = trashedPhotos.mapTo(HashSet()) { it.id }
+                )
+            }
+        }
         val affectedMonths = snapshot.photoStates.map { it.year to it.month }.toSet()
         repository.restorePhotoStatesBatch(specs, affectedMonths)
+        if (cleanerRollback != null) {
+            cleanerSessionDbMutex.withLock {
+                database.flipYearDao().rollbackCleanupSessionDecision(
+                    sessionId = cleanerRollback.sessionId,
+                    cardKey = cleanerRollback.cardKey,
+                    keptDelta = cleanerRollback.keptDelta,
+                    favoritedDelta = cleanerRollback.favoritedDelta,
+                    trashedDelta = cleanerRollback.trashedDelta,
+                    trashedBytesDelta = cleanerRollback.trashedBytesDelta,
+                    trashedPhotoIds = cleanerRollback.trashedPhotoIds,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            }
+            cleanerSessionUndoNoticeSerial += 1L
+            cleanerSessionUndoNotice.value = CleanerSessionUndoNotice(
+                sessionId = cleanerRollback.sessionId,
+                cardKey = cleanerRollback.cardKey,
+                requestId = cleanerSessionUndoNoticeSerial
+            )
+        }
         val msg = if (triggeredByShake) {
             "已摇动撤销 · ${snapshot.description}"
         } else {
@@ -2229,10 +2288,25 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         snackbarMessage.value = null
     }
 
+    private fun bindUndoSnapshotToCleanerSession(snapshot: UndoSnapshot): UndoSnapshot {
+        if (snapshot.cardKey == null || snapshot.cleanerSessionId != null) return snapshot
+        val sessionId = currentCleanerSessionId.value ?: uiState.value.activeCleanerSession?.sessionId
+        return if (sessionId == null) snapshot else snapshot.copy(cleanerSessionId = sessionId)
+    }
+
+    fun bindCleanerSession(sessionId: String) {
+        currentCleanerSessionId.value = sessionId
+    }
+
+    fun unbindCleanerSession(sessionId: String) {
+        if (currentCleanerSessionId.value == sessionId) currentCleanerSessionId.value = null
+    }
+
     private fun pushUndo(snapshot: UndoSnapshot, inCleanerSession: Boolean = false) {
-        undoStack.value = (undoStack.value + snapshot).takeLast(25)
+        val boundSnapshot = if (inCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
+        undoStack.value = (undoStack.value + boundSnapshot).takeLast(25)
         if (inCleanerSession) {
-            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + snapshot).takeLast(25)
+            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + boundSnapshot).takeLast(25)
         }
     }
 
@@ -2249,10 +2323,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         undoSnapshot: UndoSnapshot? = null,
         durationMs: Long = if (undoSnapshot != null) 4500L else 2800L
     ) {
+        val boundUndoSnapshot = undoSnapshot?.let(::bindUndoSnapshotToCleanerSession)
         val msg = SnackbarMessage(
             text = text,
-            undoLabel = undoSnapshot?.actionLabel,
-            undoSnapshot = undoSnapshot,
+            undoLabel = boundUndoSnapshot?.actionLabel,
+            undoSnapshot = boundUndoSnapshot,
             durationMs = durationMs
         )
         snackbarMessage.value = msg

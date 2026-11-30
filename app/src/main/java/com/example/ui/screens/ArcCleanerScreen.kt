@@ -88,6 +88,7 @@ import com.example.sensor.ShakeDetector
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerEntrySource
 import com.example.ui.CleanerMutationRejection
+import com.example.ui.CleanerSessionUndoNotice
 import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
 import com.example.ui.components.ArcTimeScaleScrubber
@@ -219,6 +220,9 @@ fun ArcCleanerScreen(
     onOpenTreasureGallery: (year: Int, month: Int) -> Unit = { _, _ -> },
     cleanerMutationRejection: CleanerMutationRejection? = null,
     onConsumeCleanerMutationRejection: () -> Unit = {},
+    cleanerSessionUndoNotice: CleanerSessionUndoNotice? = null,
+    onConsumeCleanerSessionUndoNotice: () -> Unit = {},
+    cleanerSessionId: String = "",
     includeReviewed: Boolean = false,
     entrySource: CleanerEntrySource = CleanerEntrySource.BOOKSHELF,
     initialFocusDay: Int? = null,
@@ -291,6 +295,17 @@ fun ArcCleanerScreen(
             rejectedRecord?.let(onSessionDecisionRollback)
         }
         onConsumeCleanerMutationRejection()
+    }
+
+    LaunchedEffect(cleanerSessionUndoNotice) {
+        val notice = cleanerSessionUndoNotice ?: return@LaunchedEffect
+        if (notice.sessionId == cleanerSessionId) {
+            processedCardKeys = processedCardKeys - notice.cardKey
+            val rolledBackRecord = sessionHistory.lastOrNull { it.cardKey == notice.cardKey }
+            sessionHistory = sessionHistory.filterNot { it.cardKey == notice.cardKey }
+            rolledBackRecord?.let(onSessionDecisionRollback)
+        }
+        onConsumeCleanerSessionUndoNotice()
     }
 
     var onlyFocusedDay by rememberSaveable(initialFocusDay) { mutableStateOf(false) }

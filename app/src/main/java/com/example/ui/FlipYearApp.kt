@@ -949,6 +949,12 @@ fun FlipYearApp(
                                     viewModel.syncCleanerSessionQueue(session.sessionId, missingSessionCardKeys)
                                 }
                             }
+                            DisposableEffect(cleanerSessionId) {
+                                if (cleanerSessionId.isNotEmpty()) viewModel.bindCleanerSession(cleanerSessionId)
+                                onDispose {
+                                    if (cleanerSessionId.isNotEmpty()) viewModel.unbindCleanerSession(cleanerSessionId)
+                                }
+                            }
 
                             val headerTitle = when {
                                 activeCleanerSession != null -> activeCleanerSession.title
@@ -986,6 +992,9 @@ fun FlipYearApp(
                                 },
                                 cleanerMutationRejection = uiState.pendingCleanerMutationRejection,
                                 onConsumeCleanerMutationRejection = viewModel::consumeCleanerMutationRejection,
+                                cleanerSessionUndoNotice = uiState.pendingCleanerSessionUndoNotice,
+                                onConsumeCleanerSessionUndoNotice = viewModel::consumeCleanerSessionUndoNotice,
+                                cleanerSessionId = cleanerSessionId,
                                 onKeepPhoto = { photo, fav ->
                                     viewModel.keepPhoto(photo, fav, fromCleanerSession = true)
                                 },

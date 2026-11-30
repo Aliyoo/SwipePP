@@ -98,6 +98,67 @@ class CleanupSessionPersistenceTest {
         }
     }
 
+
+    @Test
+    fun trashedPhotoIdsPersistAndDecisionRollbackIsIdempotent() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("s1"), listOf("single_1"))
+
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 100L,
+            trashedPhotoIds = setOf(1L),
+            processedAtMillis = 2_000L
+        )
+        dao.recordCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 100L,
+            trashedPhotoIds = setOf(1L),
+            processedAtMillis = 2_100L
+        )
+
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(1, active.trashedCount)
+            assertEquals(100L, active.trashedBytes)
+            assertEquals(setOf(1L), active.trashedPhotoIds)
+        }
+
+        dao.rollbackCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 100L,
+            trashedPhotoIds = setOf(1L),
+            updatedAtMillis = 3_000L
+        )
+        dao.rollbackCleanupSessionDecision(
+            sessionId = "s1",
+            cardKey = "single_1",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 100L,
+            trashedPhotoIds = setOf(1L),
+            updatedAtMillis = 3_100L
+        )
+
+        dao.getActiveCleanupSession()!!.let { active ->
+            assertEquals(0, active.trashedCount)
+            assertEquals(0L, active.trashedBytes)
+            assertEquals(emptySet<Long>(), active.trashedPhotoIds)
+        }
+    }
+
     @Test
     fun creatingSecondSessionAbandonsFirstAndSyncAppendsOnlyMissingCards() = runTest {
         val dao = db.flipYearDao()
