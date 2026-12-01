@@ -95,7 +95,8 @@ internal fun PhotoComparisonSheet(
     captionFallback: (PhotoItemEntity, Int) -> String,
     testTagPrefix: String,
     onConfirmKeepPhoto: (PhotoItemEntity) -> Unit,
-    onInspectPhoto: (PhotoItemEntity) -> Unit = {}
+    onInspectPhoto: (PhotoItemEntity) -> Unit = {},
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalFlipYearPalette.current
     val decoGold = palette.decoGold
@@ -330,5 +331,6 @@ internal fun PhotoComparisonSheet(
                 .fillMaxWidth()
                 .testTag("confirm_${testTagPrefix}_selection_button")
         )
+        trailingContent?.invoke()
     }
 }

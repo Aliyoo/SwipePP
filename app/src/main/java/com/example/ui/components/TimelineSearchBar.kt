@@ -367,7 +367,7 @@ fun TimelineGlobalSearchBar(
                                 GallerySmartFilter.ANIMATED_IMAGES -> DecoIconKind.BOLT
                                 GallerySmartFilter.SCREENSHOTS -> DecoIconKind.PHONE
                                 GallerySmartFilter.SPECIAL_FORMATS -> DecoIconKind.PHOTO
-                                GallerySmartFilter.SIMILAR_PHOTOS -> DecoIconKind.BURST
+                                GallerySmartFilter.SIMILAR_PHOTOS -> DecoIconKind.LAYERS
                                 GallerySmartFilter.ALL -> DecoIconKind.FILTER
                             },
                             iconTint = DecoGold,
@@ -562,6 +562,7 @@ fun TimelineSearchFilterSheet(
     animatedImageCount: Int = 0,
     screenshotCount: Int = 0,
     specialFormatCount: Int = 0,
+    similarityGroupCount: Int = 0,
     allBurstsExpanded: Boolean = false,
     onSelectSmartFilter: (GallerySmartFilter) -> Unit = {},
     onSelectAlbum: (String?) -> Unit = {},
@@ -747,6 +748,7 @@ fun TimelineSearchFilterSheet(
                         if (animatedImageCount > 0) add(GallerySmartFilter.ANIMATED_IMAGES to "动图 ($animatedImageCount)")
                         if (screenshotCount > 0) add(GallerySmartFilter.SCREENSHOTS to "截图/录屏 ($screenshotCount)")
                         if (specialFormatCount > 0) add(GallerySmartFilter.SPECIAL_FORMATS to "HEIC/RAW ($specialFormatCount)")
+                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (similarityGroupCount > 0) "相似照片 ($similarityGroupCount)" else "相似照片")
                     }
                     smartChoices.forEach { (filterOption, textLabel) ->
                         val selected = draftSmartFilter == filterOption
