@@ -54,32 +54,35 @@ class SmartTaggingPipeline(
         var tagged = 0
         var failed = 0
         var lastError: String? = null
-        while (processed < total) {
+        var attempted = 0
+        var afterId = 0L
+        while (attempted < total) {
             currentCoroutineContext().ensureActive()
-            val batchLimit = minOf(total - processed, if (processed == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
-            val batch = dao.getPhotosPendingSmartTagging(version, batchLimit)
+            val batchLimit = minOf(total - attempted, if (attempted == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
+            val batch = dao.getPendingSmartTaggingAfter(version, afterId, batchLimit)
             if (batch.isEmpty()) break
 
             val labelUpdates = ArrayList<SmartTagBatchUpdate>(batch.size)
             val embeddings = ArrayList<PhotoEmbeddingEntity>(batch.size)
             val staleEmbeddingIds = ArrayList<Long>()
             var batchTagged = 0
-            var retryRequired = false
+            var modelUnavailable = false
 
             for (photo in batch) {
                 currentCoroutineContext().ensureActive()
+                afterId = photo.id
+                attempted++
                 val bitmap = analyzer.decodeBitmapFor(photo, drawableResolver)
                 if (bitmap == null) {
                     failed++
                     lastError = "图片解码失败，保留待重试状态"
-                    retryRequired = true
                     continue
                 }
                 val result = analyzer.analyze(bitmap)
                 if (!result.usedClip) {
                     failed++
                     lastError = "智能分析暂不可用，保留待重试状态"
-                    retryRequired = true
+                    modelUnavailable = true
                     break
                 }
                 labelUpdates.add(
@@ -120,9 +123,9 @@ class SmartTaggingPipeline(
                 break
             }
             onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = true))
-            // Pending rows remain eligible next run. Avoid repeatedly selecting the same
-            // failed rows in this run; a durable retry queue is a follow-up task.
-            if (retryRequired || labelUpdates.isEmpty()) break
+            // A bad decode remains pending for another run, but the cursor moves forward.
+            // A global model failure stops this pass instead of repeatedly invoking inference.
+            if (modelUnavailable) break
         }
 
         onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = false))
