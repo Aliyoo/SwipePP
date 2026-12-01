@@ -587,16 +587,7 @@ class PhotoRepository(
             } else {
                 dao.applyCompressedPhotosBatch(result.compressedUpdates)
             }
-            val saved = result.totalSavedBytes
-            if (saved > 0L) {
-                val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-                dao.upsertCleanupStats(
-                    current.copy(
-                        totalCompressedSavedBytes = current.totalCompressedSavedBytes + saved,
-                        totalCompressedCount = current.totalCompressedCount + result.compressedUpdates.size
-                    )
-                )
-            }
+            dao.recordCompressionSavings(result.totalSavedBytes, result.compressedUpdates.size)
         }
         result
     }
@@ -637,72 +628,29 @@ class PhotoRepository(
             deleteResult
         }
 
-    suspend fun purgeTrashedPhotos(photos: List<PhotoItemEntity>, immediateRelease: Boolean = false): Long {
-        if (photos.isEmpty()) return 0L
-        val now = System.currentTimeMillis()
-        val sampleIds = photos.filter { it.isSample }.map { it.id }
-        val devicePhotos = photos.filter { !it.isSample }
-        if (sampleIds.isNotEmpty()) {
-            sampleIds.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-                dao.markPhotosPurgedPendingRelease(chunk, ReclaimStage.FREED_CONFIRMED.name, now)
-            }
+    suspend fun purgeTrashedPhotos(photos: List<PhotoItemEntity>, immediateRelease: Boolean = false): Long =
+        withContext(Dispatchers.IO) {
+            dao.commitVaultPurge(photos.map { it.id }, immediateRelease, System.currentTimeMillis())
         }
-        if (devicePhotos.isEmpty()) return 0L
-        val freed = devicePhotos.sumOf { it.fileSizeBytes }
-        val stage = if (immediateRelease) ReclaimStage.FREED_CONFIRMED else ReclaimStage.SYSTEM_TRASH_PENDING
-        devicePhotos.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.markPhotosPurgedPendingRelease(chunk, stage.name, now)
-        }
-        val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-        dao.upsertCleanupStats(
-            if (immediateRelease) {
-                current.copy(
-                    totalPurgedBytes = current.totalPurgedBytes + freed,
-                    totalPurgedCount = current.totalPurgedCount + devicePhotos.size
-                )
-            } else {
-                current.copy(
-                    pendingSystemTrashBytes = current.pendingSystemTrashBytes + freed,
-                    pendingSystemTrashCount = current.pendingSystemTrashCount + devicePhotos.size
-                )
-            }
-        )
-        return freed
-    }
 
     suspend fun reconcileSystemTrashReleases(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         if (scanner.checkMediaAccess() != MediaAccessLevel.FULL) return@withContext 0
         val pending = dao.getPendingSystemReleasePhotos()
-        if (pending.isEmpty()) return@withContext 0
         val expired = pending.filter { photo ->
             photo.systemTrashedAtMillis?.let { nowMillis - it >= SYSTEM_TRASH_RETENTION_MS } == true
         }
-        val confirmed = expired.filter { photo ->
-            photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.MISSING
-        }
-        val unknown = expired.filter { photo ->
-            photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.VISIBLE
-        }
-        if (unknown.isNotEmpty()) {
-            unknown.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-                dao.updatePhotosReclaimStage(chunk, ReclaimStage.UNKNOWN.name, null)
+        val confirmed = ArrayList<Long>()
+        val unknown = ArrayList<Long>()
+        for (photo in expired) {
+            val uri = photo.contentUri ?: continue
+            when (scanner.checkMediaStoreEntryVisibility(uri)) {
+                MediaStoreVisibilityCheck.MISSING -> confirmed.add(photo.id)
+                MediaStoreVisibilityCheck.VISIBLE -> unknown.add(photo.id)
+                else -> Unit
             }
         }
-        if (confirmed.isEmpty()) return@withContext 0
-        confirmed.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.updatePhotosReclaimStage(chunk, ReclaimStage.FREED_CONFIRMED.name, nowMillis)
-        }
-        val confirmedBytes = confirmed.sumOf { it.fileSizeBytes }
-        val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-        dao.upsertCleanupStats(
-            current.copy(
-                totalPurgedBytes = current.totalPurgedBytes + confirmedBytes,
-                totalPurgedCount = current.totalPurgedCount + confirmed.size,
-                pendingSystemTrashBytes = (current.pendingSystemTrashBytes - confirmedBytes).coerceAtLeast(0L),
-                pendingSystemTrashCount = (current.pendingSystemTrashCount - confirmed.size).coerceAtLeast(0)
-            )
-        )
-        confirmed.size
+        if (scanner.checkMediaAccess() != MediaAccessLevel.FULL) return@withContext 0
+        dao.commitConfirmedSystemReleases(confirmed, unknown, nowMillis)
     }
 
     private suspend fun syncMonthStamp(year: Int, month: Int): Boolean {
