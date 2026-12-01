@@ -40,6 +40,12 @@ interface FlipYearDao {
     @Query("DELETE FROM similarity_groups")
     suspend fun clearSimilarityGroups()
 
+    @Query("DELETE FROM similarity_groups WHERE groupId IN (:groupIds)")
+    suspend fun deleteSimilarityGroups(groupIds: List<String>)
+
+    @Query("DELETE FROM similarity_edges WHERE groupId IN (:groupIds)")
+    suspend fun deleteSimilarityEdges(groupIds: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSimilarityGroups(groups: List<SimilarityGroupEntity>)
 

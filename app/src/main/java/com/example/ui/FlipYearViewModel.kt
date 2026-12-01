@@ -1214,6 +1214,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun dismissSimilarityGroup(groupId: String) {
+        viewModelScope.launch {
+            database.flipYearDao().deleteSimilarityEdges(listOf(groupId))
+            database.flipYearDao().deleteSimilarityGroups(listOf(groupId))
+        }
+    }
+
     fun clearSimilarityIndex() {
         similarityIndexJob?.cancel()
         viewModelScope.launch {
@@ -1875,6 +1882,40 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 undoSnapshot = snapshot
             )
             if (newlyStamped) triggerMonthStamped(chosenBest.year, chosenBest.month)
+        }
+    }
+
+    fun keepOnlySimilarPhoto(photos: List<PhotoItemEntity>, chosenPhoto: PhotoItemEntity, groupId: String? = null) {
+        val distinctPhotos = photos.distinctBy { it.id }
+        val others = distinctPhotos.filter { it.id != chosenPhoto.id }
+        if (distinctPhotos.isEmpty() || distinctPhotos.none { it.id == chosenPhoto.id }) return
+        val snapshot = UndoSnapshot(
+            photoStates = distinctPhotos.map {
+                PhotoStateBackup(
+                    photoId = it.id,
+                    year = it.year,
+                    month = it.month,
+                    previousStatus = it.status,
+                    previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
+                    previousBucketName = it.bucketName
+                )
+            },
+            description = "已还原相似照片组 (${distinctPhotos.size} 张)",
+            actionLabel = "撤销：仅留所选（移入回收站 ${others.size} 张）"
+        )
+        viewModelScope.launch {
+            pushUndo(snapshot)
+            val newlyStamped = repository.keepBestAndTrashOthers(chosenPhoto, others)
+            if (groupId != null) {
+                database.flipYearDao().deleteSimilarityEdges(listOf(groupId))
+                database.flipYearDao().deleteSimilarityGroups(listOf(groupId))
+            }
+            showSnackbar(
+                text = "已保留所选照片，其余 ${others.size} 张移入回收站",
+                undoSnapshot = snapshot
+            )
+            if (newlyStamped) triggerMonthStamped(chosenPhoto.year, chosenPhoto.month)
         }
     }
 
