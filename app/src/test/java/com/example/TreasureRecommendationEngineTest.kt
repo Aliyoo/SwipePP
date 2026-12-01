@@ -199,4 +199,20 @@ class TreasureRecommendationEngineTest {
         assertEquals(listOf(53L), result.map { it.photo.id })
     }
 
+    @Test
+    fun permanentlyBlockedBestFrameReleasesHighScoredBurstFallbackAtItsOwnRank() {
+        val input = listOf(
+            photo(61, quality = 100, labels = "NATURE", day = 1),
+            photo(62, quality = 99, labels = "NATURE", day = 2),
+            photo(63, quality = 98, labels = "FOOD", day = 10, burstGroupId = "burst-blocked"),
+            photo(64, quality = 95, labels = "FOOD", day = 10),
+            photo(65, quality = 94, labels = "FOOD", day = 10),
+            photo(66, quality = 80, labels = "NATURE", day = 10, burstGroupId = "burst-blocked", best = true)
+        )
+
+        val result = TreasureRecommendationEngine.recommend(2026, input, maxRecommendations = 5)
+
+        assertTrue(63L in result.map { it.photo.id })
+    }
+
 }

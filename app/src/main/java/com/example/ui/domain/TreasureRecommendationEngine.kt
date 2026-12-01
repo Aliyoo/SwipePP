@@ -122,47 +122,41 @@ object TreasureRecommendationEngine {
                         .then(scoreComparator)
                 ).first()
             }
-        val ranked = ArrayList<Candidate>(candidates.size)
-        val deferredBurstCandidates = HashMap<String, MutableList<Candidate>>()
-        val evaluatedBurstPreferences = HashSet<String>()
-        for (candidate in rankedByScore) {
-            val burstKey = candidate.photo.burstGroupId
-            if (burstKey.isNullOrBlank()) {
-                ranked.add(candidate)
-                continue
-            }
-            val preferred = preferredByBurst[burstKey]
-            if (candidate == preferred) {
-                evaluatedBurstPreferences.add(burstKey)
-                ranked.add(candidate)
-                deferredBurstCandidates.remove(burstKey)?.let(ranked::addAll)
-            } else if (burstKey in evaluatedBurstPreferences) {
-                ranked.add(candidate)
-            } else {
-                deferredBurstCandidates.getOrPut(burstKey) { mutableListOf() }.add(candidate)
-            }
-        }
-
         val result = ArrayList<TreasureRecommendation>(maxRecommendations)
         val dayCounts = HashMap<Int, Int>()
         val usedBursts = HashSet<String>()
         val categoryCounts = HashMap<com.example.data.smarttag.SmartCategory, Int>()
         val locationCounts = HashMap<String, Int>()
-        for (candidate in ranked) {
-            if (result.size >= maxRecommendations) break
+        val deferredBurstCandidates = HashMap<String, MutableList<Candidate>>()
+        val settledBurstPreferences = HashSet<String>()
+        val urgentCandidates = ArrayList<Candidate>()
+        val rankByCandidate = rankedByScore.mapIndexed { index, candidate -> candidate to index }.toMap()
+
+        fun monthDayOf(photo: PhotoItemEntity): Int {
+            calendar.timeInMillis = photo.takenAtMillis
+            return (calendar.get(Calendar.MONTH) + 1) * 100 + calendar.get(Calendar.DAY_OF_MONTH)
+        }
+
+        fun isPermanentlyDiversityBlocked(candidate: Candidate): Boolean {
+            val photo = candidate.photo
+            if ((dayCounts[monthDayOf(photo)] ?: 0) >= MAX_SAME_DAY) return true
+            if (photo.smartCategories().any { (categoryCounts[it] ?: 0) >= MAX_SAME_CATEGORY }) return true
+            val locationKey = photo.locationName?.trim()?.takeIf { it.isNotEmpty() }
+            return locationKey != null && (locationCounts[locationKey] ?: 0) >= MAX_SAME_LOCATION
+        }
+
+        fun selectIfEligible(candidate: Candidate): Boolean {
+            if (result.size >= maxRecommendations) return false
             val photo = candidate.photo
             val burstKey = photo.burstGroupId
-            if (!burstKey.isNullOrBlank() && burstKey in usedBursts) continue
-            val monthDay = run {
-                calendar.timeInMillis = photo.takenAtMillis
-                (calendar.get(Calendar.MONTH) + 1) * 100 + calendar.get(Calendar.DAY_OF_MONTH)
-            }
+            if (!burstKey.isNullOrBlank() && burstKey in usedBursts) return false
+            val monthDay = monthDayOf(photo)
             val sameDay = dayCounts[monthDay] ?: 0
-            if (sameDay >= MAX_SAME_DAY) continue
+            if (sameDay >= MAX_SAME_DAY) return false
             val categories = photo.smartCategories()
-            if (categories.any { (categoryCounts[it] ?: 0) >= MAX_SAME_CATEGORY }) continue
+            if (categories.any { (categoryCounts[it] ?: 0) >= MAX_SAME_CATEGORY }) return false
             val locationKey = photo.locationName?.trim()?.takeIf { it.isNotEmpty() }
-            if (locationKey != null && (locationCounts[locationKey] ?: 0) >= MAX_SAME_LOCATION) continue
+            if (locationKey != null && (locationCounts[locationKey] ?: 0) >= MAX_SAME_LOCATION) return false
             dayCounts[monthDay] = sameDay + 1
             for (category in categories) {
                 categoryCounts[category] = (categoryCounts[category] ?: 0) + 1
@@ -180,6 +174,72 @@ object TreasureRecommendationEngine {
                 else -> "年度高光候选"
             }
             result.add(TreasureRecommendation(photo = photo, score = total, reason = reason))
+            return true
+        }
+
+        fun releaseDeferredBurstCandidates(burstKey: String) {
+            val released = deferredBurstCandidates.remove(burstKey).orEmpty()
+            if (released.isNotEmpty()) {
+                urgentCandidates.addAll(released)
+                urgentCandidates.sortBy { rankByCandidate[it] ?: Int.MAX_VALUE }
+            }
+        }
+
+        fun releaseBurstsWhosePreferencesBecameImpossible() {
+            for ((burstKey, preferred) in preferredByBurst) {
+                if (burstKey in settledBurstPreferences) continue
+                if (deferredBurstCandidates[burstKey].isNullOrEmpty()) continue
+                if (!isPermanentlyDiversityBlocked(preferred)) continue
+                settledBurstPreferences.add(burstKey)
+                releaseDeferredBurstCandidates(burstKey)
+            }
+        }
+
+        var nextCandidateIndex = 0
+        while (result.size < maxRecommendations) {
+            val candidate = when {
+                urgentCandidates.isNotEmpty() -> urgentCandidates.removeAt(0)
+                nextCandidateIndex < rankedByScore.size -> rankedByScore[nextCandidateIndex++]
+                else -> break
+            }
+            val burstKey = candidate.photo.burstGroupId
+            if (burstKey.isNullOrBlank()) {
+                selectIfEligible(candidate)
+                releaseBurstsWhosePreferencesBecameImpossible()
+                continue
+            }
+
+            val preferred = preferredByBurst[burstKey]
+            if (preferred == null) {
+                selectIfEligible(candidate)
+                releaseBurstsWhosePreferencesBecameImpossible()
+                continue
+            }
+
+            if (candidate != preferred && burstKey !in settledBurstPreferences) {
+                deferredBurstCandidates.getOrPut(burstKey) { mutableListOf() }.add(candidate)
+                if (isPermanentlyDiversityBlocked(preferred)) {
+                    settledBurstPreferences.add(burstKey)
+                    releaseDeferredBurstCandidates(burstKey)
+                }
+                releaseBurstsWhosePreferencesBecameImpossible()
+                continue
+            }
+
+            if (candidate == preferred && burstKey !in settledBurstPreferences) {
+                val selected = selectIfEligible(candidate)
+                settledBurstPreferences.add(burstKey)
+                if (selected) {
+                    deferredBurstCandidates.remove(burstKey)
+                } else {
+                    releaseDeferredBurstCandidates(burstKey)
+                }
+                releaseBurstsWhosePreferencesBecameImpossible()
+                continue
+            }
+
+            selectIfEligible(candidate)
+            releaseBurstsWhosePreferencesBecameImpossible()
         }
 
         return result
