@@ -194,6 +194,28 @@ data class DeviceFavoriteTimestampEntity(
     val fileSizeBytes: Long
 )
 
+@Entity(tableName = "similarity_groups")
+data class SimilarityGroupEntity(
+    @PrimaryKey val groupId: String,
+    val algorithmVersion: Int,
+    val representativePhotoId: Long,
+    val photoIdsCsv: String,
+    val photoCount: Int,
+    val totalBytes: Long,
+    val updatedAtMillis: Long
+)
+
+@Entity(
+    tableName = "similarity_edges",
+    primaryKeys = ["groupId", "firstPhotoId", "secondPhotoId"]
+)
+data class SimilarityEdgeEntity(
+    val groupId: String,
+    val firstPhotoId: Long,
+    val secondPhotoId: Long,
+    val score: Float
+)
+
 @Entity(tableName = "photo_embeddings")
 data class PhotoEmbeddingEntity(
     @PrimaryKey val photoId: Long,
