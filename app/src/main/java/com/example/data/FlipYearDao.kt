@@ -397,10 +397,10 @@ interface FlipYearDao {
     @Query("SELECT * FROM media_operation_journal WHERE operationId = :operationId")
     suspend fun getMediaOperation(operationId: String): MediaOperationJournalEntity?
 
-    @Query("SELECT COUNT(*) FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED')")
+    @Query("SELECT COUNT(*) FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED')")
     suspend fun countUnresolvedMediaOperations(): Int
 
-    @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED') ORDER BY createdAtMillis")
+    @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED') ORDER BY createdAtMillis")
     suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
 
     @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
@@ -409,8 +409,15 @@ interface FlipYearDao {
         targetUri: String?, now: Long, error: String?
     ): Int
 
-    @Query("UPDATE media_operation_journal SET stage = 'NEEDS_RECONCILIATION', updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage NOT IN ('COMPLETED', 'FAILED')")
+    @Query("UPDATE media_operation_journal SET stage = 'NEEDS_RECONCILIATION', updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED')")
     suspend fun markMediaOperationNeedsReconciliation(operationId: String, now: Long, error: String)
+
+    @Query("SELECT * FROM media_operation_journal WHERE stage = 'NEEDS_RECONCILIATION' ORDER BY createdAtMillis DESC")
+    fun observeRecoveryOperations(): Flow<List<MediaOperationJournalEntity>>
+
+    // Acknowledgement only closes the record; it must never mutate the media itself.
+    @Query("UPDATE media_operation_journal SET stage = 'ACKNOWLEDGED', updatedAtMillis = :now WHERE operationId = :operationId AND stage = 'NEEDS_RECONCILIATION'")
+    suspend fun acknowledgeRecoveryOperation(operationId: String, now: Long): Int
 
     /** Idempotent local accounting after a successful system trash/delete operation. */
     @Transaction
