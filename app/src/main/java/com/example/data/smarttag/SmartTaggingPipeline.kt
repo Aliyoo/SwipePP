@@ -65,7 +65,6 @@ class SmartTaggingPipeline(
             val labelUpdates = ArrayList<SmartTagBatchUpdate>(batch.size)
             val embeddings = ArrayList<PhotoEmbeddingEntity>(batch.size)
             val staleEmbeddingIds = ArrayList<Long>()
-            var batchTagged = 0
             var modelUnavailable = false
 
             for (photo in batch) {
@@ -88,7 +87,8 @@ class SmartTaggingPipeline(
                 labelUpdates.add(
                     SmartTagBatchUpdate(
                         id = photo.id,
-                        labelsCsv = result.categoryKeys.joinToString(",")
+                        labelsCsv = result.categoryKeys.joinToString(","),
+                        expectedSource = photo
                     )
                 )
                 val embBytes = result.embeddingFp16
@@ -103,16 +103,20 @@ class SmartTaggingPipeline(
                 } else {
                     staleEmbeddingIds.add(photo.id)
                 }
-                if (result.categoryKeys.isNotEmpty()) batchTagged++
                 delay(INTER_ITEM_DELAY_MS)
             }
 
             currentCoroutineContext().ensureActive()
             try {
                 if (labelUpdates.isNotEmpty()) {
-                    dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds)
-                    processed += labelUpdates.size
-                    tagged += batchTagged
+                    val committed = dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds).toSet()
+                    processed += committed.size
+                    tagged += labelUpdates.count { it.id in committed && it.labelsCsv.isNotBlank() }
+                    val rejected = labelUpdates.size - committed.size
+                    if (rejected > 0) {
+                        failed += rejected
+                        lastError = "部分媒体在索引期间已变化，保留待重试状态"
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
