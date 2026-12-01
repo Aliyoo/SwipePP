@@ -60,6 +60,8 @@ interface FlipYearDao {
             "mediaSubtype = :mediaSubtype, isAnimated = :isAnimated, motionPhotoType = :motionPhotoType, " +
             "motionVideoUri = :motionVideoUri, motionVideoDurationMs = :motionVideoDurationMs, " +
             "motionVideoOffset = :motionVideoOffset, motionVideoLength = :motionVideoLength, " +
+            "contentLabels = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN '' ELSE contentLabels END, " +
+            "contentLabelVersion = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN 0 ELSE contentLabelVersion END, " +
             "pairedMediaStoreKey = :pairedMediaStoreKey, fileSizeBytes = :fileSizeBytes, " +
             "widthPx = :widthPx, heightPx = :heightPx, mediaProbeVersion = 0 " +
             "WHERE mediaStoreKey = :mediaStoreKey AND isSample = 0"
@@ -183,24 +185,36 @@ interface FlipYearDao {
     @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE'")
     suspend fun getAllEmbeddings(): List<PhotoEmbeddingEntity>
 
+    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.contentLabelVersion = :version AND e.photoId > :afterId ORDER BY e.photoId LIMIT :limit")
+    suspend fun getVisibleEmbeddingsPage(version: Int, afterId: Long, limit: Int): List<PhotoEmbeddingEntity>
+
+    @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
+    suspend fun deleteOrphanedEmbeddings(): Int
+
     @Transaction
     suspend fun applySmartTagBatch(
         updates: List<SmartTagBatchUpdate>,
         embeddings: List<PhotoEmbeddingEntity>,
         version: Int,
         deleteEmbeddingIds: List<Long> = emptyList()
-    ) {
-        for (u in updates) {
-            updatePhotoContentLabels(u.id, u.labelsCsv, version)
+    ): List<Long> {
+        val current = updates.map { it.id }.distinct().chunked(SQLITE_BIND_CHUNK)
+            .flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        val accepted = updates.distinctBy { it.id }.filter { update ->
+            val row = current[update.id] ?: return@filter false
+            row.status != PhotoStatus.PURGED.name &&
+                row.mediaVisibility == MediaVisibility.VISIBLE.name &&
+                row.contentLabelVersion < version &&
+                (update.expectedSource == null || row.sameIndexSource(update.expectedSource))
         }
-        if (deleteEmbeddingIds.isNotEmpty()) {
-            deleteEmbeddingIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                deleteEmbeddingsByPhotoIds(chunk)
-            }
+        val ids = accepted.map { it.id }.toSet()
+        for (u in accepted) updatePhotoContentLabels(u.id, u.labelsCsv, version)
+        deleteEmbeddingIds.filter { it in ids }.chunked(SQLITE_BIND_CHUNK).forEach {
+            deleteEmbeddingsByPhotoIds(it)
         }
-        if (embeddings.isNotEmpty()) {
-            upsertEmbeddings(embeddings)
-        }
+        val verifiedEmbeddings = embeddings.filter { it.photoId in ids }
+        if (verifiedEmbeddings.isNotEmpty()) upsertEmbeddings(verifiedEmbeddings)
+        return accepted.map { it.id }
     }
 
     @Query("SELECT * FROM photos WHERE id IN (:ids)")
@@ -819,6 +833,7 @@ interface FlipYearDao {
         if (deleteSamples) {
             deleteSamplePhotos()
         }
+        if (deleteSamples || confirmedRemovedIds.isNotEmpty()) deleteOrphanedEmbeddings()
     }
 
     /**
