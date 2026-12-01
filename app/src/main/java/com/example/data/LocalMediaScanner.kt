@@ -116,10 +116,14 @@ class LocalMediaScanner(private val context: Context) {
     }
 
     suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
-        if (checkMediaAccess() == MediaAccessLevel.NONE) return@withContext emptyList()
+        val accessAtStart = checkMediaAccess()
+        check(accessAtStart != MediaAccessLevel.NONE) { "Media access revoked before scan" }
 
         val rawImages = queryImages()
         val rawVideos = queryVideos()
+        checkMediaAccess().let { accessAfterScan ->
+            check(accessAfterScan == accessAtStart) { "Media access changed during scan" }
+        }
         val pairing = pairLivePhotoItems(rawImages, rawVideos)
         val imageDisplayNames = rawImages.mapNotNull { item ->
             item.photo.mediaStoreKey?.let { it to item.displayName }
@@ -232,14 +236,16 @@ class LocalMediaScanner(private val context: Context) {
 
         val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
 
-        runCatching {
-            context.contentResolver.query(
+        // A failed or incomplete query is not an empty media collection.
+        run {
+            val cursor = context.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 null,
                 null,
                 sortOrder
-            )?.use { cursor ->
+            ) ?: error("MediaStore images query returned null")
+            cursor.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
@@ -379,14 +385,16 @@ class LocalMediaScanner(private val context: Context) {
 
         val sortOrder = "${MediaStore.Video.Media.DATE_TAKEN} DESC, ${MediaStore.Video.Media.DATE_ADDED} DESC"
 
-        runCatching {
-            context.contentResolver.query(
+        // A failed or incomplete query is not an empty media collection.
+        run {
+            val cursor = context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 null,
                 null,
                 sortOrder
-            )?.use { cursor ->
+            ) ?: error("MediaStore videos query returned null")
+            cursor.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
