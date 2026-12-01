@@ -180,7 +180,7 @@ fun MemoryReviewScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
-    var lastMemoryAction by remember { mutableStateOf<MemoryAction?>(null) }
+    var memoryActionHistory by remember { mutableStateOf<List<MemoryAction>>(emptyList()) }
 
     LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
         val stored = storedSession
@@ -211,6 +211,7 @@ fun MemoryReviewScreen(
             targetCount = 24
         )
         sessionPhotos = selected
+        memoryActionHistory = emptyList()
         showEmptyStartNotice = selected.isEmpty()
         if (selected.isEmpty()) {
             persist(null)
@@ -280,25 +281,26 @@ fun MemoryReviewScreen(
                     TextButton(
                         onClick = {
                             val current = storedSession ?: return@TextButton
+                            val action = memoryActionHistory.lastOrNull() ?: return@TextButton
                             if (current.index > 0 && onUndoLastAction()) {
                                 val previousIndex = current.index - 1
-                                val previousAction = sessionPhotos.getOrNull(previousIndex)
+                                val previousPhoto = sessionPhotos.getOrNull(previousIndex)
+                                memoryActionHistory = memoryActionHistory.dropLast(1)
                                 persist(
                                     current.copy(
                                         index = previousIndex,
-                                        kept = current.kept - if (lastMemoryAction == MemoryAction.KEEP) 1 else 0,
-                                        treasured = current.treasured - if (lastMemoryAction == MemoryAction.TREASURE) 1 else 0,
-                                        trashed = current.trashed - if (lastMemoryAction == MemoryAction.TRASH) 1 else 0,
-                                        currentPhotoId = previousAction?.id
+                                        kept = current.kept - if (action == MemoryAction.KEEP) 1 else 0,
+                                        treasured = current.treasured - if (action == MemoryAction.TREASURE) 1 else 0,
+                                        trashed = current.trashed - if (action == MemoryAction.TRASH) 1 else 0,
+                                        currentPhotoId = previousPhoto?.id
                                     )
                                 )
-                                lastMemoryAction = null
                             }
                         },
-                        enabled = (storedSession?.index ?: 0) > 0,
+                        enabled = (storedSession?.index ?: 0) > 0 && memoryActionHistory.isNotEmpty(),
                         modifier = Modifier.testTag("memory_review_undo_button")
                     ) {
-                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
+                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0 && memoryActionHistory.isNotEmpty()) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
                     }
                     TextButton(
                         onClick = { showSettings = !showSettings },
@@ -358,6 +360,7 @@ fun MemoryReviewScreen(
                                     fun completeAction(success: Boolean) {
                                         actionInProgress = false
                                         if (!success) return
+                                        memoryActionHistory = memoryActionHistory + action
                                         val nextIndex = session.index + 1
                                         persist(
                                             session.copy(
@@ -369,7 +372,6 @@ fun MemoryReviewScreen(
                                             )
                                         )
                                     }
-                                    lastMemoryAction = action
                                     when (action) {
                                         MemoryAction.KEEP -> onKeepPhoto(current, false) { success -> completeAction(success) }
                                         MemoryAction.TREASURE -> onKeepPhoto(current, true) { success -> completeAction(success) }

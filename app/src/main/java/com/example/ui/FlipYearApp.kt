@@ -760,13 +760,14 @@ fun FlipYearApp(
                                         markFavorite = favorite,
                                         fromCleanerSession = false,
                                         showFeedback = false,
+                                        fromMemoryReview = true,
                                         onCompleted = onCompleted
                                     )
                                 },
                                 onTrashPhoto = { photo ->
-                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false)
+                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true)
                                 },
-                                onUndoLastAction = { viewModel.undoLastAction() },
+                                onUndoLastAction = { viewModel.undoLastMemoryReviewAction() },
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)

@@ -1499,6 +1499,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    private val memoryReviewUndoScope = "memory_review"
+
+    fun undoLastMemoryReviewAction(): Boolean {
+        val current = undoStack.value
+        val snapshot = current.lastOrNull { it.cleanerSessionId == memoryReviewUndoScope } ?: return false
+        undoStack.value = current.filterNot { it.id == snapshot.id }
+        cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
+        launchUndoSnapshot(snapshot, triggeredByShake = false)
+        return true
+    }
+
     fun acceptTreasureRecommendation(photo: PhotoItemEntity) {
         toggleFavoritePhoto(photo, true) {
             recommendationFeedbackMutex.withLock {
@@ -1526,7 +1537,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun swipeTrashPhoto(
         photo: PhotoItemEntity,
         fromCleanerSession: Boolean = false,
-        showFeedback: Boolean = true
+        showFeedback: Boolean = true,
+        fromMemoryReview: Boolean = false
     ) {
         val mediaNoun = if (photo.isVideo) "视频" else "照片"
         val snapshot = UndoSnapshot(
@@ -1545,13 +1557,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：移入回收站 1 项",
             cardKey = "single_${photo.id}"
         )
+        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(cleanerSessionId = memoryReviewUndoScope) else snapshot
         viewModelScope.launch {
-            pushUndo(snapshot, inCleanerSession = fromCleanerSession)
+            pushUndo(scopedSnapshot, inCleanerSession = fromCleanerSession)
             val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
             if (!fromCleanerSession && showFeedback) {
                 showSnackbar(
                     text = "已将 1 项${mediaNoun}移入回收站",
-                    undoSnapshot = snapshot
+                    undoSnapshot = scopedSnapshot
                 )
             }
             if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
@@ -1563,6 +1576,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         markFavorite: Boolean = false,
         fromCleanerSession: Boolean = false,
         showFeedback: Boolean = true,
+        fromMemoryReview: Boolean = false,
         onCompleted: (Boolean) -> Unit = {}
     ) {
         val actionText = if (markFavorite) "珍藏并保留" else "保留"
@@ -1583,6 +1597,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：${actionText} 1 项",
             cardKey = "single_${photo.id}"
         )
+        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(cleanerSessionId = memoryReviewUndoScope) else snapshot
         viewModelScope.launch {
             suspend fun completeKeep() {
                 val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.KEPT, photo.year, photo.month)
@@ -1592,7 +1607,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 runFavoriteMutation(
                     photos = listOf(photo),
                     newFavorite = true,
-                    snapshot = snapshot,
+                    snapshot = scopedSnapshot,
                     inCleanerSession = fromCleanerSession,
                     showFeedback = showFeedback && !fromCleanerSession,
                     successText = "已收入珍藏并保留 1 项",
@@ -1610,12 +1625,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             } else {
-                pushUndo(snapshot, inCleanerSession = fromCleanerSession)
+                pushUndo(scopedSnapshot, inCleanerSession = fromCleanerSession)
                 completeKeep()
                 if (!fromCleanerSession && showFeedback) {
                     showSnackbar(
                         text = "已标记保留 1 项",
-                        undoSnapshot = snapshot
+                        undoSnapshot = scopedSnapshot
                     )
                 }
                 onCompleted(true)
