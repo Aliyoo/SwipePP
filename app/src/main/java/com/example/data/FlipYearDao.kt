@@ -384,6 +384,71 @@ interface FlipYearDao {
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     suspend fun getCleanupStatsSync(): CleanupStatsEntity?
 
+    /** Idempotent local accounting after a successful system trash/delete operation. */
+    @Transaction
+    suspend fun commitVaultPurge(ids: List<Long>, immediateRelease: Boolean, now: Long): Long {
+        val currentRows = ids.distinct().chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        val eligible = currentRows.filter {
+            it.status == PhotoStatus.TRASHED.name || (it.isSample && it.status != PhotoStatus.PURGED.name)
+        }
+        val samples = eligible.filter { it.isSample }
+        val devices = eligible.filter { !it.isSample }
+        samples.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            markPhotosPurgedPendingRelease(it, ReclaimStage.FREED_CONFIRMED.name, now)
+        }
+        if (devices.isEmpty()) return 0L
+        val bytes = devices.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val stage = if (immediateRelease) ReclaimStage.FREED_CONFIRMED else ReclaimStage.SYSTEM_TRASH_PENDING
+        devices.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            markPhotosPurgedPendingRelease(it, stage.name, now)
+        }
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(
+            if (immediateRelease) stats.copy(
+                totalPurgedBytes = stats.totalPurgedBytes + bytes,
+                totalPurgedCount = stats.totalPurgedCount + devices.size
+            ) else stats.copy(
+                pendingSystemTrashBytes = stats.pendingSystemTrashBytes + bytes,
+                pendingSystemTrashCount = stats.pendingSystemTrashCount + devices.size
+            )
+        )
+        return bytes
+    }
+
+    /** Recheck the state inside the transaction; repeated reconciliation cannot double count. */
+    @Transaction
+    suspend fun commitConfirmedSystemReleases(confirmedIds: List<Long>, unknownIds: List<Long>, now: Long): Int {
+        val pending = getPendingSystemReleasePhotos().associateBy { it.id }
+        val unknown = unknownIds.distinct().filter { it in pending && it !in confirmedIds }
+        unknown.chunked(SQLITE_BIND_CHUNK).forEach {
+            updatePhotosReclaimStage(it, ReclaimStage.UNKNOWN.name, null)
+        }
+        val confirmed = confirmedIds.distinct().mapNotNull { pending[it] }
+        if (confirmed.isEmpty()) return 0
+        confirmed.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            updatePhotosReclaimStage(it, ReclaimStage.FREED_CONFIRMED.name, now)
+        }
+        val bytes = confirmed.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(stats.copy(
+            totalPurgedBytes = stats.totalPurgedBytes + bytes,
+            totalPurgedCount = stats.totalPurgedCount + confirmed.size,
+            pendingSystemTrashBytes = (stats.pendingSystemTrashBytes - bytes).coerceAtLeast(0L),
+            pendingSystemTrashCount = (stats.pendingSystemTrashCount - confirmed.size).coerceAtLeast(0)
+        ))
+        return confirmed.size
+    }
+
+    @Transaction
+    suspend fun recordCompressionSavings(bytes: Long, count: Int) {
+        if (bytes <= 0 || count <= 0) return
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(stats.copy(
+            totalCompressedSavedBytes = stats.totalCompressedSavedBytes + bytes,
+            totalCompressedCount = stats.totalCompressedCount + count
+        ))
+    }
+
     // ---- Resumable cleanup sessions ----
 
     @Query("SELECT * FROM cleanup_sessions WHERE state = 'ACTIVE' ORDER BY updatedAtMillis DESC LIMIT 1")
