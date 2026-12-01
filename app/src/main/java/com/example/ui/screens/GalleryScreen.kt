@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -305,6 +307,7 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun GalleryScreen(
     uiState: FlipYearUiState,
     onSelectBestInBurst: (groupId: String, photoId: Long) -> Unit,
@@ -754,9 +757,9 @@ fun GalleryScreen(
                                         smartFilter != GallerySmartFilter.ALL ||
                                         searchQuery.isActive
                                     val multiselectAccessibilityDesc = stringResource(R.string.action_enter_multiselect)
-                                    Row(
+                                    FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Surface(
                                             onClick = {
@@ -775,7 +778,7 @@ fun GalleryScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = "回顾",
+                                                    text = "轻松回顾",
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontSize = 12.sp,
@@ -859,7 +862,7 @@ fun GalleryScreen(
                                             .testTag("gallery_memory_review_button")
                                     ) {
                                         Text(
-                                            text = "回顾",
+                                            text = "轻松回顾",
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             color = DecoGold

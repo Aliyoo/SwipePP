@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -1581,7 +1582,9 @@ private fun DecoMonthClusterHeader(
                     shape = PillShape,
                     color = if (cluster.isCleaned) deco.decoGold else Color.Transparent,
                     border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("timeline_clean_month_${cluster.yearMonthKey}")
+                    modifier = Modifier
+                        .widthIn(min = 44.dp)
+                        .testTag("timeline_clean_month_${cluster.yearMonthKey}")
                 ) {
                     Text(
                         text = if (cluster.isCleaned) "重温" else "整理",
@@ -1590,7 +1593,8 @@ private fun DecoMonthClusterHeader(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
                         color = if (cluster.isCleaned) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        maxLines = 1
                     )
                 }
             } else if (cluster.isCleaned) {
