@@ -69,6 +69,7 @@ private const val PREFS_NAME = "memory_review"
 private const val KEY_MODE = "mode"
 private const val KEY_IDS = "ids"
 private const val KEY_INDEX = "index"
+private const val KEY_CURRENT_ID = "current_id"
 private const val KEY_KEPT = "kept"
 private const val KEY_TREASURED = "treasured"
 private const val KEY_TRASHED = "trashed"
@@ -84,7 +85,8 @@ private data class StoredMemorySession(
     val index: Int,
     val kept: Int,
     val treasured: Int,
-    val trashed: Int
+    val trashed: Int,
+    val currentPhotoId: Long?
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -101,7 +103,8 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
         index = prefs.getInt(KEY_INDEX, 0).coerceIn(0, ids.size),
         kept = prefs.getInt(KEY_KEPT, 0),
         treasured = prefs.getInt(KEY_TREASURED, 0),
-        trashed = prefs.getInt(KEY_TRASHED, 0)
+        trashed = prefs.getInt(KEY_TRASHED, 0),
+        currentPhotoId = prefs.getLong(KEY_CURRENT_ID, -1L).takeIf { it > 0L }
     )
 }
 
@@ -113,6 +116,7 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .putInt(KEY_KEPT, session.kept)
         .putInt(KEY_TREASURED, session.treasured)
         .putInt(KEY_TRASHED, session.trashed)
+        .putLong(KEY_CURRENT_ID, session.currentPhotoId ?: -1L)
         .apply()
 }
 
@@ -124,6 +128,7 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_KEPT)
         .remove(KEY_TREASURED)
         .remove(KEY_TRASHED)
+        .remove(KEY_CURRENT_ID)
         .apply()
 }
 
@@ -178,7 +183,15 @@ fun MemoryReviewScreen(
         val stored = storedSession
         if (stored != null && sessionPhotos.isEmpty()) {
             val byId = uiState.allAccessiblePhotos.associateBy { it.id }
-            sessionPhotos = stored.ids.mapNotNull { byId[it] }
+            val resolved = stored.ids.mapNotNull { byId[it] }
+            sessionPhotos = resolved
+            val targetId = stored.currentPhotoId ?: stored.ids.getOrNull(stored.index)
+            val restoredIndex = resolved.indexOfFirst { it.id == targetId }
+                .takeIf { it >= 0 }
+                ?: stored.index.coerceAtMost(resolved.size)
+            if (restoredIndex != stored.index) {
+                storedSession = stored.copy(index = restoredIndex)
+            }
         }
     }
 
@@ -206,7 +219,8 @@ fun MemoryReviewScreen(
                     index = 0,
                     kept = 0,
                     treasured = 0,
-                    trashed = 0
+                    trashed = 0,
+                    currentPhotoId = selected.firstOrNull()?.id
                 )
             )
         }
@@ -300,12 +314,14 @@ fun MemoryReviewScreen(
                                     fun completeAction(success: Boolean) {
                                         actionInProgress = false
                                         if (!success) return
+                                        val nextIndex = session.index + 1
                                         persist(
                                             session.copy(
-                                                index = session.index + 1,
+                                                index = nextIndex,
                                                 kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
                                                 treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
-                                                trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0
+                                                trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
+                                                currentPhotoId = session.ids.getOrNull(nextIndex)
                                             )
                                         )
                                     }
