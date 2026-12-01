@@ -173,4 +173,17 @@ class TreasureRecommendationEngineTest {
         assertEquals(1, result.count { it.photo.burstGroupId == "burst-a" })
     }
 
+    @Test
+    fun userSelectedBestBurstFrameWinsBeforeLowerScoredAlternates() {
+        val input = listOf(
+            photo(41, quality = 99, day = 5, burstGroupId = "burst-best"),
+            photo(42, quality = 80, day = 5, burstGroupId = "burst-best", best = true),
+            photo(43, quality = 78, day = 6)
+        )
+
+        val result = TreasureRecommendationEngine.recommend(2026, input, maxRecommendations = 3)
+
+        assertEquals(42L, result.first { it.photo.burstGroupId == "burst-best" }.photo.id)
+    }
+
 }

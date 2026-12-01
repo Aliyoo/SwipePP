@@ -108,13 +108,32 @@ object TreasureRecommendationEngine {
             candidates.add(Candidate(photo, base, semantic, shared))
         }
 
-        val ranked = candidates
-            .sortedWith(
-                compareByDescending<Candidate> { it.baseScore + it.semanticScore }
-                    .thenByDescending {
-                        if (sortOrder == TimelineSortOrder.NEWEST_FIRST) it.photo.takenAtMillis else -it.photo.takenAtMillis
-                    }
-            )
+        val scoreComparator = compareByDescending<Candidate> { it.baseScore + it.semanticScore }
+            .thenByDescending {
+                if (sortOrder == TimelineSortOrder.NEWEST_FIRST) it.photo.takenAtMillis else -it.photo.takenAtMillis
+            }
+        val rankedByScore = candidates.sortedWith(scoreComparator)
+        val preferredByBurst = candidates
+            .filter { !it.photo.burstGroupId.isNullOrBlank() }
+            .groupBy { it.photo.burstGroupId.orEmpty() }
+            .mapValues { (_, group) ->
+                group.sortedWith(
+                    compareByDescending<Candidate> { it.photo.isBestInStack }
+                        .then(scoreComparator)
+                ).first()
+            }
+        val ranked = ArrayList<Candidate>(candidates.size)
+        val insertedCandidates = HashSet<Candidate>()
+        val insertedBurstPreferences = HashSet<String>()
+        for (candidate in rankedByScore) {
+            val burstKey = candidate.photo.burstGroupId
+            if (!burstKey.isNullOrBlank() && insertedBurstPreferences.add(burstKey)) {
+                preferredByBurst[burstKey]?.let { preferred ->
+                    if (insertedCandidates.add(preferred)) ranked.add(preferred)
+                }
+            }
+            if (insertedCandidates.add(candidate)) ranked.add(candidate)
+        }
 
         val result = ArrayList<TreasureRecommendation>(maxRecommendations)
         val dayCounts = HashMap<Int, Int>()
