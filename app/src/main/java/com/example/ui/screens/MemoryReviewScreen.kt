@@ -348,8 +348,9 @@ fun MemoryReviewScreen(
                             sessionPhotos = emptyList()
                         })
                     } else {
+                        val displayedPhoto = uiState.allAccessiblePhotos.firstOrNull { it.id == current.id } ?: current
                         MemoryReviewCard(
-                            photo = current,
+                            photo = displayedPhoto,
                             index = session.index,
                             total = sessionPhotos.size,
                             onAction = { action ->
@@ -371,10 +372,10 @@ fun MemoryReviewScreen(
                                         )
                                     }
                                     when (action) {
-                                        MemoryAction.KEEP -> onKeepPhoto(current, false) { success -> completeAction(success) }
-                                        MemoryAction.TREASURE -> onKeepPhoto(current, true) { success -> completeAction(success) }
+                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false) { success -> completeAction(success) }
+                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true) { success -> completeAction(success) }
                                         MemoryAction.TRASH -> {
-                                            onTrashPhoto(current)
+                                            onTrashPhoto(displayedPhoto)
                                             completeAction(true)
                                         }
                                     }

@@ -130,7 +130,8 @@ data class UndoSnapshot(
     val description: String,
     val actionLabel: String = "撤销",
     val cardKey: String? = null,
-    val cleanerSessionId: String? = null
+    val cleanerSessionId: String? = null,
+    val undoScope: String? = null
 )
 
 @Immutable

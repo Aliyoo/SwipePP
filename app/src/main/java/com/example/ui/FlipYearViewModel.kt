@@ -1503,7 +1503,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun undoLastMemoryReviewAction(): Boolean {
         val current = undoStack.value
-        val snapshot = current.lastOrNull { it.cleanerSessionId == memoryReviewUndoScope } ?: return false
+        val snapshot = current.lastOrNull { it.undoScope == memoryReviewUndoScope } ?: return false
         undoStack.value = current.filterNot { it.id == snapshot.id }
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
         launchUndoSnapshot(snapshot, triggeredByShake = false)
@@ -1557,7 +1557,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：移入回收站 1 项",
             cardKey = "single_${photo.id}"
         )
-        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(cleanerSessionId = memoryReviewUndoScope) else snapshot
+        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(undoScope = memoryReviewUndoScope) else snapshot
         viewModelScope.launch {
             pushUndo(scopedSnapshot, inCleanerSession = fromCleanerSession)
             val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
@@ -1597,7 +1597,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：${actionText} 1 项",
             cardKey = "single_${photo.id}"
         )
-        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(cleanerSessionId = memoryReviewUndoScope) else snapshot
+        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(undoScope = memoryReviewUndoScope) else snapshot
         viewModelScope.launch {
             suspend fun completeKeep() {
                 val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.KEPT, photo.year, photo.month)
