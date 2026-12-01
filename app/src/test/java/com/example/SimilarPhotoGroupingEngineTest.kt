@@ -46,4 +46,21 @@ class SimilarPhotoGroupingEngineTest {
         )
         assertTrue(groups.isEmpty())
     }
+    @Test
+    fun syntheticSimilarityBenchmark() {
+        if (System.getenv("RUN_SIMILARITY_BENCHMARK") != "true") return
+        for (size in listOf(1_000, 10_000, 50_000)) {
+            val inputs = (1..size).map { SimilarityPhotoInput(it.toLong(), vector(it, 1024)) }
+            repeat(1) { SimilarPhotoGroupingEngine.buildGroups(inputs) }
+            val samples = ArrayList<Long>(5)
+            repeat(5) {
+                val started = System.currentTimeMillis()
+                SimilarPhotoGroupingEngine.buildGroups(inputs)
+                samples += System.currentTimeMillis() - started
+            }
+            val sorted = samples.sorted()
+            println("SIMILARITY_BENCHMARK size=$size p50=${sorted[sorted.size / 2]}ms p95=${sorted[(sorted.size * 0.95f).toInt().coerceAtMost(sorted.lastIndex)]}ms")
+        }
+    }
+
 }
