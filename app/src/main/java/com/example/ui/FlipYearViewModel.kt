@@ -2103,7 +2103,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val savedMb = result.totalSavedBytes / (1024.0 * 1024.0)
                 val summary = when {
                     compressedCount > 0 -> buildString {
-                        append(String.format("已另存 %d 张压缩照片，节省 %.1f MB；原图已移入回收站可随时还原", compressedCount, savedMb))
+                        append(String.format("已另存 %d 张压缩照片，预计清理原图后净节省 %.1f MB；原图已移入回收站可随时还原", compressedCount, savedMb))
                         if (result.skippedAlreadyOptimalCount > 0) {
                             append("（${result.skippedAlreadyOptimalCount} 张已是最优跳过）")
                         }
@@ -2119,6 +2119,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         "未能压缩所选照片，请确认存储空间充足"
                 }
                 showSnackbar(summary, durationMs = 4500L)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("FlipYearViewModel", "compression commit failed", e)
+                showSnackbar("压缩未完成登记，原图未因本次失败而清理；请重扫媒体库检查另存副本", durationMs = 4500L)
             } finally {
                 batchTaskProgress.value = BatchTaskProgress()
             }
