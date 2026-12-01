@@ -23,7 +23,7 @@ data class MemoryReviewExclusions(
         get() = blockedStartDateKey != null || blockedEndDateKey != null
 }
 
-private fun PhotoItemEntity.isMemoryReviewBlocked(exclusions: MemoryReviewExclusions): Boolean {
+fun PhotoItemEntity.isMemoryReviewBlocked(exclusions: MemoryReviewExclusions): Boolean {
     if (photoStatus == PhotoStatus.TRASHED) return true
     if (exclusions.excludeVideos && mediaType == MediaType.VIDEO.name) return true
     if (exclusions.excludeScreenshots && mediaSubtypeKind in setOf(

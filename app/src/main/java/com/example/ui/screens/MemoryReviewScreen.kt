@@ -55,6 +55,7 @@ import com.example.ui.MemoryReviewMode
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.TimelineDateRangePickerDialog
+import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.selectMemoryReviewCandidates
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoGold
@@ -229,6 +230,22 @@ fun MemoryReviewScreen(
     fun updateExclusions(next: MemoryReviewExclusions) {
         exclusions = next
         storeExclusions(prefs, next)
+        val active = storedSession
+        if (active != null && sessionPhotos.isNotEmpty()) {
+            val processedCount = active.index.coerceIn(0, sessionPhotos.size)
+            val processed = sessionPhotos.take(processedCount)
+            val remaining = sessionPhotos.drop(processedCount)
+            val filteredRemaining = remaining.filterNot { it.isMemoryReviewBlocked(next) }
+            if (filteredRemaining.size != remaining.size) {
+                sessionPhotos = processed + filteredRemaining
+                persist(
+                    active.copy(
+                        ids = (processed + filteredRemaining).map { it.id },
+                        currentPhotoId = filteredRemaining.firstOrNull()?.id
+                    )
+                )
+            }
+        }
     }
 
     val session = storedSession
