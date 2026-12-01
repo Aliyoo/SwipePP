@@ -10,6 +10,7 @@ import com.example.data.CollageSlotTransform
 import com.example.data.MediaAccessLevel
 import com.example.data.MonthStampEntity
 import com.example.data.PhotoItemEntity
+import com.example.data.RecommendationFeedbackEntity
 import com.example.data.YearbookCoverMode
 import com.example.ui.components.TimelineClusterLayout
 import com.example.ui.theme.TimelineSortOrder
@@ -376,6 +377,7 @@ data class FlipYearUiState(
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     val allPhotos: List<PhotoItemEntity> = emptyList(),
     val allAccessiblePhotos: List<PhotoItemEntity> = emptyList(),
+    val recommendationFeedback: List<RecommendationFeedbackEntity> = emptyList(),
     val galleryEntries: List<GalleryEntry> = emptyList(),
     val galleryIndex: PrecomputedGalleryIndex = PrecomputedGalleryIndex.EMPTY,
     val yearbooks: List<YearbookSummary> = emptyList(),

@@ -859,6 +859,7 @@ fun FlipYearApp(
                                 availableYears = flipbookAvailableYears,
                                 locationClusters = uiState.locationClusters,
                                 allPhotos = uiState.allPhotos,
+                                recommendationFeedback = uiState.recommendationFeedback,
                                 onBack = { navController.popBackStack() },
                                 onStartMonthCleanup = { y, m, includeReviewed, focusDay ->
                                     launchCleanerSession(
@@ -876,6 +877,9 @@ fun FlipYearApp(
                                 onKeepBestInBurst = viewModel::keepBestInGalleryBurst,
                                 onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
+                                onAcceptTreasureRecommendation = viewModel::acceptTreasureRecommendation,
+                                onRecommendationNotInterested = viewModel::markRecommendationNotInterested,
+                                onUndoRecommendationNotInterested = viewModel::undoRecommendationNotInterested,
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
                                 onBulkTrashPhotos = viewModel::bulkTrashPhotos,
                                 onBulkKeepPhotos = viewModel::bulkKeepPhotos,

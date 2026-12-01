@@ -54,6 +54,7 @@ class PhotoRepository(
         it ?: CleanupStatsEntity()
     }
     val yearbookCovers: Flow<List<YearbookCoverConfigEntity>> = dao.observeYearbookCovers()
+    val recommendationFeedback: Flow<List<RecommendationFeedbackEntity>> = dao.observeRecommendationFeedback()
 
     suspend fun saveYearbookCover(
         year: Int,
@@ -84,6 +85,20 @@ class PhotoRepository(
 
     suspend fun resetYearbookCover(year: Int) = withContext(Dispatchers.IO) {
         dao.deleteYearbookCover(year)
+    }
+
+    suspend fun recordRecommendationFeedback(photoId: Long, action: RecommendationFeedbackAction) = withContext(Dispatchers.IO) {
+        dao.upsertRecommendationFeedback(
+            RecommendationFeedbackEntity(
+                photoId = photoId,
+                action = action.name,
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun clearRecommendationFeedback(photoId: Long) = withContext(Dispatchers.IO) {
+        dao.deleteRecommendationFeedback(photoId)
     }
 
     fun requiredMediaPermissions(): Array<String> = scanner.requiredPermissions()
