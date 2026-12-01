@@ -1026,10 +1026,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             revision = bumpedRev
                         )
                     }
-                    if (processed > 0 && !smartTagIndexedOnce) {
+                    val finalProgress = smartTagProgress.value
+                    val completed = processed > 0 &&
+                        finalProgress.processed >= finalProgress.total &&
+                        finalProgress.failed == 0 &&
+                        finalProgress.lastError == null
+                    if (completed && !smartTagIndexedOnce) {
                         showBanner("智能标签索引完成，可在筛选中按内容标签查找")
                     }
-                    if (processed > 0) smartTagIndexedOnce = true
+                    if (completed) smartTagIndexedOnce = true
                 } while (smartTagRerunRequested)
             } catch (t: Throwable) {
                 if (t !is kotlinx.coroutines.CancellationException) {
