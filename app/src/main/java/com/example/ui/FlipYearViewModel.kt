@@ -1161,11 +1161,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                                 photo.motionVideoUri
                             ).filter { it.isNotBlank() }.toSet()
                         )
-                        similarityIndexProgress.value = BatchTaskProgress(
-                            message = "正在比较相似照片",
-                            processed = index + 1,
-                            total = embeddingRows.size
-                        )
+                        if ((index + 1) % 256 == 0 || index + 1 == embeddingRows.size) {
+                            similarityIndexProgress.value = BatchTaskProgress(
+                                message = "正在比较相似照片",
+                                processed = index + 1,
+                                total = embeddingRows.size
+                            )
+                        }
                     }
                     out
                 }

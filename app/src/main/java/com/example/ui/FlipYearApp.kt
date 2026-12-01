@@ -748,7 +748,9 @@ fun FlipYearApp(
                                 },
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) }
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) },
+                                onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
+                                onClearSimilarityIndex = viewModel::clearSimilarityIndex
                             )
                         }
 

@@ -92,7 +92,8 @@ enum class GallerySmartFilter(val label: String) {
     LIVE_PHOTOS("Live 图"),
     ANIMATED_IMAGES("动图"),
     SCREENSHOTS("截图/录屏"),
-    SPECIAL_FORMATS("HEIC/RAW")
+    SPECIAL_FORMATS("HEIC/RAW"),
+    SIMILAR_PHOTOS("相似照片")
 }
 
 /* ---- 摩登画报 · 搜索与筛选装饰（design-demos/deco-app.html 金边跳签 / 金双线画框） ---- */
@@ -366,6 +367,7 @@ fun TimelineGlobalSearchBar(
                                 GallerySmartFilter.ANIMATED_IMAGES -> DecoIconKind.BOLT
                                 GallerySmartFilter.SCREENSHOTS -> DecoIconKind.PHONE
                                 GallerySmartFilter.SPECIAL_FORMATS -> DecoIconKind.PHOTO
+                                GallerySmartFilter.SIMILAR_PHOTOS -> DecoIconKind.BURST
                                 GallerySmartFilter.ALL -> DecoIconKind.FILTER
                             },
                             iconTint = DecoGold,
