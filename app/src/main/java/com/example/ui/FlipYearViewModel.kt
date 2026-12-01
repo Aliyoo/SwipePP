@@ -1156,6 +1156,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     val out = ArrayList<SimilarityPhotoInput>(embeddingRows.size)
                     embeddingRows.forEachIndexed { index, row ->
                         val photo = photoById[row.photoId] ?: return@forEachIndexed
+                        if (photo.isVideo) return@forEachIndexed
                         out += SimilarityPhotoInput(
                             photoId = photo.id,
                             embeddingFp16 = row.embeddingFp16,
