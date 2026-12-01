@@ -25,7 +25,17 @@ internal class MediaMutationCoordinator(
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
-            val result = batchEditor.compressPhotosWithJournal(photos.distinctBy { it.id }, preset, operationJournal, onProgress)
+            val requested = photos.distinctBy { it.id }
+            val current = requested.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+                .flatMap { dao.getPhotosByIds(it) }.associateBy { it.id }
+            val eligible = requested.mapNotNull { expected ->
+                current[expected.id]?.takeIf {
+                    it.sameIndexSource(expected) &&
+                        it.status in listOf(PhotoStatus.UNREVIEWED.name, PhotoStatus.KEPT.name) &&
+                        it.mediaVisibility == MediaVisibility.VISIBLE.name
+                }
+            }
+            val result = batchEditor.compressPhotosWithJournal(eligible, preset, operationJournal, onProgress)
             if (result.compressedUpdates.isNotEmpty()) {
                 val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
                 val originalIds = result.compressedUpdates.map { it.id }
@@ -37,10 +47,11 @@ internal class MediaMutationCoordinator(
                     originalPhotoIdsToTrash = originalIds,
                     trashedAtMillis = System.currentTimeMillis(),
                     savedBytes = result.totalSavedBytes,
-                    journalOperationIds = journalIds
+                    journalOperationIds = journalIds,
+                    expectedSources = eligible.filter { it.id in originalIds }
                 )
             }
-            result
+            result.copy(failedCount = result.failedCount + requested.size - eligible.size)
         }
     }
 
