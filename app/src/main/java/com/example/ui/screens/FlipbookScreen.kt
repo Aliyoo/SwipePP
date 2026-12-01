@@ -1014,7 +1014,7 @@ private fun AnnualTreasureOverview(
     val totalCount = groups.sumOf { it.photos.size }
     val continuousTreasurePhotos = remember(groups) { groups.flatMap { it.photos } }
     val monthAnchorIndices = remember(groups) {
-        var nextIndex = 0
+        var nextIndex = 1
         buildMap {
             groups.forEach { group ->
                 put(group.month, nextIndex)
@@ -1100,152 +1100,6 @@ private fun AnnualTreasureOverview(
                 }
             }
 
-            if (recommendations.isNotEmpty() || recentlyDismissedRecommendation != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text(
-                            text = "智能推荐",
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = DecoInkOnGround
-                        )
-                        Text(
-                            text = "只建议 · 不自动珍藏",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
-                            color = DecoGold,
-                            maxLines = 1
-                        )
-                    }
-                    recentlyDismissedRecommendation?.let { dismissed ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(DecoGold.copy(alpha = 0.10f))
-                                .padding(start = 8.dp)
-                                .testTag("treasure_recommendation_feedback_undo")
-                        ) {
-                            Text(
-                                text = "已标记不感兴趣",
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 11.sp,
-                                color = DecoInkOnGround.copy(alpha = 0.72f),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "撤销",
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = DecoGold,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clickable {
-                                        onUndoRecommendationNotInterested(dismissed.id)
-                                        recentlyDismissedRecommendation = null
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp)
-                                    .testTag("treasure_recommendation_undo_${dismissed.id}")
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        recommendations.forEach { recommendation ->
-                            val photo = recommendation.photo
-                            Column(
-                                modifier = Modifier.widthIn(max = 86.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(76.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
-                                        .clickable {
-                                            onPhotoClick(photo, recommendations.map { it.photo })
-                                        }
-                                        .testTag("treasure_recommendation_${photo.id}")
-                                ) {
-                                    PhotoArtwork(
-                                        photo = photo,
-                                        contentDescription = recommendation.reason,
-                                        showVideoBadge = true,
-                                        downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .border(1.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
-                                        .clickable { onTreasureRecommendation(photo) }
-                                        .testTag("treasure_recommendation_accept_${photo.id}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "收入珍藏",
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = DecoInkOnGround,
-                                        maxLines = 1
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .border(0.8.dp, DecoGold.copy(alpha = 0.34f), RoundedCornerShape(2.dp))
-                                        .clickable {
-                                            onRecommendationNotInterested(photo)
-                                            recentlyDismissedRecommendation = photo
-                                        }
-                                        .testTag("treasure_recommendation_not_interested_${photo.id}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "不感兴趣",
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
-                                        color = DecoInkOnGround.copy(alpha = 0.78f),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = recommendation.reason,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 10.sp,
-                                    color = DecoInkOnGround.copy(alpha = 0.64f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             if (groups.size > 1) {
                 Row(
                     modifier = Modifier
@@ -1294,6 +1148,154 @@ private fun AnnualTreasureOverview(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                item(key = "annual_treasure_recommendations") {
+                if (recommendations.isNotEmpty() || recentlyDismissedRecommendation != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Text(
+                                text = "智能推荐",
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = DecoInkOnGround
+                            )
+                            Text(
+                                text = "只建议 · 不自动珍藏",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                color = DecoGold,
+                                maxLines = 1
+                            )
+                        }
+                        recentlyDismissedRecommendation?.let { dismissed ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(DecoGold.copy(alpha = 0.10f))
+                                    .padding(start = 8.dp)
+                                    .testTag("treasure_recommendation_feedback_undo")
+                            ) {
+                                Text(
+                                    text = "已标记不感兴趣",
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontSize = 11.sp,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "撤销",
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = DecoGold,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable {
+                                            onUndoRecommendationNotInterested(dismissed.id)
+                                            recentlyDismissedRecommendation = null
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .testTag("treasure_recommendation_undo_${dismissed.id}")
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            recommendations.forEach { recommendation ->
+                                val photo = recommendation.photo
+                                Column(
+                                    modifier = Modifier.widthIn(max = 86.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(76.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                            .clickable {
+                                                onPhotoClick(photo, recommendations.map { it.photo })
+                                            }
+                                            .testTag("treasure_recommendation_${photo.id}")
+                                    ) {
+                                        PhotoArtwork(
+                                            photo = photo,
+                                            contentDescription = recommendation.reason,
+                                            showVideoBadge = true,
+                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .border(1.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                                            .clickable { onTreasureRecommendation(photo) }
+                                            .testTag("treasure_recommendation_accept_${photo.id}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "收入珍藏",
+                                            fontFamily = DecoDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = DecoInkOnGround,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .border(0.8.dp, DecoGold.copy(alpha = 0.34f), RoundedCornerShape(2.dp))
+                                            .clickable {
+                                                onRecommendationNotInterested(photo)
+                                                recentlyDismissedRecommendation = photo
+                                            }
+                                            .testTag("treasure_recommendation_not_interested_${photo.id}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "不感兴趣",
+                                            fontFamily = DecoDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = DecoInkOnGround.copy(alpha = 0.78f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Text(
+                                        text = recommendation.reason,
+                                        fontFamily = DecoDisplayFontFamily,
+                                        fontSize = 10.sp,
+                                        color = DecoInkOnGround.copy(alpha = 0.64f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+
                 if (groups.isEmpty()) {
                     item(key = "annual_treasure_empty") {
                         Column(
