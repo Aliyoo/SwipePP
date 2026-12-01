@@ -350,6 +350,8 @@ fun GalleryScreen(
     var smartFilter by remember { mutableStateOf(GallerySmartFilter.ALL) }
     var selectedAlbumFilter by remember { mutableStateOf<String?>(null) }
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
+    var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
+    var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var galleryZoomTier by rememberSaveable { mutableStateOf(defaultGalleryZoomTier(galleryColumns)) }
     LaunchedEffect(galleryColumns) {
@@ -709,6 +711,8 @@ fun GalleryScreen(
 
     val onPhotoClickStable = remember {
         { photo: PhotoItemEntity ->
+            similarityGroupToReopen = null
+            similarityLightboxPhotos = null
             lightboxPhoto = photo
         }
     }
@@ -1553,6 +1557,7 @@ fun GalleryScreen(
         val groupPhotoIds = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
         val photosById = uiState.allAccessiblePhotos.associateBy { it.id }
         val groupPhotos = groupPhotoIds.mapNotNull { photosById[it] }
+            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
         if (groupPhotos.size < 2) {
             LaunchedEffect(group.groupId, groupPhotos.size) {
                 selectedSimilarityGroup = null
@@ -1575,7 +1580,12 @@ fun GalleryScreen(
                             onKeepOnlySimilarPhoto(groupPhotos, chosen)
                             selectedSimilarityGroup = null
                         },
-                        onInspectPhoto = { lightboxPhoto = it },
+                        onInspectPhoto = {
+                            similarityGroupToReopen = group
+                            similarityLightboxPhotos = groupPhotos
+                            selectedSimilarityGroup = null
+                            lightboxPhoto = it
+                        },
                         trailingContent = {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1701,8 +1711,8 @@ fun GalleryScreen(
     }
 
     lightboxPhoto?.let { photo ->
-        val flatPhotos = remember(displayedEntries) {
-            displayedEntries.flatMap { entry ->
+        val flatPhotos = remember(displayedEntries, similarityLightboxPhotos) {
+            similarityLightboxPhotos ?: displayedEntries.flatMap { entry ->
                 when (entry) {
                     is GalleryEntry.Single -> listOf(entry.photo)
                     is GalleryEntry.Burst -> entry.photos
@@ -1714,7 +1724,12 @@ fun GalleryScreen(
             photo = photo,
             photos = flatPhotos.ifEmpty { listOf(photo) },
             initialIndex = startIdx,
-            onDismiss = { lightboxPhoto = null },
+            onDismiss = {
+                lightboxPhoto = null
+                similarityLightboxPhotos = null
+                similarityGroupToReopen?.let { selectedSimilarityGroup = it }
+                similarityGroupToReopen = null
+            },
             onKeep = onKeepPhoto,
             onTrash = onTrashPhoto,
             onToggleFavorite = onToggleFavorite
