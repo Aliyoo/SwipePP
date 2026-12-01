@@ -342,4 +342,70 @@ class MediaVisibilityRobolectricTest {
         assertEquals(1, journal.pendingCount())
         assertEquals(PhotoStatus.KEPT, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
     }
+    @Test
+    fun acknowledgingRecoveryIsIdempotentAndDoesNotChangeMedia() = runTest {
+        val dao = db.flipYearDao()
+        val source = photo(1L).copy(contentUri = "content://media/images/1")
+        dao.insertPhotos(listOf(source))
+        val journal = com.example.data.MediaOperationJournal(dao)
+        journal.beginCompression("review", source, "copy.jpg")
+        journal.needsReconciliation("review", "interrupted")
+        assertEquals(1, dao.acknowledgeRecoveryOperation("review", 10_000L))
+        assertEquals(0, dao.acknowledgeRecoveryOperation("review", 11_000L))
+        assertEquals(0, journal.pendingCount())
+        assertEquals("ACKNOWLEDGED", dao.getMediaOperation("review")!!.stage)
+        assertEquals(PhotoStatus.KEPT, dao.getPhotosByIds(listOf(1L)).single().photoStatus)
+        assertNull(dao.getCleanupStatsSync())
+    }
+
+    @Test
+    fun smartIndexRejectsChangedRemovedAndInvisibleSources() = runTest {
+        val dao = db.flipYearDao()
+        val first = photo(1L)
+        val second = photo(2L)
+        val third = photo(3L)
+        val fourth = photo(4L)
+        dao.insertPhotos(listOf(first, second.copy(fileSizeBytes = 900L),
+            third.copy(mediaVisibility = MediaVisibility.TEMPORARILY_INACCESSIBLE.name)))
+        val updates = listOf(first, second, third, fourth).map {
+            com.example.data.SmartTagBatchUpdate(it.id, "test", it)
+        }
+        val embeddings = updates.map {
+            com.example.data.PhotoEmbeddingEntity(it.id, byteArrayOf(1, 2), 100L)
+        }
+        assertEquals(listOf(1L), dao.applySmartTagBatch(updates, embeddings, 6))
+        assertEquals(listOf(1L), dao.getVisibleEmbeddingsPage(6, 0L, 10).map { it.photoId })
+        assertEquals(emptyList<Long>(), dao.applySmartTagBatch(updates, embeddings, 6))
+    }
+
+    @Test
+    fun embeddingPagesExcludeOldVersionsAndOrphanedRows() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(
+            photo(1L).copy(contentLabelVersion = 5),
+            photo(2L).copy(contentLabelVersion = 6),
+            photo(3L).copy(contentLabelVersion = 6)
+        ))
+        dao.upsertEmbeddings((1L..4L).map {
+            com.example.data.PhotoEmbeddingEntity(it, byteArrayOf(1, 2), 100L)
+        })
+        assertEquals(listOf(2L), dao.getVisibleEmbeddingsPage(6, 0L, 1).map { it.photoId })
+        assertEquals(listOf(3L), dao.getVisibleEmbeddingsPage(6, 2L, 10).map { it.photoId })
+        assertEquals(1, dao.deleteOrphanedEmbeddings())
+        assertEquals(emptyList<Long>(), dao.getEmbeddingsForIds(listOf(4L)).map { it.photoId })
+    }
+
+    @Test
+    fun systemTrashConfirmationDoesNotAcceptUnverifiedMedia() = runTest {
+        val dao = db.flipYearDao()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+        val source = photo(1L).copy(status = PhotoStatus.TRASHED.name, contentUri = null)
+        dao.insertPhotos(listOf(source))
+        val outcome = repository.confirmSystemTrash(listOf(source.id))
+        assertEquals(0, outcome.confirmedIds.size)
+        assertEquals(1, outcome.unconfirmedCount)
+        assertEquals(0L, outcome.pendingBytes)
+        assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
+    }
 }
