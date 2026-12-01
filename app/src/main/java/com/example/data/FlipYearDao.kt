@@ -205,7 +205,7 @@ interface FlipYearDao {
     suspend fun getEmbeddingsForIds(ids: List<Long>): List<PhotoEmbeddingEntity>
 
     // Excludes trashed/purged photos so semantic search only scores visible media
-    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED')")
+    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE'")
     suspend fun getAllEmbeddings(): List<PhotoEmbeddingEntity>
 
     @Transaction
