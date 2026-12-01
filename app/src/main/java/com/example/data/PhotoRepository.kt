@@ -118,6 +118,7 @@ class PhotoRepository(
             return@withContext MediaSyncResult(0, 0, 0, 0, emptyList())
         }
         val scanned = scanner.scanAllLocalPhotosAndVideos()
+        check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before reconciliation" }
         val existingRows = dao.getAllDeviceMediaSyncRowsSync()
         val favoriteTombstones = dao.getFavoriteTimestampTombstones().associateBy { it.mediaStoreKey }
         val existingByKey = HashMap<String, DeviceMediaSyncRow>(existingRows.size * 2)
@@ -151,6 +152,10 @@ class PhotoRepository(
                 }
             }
         }
+
+        // A paired video is physically present even when omitted from the logical gallery.
+        // Never infer external deletion merely because pairing hides its standalone row.
+        scanned.mapNotNullTo(scannedKeys) { it.pairedMediaStoreKey }
 
         val vanishedIds = ArrayList<Long>()
         val temporarilyInaccessibleIds = ArrayList<Long>()
@@ -222,6 +227,7 @@ class PhotoRepository(
             restoredSystemTrashRows.isNotEmpty()
         ) {
             val invalidateKeys = (newItems + metadataUpdates).map { yearMonthKey(it.year, it.month) }.distinct()
+            check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before sync commit" }
             dao.syncDeviceMediaBatch(
                 vanishedIds = vanishedIds,
                 newItems = newItems,
