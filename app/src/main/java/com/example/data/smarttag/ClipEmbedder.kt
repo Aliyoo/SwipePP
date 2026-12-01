@@ -116,7 +116,9 @@ class ClipEmbedder(private val context: Context) {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
         }
-        return env.createSession(modelFileForAsset(asset).absolutePath, opts)
+        return opts.use {
+            env.createSession(modelFileForAsset(asset).absolutePath, it)
+        }
     }
 
     private fun modelFileForAsset(asset: String): java.io.File {
@@ -134,8 +136,8 @@ class ClipEmbedder(private val context: Context) {
             context.assets.open(asset).use { input ->
                 tmp.outputStream().use { output -> input.copyTo(output, bufferSize = 256 * 1024) }
             }
-            if (out.exists()) out.delete()
-            tmp.renameTo(out)
+            // Do not discard the existing model before a successful replacement.
+            check(tmp.renameTo(out)) { "Unable to publish model asset: $asset" }
         }
         return out
     }
