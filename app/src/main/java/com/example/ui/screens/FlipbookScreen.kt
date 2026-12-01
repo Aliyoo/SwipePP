@@ -198,6 +198,7 @@ fun FlipbookScreen(
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
+    onStartMemoryReview: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -447,6 +448,20 @@ fun FlipbookScreen(
                                 fontSize = 14.sp
                             )
                         }
+
+                        DecoSealButton(
+                            labelTop = "回",
+                            labelBottom = "顾",
+                            onClick = {
+                                haptics.pageFlipLift()
+                                focusManager.clearFocus(force = true)
+                                onStartMemoryReview()
+                            },
+                            testTag = "annual_memory_review_button",
+                            contentDescriptionText = "开始轻量回顾",
+                            size = 40.dp,
+                            fontSize = 14.sp
+                        )
 
                         DecoSealButton(
                             labelTop = "珍",
