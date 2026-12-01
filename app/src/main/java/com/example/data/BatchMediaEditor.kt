@@ -239,8 +239,20 @@ class BatchMediaEditor(private val context: Context) {
         val uris = favoriteCapableUris(photos)
         if (uris.isEmpty()) return true
         return runCatching {
-            MediaStore.markIsFavoriteStatus(context.contentResolver, uris, value)
-            true
+            // Keep the platform and extension guards at the API call sites so
+            // Android Lint can prove availability as well as runtime safety.
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA -> {
+                    MediaStore.markIsFavoriteStatus(context.contentResolver, uris, value)
+                    true
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 16 -> {
+                    MediaStore.markIsFavoriteStatus(context.contentResolver, uris, value)
+                    true
+                }
+                else -> false
+            }
         }.getOrDefault(false)
     }
 
