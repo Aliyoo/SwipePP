@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -71,6 +73,12 @@ internal const val SEMANTIC_MEDIAN_MARGIN = 0.022f
 internal const val SEMANTIC_STRONG_LIFT = 0.042f
 internal const val SEMANTIC_RAW_FLOOR = 0.435f
 internal const val SEMANTIC_MATCH_CAP = 200
+
+internal data class CachedEmbeddingRow(
+    val photoId: Long,
+    val embeddingFp16: ByteArray,
+    val imageBaseline: Float
+)
 
 internal data class ScoredSemanticCandidate(
     val photoId: Long,
@@ -111,6 +119,78 @@ internal fun selectSemanticMatchesByLift(
         out[item.photoId] = item.lift
     }
     return out
+}
+
+/**
+ * Scores all cached rows against a normalized text query. Large libraries are partitioned across
+ * a small number of Default-dispatcher workers so a 10k/50k scan does not occupy one core while
+ * the rest of the device remains idle; each worker reuses one decode buffer and emits no per-row
+ * decode allocations.
+ */
+internal suspend fun scoreSemanticCandidates(
+    rows: List<CachedEmbeddingRow>,
+    queryVec: FloatArray,
+    expectedBytes: Int,
+    maxWorkers: Int? = null
+): List<ScoredSemanticCandidate> = kotlinx.coroutines.coroutineScope {
+    if (rows.isEmpty()) return@coroutineScope emptyList()
+
+    fun scoreRange(start: Int, end: Int): List<ScoredSemanticCandidate> {
+        val out = ArrayList<ScoredSemanticCandidate>(end - start)
+        val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
+        for (index in start until end) {
+            val row = rows[index]
+            if (row.embeddingFp16.size != expectedBytes) continue
+            com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
+            var dot = 0f
+            var normSq = 0f
+            for (i in v.indices) {
+                dot += queryVec[i] * v[i]
+                normSq += v[i] * v[i]
+            }
+            val rawCosine = if (normSq in 0.99f..1.01f) {
+                dot
+            } else if (normSq > 0f) {
+                dot / kotlin.math.sqrt(normSq)
+            } else {
+                continue
+            }
+            out.add(
+                ScoredSemanticCandidate(
+                    photoId = row.photoId,
+                    lift = rawCosine - row.imageBaseline,
+                    rawCosine = rawCosine
+                )
+            )
+        }
+        return out
+    }
+
+    val parallelism = minOf(
+        Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+        maxWorkers ?: 4,
+        (rows.size / 2048) + 1
+    ).coerceAtLeast(1)
+    if (parallelism <= 1) {
+        return@coroutineScope scoreRange(0, rows.size)
+    }
+    val chunkSize = (rows.size + parallelism - 1) / parallelism
+    val jobs = (0 until parallelism).map { worker ->
+        val start = worker * chunkSize
+        val end = minOf(rows.size, start + chunkSize)
+        if (start >= end) {
+            null
+        } else {
+            async(kotlinx.coroutines.Dispatchers.Default) {
+                scoreRange(start, end)
+            }
+        }
+    }.filterNotNull()
+    val total = ArrayList<ScoredSemanticCandidate>(rows.size)
+    for (part in jobs.awaitAll()) {
+        total.addAll(part)
+    }
+    total
 }
 
 sealed interface CleanerSessionStartResult {
@@ -182,12 +262,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
     }
     private var smartTagIndexedOnce = false
-
-    private data class CachedEmbeddingRow(
-        val photoId: Long,
-        val embeddingFp16: ByteArray,
-        val imageBaseline: Float
-    )
 
     // Semantic-search caches. Invalidated automatically by Room's InvalidationTracker whenever
     // photos or photo_embeddings change.
@@ -1008,28 +1082,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
 
             val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val out = ArrayList<ScoredSemanticCandidate>(rows.size)
-                val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
-                for (row in rows) {
-                    if (row.embeddingFp16.size != expectedBytes) continue
-                    com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
-                    var dot = 0f
-                    var normSq = 0f
-                    for (i in v.indices) {
-                        dot += queryVec[i] * v[i]
-                        normSq += v[i] * v[i]
-                    }
-                    val rawCosine = if (normSq in 0.99f..1.01f) {
-                        dot
-                    } else if (normSq > 0f) {
-                        dot / kotlin.math.sqrt(normSq)
-                    } else {
-                        continue
-                    }
-                    val lift = rawCosine - row.imageBaseline
-                    out.add(ScoredSemanticCandidate(row.photoId, lift = lift, rawCosine = rawCosine))
-                }
-                out
+                scoreSemanticCandidates(rows, queryVec, expectedBytes)
             }
             val matches = selectSemanticMatchesByLift(candidates)
             SemanticSearchResult(
