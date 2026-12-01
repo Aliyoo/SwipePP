@@ -77,11 +77,14 @@ private const val KEY_CURRENT_ID = "current_id"
 private const val KEY_KEPT = "kept"
 private const val KEY_TREASURED = "treasured"
 private const val KEY_TRASHED = "trashed"
+private const val KEY_ACTIONS = "actions"
 private const val KEY_BLOCK_START = "block_start"
 private const val KEY_BLOCK_END = "block_end"
 private const val KEY_EXCLUDE_VIDEOS = "exclude_videos"
 private const val KEY_EXCLUDE_SCREENSHOTS = "exclude_screenshots"
 private const val KEY_EXCLUDE_DOCUMENTS = "exclude_documents"
+
+private enum class MemoryAction { KEEP, TREASURE, TRASH }
 
 private data class StoredMemorySession(
     val mode: MemoryReviewMode,
@@ -90,7 +93,8 @@ private data class StoredMemorySession(
     val kept: Int,
     val treasured: Int,
     val trashed: Int,
-    val currentPhotoId: Long?
+    val currentPhotoId: Long?,
+    val actions: List<MemoryAction>
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -108,7 +112,11 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
         kept = prefs.getInt(KEY_KEPT, 0),
         treasured = prefs.getInt(KEY_TREASURED, 0),
         trashed = prefs.getInt(KEY_TRASHED, 0),
-        currentPhotoId = prefs.getLong(KEY_CURRENT_ID, -1L).takeIf { it > 0L }
+        currentPhotoId = prefs.getLong(KEY_CURRENT_ID, -1L).takeIf { it > 0L },
+        actions = prefs.getString(KEY_ACTIONS, null)
+            ?.split(',')
+            ?.mapNotNull { name -> MemoryAction.entries.firstOrNull { it.name == name } }
+            .orEmpty()
     )
 }
 
@@ -121,6 +129,7 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .putInt(KEY_TREASURED, session.treasured)
         .putInt(KEY_TRASHED, session.trashed)
         .putLong(KEY_CURRENT_ID, session.currentPhotoId ?: -1L)
+        .putString(KEY_ACTIONS, session.actions.joinToString(",") { it.name })
         .apply()
 }
 
@@ -133,6 +142,7 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_TREASURED)
         .remove(KEY_TRASHED)
         .remove(KEY_CURRENT_ID)
+        .remove(KEY_ACTIONS)
         .apply()
 }
 
@@ -158,8 +168,6 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
         .apply()
 }
 
-private enum class MemoryAction { KEEP, TREASURE, TRASH }
-
 /**
  * Low-pressure memory review flow. The queue is persisted as photo IDs so process death quietly
  * restores the current round, but the UI never presents it as a task or shows a remaining count.
@@ -171,6 +179,7 @@ fun MemoryReviewScreen(
     onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity) -> Unit,
     onUndoLastAction: () -> Boolean,
+    canUndoLastAction: Boolean,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -184,7 +193,6 @@ fun MemoryReviewScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
-    var memoryActionHistory by remember { mutableStateOf<List<MemoryAction>>(emptyList()) }
 
     LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
         val stored = storedSession
@@ -215,7 +223,6 @@ fun MemoryReviewScreen(
             targetCount = 24
         )
         sessionPhotos = selected
-        memoryActionHistory = emptyList()
         showEmptyStartNotice = selected.isEmpty()
         if (selected.isEmpty()) {
             persist(null)
@@ -228,7 +235,8 @@ fun MemoryReviewScreen(
                     kept = 0,
                     treasured = 0,
                     trashed = 0,
-                    currentPhotoId = selected.firstOrNull()?.id
+                    currentPhotoId = selected.firstOrNull()?.id,
+                    actions = emptyList()
                 )
             )
         }
@@ -285,26 +293,26 @@ fun MemoryReviewScreen(
                     TextButton(
                         onClick = {
                             val current = storedSession ?: return@TextButton
-                            val action = memoryActionHistory.lastOrNull() ?: return@TextButton
+                            val action = current.actions.lastOrNull() ?: return@TextButton
                             if (current.index > 0 && onUndoLastAction()) {
                                 val previousIndex = current.index - 1
                                 val previousPhoto = sessionPhotos.getOrNull(previousIndex)
-                                memoryActionHistory = memoryActionHistory.dropLast(1)
                                 persist(
                                     current.copy(
                                         index = previousIndex,
                                         kept = current.kept - if (action == MemoryAction.KEEP) 1 else 0,
                                         treasured = current.treasured - if (action == MemoryAction.TREASURE) 1 else 0,
                                         trashed = current.trashed - if (action == MemoryAction.TRASH) 1 else 0,
-                                        currentPhotoId = previousPhoto?.id
+                                        currentPhotoId = previousPhoto?.id,
+                                        actions = current.actions.dropLast(1)
                                     )
                                 )
                             }
                         },
-                        enabled = (storedSession?.index ?: 0) > 0 && memoryActionHistory.isNotEmpty(),
+                        enabled = (storedSession?.index ?: 0) > 0 && storedSession?.actions?.isNotEmpty() == true && canUndoLastAction,
                         modifier = Modifier.testTag("memory_review_undo_button")
                     ) {
-                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0 && memoryActionHistory.isNotEmpty()) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
+                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0 && storedSession?.actions?.isNotEmpty() == true && canUndoLastAction) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
                     }
                     TextButton(
                         onClick = { showSettings = !showSettings },
@@ -356,7 +364,6 @@ fun MemoryReviewScreen(
                                     fun completeAction(success: Boolean) {
                                         actionInProgress = false
                                         if (!success) return
-                                        memoryActionHistory = memoryActionHistory + action
                                         val nextIndex = session.index + 1
                                         persist(
                                             session.copy(
@@ -364,7 +371,8 @@ fun MemoryReviewScreen(
                                                 kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
                                                 treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
                                                 trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
-                                                currentPhotoId = session.ids.getOrNull(nextIndex)
+                                                currentPhotoId = session.ids.getOrNull(nextIndex),
+                                                actions = session.actions + action
                                             )
                                         )
                                     }

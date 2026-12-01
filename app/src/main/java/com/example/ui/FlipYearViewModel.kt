@@ -1501,6 +1501,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val memoryReviewUndoScope = "memory_review"
 
+    val memoryReviewUndoAvailable: StateFlow<Boolean> = undoStack
+        .map { snapshots -> snapshots.any { it.undoScope == memoryReviewUndoScope } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun undoLastMemoryReviewAction(): Boolean {
         val current = undoStack.value
         val snapshot = current.lastOrNull { it.undoScope == memoryReviewUndoScope } ?: return false

@@ -296,6 +296,7 @@ fun FlipYearApp(
         }
     )
     val pendingFavoriteConsent by viewModel.pendingFavoriteConsent.collectAsStateWithLifecycle()
+    val memoryReviewUndoAvailable by viewModel.memoryReviewUndoAvailable.collectAsStateWithLifecycle()
     LaunchedEffect(pendingFavoriteConsent) {
         val request = pendingFavoriteConsent ?: return@LaunchedEffect
         systemFavoriteLauncher.launch(IntentSenderRequest.Builder(request.pendingIntent.intentSender).build())
@@ -768,6 +769,7 @@ fun FlipYearApp(
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true)
                                 },
                                 onUndoLastAction = { viewModel.undoLastMemoryReviewAction() },
+                                canUndoLastAction = memoryReviewUndoAvailable,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)
