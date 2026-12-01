@@ -96,6 +96,7 @@ internal fun PhotoComparisonSheet(
     testTagPrefix: String,
     onConfirmKeepPhoto: (PhotoItemEntity) -> Unit,
     onInspectPhoto: (PhotoItemEntity) -> Unit = {},
+    onPhotoSelected: (PhotoItemEntity) -> Unit = {},
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalFlipYearPalette.current
@@ -191,6 +192,7 @@ internal fun PhotoComparisonSheet(
                                 onInspectPhoto(photo)
                             } else {
                                 selectedPhoto = photo
+                                onPhotoSelected(photo)
                             }
                         }
                         .testTag("${testTagPrefix}_choice_${idx}")
@@ -229,6 +231,7 @@ internal fun PhotoComparisonSheet(
                                     .size(36.dp)
                                     .clickable {
                                         selectedPhoto = photo
+                                        onPhotoSelected(photo)
                                         onInspectPhoto(photo)
                                     }
                                     .padding(6.dp)

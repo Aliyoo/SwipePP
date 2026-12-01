@@ -352,6 +352,7 @@ fun GalleryScreen(
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
+    var similaritySelectedPhotoId by remember { mutableStateOf<Long?>(null) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var galleryZoomTier by rememberSaveable { mutableStateOf(defaultGalleryZoomTier(galleryColumns)) }
     LaunchedEffect(galleryColumns) {
@@ -1229,7 +1230,10 @@ fun GalleryScreen(
                     SimilarityGalleryIndex(
                         uiState = uiState,
                         groups = visibleSimilarityGroups,
-                        onOpenGroup = { group -> selectedSimilarityGroup = group },
+                        onOpenGroup = { group ->
+                            similaritySelectedPhotoId = null
+                            selectedSimilarityGroup = group
+                        },
                         onRebuildIndex = onStartSimilarityIndex,
                         onClearIndex = onClearSimilarityIndex,
                         modifier = Modifier.fillMaxWidth().weight(1f)
@@ -1570,16 +1574,20 @@ fun GalleryScreen(
                 Column {
                     PhotoComparisonSheet(
                         photos = groupPhotos,
-                        initialSelectedPhoto = photosById[group.representativePhotoId] ?: groupPhotos.first(),
+                        initialSelectedPhoto = groupPhotos.firstOrNull { it.id == similaritySelectedPhotoId }
+                            ?: groupPhotos.firstOrNull { it.id == group.representativePhotoId }
+                            ?: groupPhotos.first(),
                         title = "相似照片对比 · 共 ${groupPhotos.size} 张",
                         subtitle = "轻触选择要保留的代表帧；确认后其余照片只移入回收站，不会直接删除。",
                         confirmBadgeText = { movedCount, freedBytes -> "移入回收站 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
                         captionFallback = { _, index -> "相似照片 #${index + 1}" },
                         testTagPrefix = "similar",
                         onConfirmKeepPhoto = { chosen ->
+                            similaritySelectedPhotoId = null
                             onKeepOnlySimilarPhoto(groupPhotos, chosen)
                             selectedSimilarityGroup = null
                         },
+                        onPhotoSelected = { similaritySelectedPhotoId = it.id },
                         onInspectPhoto = {
                             similarityGroupToReopen = group
                             similarityLightboxPhotos = groupPhotos
@@ -1595,6 +1603,7 @@ fun GalleryScreen(
                                     text = "保留整组",
                                     tone = GalleryButtonTone.GLASS,
                                     onClick = {
+                                        similaritySelectedPhotoId = null
                                         onBulkKeepPhotos(groupPhotos, false)
                                                 selectedSimilarityGroup = null
                                     },
@@ -1604,6 +1613,7 @@ fun GalleryScreen(
                                     text = "逐张整理",
                                     tone = GalleryButtonTone.GLASS,
                                     onClick = {
+                                        similaritySelectedPhotoId = null
                                         onStartCustomCleanup(
                                             "整理相似照片 · ${groupPhotos.size} 张",
                                             groupPhotos.map { it.id }.toSet(),
