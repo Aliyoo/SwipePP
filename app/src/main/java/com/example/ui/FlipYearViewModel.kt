@@ -269,11 +269,33 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     // Semantic-search caches. Invalidated automatically by Room's InvalidationTracker whenever
     // photos or photo_embeddings change.
     private var smartTagWarmupDone = false
-    @Volatile private var semanticEmbeddingCache: List<CachedEmbeddingRow>? = null
+    private val semanticCacheLock = Any()
+    private var semanticCacheRevision = 0L
+    private var semanticEmbeddingCache: List<CachedEmbeddingRow>? = null
     private var lastSemanticQuery: Pair<String, FloatArray>? = null
 
     private fun invalidateSemanticEmbeddingCache() {
-        semanticEmbeddingCache = null
+        synchronized(semanticCacheLock) {
+            semanticCacheRevision++
+            semanticEmbeddingCache = null
+        }
+    }
+
+    private suspend fun semanticRows(expectedBytes: Int): List<CachedEmbeddingRow> {
+        val (revision, cached) = synchronized(semanticCacheLock) {
+            semanticCacheRevision to semanticEmbeddingCache
+        }
+        if (cached != null) return cached
+        val loaded = loadDebiasedEmbeddingCache(expectedBytes)
+        // A database invalidation during a suspend/load must not repopulate a stale cache.
+        return synchronized(semanticCacheLock) {
+            if (semanticCacheRevision == revision) {
+                semanticEmbeddingCache = loaded
+                loaded
+            } else {
+                semanticEmbeddingCache
+            }
+        } ?: loadDebiasedEmbeddingCache(expectedBytes)
     }
 
     private var snackbarDismissJob: Job? = null
@@ -1084,9 +1106,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val expectedBytes = queryVec.size * 2
-            val rows = semanticEmbeddingCache ?: loadDebiasedEmbeddingCache(expectedBytes).also {
-                semanticEmbeddingCache = it
-            }
+            val rows = semanticRows(expectedBytes)
             if (rows.isEmpty()) {
                 return SemanticSearchResult(
                     status = if (progress.isIndexing) SemanticSearchStatus.INDEXING else SemanticSearchStatus.NO_INDEX,
