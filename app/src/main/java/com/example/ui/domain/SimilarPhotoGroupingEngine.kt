@@ -39,6 +39,7 @@ internal object SimilarPhotoGroupingEngine {
     private const val BAND_BITS = 8
     private const val BAND_COUNT = SIGNATURE_BITS / BAND_BITS
     private const val MAX_SIGNATURE_HAMMING_DISTANCE = 12
+    private const val NEIGHBOR_WINDOW_PER_BUCKET = 12
 
     suspend fun buildGroups(
         inputs: List<SimilarityPhotoInput>,
@@ -68,10 +69,13 @@ internal object SimilarPhotoGroupingEngine {
                 val buckets = rows.groupBy { bandSignature(signatures.getValue(it.photoId), band) }
                 for (bucket in buckets.values) {
                     if (bucket.size < 2) continue
-                    for (i in bucket.indices) {
-                        for (j in i + 1 until bucket.size) {
-                            val a = bucket[i]
-                            val b = bucket[j]
+                    val orderedBucket = bucket.sortedBy { signatures.getValue(it.photoId) }
+                    for (i in orderedBucket.indices) {
+                        val end = minOf(orderedBucket.size, i + 1 + NEIGHBOR_WINDOW_PER_BUCKET)
+                        for (j in i + 1 until end) {
+                            val a = orderedBucket[i]
+                            val b = orderedBucket[j]
+                            if (firstSharedBand(signatures.getValue(a.photoId), signatures.getValue(b.photoId)) != band) continue
                             if (isStructurallySameMedia(a, b)) continue
                             val signatureDistance = java.lang.Long.bitCount(
                                 signatures.getValue(a.photoId) xor signatures.getValue(b.photoId)
@@ -172,6 +176,13 @@ internal object SimilarPhotoGroupingEngine {
         if (a.isBestInStack != b.isBestInStack) return if (a.isBestInStack) -1 else 1
         if (a.qualityScore != b.qualityScore) return b.qualityScore.compareTo(a.qualityScore)
         return a.photoId.compareTo(b.photoId)
+    }
+
+    private fun firstSharedBand(firstSignature: Long, secondSignature: Long): Int? {
+        for (band in 0 until BAND_COUNT) {
+            if (bandSignature(firstSignature, band) == bandSignature(secondSignature, band)) return band
+        }
+        return null
     }
 
     private fun isStructurallySameMedia(a: SimilarityPhotoInput, b: SimilarityPhotoInput): Boolean {
