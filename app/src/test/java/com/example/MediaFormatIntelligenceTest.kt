@@ -176,6 +176,24 @@ class MediaFormatIntelligenceTest {
     }
 
     @Test
+    fun livePhotoPairing_rejectsAmbiguousCandidatesAndMissingBuckets() {
+        val image = photo("img_1", format = ImageFormat.HEIC)
+        val video = photo("vid_1", mediaType = MediaType.VIDEO, durationMs = 2_000L)
+        val second = video.copy(mediaStoreKey = "vid_2", contentUri = "content://media/vid_2")
+        val still = ScannedMediaItem(image, "IMG_0001.HEIC")
+        val motion = ScannedMediaItem(video, "IMG_0001.MOV")
+        assertTrue(pairLivePhotoItems(listOf(still), listOf(
+            motion, ScannedMediaItem(second, "IMG_0001.MOV")
+        )).consumedVideoKeys.isEmpty())
+        assertTrue(pairLivePhotoItems(listOf(
+            still, ScannedMediaItem(image.copy(mediaStoreKey = "img_2"), "IMG_0001.JPG")
+        ), listOf(motion)).consumedVideoKeys.isEmpty())
+        assertTrue(pairLivePhotoItems(listOf(
+            ScannedMediaItem(image.copy(bucketName = null), "IMG_0001.HEIC")
+        ), listOf(motion)).consumedVideoKeys.isEmpty())
+    }
+
+    @Test
     fun livePhotoPairing_rejectsLongOrFarVideos() {
         val image = photo("img_1", displayBase = "IMG_0001", format = ImageFormat.HEIC)
         val longVideo = photo(
