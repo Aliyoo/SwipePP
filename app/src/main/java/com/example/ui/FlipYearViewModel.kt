@@ -2450,21 +2450,33 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun finalizePurgeTrashed(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos) {
-        if (targets.isEmpty()) return
+        finalizePurgeByIds(targets.map { it.id })
+    }
+
+    fun finalizePurgeByIds(ids: List<Long>) {
+        if (ids.isEmpty()) return
         viewModelScope.launch {
-            val freedBytes = repository.purgeTrashedPhotos(targets)
-            undoStack.value = emptyList()
-            cleanerSessionUndoStack.value = emptyList()
-            vaultSessionFilterIds.value = vaultSessionFilterIds.value?.minus(targets.map { it.id }.toSet())?.takeIf { it.isNotEmpty() }
-            val mb = freedBytes / (1024.0 * 1024.0)
-            val deviceCount = targets.count { !it.isSample }
-            val sampleCount = targets.size - deviceCount
-            val message = when {
-                deviceCount == 0 -> "已移除 ${targets.size} 项示例媒体；示例内容不进入系统回收站，也不计入释放空间"
-                sampleCount == 0 -> String.format("已移入系统回收站（%d 项，预计 %.1f MB），系统清空后才会真正释放空间", deviceCount, mb)
-                else -> String.format("已处理 %d 项：%d 项移入系统回收站（预计 %.1f MB），%d 项示例媒体已移除", targets.size, deviceCount, mb, sampleCount)
+            try {
+                val outcome = repository.confirmSystemTrash(ids)
+                if (outcome.confirmedIds.isNotEmpty()) {
+                    undoStack.value = emptyList()
+                    cleanerSessionUndoStack.value = emptyList()
+                    vaultSessionFilterIds.value = vaultSessionFilterIds.value
+                        ?.minus(outcome.confirmedIds)?.takeIf { it.isNotEmpty() }
+                }
+                val mb = outcome.pendingBytes / (1024.0 * 1024.0)
+                val message = if (outcome.unconfirmedCount > 0) {
+                    "已确认处理 ${outcome.confirmedIds.size} 项；${outcome.unconfirmedCount} 项尚未获系统状态确认，已保留记录"
+                } else {
+                    String.format("已确认处理 %d 项（待系统释放 %.1f MB），示例媒体不计入空间", outcome.confirmedIds.size, mb)
+                }
+                showSnackbar(message, durationMs = 4500L)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("FlipYearViewModel", "system trash confirmation failed", e)
+                showSnackbar("无法确认系统回收站状态，请重扫相册检查；未确认记录将保留", durationMs = 4500L)
             }
-            showSnackbar(message)
         }
     }
 
