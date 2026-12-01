@@ -123,16 +123,24 @@ object TreasureRecommendationEngine {
                 ).first()
             }
         val ranked = ArrayList<Candidate>(candidates.size)
-        val insertedCandidates = HashSet<Candidate>()
-        val insertedBurstPreferences = HashSet<String>()
+        val deferredBurstCandidates = HashMap<String, MutableList<Candidate>>()
+        val evaluatedBurstPreferences = HashSet<String>()
         for (candidate in rankedByScore) {
             val burstKey = candidate.photo.burstGroupId
-            if (!burstKey.isNullOrBlank() && insertedBurstPreferences.add(burstKey)) {
-                preferredByBurst[burstKey]?.let { preferred ->
-                    if (insertedCandidates.add(preferred)) ranked.add(preferred)
-                }
+            if (burstKey.isNullOrBlank()) {
+                ranked.add(candidate)
+                continue
             }
-            if (insertedCandidates.add(candidate)) ranked.add(candidate)
+            val preferred = preferredByBurst[burstKey]
+            if (candidate == preferred) {
+                evaluatedBurstPreferences.add(burstKey)
+                ranked.add(candidate)
+                deferredBurstCandidates.remove(burstKey)?.let(ranked::addAll)
+            } else if (burstKey in evaluatedBurstPreferences) {
+                ranked.add(candidate)
+            } else {
+                deferredBurstCandidates.getOrPut(burstKey) { mutableListOf() }.add(candidate)
+            }
         }
 
         val result = ArrayList<TreasureRecommendation>(maxRecommendations)

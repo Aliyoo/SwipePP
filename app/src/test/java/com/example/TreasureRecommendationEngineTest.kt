@@ -186,4 +186,17 @@ class TreasureRecommendationEngineTest {
         assertEquals(42L, result.first { it.photo.burstGroupId == "burst-best" }.photo.id)
     }
 
+    @Test
+    fun lowerScoredBestBurstFrameDoesNotDisplaceHigherScoredOutsidePhoto() {
+        val input = listOf(
+            photo(51, quality = 99, day = 5, burstGroupId = "burst-ranked"),
+            photo(52, quality = 80, day = 5, burstGroupId = "burst-ranked", best = true),
+            photo(53, quality = 95, day = 6)
+        )
+
+        val result = TreasureRecommendationEngine.recommend(2026, input, maxRecommendations = 1)
+
+        assertEquals(listOf(53L), result.map { it.photo.id })
+    }
+
 }
