@@ -1,13 +1,22 @@
 package com.example.ui.domain
 
+import com.example.data.smarttag.decodeEmbeddingFp16Into
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.ceil
 import kotlin.math.sqrt
 import kotlin.random.Random
 
 internal data class SimilarityPhotoInput(
     val photoId: Long,
-    val embedding: FloatArray,
+    val embeddingFp16: ByteArray,
     val burstGroupId: String? = null,
-    val pairedMediaKeys: Set<String> = emptySet()
+    val pairedMediaKeys: Set<String> = emptySet(),
+    val qualityScore: Int = 85,
+    val isBestInStack: Boolean = false,
+    val isFavorite: Boolean = false
 )
 
 internal data class SimilarityEdge(val firstPhotoId: Long, val secondPhotoId: Long, val score: Float)
@@ -18,8 +27,9 @@ internal data class SimilarityGroup(val photoIds: List<Long>, val edges: List<Si
 
 /**
  * Deterministic approximate candidate generation plus exact cosine re-ranking.
- * Random-projection LSH avoids O(N²) scans on large libraries; only bucket collisions are
- * decoded/compared exactly. The projection is seeded, so repeated scans are stable.
+ * Random-projection LSH avoids O(N²) scans on large libraries; fp16 rows are decoded only
+ * while generating signatures or re-ranking collisions, so the scan does not materialize a
+ * second full-resolution embedding index in memory.
  */
 internal object SimilarPhotoGroupingEngine {
     const val ALGORITHM_VERSION = 1
@@ -28,37 +38,54 @@ internal object SimilarPhotoGroupingEngine {
     private const val SIGNATURE_BITS = 64
     private const val BAND_BITS = 8
     private const val BAND_COUNT = SIGNATURE_BITS / BAND_BITS
-    private const val MAX_BUCKET_SIZE = 96
+    private const val MAX_SIGNATURE_HAMMING_DISTANCE = 12
 
-    fun buildGroups(
+    suspend fun buildGroups(
         inputs: List<SimilarityPhotoInput>,
         threshold: Float = DEFAULT_SIMILARITY_THRESHOLD
-    ): List<SimilarityGroup> {
-        val usable = inputs.filter { it.embedding.isNotEmpty() }
-        if (usable.size < 2) return emptyList()
-        val dimension = usable.first().embedding.size
-        val rows = usable.filter { it.embedding.size == dimension }
-        if (rows.size < 2) return emptyList()
+    ): List<SimilarityGroup> = coroutineScope {
+        val usable = inputs.filter { it.embeddingFp16.size >= 2 && it.embeddingFp16.size % 2 == 0 }
+        if (usable.size < 2) return@coroutineScope emptyList()
+        val dimension = usable.first().embeddingFp16.size / 2
+        val rows = usable.filter { it.embeddingFp16.size / 2 == dimension }
+        if (rows.size < 2) return@coroutineScope emptyList()
 
         val projections = deterministicProjections(dimension)
-        val signatures = rows.associate { row ->
-            row.photoId to projectionSignature(row.embedding, projections)
-        }
-        val candidates = LinkedHashSet<Pair<Long, Long>>()
-        repeat(BAND_COUNT) { band ->
-            val buckets = rows.groupBy { bandSignature(signatures.getValue(it.photoId), band) }
-            for (bucket in buckets.values) {
-                if (bucket.size < 2 || bucket.size > MAX_BUCKET_SIZE) continue
-                for (i in bucket.indices) {
-                    for (j in i + 1 until bucket.size) {
-                        val a = bucket[i]
-                        val b = bucket[j]
-                        if (isStructurallySameMedia(a, b)) continue
-                        candidates += if (a.photoId < b.photoId) a.photoId to b.photoId else b.photoId to a.photoId
-                    }
+        val workerCount = Runtime.getRuntime().availableProcessors().coerceAtMost(4).coerceAtLeast(1)
+        val rowChunkSize = ceil(rows.size / workerCount.toFloat()).toInt().coerceAtLeast(1)
+        val signatures = rows.chunked(rowChunkSize).map { chunk ->
+            async(Dispatchers.Default) {
+                val vector = FloatArray(dimension)
+                chunk.map { row ->
+                    decodeEmbeddingFp16Into(row.embeddingFp16, vector)
+                    row.photoId to projectionSignature(vector, projections)
                 }
             }
-        }
+        }.awaitAll().flatten().toMap()
+        val candidateParts = (0 until BAND_COUNT).map { band ->
+            async(Dispatchers.Default) {
+                val localCandidates = LinkedHashSet<Pair<Long, Long>>()
+                val buckets = rows.groupBy { bandSignature(signatures.getValue(it.photoId), band) }
+                for (bucket in buckets.values) {
+                    if (bucket.size < 2) continue
+                    for (i in bucket.indices) {
+                        for (j in i + 1 until bucket.size) {
+                            val a = bucket[i]
+                            val b = bucket[j]
+                            if (isStructurallySameMedia(a, b)) continue
+                            val signatureDistance = java.lang.Long.bitCount(
+                                signatures.getValue(a.photoId) xor signatures.getValue(b.photoId)
+                            )
+                            if (signatureDistance > MAX_SIGNATURE_HAMMING_DISTANCE) continue
+                            localCandidates += if (a.photoId < b.photoId) a.photoId to b.photoId else b.photoId to a.photoId
+                        }
+                    }
+                }
+                localCandidates
+            }
+        }.awaitAll()
+        val candidates = LinkedHashSet<Pair<Long, Long>>()
+        candidateParts.forEach { candidates.addAll(it) }
 
         val byId = rows.associateBy { it.photoId }
         val parent = rows.map { it.photoId }.associateWith { it }.toMutableMap()
@@ -73,38 +100,78 @@ internal object SimilarPhotoGroupingEngine {
             }
             return cur
         }
-        fun union(a: Long, b: Long) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
-
-        val edges = ArrayList<SimilarityEdge>()
-        for ((firstId, secondId) in candidates) {
-            val first = byId[firstId] ?: continue
-            val second = byId[secondId] ?: continue
-            val score = cosine(first.embedding, second.embedding)
-            if (score >= threshold) {
-                union(firstId, secondId)
-                edges += SimilarityEdge(firstId, secondId, score)
+        val componentBurstIds = rows.associate { row ->
+            row.photoId to mutableSetOf<String>().apply {
+                row.burstGroupId?.takeIf { it.isNotBlank() }?.let(::add)
             }
         }
-        if (edges.isEmpty()) return emptyList()
+        val componentPairedKeys = rows.associate { row ->
+            row.photoId to row.pairedMediaKeys.toMutableSet()
+        }
+        fun canMerge(firstRoot: Long, secondRoot: Long): Boolean {
+            val burstsOverlap = componentBurstIds.getValue(firstRoot).intersect(componentBurstIds.getValue(secondRoot)).isNotEmpty()
+            val pairedOverlap = componentPairedKeys.getValue(firstRoot).intersect(componentPairedKeys.getValue(secondRoot)).isNotEmpty()
+            return !burstsOverlap && !pairedOverlap
+        }
+        fun union(a: Long, b: Long): Boolean {
+            val ra = find(a)
+            val rb = find(b)
+            if (ra == rb) return true
+            if (!canMerge(ra, rb)) return false
+            parent[rb] = ra
+            componentBurstIds.getValue(ra).addAll(componentBurstIds.getValue(rb))
+            componentPairedKeys.getValue(ra).addAll(componentPairedKeys.getValue(rb))
+            return true
+        }
+
+        val candidateList = candidates.toList()
+        val candidateChunkSize = ceil(candidateList.size / workerCount.toFloat()).toInt().coerceAtLeast(1)
+        val scoredCandidates = candidateList.chunked(candidateChunkSize).map { chunk ->
+            async(Dispatchers.Default) {
+                val firstVector = FloatArray(dimension)
+                val secondVector = FloatArray(dimension)
+                chunk.mapNotNull { (firstId, secondId) ->
+                    val first = byId[firstId] ?: return@mapNotNull null
+                    val second = byId[secondId] ?: return@mapNotNull null
+                    decodeEmbeddingFp16Into(first.embeddingFp16, firstVector)
+                    decodeEmbeddingFp16Into(second.embeddingFp16, secondVector)
+                    val score = cosine(firstVector, secondVector)
+                    if (score >= threshold) SimilarityEdge(firstId, secondId, score) else null
+                }
+            }
+        }.awaitAll().flatten().toMutableList()
+        if (scoredCandidates.isEmpty()) return@coroutineScope emptyList()
+        scoredCandidates.sortByDescending { it.score }
+        val edges = ArrayList<SimilarityEdge>()
+        for (edge in scoredCandidates) {
+            if (union(edge.firstPhotoId, edge.secondPhotoId)) edges += edge
+        }
+        if (edges.isEmpty()) return@coroutineScope emptyList()
 
         val groupedIds = rows.map { it.photoId }
             .filter { id -> edges.any { it.firstPhotoId == id || it.secondPhotoId == id } }
             .groupBy { find(it) }
             .values
             .filter { it.size >= 2 }
-        return groupedIds.map { ids ->
-            val sortedIds = ids.sorted()
+        groupedIds.mapNotNull { ids ->
+            val sortedIds = ids.sortedWith { leftId, rightId ->
+                compareRepresentativePriority(byId.getValue(leftId), byId.getValue(rightId))
+            }
+            if (sortedIds.size < 2) return@mapNotNull null
             val idSet = sortedIds.toSet()
             SimilarityGroup(
                 photoIds = sortedIds,
                 edges = edges.filter { it.firstPhotoId in idSet && it.secondPhotoId in idSet }
                     .sortedByDescending { it.score }
             )
-        }.sortedByDescending { it.photoIds.size }
+        }.sortedWith(compareByDescending<SimilarityGroup> { it.photoIds.size }.thenBy { it.photoIds.first() })
+    }
+
+    private fun compareRepresentativePriority(a: SimilarityPhotoInput, b: SimilarityPhotoInput): Int {
+        if (a.isFavorite != b.isFavorite) return if (a.isFavorite) -1 else 1
+        if (a.isBestInStack != b.isBestInStack) return if (a.isBestInStack) -1 else 1
+        if (a.qualityScore != b.qualityScore) return b.qualityScore.compareTo(a.qualityScore)
+        return a.photoId.compareTo(b.photoId)
     }
 
     private fun isStructurallySameMedia(a: SimilarityPhotoInput, b: SimilarityPhotoInput): Boolean {

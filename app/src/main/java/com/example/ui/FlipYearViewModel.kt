@@ -1143,23 +1143,30 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             )
             try {
                 val embeddingRows = database.flipYearDao().getAllEmbeddings()
+                if (embeddingRows.isEmpty()) {
+                    similarityIndexProgress.value = BatchTaskProgress()
+                    showSnackbar("暂无可用语义向量，请先完成智能识别")
+                    return@launch
+                }
                 val photos = repository.getPhotosByIds(embeddingRows.map { it.photoId })
                 val photoById = photos.associateBy { it.id }
                 val inputs = kotlinx.coroutines.withContext(Dispatchers.Default) {
                     val out = ArrayList<SimilarityPhotoInput>(embeddingRows.size)
                     embeddingRows.forEachIndexed { index, row ->
                         val photo = photoById[row.photoId] ?: return@forEachIndexed
-                        val vector = com.example.data.smarttag.decodeEmbeddingFp16(row.embeddingFp16)
                         out += SimilarityPhotoInput(
                             photoId = photo.id,
-                            embedding = vector,
+                            embeddingFp16 = row.embeddingFp16,
                             burstGroupId = photo.burstGroupId,
                             pairedMediaKeys = setOfNotNull(
                                 photo.mediaStoreKey,
                                 photo.contentUri,
                                 photo.pairedMediaStoreKey,
                                 photo.motionVideoUri
-                            ).filter { it.isNotBlank() }.toSet()
+                            ).filter { it.isNotBlank() }.toSet(),
+                            qualityScore = photo.qualityScore,
+                            isBestInStack = photo.isBestInStack,
+                            isFavorite = photo.isFavorite
                         )
                         if ((index + 1) % 256 == 0 || index + 1 == embeddingRows.size) {
                             similarityIndexProgress.value = BatchTaskProgress(
@@ -1180,7 +1187,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 for (group in groups) {
                     val groupPhotos = group.photoIds.mapNotNull { photoById[it] }
                     val digest = java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(group.photoIds.joinToString(",").toByteArray())
+                        .digest(group.photoIds.sorted().joinToString(",").toByteArray())
                         .joinToString("") { "%02x".format(it) }
                         .take(24)
                     val groupId = "sim_v${SimilarPhotoGroupingEngine.ALGORITHM_VERSION}_$digest"
@@ -1204,7 +1211,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
                 database.flipYearDao().replaceSimilarityIndex(groupEntities, edgeEntities)
                 similarityIndexProgress.value = BatchTaskProgress()
-                showSnackbar("已发现 ${groupEntities.size} 组相似照片")
+                val coverageSuffix = if (embeddingRows.size < totalHint) {
+                    "；语义向量覆盖 ${embeddingRows.size}/$totalHint 张"
+                } else {
+                    ""
+                }
+                showSnackbar("已发现 ${groupEntities.size} 组相似照片$coverageSuffix")
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
