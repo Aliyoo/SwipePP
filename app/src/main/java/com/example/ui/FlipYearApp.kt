@@ -1255,6 +1255,7 @@ fun FlipYearApp(
                 // while a full-screen lightbox is open, lift it above the detail action rail instead.
                 // Each message carries its own bound UndoSnapshot and explicit undo copy (>=4s).
                 val isFullScreenOverlayVisible = fullScreenOverlayHost.entries.isNotEmpty()
+                val isOnboardingVisible = !hasSeenOnboarding && !uiState.isLoading
                 val snackbarBottomPadding = when {
                     isFullScreenOverlayVisible -> 152.dp
                     showTopLevelNav && !useNavigationRail && !isGallerySelectionMode -> 84.dp
@@ -1262,7 +1263,7 @@ fun FlipYearApp(
                     else -> 16.dp
                 }
                 AnimatedVisibility(
-                    visible = uiState.snackbarMessage != null && uiState.batchTaskMessage == null,
+                    visible = uiState.snackbarMessage != null && uiState.batchTaskMessage == null && !isOnboardingVisible,
                     enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }),
                     exit = fadeOut(tween(150)) + slideOutVertically(targetOffsetY = { it / 2 }),
                     modifier = Modifier
@@ -1315,7 +1316,7 @@ fun FlipYearApp(
 
 
                 // Stage 4: One-time skippable gesture guide shown once on first launch
-                if (!hasSeenOnboarding && !uiState.isLoading) {
+                if (isOnboardingVisible) {
                     OnboardingGestureGuideOverlay(
                         onDismiss = { onboardingPrefs.markOnboardingGuideSeen() }
                     )
