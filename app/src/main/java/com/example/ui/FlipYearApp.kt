@@ -122,6 +122,7 @@ import com.example.ui.screens.BookshelfScreen
 import com.example.ui.screens.FlipbookScreen
 import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
+import com.example.ui.screens.MemoryReviewScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
@@ -158,6 +159,7 @@ object FlipYearRoutes {
     const val GALLERY = "gallery"
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
+    const val MEMORY_REVIEW = "memory_review"
     const val FLIPBOOK = "flipbook/{year}"
     const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}"
 
@@ -744,7 +746,25 @@ fun FlipYearApp(
                                     uiState.activeCleanerSession?.let(::openCleanerSession)
                                 },
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
-                                onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest
+                                onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) }
+                            )
+                        }
+
+                        composable(FlipYearRoutes.MEMORY_REVIEW) {
+                            MemoryReviewScreen(
+                                uiState = uiState,
+                                onKeepPhoto = { photo, favorite ->
+                                    viewModel.keepPhoto(photo, favorite, fromCleanerSession = false, showFeedback = false)
+                                },
+                                onTrashPhoto = { photo ->
+                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false)
+                                },
+                                onOpenVault = {
+                                    viewModel.setVaultSessionFilter(null)
+                                    navigateToTab(FlipYearRoutes.VAULT)
+                                },
+                                onBack = { navController.popBackStack() }
                             )
                         }
 
@@ -867,7 +887,8 @@ fun FlipYearApp(
                                         viewModel.requestBatchSameDayLocation(matches, writeExif)
                                     )
                                 },
-                                onGeocodeLocation = viewModel::geocodeLocationQuery
+                                onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) }
                             )
                         }
 

@@ -1,0 +1,72 @@
+package com.example.ui
+
+import com.example.data.MediaSubtype
+import com.example.data.MediaType
+import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
+import java.util.Calendar
+import kotlin.random.Random
+
+enum class MemoryReviewMode(val prefKey: String, val label: String) {
+    RANDOM("random", "随机回顾"),
+    ON_THIS_DAY("on_this_day", "往年今日")
+}
+
+data class MemoryReviewExclusions(
+    val blockedStartDateKey: Int? = null,
+    val blockedEndDateKey: Int? = null,
+    val excludeVideos: Boolean = false,
+    val excludeScreenshots: Boolean = false,
+    val excludeDocuments: Boolean = false
+) {
+    val hasBlockedDateRange: Boolean
+        get() = blockedStartDateKey != null || blockedEndDateKey != null
+}
+
+private fun PhotoItemEntity.isMemoryReviewBlocked(exclusions: MemoryReviewExclusions): Boolean {
+    if (photoStatus == PhotoStatus.TRASHED) return true
+    if (exclusions.excludeVideos && mediaType == MediaType.VIDEO.name) return true
+    if (exclusions.excludeScreenshots && mediaSubtypeKind in setOf(
+            MediaSubtype.SCREENSHOT,
+            MediaSubtype.LONG_SCREENSHOT,
+            MediaSubtype.SCREEN_RECORD
+        )
+    ) return true
+    if (exclusions.excludeDocuments && mediaSubtypeKind == MediaSubtype.DOCUMENT) return true
+    if (exclusions.hasBlockedDateRange) {
+        val key = DateRangeFilter.encodeDateKey(year, month, day)
+        val afterStart = exclusions.blockedStartDateKey == null || key >= exclusions.blockedStartDateKey
+        val beforeEnd = exclusions.blockedEndDateKey == null || key <= exclusions.blockedEndDateKey
+        if (afterStart && beforeEnd) return true
+    }
+    return false
+}
+
+/**
+ * Selects a small low-pressure review queue. Random mode samples across the library; on-this-day
+ * mode prefers prior-year media matching today's month/day and never pads with unrelated photos.
+ */
+fun selectMemoryReviewCandidates(
+    photos: List<PhotoItemEntity>,
+    mode: MemoryReviewMode,
+    exclusions: MemoryReviewExclusions = MemoryReviewExclusions(),
+    targetCount: Int = 24,
+    randomSeed: Long = System.currentTimeMillis(),
+    nowMillis: Long = System.currentTimeMillis()
+): List<PhotoItemEntity> {
+    val eligible = photos.filter { !it.isMemoryReviewBlocked(exclusions) }
+    if (eligible.isEmpty() || targetCount <= 0) return emptyList()
+
+    val pool = when (mode) {
+        MemoryReviewMode.RANDOM -> eligible
+        MemoryReviewMode.ON_THIS_DAY -> {
+            val today = Calendar.getInstance().apply { timeInMillis = nowMillis }
+            val currentYear = today.get(Calendar.YEAR)
+            val month = today.get(Calendar.MONTH) + 1
+            val day = today.get(Calendar.DAY_OF_MONTH)
+            eligible.filter { it.year < currentYear && it.month == month && it.day == day }
+        }
+    }
+    if (pool.isEmpty()) return emptyList()
+    return pool.shuffled(Random(randomSeed)).take(targetCount.coerceIn(1, 30))
+}

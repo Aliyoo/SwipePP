@@ -1495,7 +1495,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun swipeTrashPhoto(
         photo: PhotoItemEntity,
-        fromCleanerSession: Boolean = false
+        fromCleanerSession: Boolean = false,
+        showFeedback: Boolean = true
     ) {
         val mediaNoun = if (photo.isVideo) "视频" else "照片"
         val snapshot = UndoSnapshot(
@@ -1517,7 +1518,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             pushUndo(snapshot, inCleanerSession = fromCleanerSession)
             val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
-            if (!fromCleanerSession) {
+            if (!fromCleanerSession && showFeedback) {
                 showSnackbar(
                     text = "已将 1 项${mediaNoun}移入回收站",
                     undoSnapshot = snapshot
@@ -1530,7 +1531,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun keepPhoto(
         photo: PhotoItemEntity,
         markFavorite: Boolean = false,
-        fromCleanerSession: Boolean = false
+        fromCleanerSession: Boolean = false,
+        showFeedback: Boolean = true
     ) {
         val actionText = if (markFavorite) "珍藏并保留" else "保留"
         val snapshot = UndoSnapshot(
@@ -1561,7 +1563,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     newFavorite = true,
                     snapshot = snapshot,
                     inCleanerSession = fromCleanerSession,
-                    showFeedback = !fromCleanerSession,
+                    showFeedback = showFeedback && !fromCleanerSession,
                     successText = "已收入珍藏并保留 1 项",
                     applyLocalFavorite = { ids, isFavorite, favoritedAtMillis ->
                         val newlyStamped = repository.setPhotosFavoriteAndStatus(
@@ -1577,7 +1579,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             } else {
                 pushUndo(snapshot, inCleanerSession = fromCleanerSession)
                 completeKeep()
-                if (!fromCleanerSession) {
+                if (!fromCleanerSession && showFeedback) {
                     showSnackbar(
                         text = "已标记保留 1 项",
                         undoSnapshot = snapshot

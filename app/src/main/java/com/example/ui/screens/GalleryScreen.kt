@@ -323,6 +323,7 @@ fun GalleryScreen(
     onSelectionModeChanged: (Boolean) -> Unit = {},
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
+    onStartMemoryReview: () -> Unit = {},
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onContinueCleanup: () -> Unit = {},
     onResetGlobalMediaFilter: () -> Unit = {},
@@ -757,6 +758,33 @@ fun GalleryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Surface(
+                                            onClick = {
+                                                hapticEngine.pageFlipLift()
+                                                onStartMemoryReview()
+                                            },
+                                            shape = GallerySealShape,
+                                            color = Color.Transparent,
+                                            border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.72f)),
+                                            modifier = Modifier
+                                                .heightIn(min = 38.dp)
+                                                .testTag("gallery_memory_review_button")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "回顾",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = DecoGold
+                                                )
+                                            }
+                                        }
+
                                         // One-tap Gallery -> ArcCleaner bridge with clear context-aware label
                                         Surface(
                                             onClick = {
@@ -818,6 +846,23 @@ fun GalleryScreen(
                                                 }
                                                 .testTag("gallery_enter_multiselect_button"),
                                             fontSize = 13.sp
+                                        )
+                                    }
+                                } else if (allEntries.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            hapticEngine.pageFlipLift()
+                                            onStartMemoryReview()
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 40.dp)
+                                            .testTag("gallery_memory_review_button")
+                                    ) {
+                                        Text(
+                                            text = "回顾",
+                                            fontFamily = DecoDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DecoGold
                                         )
                                     }
                                 }
