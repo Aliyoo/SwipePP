@@ -754,8 +754,14 @@ fun FlipYearApp(
                         composable(FlipYearRoutes.MEMORY_REVIEW) {
                             MemoryReviewScreen(
                                 uiState = uiState,
-                                onKeepPhoto = { photo, favorite ->
-                                    viewModel.keepPhoto(photo, favorite, fromCleanerSession = false, showFeedback = false)
+                                onKeepPhoto = { photo, favorite, onCompleted ->
+                                    viewModel.keepPhoto(
+                                        photo = photo,
+                                        markFavorite = favorite,
+                                        fromCleanerSession = false,
+                                        showFeedback = false,
+                                        onCompleted = onCompleted
+                                    )
                                 },
                                 onTrashPhoto = { photo ->
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false)

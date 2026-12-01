@@ -867,6 +867,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         showFeedback: Boolean,
         successText: String,
         afterFavoriteApplied: suspend () -> Unit = {},
+        afterFavoriteRejected: () -> Unit = {},
         applyLocalFavorite: suspend (ids: List<Long>, isFavorite: Boolean, favoritedAtMillis: Long?) -> Unit = { ids, isFavorite, favoritedAtMillis ->
             repository.togglePhotosFavorite(ids, isFavorite, favoritedAtMillis)
         }
@@ -897,6 +898,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
             },
             onRejected = {
+                afterFavoriteRejected()
                 if (inCleanerSession) {
                     snapshot.cardKey?.let { cardKey ->
                         cleanerMutationRejectionSerial += 1L
@@ -1532,7 +1534,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         photo: PhotoItemEntity,
         markFavorite: Boolean = false,
         fromCleanerSession: Boolean = false,
-        showFeedback: Boolean = true
+        showFeedback: Boolean = true,
+        onCompleted: (Boolean) -> Unit = {}
     ) {
         val actionText = if (markFavorite) "珍藏并保留" else "保留"
         val snapshot = UndoSnapshot(
@@ -1565,6 +1568,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     inCleanerSession = fromCleanerSession,
                     showFeedback = showFeedback && !fromCleanerSession,
                     successText = "已收入珍藏并保留 1 项",
+                    afterFavoriteApplied = { onCompleted(true) },
+                    afterFavoriteRejected = { onCompleted(false) },
                     applyLocalFavorite = { ids, isFavorite, favoritedAtMillis ->
                         val newlyStamped = repository.setPhotosFavoriteAndStatus(
                             ids = ids,
@@ -1585,6 +1590,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         undoSnapshot = snapshot
                     )
                 }
+                onCompleted(true)
             }
         }
     }

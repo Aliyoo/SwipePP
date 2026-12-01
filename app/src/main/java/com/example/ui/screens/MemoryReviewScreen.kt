@@ -158,7 +158,7 @@ private enum class MemoryAction { KEEP, TREASURE, TRASH }
 @Composable
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
-    onKeepPhoto: (PhotoItemEntity, Boolean) -> Unit,
+    onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity) -> Unit,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
@@ -172,6 +172,7 @@ fun MemoryReviewScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
+    var actionInProgress by remember { mutableStateOf(false) }
 
     LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
         val stored = storedSession
@@ -294,18 +295,29 @@ fun MemoryReviewScreen(
                             index = session.index,
                             total = sessionPhotos.size,
                             onAction = { action ->
-                                when (action) {
-                                    MemoryAction.KEEP -> onKeepPhoto(current, false)
-                                    MemoryAction.TREASURE -> onKeepPhoto(current, true)
-                                    MemoryAction.TRASH -> onTrashPhoto(current)
+                                if (!actionInProgress) {
+                                    actionInProgress = true
+                                    fun completeAction(success: Boolean) {
+                                        actionInProgress = false
+                                        if (!success) return
+                                        persist(
+                                            session.copy(
+                                                index = session.index + 1,
+                                                kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
+                                                treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
+                                                trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0
+                                            )
+                                        )
+                                    }
+                                    when (action) {
+                                        MemoryAction.KEEP -> onKeepPhoto(current, false) { success -> completeAction(success) }
+                                        MemoryAction.TREASURE -> onKeepPhoto(current, true) { success -> completeAction(success) }
+                                        MemoryAction.TRASH -> {
+                                            onTrashPhoto(current)
+                                            completeAction(true)
+                                        }
+                                    }
                                 }
-                                val next = session.copy(
-                                    index = session.index + 1,
-                                    kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
-                                    treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
-                                    trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0
-                                )
-                                persist(next)
                             }
                         )
                     }
