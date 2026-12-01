@@ -924,7 +924,8 @@ interface FlipYearDao {
         originalPhotoIdsToTrash: List<Long>,
         trashedAtMillis: Long,
         savedBytes: Long = 0L,
-        journalOperationIds: List<String> = emptyList()
+        journalOperationIds: List<String> = emptyList(),
+        expectedSources: List<PhotoItemEntity> = emptyList()
     ) {
         require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
         require(journalOperationIds.distinct().size == journalOperationIds.size)
@@ -948,6 +949,9 @@ interface FlipYearDao {
                 it.mediaVisibility == MediaVisibility.VISIBLE.name
         }) { "Compression source changed before commit" }
         val sourcesById = sources.associateBy { it.id }
+        check(expectedSources.all { expected -> sourcesById[expected.id]?.sameIndexSource(expected) == true }) {
+            "Compression source content changed before commit"
+        }
         check(operations.all { sourcesById[it.sourcePhotoId]?.contentUri == it.sourceContentUri }) {
             "Compression source URI changed before commit"
         }
