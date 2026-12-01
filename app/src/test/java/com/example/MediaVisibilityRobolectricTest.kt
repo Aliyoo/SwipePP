@@ -247,4 +247,44 @@ class MediaVisibilityRobolectricTest {
             assertEquals(ReclaimStage.FREED_CONFIRMED, it.reclaimStageKind)
         }
     }
+    @Test
+    fun duplicatePurgeCallbacksDoNotDoubleCountAndIgnoreRestoredDeviceItems() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L), photo(2L)))
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+        assertEquals(1_000L, dao.commitVaultPurge(listOf(1L, 1L, 2L), false, 6_000L))
+        assertEquals(0L, dao.commitVaultPurge(listOf(1L), false, 7_000L))
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(1_000L, stats.pendingSystemTrashBytes)
+        assertEquals(1, stats.pendingSystemTrashCount)
+        assertEquals(photo(2L).photoStatus, dao.getPhotosByIds(listOf(2L)).single().photoStatus)
+    }
+
+    @Test
+    fun repeatedReleaseConfirmationMovesPendingBytesExactlyOnce() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
+        dao.commitVaultPurge(listOf(1L), false, 6_000L)
+        assertEquals(1, dao.commitConfirmedSystemReleases(listOf(1L, 1L), emptyList(), 7_000L))
+        assertEquals(0, dao.commitConfirmedSystemReleases(listOf(1L), emptyList(), 8_000L))
+        val stats = dao.getCleanupStatsSync()!!
+        assertEquals(1_000L, stats.totalPurgedBytes)
+        assertEquals(1, stats.totalPurgedCount)
+        assertEquals(0L, stats.pendingSystemTrashBytes)
+        assertEquals(0, stats.pendingSystemTrashCount)
+    }
+
+    @Test
+    fun keysetIndexTraversalSkipsEarlierPendingRowsAndInvisibleMedia() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(
+            photo(1L),
+            photo(2L).copy(mediaVisibility = com.example.data.MediaVisibility.TEMPORARILY_INACCESSIBLE.name),
+            photo(3L)
+        ))
+        assertEquals(listOf(1L), dao.getPendingSmartTaggingAfter(999, 0L, 1).map { it.id })
+        assertEquals(listOf(3L), dao.getPendingSmartTaggingAfter(999, 1L, 10).map { it.id })
+        assertEquals(2, dao.countPhotosPendingSmartTagging(999))
+    }
 }
