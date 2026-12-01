@@ -907,10 +907,14 @@ interface FlipYearDao {
         require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
         require(journalOperationIds.distinct().size == journalOperationIds.size)
         val operations = journalOperationIds.map { id -> requireNotNull(getMediaOperation(id)) }
+        require(operations.map { it.sourcePhotoId }.distinct().size == operations.size)
+        require(operations.map { it.targetContentUri }.distinct().size == operations.size)
         for (op in operations) {
             val index = originalPhotoIdsToTrash.indexOf(op.sourcePhotoId)
             check(index >= 0 && op.operationType == "COMPRESSION" &&
                 op.stage == MediaOperationStage.FILE_VERIFIED.name &&
+                !op.targetContentUri.isNullOrBlank() &&
+                op.sourceContentUri != op.targetContentUri &&
                 newCompressedPhotos[index].contentUri == op.targetContentUri) {
                 "Compression operation evidence mismatch"
             }
@@ -921,6 +925,10 @@ interface FlipYearDao {
             it.status in listOf(PhotoStatus.UNREVIEWED.name, PhotoStatus.KEPT.name) &&
                 it.mediaVisibility == MediaVisibility.VISIBLE.name
         }) { "Compression source changed before commit" }
+        val sourcesById = sources.associateBy { it.id }
+        check(operations.all { sourcesById[it.sourcePhotoId]?.contentUri == it.sourceContentUri }) {
+            "Compression source URI changed before commit"
+        }
         // A conflicting copy is not proof that the new file is safely registered.
         // Roll back this entire Room transaction instead of staging the original.
         newCompressedPhotos.chunked(SQLITE_BIND_CHUNK).forEach { insertCompressedCopiesStrict(it) }
