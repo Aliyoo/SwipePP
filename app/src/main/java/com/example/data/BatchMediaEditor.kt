@@ -32,7 +32,7 @@ enum class CompressionPreset(
 ) {
     NEAR_LOSSLESS(
         title = "极臻近无损",
-        subtitle = "90% 品质（肉眼几乎无差异）· 保留原图尺寸与 EXIF",
+        subtitle = "90% JPEG 品质 · 长边最多 4096px · 尽量保留 EXIF",
         jpegQuality = 90,
         maxLongEdgePx = 4096,
         estimatedSavingsRatio = 0.42f
@@ -607,11 +607,15 @@ class BatchMediaEditor(private val context: Context) {
                 }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    runCatching {
+                    val published = runCatching {
                         val doneValues = ContentValues().apply {
                             put(MediaStore.Images.Media.IS_PENDING, 0)
                         }
-                        resolver.update(newUri, doneValues, null, null)
+                        resolver.update(newUri, doneValues, null, null) > 0
+                    }.getOrDefault(false)
+                    if (!published) {
+                        runCatching { resolver.delete(newUri, null, null) }
+                        return SingleCompressOutcome.Failed
                     }
                 }
 
