@@ -14,7 +14,8 @@ enum class MediaOperationStage {
     FILE_VERIFIED,
     COMPLETED,
     FAILED,
-    NEEDS_RECONCILIATION
+    NEEDS_RECONCILIATION,
+    ACKNOWLEDGED
 }
 
 @Entity(tableName = "media_operation_journal")
