@@ -245,15 +245,17 @@ fun FlipYearApp(
         }
     )
 
-    var pendingPurgeTargets by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
+    var pendingPurgeTargetIds by rememberSaveable { mutableStateOf(longArrayOf()) }
 
     val systemTrashLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
         onResult = { result ->
-            val targets = pendingPurgeTargets
-            pendingPurgeTargets = emptyList()
-            if (result.resultCode == Activity.RESULT_OK && targets.isNotEmpty()) {
-                viewModel.finalizePurgeTrashed(targets)
+            val ids = pendingPurgeTargetIds
+            pendingPurgeTargetIds = longArrayOf()
+            if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
+                viewModel.finalizePurgeByIds(ids.toList())
+            } else if (ids.isNotEmpty()) {
+                viewModel.notifyVaultPurgeBlocked("已取消系统回收站操作")
             }
         }
     )
@@ -333,16 +335,16 @@ fun FlipYearApp(
                 }
                 deviceItems.isEmpty() -> viewModel.finalizePurgeTrashed(targets)
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                    if (pendingPurgeTargets.isNotEmpty()) {
+                    if (pendingPurgeTargetIds.isNotEmpty()) {
                         viewModel.notifyVaultPurgeBlocked("已有系统清理请求正在处理")
                     } else {
                         val pendingIntent = viewModel.buildSystemTrashIntentForVault(targets)
                         if (pendingIntent != null) {
-                            pendingPurgeTargets = targets
+                            pendingPurgeTargetIds = targets.map { it.id }.distinct().toLongArray()
                             try {
                                 systemTrashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
                             } catch (e: Exception) {
-                                pendingPurgeTargets = emptyList()
+                                pendingPurgeTargetIds = longArrayOf()
                                 viewModel.notifyVaultPurgeBlocked("无法启动系统回收站授权，已保留原有记录")
                             }
                         } else {
