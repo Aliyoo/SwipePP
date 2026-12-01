@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 /**
  * Incremental background indexer that walks every photo row whose stored
  * `contentLabelVersion` is older than the current taxonomy, decodes a small bitmap,
- * runs ML Kit + MobileCLIP analysis, and writes tags in batched Room transactions
+ * runs CN-CLIP analysis, and writes tags in batched Room transactions
  * (one Flow invalidation per batch instead of one per photo).
  */
 class SmartTaggingPipeline(
@@ -36,7 +36,7 @@ class SmartTaggingPipeline(
      * Processes up to [maxItems] pending photos in batches. Cooperative cancellation friendly:
      * the caller owns the coroutine scope and may cancel at any time between items.
      *
-     * @return number of photos successfully analyzed (tagged or explicitly marked empty)
+     * @return number of photos successfully persisted (including confirmed low-information images)
      */
     suspend fun runPending(
         maxItems: Int = Int.MAX_VALUE,
@@ -54,72 +54,75 @@ class SmartTaggingPipeline(
         var tagged = 0
         var failed = 0
         var lastError: String? = null
-        var keepGoing = true
-        while (keepGoing) {
+        while (processed < total) {
             currentCoroutineContext().ensureActive()
-            val batchLimit = if (processed == 0) FIRST_BATCH_SIZE else BATCH_SIZE
+            val batchLimit = minOf(total - processed, if (processed == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
             val batch = dao.getPhotosPendingSmartTagging(version, batchLimit)
             if (batch.isEmpty()) break
 
             val labelUpdates = ArrayList<SmartTagBatchUpdate>(batch.size)
             val embeddings = ArrayList<PhotoEmbeddingEntity>(batch.size)
             val staleEmbeddingIds = ArrayList<Long>()
+            var batchTagged = 0
+            var retryRequired = false
 
             for (photo in batch) {
-                if (processed >= total) break
-                try {
-                    currentCoroutineContext().ensureActive()
-                } catch (ce: CancellationException) {
-                    keepGoing = false
+                currentCoroutineContext().ensureActive()
+                val bitmap = analyzer.decodeBitmapFor(photo, drawableResolver)
+                if (bitmap == null) {
+                    failed++
+                    lastError = "图片解码失败，保留待重试状态"
+                    retryRequired = true
+                    continue
+                }
+                val result = analyzer.analyze(bitmap)
+                if (!result.usedClip) {
+                    failed++
+                    lastError = "智能分析暂不可用，保留待重试状态"
+                    retryRequired = true
                     break
                 }
-                val bitmap = analyzer.decodeBitmapFor(photo, drawableResolver)
-                if (bitmap != null) {
-                    val result = analyzer.analyze(bitmap)
-                    labelUpdates.add(
-                        SmartTagBatchUpdate(
-                            id = photo.id,
-                            labelsCsv = result.categoryKeys.joinToString(",")
+                labelUpdates.add(
+                    SmartTagBatchUpdate(
+                        id = photo.id,
+                        labelsCsv = result.categoryKeys.joinToString(",")
+                    )
+                )
+                val embBytes = result.embeddingFp16
+                if (embBytes != null) {
+                    embeddings.add(
+                        PhotoEmbeddingEntity(
+                            photoId = photo.id,
+                            embeddingFp16 = embBytes,
+                            updatedAtMillis = System.currentTimeMillis()
                         )
                     )
-                    val embBytes = result.embeddingFp16
-                    if (embBytes != null) {
-                        embeddings.add(
-                            PhotoEmbeddingEntity(
-                                photoId = photo.id,
-                                embeddingFp16 = embBytes,
-                                updatedAtMillis = System.currentTimeMillis()
-                            )
-                        )
-                    } else if (result.usedClip) {
-                        // Low-info / solid frame: purge any stale embedding from older versions.
-                        staleEmbeddingIds.add(photo.id)
-                    }
-                    if (result.categoryKeys.isNotEmpty()) tagged++
                 } else {
-                    // Undecodable rows are still advanced past this version to avoid infinite retries.
-                    labelUpdates.add(SmartTagBatchUpdate(id = photo.id, labelsCsv = ""))
                     staleEmbeddingIds.add(photo.id)
-                    failed++
-                    lastError = "图片解码失败"
                 }
-                processed++
-                if (processed % 4 == 0) {
-                    onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = true))
-                }
+                if (result.categoryKeys.isNotEmpty()) batchTagged++
                 delay(INTER_ITEM_DELAY_MS)
             }
 
+            currentCoroutineContext().ensureActive()
             try {
                 if (labelUpdates.isNotEmpty()) {
                     dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds)
+                    processed += labelUpdates.size
+                    tagged += batchTagged
                 }
-            } catch (t: Throwable) {
-                Log.w(TAG, "batch write failed", t)
-                lastError = t.message ?: "标签批量写入失败"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "batch write failed", e)
+                lastError = e.message ?: "标签批量写入失败"
+                failed += labelUpdates.size
+                break
             }
-            onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = keepGoing))
-            if (!keepGoing || processed >= total) break
+            onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = true))
+            // Pending rows remain eligible next run. Avoid repeatedly selecting the same
+            // failed rows in this run; a durable retry queue is a follow-up task.
+            if (retryRequired || labelUpdates.isEmpty()) break
         }
 
         onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = false))
