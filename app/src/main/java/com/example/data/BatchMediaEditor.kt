@@ -15,6 +15,7 @@ import android.os.ext.SdkExtensions
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -259,10 +260,11 @@ class BatchMediaEditor(private val context: Context) {
         onProgress(0, imageTargets.size, 0L)
 
         for (photo in imageTargets) {
-            val outcome = if (photo.isSample || photo.contentUri.isNullOrBlank() || !photo.contentUri.startsWith("content://")) {
-                compressSamplePhotoMetadata(photo, preset)
-            } else {
-                compressDevicePhotoSafeCopy(photo, preset)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val outcome = when {
+                photo.isSample -> compressSamplePhotoMetadata(photo, preset)
+                photo.contentUri?.startsWith("content://") != true -> SingleCompressOutcome.Failed
+                else -> compressDevicePhotoSafeCopy(photo, preset)
             }
 
             when (outcome) {
@@ -542,7 +544,7 @@ class BatchMediaEditor(private val context: Context) {
 
                 // Restore EXIF tags (normalize orientation to NORMAL since pixels are upright)
                 if (savedExifTags.isNotEmpty()) {
-                    runCatching {
+                    val exifWritten = runCatching {
                         val outExif = ExifInterface(tempFile)
                         for ((tag, value) in savedExifTags) {
                             outExif.setAttribute(tag, value)
@@ -552,7 +554,8 @@ class BatchMediaEditor(private val context: Context) {
                             ExifInterface.ORIENTATION_NORMAL.toString()
                         )
                         outExif.saveAttributes()
-                    }
+                    }.isSuccess
+                    if (!exifWritten) return SingleCompressOutcome.Failed
                 }
 
                 val compressedBytes = tempFile.length()
@@ -621,6 +624,10 @@ class BatchMediaEditor(private val context: Context) {
 
                 val newMediaId = runCatching { ContentUris.parseId(newUri) }.getOrNull()
                 val newMediaKey = newMediaId?.takeIf { it > 0L }?.let { "img_$it" }
+                if (newMediaKey == null) {
+                    runCatching { resolver.delete(newUri, null, null) }
+                    return SingleCompressOutcome.Failed
+                }
                 val newCopy = photo.copy(
                     id = 0,
                     mediaStoreKey = newMediaKey,
