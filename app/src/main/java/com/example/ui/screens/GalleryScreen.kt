@@ -775,7 +775,7 @@ fun GalleryScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = "回顾",
+                                                    text = "轻松回顾",
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontSize = 12.sp,
@@ -859,7 +859,7 @@ fun GalleryScreen(
                                             .testTag("gallery_memory_review_button")
                                     ) {
                                         Text(
-                                            text = "回顾",
+                                            text = "轻松回顾",
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             color = DecoGold

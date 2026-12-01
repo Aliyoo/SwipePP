@@ -1110,7 +1110,8 @@ fun TimelineSearchFilterSheet(
 fun TimelineDateRangePickerDialog(
     initialRange: DateRangeFilter?,
     onConfirm: (DateRangeFilter?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    titleText: String = "选择拍摄日期范围"
 ) {
     val pickerState = rememberDateRangePickerState(
         initialSelectedStartDateMillis = initialRange?.startDateKey?.let(DateRangeFilter::dateKeyToUtcMillis),
@@ -1168,7 +1169,7 @@ fun TimelineDateRangePickerDialog(
             state = pickerState,
             title = {
                 Text(
-                    text = "选择拍摄日期范围",
+                    text = titleText,
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,

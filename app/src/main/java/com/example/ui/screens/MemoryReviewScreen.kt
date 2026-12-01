@@ -166,6 +166,7 @@ fun MemoryReviewScreen(
     uiState: FlipYearUiState,
     onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity) -> Unit,
+    onUndoLastAction: () -> Boolean,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -179,6 +180,7 @@ fun MemoryReviewScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
+    var lastMemoryAction by remember { mutableStateOf<MemoryAction?>(null) }
 
     LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
         val stored = storedSession
@@ -274,11 +276,36 @@ fun MemoryReviewScreen(
                     color = DecoInkOnGround
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = { showSettings = !showSettings },
-                    modifier = Modifier.testTag("memory_review_settings_button")
-                ) {
-                    Text("屏蔽", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            val current = storedSession ?: return@TextButton
+                            if (current.index > 0 && onUndoLastAction()) {
+                                val previousIndex = current.index - 1
+                                val previousAction = sessionPhotos.getOrNull(previousIndex)
+                                persist(
+                                    current.copy(
+                                        index = previousIndex,
+                                        kept = current.kept - if (lastMemoryAction == MemoryAction.KEEP) 1 else 0,
+                                        treasured = current.treasured - if (lastMemoryAction == MemoryAction.TREASURE) 1 else 0,
+                                        trashed = current.trashed - if (lastMemoryAction == MemoryAction.TRASH) 1 else 0,
+                                        currentPhotoId = previousAction?.id
+                                    )
+                                )
+                                lastMemoryAction = null
+                            }
+                        },
+                        enabled = (storedSession?.index ?: 0) > 0,
+                        modifier = Modifier.testTag("memory_review_undo_button")
+                    ) {
+                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = { showSettings = !showSettings },
+                        modifier = Modifier.testTag("memory_review_settings_button")
+                    ) {
+                        Text("屏蔽规则", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -342,6 +369,7 @@ fun MemoryReviewScreen(
                                             )
                                         )
                                     }
+                                    lastMemoryAction = action
                                     when (action) {
                                         MemoryAction.KEEP -> onKeepPhoto(current, false) { success -> completeAction(success) }
                                         MemoryAction.TREASURE -> onKeepPhoto(current, true) { success -> completeAction(success) }
@@ -373,7 +401,8 @@ fun MemoryReviewScreen(
                 )
                 showDatePicker = false
             },
-            onDismiss = { showDatePicker = false }
+            onDismiss = { showDatePicker = false },
+            titleText = "屏蔽这段时间的回忆"
         )
     }
 }
@@ -486,20 +515,13 @@ private fun MemoryReviewCard(
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 12.dp)
-        ) {
-            repeat(total.coerceAtMost(30)) { dot ->
-                Box(
-                    modifier = Modifier
-                        .size(if (dot == index) 7.dp else 4.dp)
-                        .clip(CircleShape)
-                        .background(if (dot == index) DecoGold else DecoGold.copy(alpha = 0.25f))
-                )
-            }
-        }
+        Box(
+            modifier = Modifier
+                .padding(bottom = 12.dp)
+                .fillMaxWidth(0.22f)
+                .height(1.dp)
+                .background(DecoGold.copy(alpha = 0.30f))
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -521,10 +543,10 @@ private fun MemoryReviewCard(
                             val y = dragY
                             dragX = 0f
                             dragY = 0f
-                            if (abs(x) > abs(y) && abs(x) > 140f) {
-                                onAction(if (x > 0) MemoryAction.KEEP else MemoryAction.TRASH)
-                            } else if (y < -140f) {
-                                onAction(MemoryAction.TREASURE)
+                            if (abs(y) > abs(x) && y < -140f) {
+                                onAction(MemoryAction.TRASH)
+                            } else if (abs(y) > abs(x) && y > 140f) {
+                                onAction(MemoryAction.KEEP)
                             }
                         }
                     )
@@ -534,6 +556,7 @@ private fun MemoryReviewCard(
             PhotoArtwork(
                 photo = photo,
                 contentDescription = photo.caption,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -551,7 +574,7 @@ private fun MemoryReviewCard(
             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MemoryActionButton("舍弃", DecoVerm, "memory_review_trash_button", Modifier.weight(1f)) {
+            MemoryActionButton("移入回收站", DecoVerm, "memory_review_trash_button", Modifier.weight(1f)) {
                 onAction(MemoryAction.TRASH)
             }
             MemoryActionButton("保留", DecoGold, "memory_review_keep_button", Modifier.weight(1f)) {
@@ -562,7 +585,7 @@ private fun MemoryReviewCard(
             }
         }
         Text(
-            text = "手势：左滑舍弃 · 右滑保留 · 上滑珍藏",
+            text = "手势：上滑移入回收站 · 下滑保留 · 点按珍藏",
             fontSize = 11.sp,
             color = DecoInkOnGround.copy(alpha = 0.52f),
             modifier = Modifier.padding(bottom = 10.dp)
@@ -618,7 +641,7 @@ private fun MemoryReviewCompletion(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            "本次保留 $kept · 珍藏 $treasured · 暂存 $trashed",
+            "本次保留 $kept · 珍藏 $treasured · 移入回收站 $trashed",
             fontFamily = DecoDisplayFontFamily,
             color = DecoInkOnGround.copy(alpha = 0.72f),
             modifier = Modifier.testTag("memory_review_summary")
@@ -626,7 +649,7 @@ private fun MemoryReviewCompletion(
         Spacer(modifier = Modifier.height(24.dp))
         MemoryReviewModeButton("再来一轮", "重新选择模式与照片", true, "memory_review_next_round_button", onNextRound)
         Spacer(modifier = Modifier.height(10.dp))
-        MemoryReviewModeButton("查看暂存", "打开回收站核对舍弃项", true, "memory_review_open_vault_button", onOpenVault)
+        MemoryReviewModeButton("查看回收站", "核对已移入回收站的项目", true, "memory_review_open_vault_button", onOpenVault)
         Spacer(modifier = Modifier.height(10.dp))
         TextButton(onClick = onBack, modifier = Modifier.testTag("memory_review_done_back_button")) {
             Text("返回", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)

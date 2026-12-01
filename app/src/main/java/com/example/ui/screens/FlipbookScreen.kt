@@ -1245,7 +1245,8 @@ private fun AnnualTreasureOverview(
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(2.dp))
-                                            .border(1.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+                                            .background(DecoGold.copy(alpha = 0.22f))
+                                            .border(1.dp, DecoGold, RoundedCornerShape(2.dp))
                                             .clickable { onTreasureRecommendation(photo) }
                                             .testTag("treasure_recommendation_accept_${photo.id}"),
                                         contentAlignment = Alignment.Center
@@ -1264,7 +1265,6 @@ private fun AnnualTreasureOverview(
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(2.dp))
-                                            .border(0.8.dp, DecoGold.copy(alpha = 0.34f), RoundedCornerShape(2.dp))
                                             .clickable {
                                                 onRecommendationNotInterested(photo)
                                                 recentlyDismissedRecommendation = photo
@@ -1275,9 +1275,9 @@ private fun AnnualTreasureOverview(
                                         Text(
                                             text = "不感兴趣",
                                             fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.Normal,
                                             fontSize = 11.sp,
-                                            color = DecoInkOnGround.copy(alpha = 0.78f),
+                                            color = DecoInkOnGround.copy(alpha = 0.58f),
                                             maxLines = 1
                                         )
                                     }
