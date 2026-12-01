@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecommendationFeedbackEntity::class
     ],
     version = 14,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
     abstract fun flipYearDao(): FlipYearDao
