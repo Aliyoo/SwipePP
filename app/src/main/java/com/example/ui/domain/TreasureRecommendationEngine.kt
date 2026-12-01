@@ -204,15 +204,17 @@ object TreasureRecommendationEngine {
             }
             val burstKey = candidate.photo.burstGroupId
             if (burstKey.isNullOrBlank()) {
-                selectIfEligible(candidate)
-                releaseBurstsWhosePreferencesBecameImpossible()
+                if (selectIfEligible(candidate)) {
+                    releaseBurstsWhosePreferencesBecameImpossible()
+                }
                 continue
             }
 
             val preferred = preferredByBurst[burstKey]
             if (preferred == null) {
-                selectIfEligible(candidate)
-                releaseBurstsWhosePreferencesBecameImpossible()
+                if (selectIfEligible(candidate)) {
+                    releaseBurstsWhosePreferencesBecameImpossible()
+                }
                 continue
             }
 
@@ -222,7 +224,6 @@ object TreasureRecommendationEngine {
                     settledBurstPreferences.add(burstKey)
                     releaseDeferredBurstCandidates(burstKey)
                 }
-                releaseBurstsWhosePreferencesBecameImpossible()
                 continue
             }
 
@@ -231,15 +232,16 @@ object TreasureRecommendationEngine {
                 settledBurstPreferences.add(burstKey)
                 if (selected) {
                     deferredBurstCandidates.remove(burstKey)
+                    releaseBurstsWhosePreferencesBecameImpossible()
                 } else {
                     releaseDeferredBurstCandidates(burstKey)
                 }
-                releaseBurstsWhosePreferencesBecameImpossible()
                 continue
             }
 
-            selectIfEligible(candidate)
-            releaseBurstsWhosePreferencesBecameImpossible()
+            if (selectIfEligible(candidate)) {
+                releaseBurstsWhosePreferencesBecameImpossible()
+            }
         }
 
         return result
