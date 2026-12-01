@@ -194,10 +194,10 @@ fun MemoryReviewScreen(
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
 
-    LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
+    LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos, uiState.trashedPhotos) {
         val stored = storedSession
         if (stored != null && sessionPhotos.isEmpty() && !uiState.isLoading) {
-            val byId = uiState.allAccessiblePhotos.associateBy { it.id }
+            val byId = (uiState.allAccessiblePhotos + uiState.trashedPhotos).associateBy { it.id }
             val resolved = stored.ids.mapNotNull { byId[it] }
             sessionPhotos = resolved
             val targetId = stored.currentPhotoId ?: stored.ids.getOrNull(stored.index)
@@ -355,7 +355,7 @@ fun MemoryReviewScreen(
                             sessionPhotos = emptyList()
                         })
                     } else {
-                        val displayedPhoto = uiState.allAccessiblePhotos.firstOrNull { it.id == current.id } ?: current
+                        val displayedPhoto = (uiState.allAccessiblePhotos + uiState.trashedPhotos).firstOrNull { it.id == current.id } ?: current
                         MemoryReviewCard(
                             photo = displayedPhoto,
                             onAction = { action ->
