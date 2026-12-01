@@ -9,6 +9,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 internal fun favoriteTimestampForScannedItem(
@@ -47,6 +49,9 @@ class PhotoRepository(
     private val scanner: LocalMediaScanner,
     private val batchEditor: BatchMediaEditor
 ) {
+    private val operationJournal = MediaOperationJournal(dao)
+    private val compressionMutex = Mutex()
+
     val allActivePhotos: Flow<List<PhotoItemEntity>> = dao.observeAllActivePhotos()
     val trashedPhotos: Flow<List<PhotoItemEntity>> = dao.observeTrashedPhotos()
     val monthStamps: Flow<List<MonthStampEntity>> = dao.observeMonthStamps()
@@ -582,19 +587,43 @@ class PhotoRepository(
         preset: CompressionPreset,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
-        val result = batchEditor.compressPhotosNearLossless(photos.distinctBy { it.id }, preset, onProgress)
-        if (result.compressedUpdates.isNotEmpty()) {
-            val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
-            val originalIds = result.compressedUpdates.map { it.id }
-            check(newCopies.size == originalIds.size) { "Compressed copy not registered" }
-            dao.applySafeCompressedPhotosBatch(
-                newCompressedPhotos = newCopies,
-                originalPhotoIdsToTrash = originalIds,
-                trashedAtMillis = System.currentTimeMillis(),
-                savedBytes = result.totalSavedBytes
-            )
+        compressionMutex.withLock {
+            val result = batchEditor.compressPhotosWithJournal(photos.distinctBy { it.id }, preset, operationJournal, onProgress)
+            if (result.compressedUpdates.isNotEmpty()) {
+                val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
+                val originalIds = result.compressedUpdates.map { it.id }
+                val journalIds = result.compressedUpdates.mapNotNull { it.journalOperationId }
+                check(newCopies.size == originalIds.size) { "Compressed copy not registered" }
+                check(journalIds.size == newCopies.count { !it.isSample }) { "Missing compression journal evidence" }
+                dao.applySafeCompressedPhotosBatch(
+                    newCompressedPhotos = newCopies,
+                    originalPhotoIdsToTrash = originalIds,
+                    trashedAtMillis = System.currentTimeMillis(),
+                    savedBytes = result.totalSavedBytes,
+                    journalOperationIds = journalIds
+                )
+            }
+            result
         }
-        result
+    }
+
+    /**
+     * Detect interrupted operations without guessing whether a missing/hidden file was deleted.
+     * Recovery is deliberately non-destructive: unresolved entries are retained for inspection.
+     */
+    suspend fun reconcileInterruptedCompressionOperations(): Int = withContext(Dispatchers.IO) {
+        if (!compressionMutex.tryLock()) return@withContext 0
+        try {
+            val entries = dao.getUnresolvedMediaOperations()
+            for (entry in entries) {
+                if (entry.stage != MediaOperationStage.NEEDS_RECONCILIATION.name) {
+                    operationJournal.needsReconciliation(entry.operationId, "Interrupted before atomic database commit")
+                }
+            }
+            entries.size
+        } finally {
+            compressionMutex.unlock()
+        }
     }
 
     suspend fun removeSamplePhotos(): Int {
