@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -351,8 +350,6 @@ fun MemoryReviewScreen(
                         val displayedPhoto = uiState.allAccessiblePhotos.firstOrNull { it.id == current.id } ?: current
                         MemoryReviewCard(
                             photo = displayedPhoto,
-                            index = session.index,
-                            total = sessionPhotos.size,
                             onAction = { action ->
                                 if (!actionInProgress) {
                                     actionInProgress = true
@@ -522,8 +519,6 @@ private fun MemoryReviewModeButton(
 @Composable
 private fun MemoryReviewCard(
     photo: PhotoItemEntity,
-    index: Int,
-    total: Int,
     onAction: (MemoryAction) -> Unit
 ) {
     var visualDragY by remember(photo.id) { mutableFloatStateOf(0f) }
