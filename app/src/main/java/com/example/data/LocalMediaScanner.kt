@@ -36,6 +36,10 @@ enum class MediaStoreVisibilityCheck {
     ERROR
 }
 
+enum class SystemMediaState {
+    ACTIVE, TRASHED, ABSENT, UNKNOWN
+}
+
 data class ResolvedGeoLocation(
     val latitude: Double,
     val longitude: Double,
@@ -709,6 +713,41 @@ class LocalMediaScanner(private val context: Context) {
                 recoverableIntentSender = null
             )
         }
+
+    /**
+     * The default MediaStore query hides trashed entries. Explicitly include them
+     * and distinguish a real trash flag from missing/permission-filtered results.
+     */
+    fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return SystemMediaState.UNKNOWN
+        val uri = photo.contentUri?.let(Uri::parse) ?: return SystemMediaState.UNKNOWN
+        if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return SystemMediaState.UNKNOWN
+        return runCatching {
+            val args = android.os.Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
+            val cursor = context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.SIZE),
+                args,
+                null
+            ) ?: return@runCatching SystemMediaState.UNKNOWN
+            cursor.use {
+                if (!it.moveToFirst()) {
+                    if (checkMediaAccess() == MediaAccessLevel.FULL) SystemMediaState.ABSENT
+                    else SystemMediaState.UNKNOWN
+                } else if (it.getInt(1) != 0 ||
+                    (photo.fileSizeBytes > 0L && (it.isNull(2) || it.getLong(2) != photo.fileSizeBytes))) {
+                    SystemMediaState.UNKNOWN
+                } else if (it.getInt(0) == 1) {
+                    SystemMediaState.TRASHED
+                } else {
+                    SystemMediaState.ACTIVE
+                }
+            }
+        }.getOrDefault(SystemMediaState.UNKNOWN)
+    }
 
     fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {
         return runCatching {
