@@ -34,6 +34,12 @@ data class MediaSyncResult(
     val favoriteExportCandidates: List<PhotoItemEntity> = emptyList()
 )
 
+data class VaultConfirmation(
+    val confirmedIds: Set<Long>,
+    val pendingBytes: Long,
+    val unconfirmedCount: Int
+)
+
 enum class SystemFavoriteWriteStatus {
     APPLIED,
     NEEDS_CONSENT,
@@ -168,6 +174,7 @@ class PhotoRepository(
         val confirmedRemovedIds = ArrayList<Long>()
         val externallyDeletedTrashedRows = ArrayList<DeviceMediaSyncRow>()
         val restoredSystemTrashRows = ArrayList<DeviceMediaSyncRow>()
+        val systemTrashEvidenceCandidates = ArrayList<Long>()
         for (row in existingRows) {
             val key = row.mediaStoreKey
             if (key != null && key !in scannedKeys) {
@@ -185,7 +192,7 @@ class PhotoRepository(
                     MediaVisibility.CONFIRMED_REMOVED -> {
                         confirmedRemovedIds.add(row.id)
                         if (row.status == PhotoStatus.TRASHED.name) {
-                            externallyDeletedTrashedRows.add(row)
+                            systemTrashEvidenceCandidates.add(row.id)
                         }
                     }
                     else -> Unit
@@ -196,6 +203,26 @@ class PhotoRepository(
                 (row.reclaimStage == ReclaimStage.SYSTEM_TRASH_PENDING.name || row.reclaimStage == ReclaimStage.UNKNOWN.name)
             ) {
                 restoredSystemTrashRows.add(row)
+            }
+        }
+
+        // Missing from a normal gallery query is not proof of permanent deletion.
+        val confirmedSystemTrashIds = ArrayList<Long>()
+        if (systemTrashEvidenceCandidates.isNotEmpty()) {
+            val candidates = systemTrashEvidenceCandidates.chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+                .flatMap { dao.getPhotosByIds(it) }
+            val rowsById = existingRows.associateBy { it.id }
+            for (photo in candidates) {
+                if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    when (scanner.querySystemMediaState(photo)) {
+                        SystemMediaState.TRASHED -> confirmedSystemTrashIds.add(photo.id)
+                        SystemMediaState.ABSENT -> rowsById[photo.id]?.let { externallyDeletedTrashedRows.add(it) }
+                        else -> Unit
+                    }
+                } else if (photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.MISSING) {
+                    rowsById[photo.id]?.let { externallyDeletedTrashedRows.add(it) }
+                }
             }
         }
 
@@ -253,6 +280,10 @@ class PhotoRepository(
                 externallyDeletedBytes = externallyDeletedTrashedRows.sumOf { it.fileSizeBytes },
                 restoredSystemTrashBytes = restoredSystemTrashRows.sumOf { it.fileSizeBytes }
             )
+        }
+
+        if (confirmedSystemTrashIds.isNotEmpty()) {
+            dao.commitVaultPurge(confirmedSystemTrashIds, false, scannedAtMillis)
         }
 
         MediaSyncResult(
@@ -667,6 +698,21 @@ class PhotoRepository(
             dao.commitVaultPurge(photos.map { it.id }, immediateRelease, System.currentTimeMillis())
         }
 
+    /** Only positive provider evidence can confirm a new system-trash operation. */
+    suspend fun confirmSystemTrash(ids: List<Long>): VaultConfirmation = withContext(Dispatchers.IO) {
+        val distinctIds = ids.distinct()
+        val rows = distinctIds.chunked(FlipYearDao.SQLITE_BIND_CHUNK).flatMap { dao.getPhotosByIds(it) }
+        val eligible = rows.filter { photo ->
+            photo.isSample || (photo.status == PhotoStatus.TRASHED.name &&
+                photo.motionPhotoKind != MotionPhotoType.PAIRED &&
+                scanner.querySystemMediaState(photo) == SystemMediaState.TRASHED)
+        }
+        val bytes = dao.commitVaultPurge(eligible.map { it.id }, false, System.currentTimeMillis())
+        val committed = eligible.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+            .flatMap { dao.getPhotosByIds(it) }.filter { it.status == PhotoStatus.PURGED.name }
+        VaultConfirmation(committed.map { it.id }.toSet(), bytes, distinctIds.size - committed.size)
+    }
+
     suspend fun reconcileSystemTrashReleases(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         if (scanner.checkMediaAccess() != MediaAccessLevel.FULL) return@withContext 0
         val pending = dao.getPendingSystemReleasePhotos()
@@ -676,10 +722,11 @@ class PhotoRepository(
         val confirmed = ArrayList<Long>()
         val unknown = ArrayList<Long>()
         for (photo in expired) {
-            val uri = photo.contentUri ?: continue
-            when (scanner.checkMediaStoreEntryVisibility(uri)) {
-                MediaStoreVisibilityCheck.MISSING -> confirmed.add(photo.id)
-                MediaStoreVisibilityCheck.VISIBLE -> unknown.add(photo.id)
+            if (photo.contentUri.isNullOrBlank()) continue
+            if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
+            when (scanner.querySystemMediaState(photo)) {
+                SystemMediaState.ABSENT -> confirmed.add(photo.id)
+                SystemMediaState.ACTIVE -> unknown.add(photo.id)
                 else -> Unit
             }
         }
