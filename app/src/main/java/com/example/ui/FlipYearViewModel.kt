@@ -1135,7 +1135,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun startSimilarityIndexRebuild() {
         if (similarityIndexJob?.isActive == true) return
         similarityIndexJob = viewModelScope.launch {
-            val totalHint = uiState.value.allAccessiblePhotos.size
+            val totalHint = uiState.value.allAccessiblePhotos.count {
+                it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name
+            }
             similarityIndexProgress.value = BatchTaskProgress(
                 message = "正在读取语义向量",
                 processed = 0,

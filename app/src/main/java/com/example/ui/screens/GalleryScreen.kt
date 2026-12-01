@@ -1734,7 +1734,7 @@ private fun filterSimilarityGroupsForGallery(
         val orderedPhotos = group.photoIdsCsv.split(',')
             .mapNotNull { it.toLongOrNull() }
             .mapNotNull { photosById[it] }
-            .filter { it.status != PhotoStatus.KEPT.name }
+            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
         if (orderedPhotos.size < 2) return@mapNotNull null
         val albumFiltered = if (selectedAlbum == null) {
             orderedPhotos
