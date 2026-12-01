@@ -209,6 +209,8 @@ fun FlipYearApp(
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recoveryOperations by viewModel.recoveryOperations.collectAsStateWithLifecycle()
+    var showRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     val navController = rememberNavController()
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -245,15 +247,17 @@ fun FlipYearApp(
         }
     )
 
-    var pendingPurgeTargets by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
+    var pendingPurgeTargetIds by rememberSaveable { mutableStateOf(longArrayOf()) }
 
     val systemTrashLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
         onResult = { result ->
-            val targets = pendingPurgeTargets
-            pendingPurgeTargets = emptyList()
-            if (result.resultCode == Activity.RESULT_OK && targets.isNotEmpty()) {
-                viewModel.finalizePurgeTrashed(targets)
+            val ids = pendingPurgeTargetIds
+            pendingPurgeTargetIds = longArrayOf()
+            if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
+                viewModel.finalizePurgeByIds(ids.toList())
+            } else if (ids.isNotEmpty()) {
+                viewModel.notifyVaultPurgeBlocked("已取消系统回收站操作")
             }
         }
     )
@@ -322,23 +326,38 @@ fun FlipYearApp(
 
     val confirmVaultPurgeTargets: (List<PhotoItemEntity>) -> Unit = { targets ->
         if (targets.isNotEmpty()) {
-            val hasDeviceItems = targets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val pendingIntent = viewModel.buildSystemTrashIntentForVault(targets)
-                if (pendingIntent != null) {
-                    pendingPurgeTargets = targets
-                    systemTrashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
-                } else {
-                    viewModel.finalizePurgeTrashed(targets)
+            val deviceItems = targets.filter { !it.isSample }
+            when {
+                deviceItems.any { it.motionPhotoType == "PAIRED" } -> {
+                    // Basename/time matching is not proof that the companion video belongs to this photo.
+                    viewModel.notifyVaultPurgeBlocked("选中项包含配对动态照片，暂不支持永久清理；请取消选择该媒体后重试")
                 }
-            } else if (hasDeviceItems) {
-                // Stage 1.1: Real per-item ContentResolver.delete + API 29 RecoverableSecurityException consent
-                viewModel.purgeLegacyPhotos(
+                deviceItems.any { it.contentUri?.startsWith("content://") != true } -> {
+                    viewModel.notifyVaultPurgeBlocked("部分媒体路径无效，已保留回收站记录")
+                }
+                deviceItems.isEmpty() -> viewModel.finalizePurgeTrashed(targets)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                    if (pendingPurgeTargetIds.isNotEmpty()) {
+                        viewModel.notifyVaultPurgeBlocked("已有系统清理请求正在处理")
+                    } else {
+                        val pendingIntent = viewModel.buildSystemTrashIntentForVault(targets)
+                        if (pendingIntent != null) {
+                            pendingPurgeTargetIds = targets.map { it.id }.distinct().toLongArray()
+                            try {
+                                systemTrashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
+                            } catch (e: Exception) {
+                                pendingPurgeTargetIds = longArrayOf()
+                                viewModel.notifyVaultPurgeBlocked("无法启动系统回收站授权，已保留原有记录")
+                            }
+                        } else {
+                            viewModel.notifyVaultPurgeBlocked("无法创建系统回收站授权，已保留原有记录")
+                        }
+                    }
+                }
+                else -> viewModel.purgeLegacyPhotos(
                     targets = targets,
                     onNeedRecoverableConsent = launchLegacyConsent
                 )
-            } else {
-                viewModel.finalizePurgeTrashed(targets)
             }
         }
     }
@@ -826,7 +845,9 @@ fun FlipYearApp(
                                 onRestoreAll = { targets -> viewModel.restoreAllFromVault(targets) },
                                 onConfirmPurgeTargets = confirmVaultPurgeTargets,
                                 onClearSessionFilter = { viewModel.setVaultSessionFilter(null) },
-                                onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) }
+                                onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                recoveryCount = recoveryOperations.size,
+                                onOpenRecovery = { showRecoveryDialog = true }
                             )
                         }
 
@@ -1167,6 +1188,14 @@ fun FlipYearApp(
                     }
 
                 }
+                }
+
+                if (showRecoveryDialog) {
+                    com.example.ui.components.MediaRecoveryDialog(
+                        operations = recoveryOperations,
+                        onAcknowledge = viewModel::acknowledgeRecoveryOperation,
+                        onDismiss = { showRecoveryDialog = false }
+                    )
                 }
 
                 cleanerSessionConflict?.let { conflict ->

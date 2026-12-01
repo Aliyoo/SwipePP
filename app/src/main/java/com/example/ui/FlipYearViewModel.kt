@@ -47,6 +47,7 @@ import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -220,6 +221,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         batchEditor = batchEditor
     )
 
+    val recoveryOperations = database.flipYearDao().observeRecoveryOperations()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun acknowledgeRecoveryOperation(operationId: String) {
+        viewModelScope.launch {
+            try {
+                val changed = database.flipYearDao().acknowledgeRecoveryOperation(operationId, System.currentTimeMillis())
+                if (changed > 0) showSnackbar("已关闭恢复记录，原图与副本均未被修改")
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showSnackbar("无法更新恢复记录，请重试")
+            }
+        }
+    }
+
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
@@ -270,15 +287,38 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
     }
     private var smartTagIndexedOnce = false
+    private var interruptedCompressionNoticeShown = false
 
     // Semantic-search caches. Invalidated automatically by Room's InvalidationTracker whenever
     // photos or photo_embeddings change.
     private var smartTagWarmupDone = false
-    @Volatile private var semanticEmbeddingCache: List<CachedEmbeddingRow>? = null
+    private val semanticCacheLock = Any()
+    private var semanticCacheRevision = 0L
+    private var semanticEmbeddingCache: List<CachedEmbeddingRow>? = null
     private var lastSemanticQuery: Pair<String, FloatArray>? = null
 
     private fun invalidateSemanticEmbeddingCache() {
-        semanticEmbeddingCache = null
+        synchronized(semanticCacheLock) {
+            semanticCacheRevision++
+            semanticEmbeddingCache = null
+        }
+    }
+
+    private suspend fun semanticRows(expectedBytes: Int): List<CachedEmbeddingRow> {
+        val (revision, cached) = synchronized(semanticCacheLock) {
+            semanticCacheRevision to semanticEmbeddingCache
+        }
+        if (cached != null) return cached
+        val loaded = loadDebiasedEmbeddingCache(expectedBytes)
+        // A database invalidation during a suspend/load must not repopulate a stale cache.
+        return synchronized(semanticCacheLock) {
+            if (semanticCacheRevision == revision) {
+                semanticEmbeddingCache = loaded
+                loaded
+            } else {
+                semanticEmbeddingCache
+            }
+        } ?: loadDebiasedEmbeddingCache(expectedBytes)
     }
 
     private var snackbarDismissJob: Job? = null
@@ -755,6 +795,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     preserveLocalFavorites = migrationPending || !systemFavoritesSupported
                 )
                 repository.reconcileSystemTrashReleases()
+                val interruptedOperations = repository.reconcileInterruptedCompressionOperations()
+                if (interruptedOperations > 0 && !interruptedCompressionNoticeShown) {
+                    interruptedCompressionNoticeShown = true
+                    showSnackbar("检测到 $interruptedOperations 项未完成媒体操作，已保留恢复记录，不自动清理原图；请检查相册中的另存副本", durationMs = 6000L)
+                }
                 if (migrationPending) {
                     migrateLegacyFavoritesIfNeeded(result.favoriteExportCandidates)
                 }
@@ -1039,10 +1084,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             revision = bumpedRev
                         )
                     }
-                    if (processed > 0 && !smartTagIndexedOnce) {
+                    val finalProgress = smartTagProgress.value
+                    val completed = processed > 0 &&
+                        finalProgress.processed >= finalProgress.total &&
+                        finalProgress.failed == 0 &&
+                        finalProgress.lastError == null
+                    if (completed && !smartTagIndexedOnce) {
                         showBanner("智能标签索引完成，可在筛选中按内容标签查找")
                     }
-                    if (processed > 0) smartTagIndexedOnce = true
+                    if (completed) smartTagIndexedOnce = true
                 } while (smartTagRerunRequested)
             } catch (t: Throwable) {
                 if (t !is kotlinx.coroutines.CancellationException) {
@@ -1086,9 +1136,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val expectedBytes = queryVec.size * 2
-            val rows = semanticEmbeddingCache ?: loadDebiasedEmbeddingCache(expectedBytes).also {
-                semanticEmbeddingCache = it
-            }
+            val rows = semanticRows(expectedBytes)
             if (rows.isEmpty()) {
                 return SemanticSearchResult(
                     status = if (progress.isIndexing) SemanticSearchStatus.INDEXING else SemanticSearchStatus.NO_INDEX,
@@ -1242,14 +1290,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         computeSemanticSearchResult(keyword).matches
 
     private suspend fun loadDebiasedEmbeddingCache(expectedBytes: Int): List<CachedEmbeddingRow> {
-        val rawRows = database.flipYearDao().getAllEmbeddings()
-        if (rawRows.isEmpty()) return emptyList()
+        val dao = database.flipYearDao()
+        val version = com.example.data.smarttag.SmartTagHeuristics.CONTENT_LABEL_VERSION
         val neutralBaseline = smartTagAnalyzer.neutralConceptBaseline()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val out = ArrayList<CachedEmbeddingRow>(rawRows.size)
+            val out = ArrayList<CachedEmbeddingRow>()
             val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
-            for (row in rawRows) {
-                if (row.embeddingFp16.size != expectedBytes) continue
+            var afterId = 0L
+            while (true) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val page = dao.getVisibleEmbeddingsPage(version, afterId, 512)
+                if (page.isEmpty()) break
+                for (row in page) {
+                    afterId = row.photoId
+                    if (row.embeddingFp16.size != expectedBytes) continue
                 val base = if (neutralBaseline != null && neutralBaseline.size == v.size) {
                     com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
                     var dot = 0f
@@ -1275,6 +1329,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         imageBaseline = base
                     )
                 )
+                }
             }
             out
         }
@@ -2247,7 +2302,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val savedMb = result.totalSavedBytes / (1024.0 * 1024.0)
                 val summary = when {
                     compressedCount > 0 -> buildString {
-                        append(String.format("已另存 %d 张压缩照片，节省 %.1f MB；原图已移入回收站可随时还原", compressedCount, savedMb))
+                        append(String.format("已另存 %d 张压缩照片，预计清理原图后净节省 %.1f MB；原图已移入回收站可随时还原", compressedCount, savedMb))
                         if (result.skippedAlreadyOptimalCount > 0) {
                             append("（${result.skippedAlreadyOptimalCount} 张已是最优跳过）")
                         }
@@ -2263,6 +2318,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         "未能压缩所选照片，请确认存储空间充足"
                 }
                 showSnackbar(summary, durationMs = 4500L)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("FlipYearViewModel", "compression commit failed", e)
+                showSnackbar("压缩未完成登记，原图未因本次失败而清理；请重扫媒体库检查另存副本", durationMs = 4500L)
             } finally {
                 batchTaskProgress.value = BatchTaskProgress()
             }
@@ -2554,26 +2614,42 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun notifyVaultPurgeBlocked(message: String) {
+        showSnackbar(message, durationMs = 4500L)
+    }
+
     fun buildSystemTrashIntentForVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos): PendingIntent? {
         return repository.buildSystemTrashIntent(targets)
     }
 
     fun finalizePurgeTrashed(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos) {
-        if (targets.isEmpty()) return
+        finalizePurgeByIds(targets.map { it.id })
+    }
+
+    fun finalizePurgeByIds(ids: List<Long>) {
+        if (ids.isEmpty()) return
         viewModelScope.launch {
-            val freedBytes = repository.purgeTrashedPhotos(targets)
-            undoStack.value = emptyList()
-            cleanerSessionUndoStack.value = emptyList()
-            vaultSessionFilterIds.value = vaultSessionFilterIds.value?.minus(targets.map { it.id }.toSet())?.takeIf { it.isNotEmpty() }
-            val mb = freedBytes / (1024.0 * 1024.0)
-            val deviceCount = targets.count { !it.isSample }
-            val sampleCount = targets.size - deviceCount
-            val message = when {
-                deviceCount == 0 -> "已移除 ${targets.size} 项示例媒体；示例内容不进入系统回收站，也不计入释放空间"
-                sampleCount == 0 -> String.format("已移入系统回收站（%d 项，预计 %.1f MB），系统清空后才会真正释放空间", deviceCount, mb)
-                else -> String.format("已处理 %d 项：%d 项移入系统回收站（预计 %.1f MB），%d 项示例媒体已移除", targets.size, deviceCount, mb, sampleCount)
+            try {
+                val outcome = repository.confirmSystemTrash(ids)
+                if (outcome.confirmedIds.isNotEmpty()) {
+                    undoStack.value = emptyList()
+                    cleanerSessionUndoStack.value = emptyList()
+                    vaultSessionFilterIds.value = vaultSessionFilterIds.value
+                        ?.minus(outcome.confirmedIds)?.takeIf { it.isNotEmpty() }
+                }
+                val mb = outcome.pendingBytes / (1024.0 * 1024.0)
+                val message = if (outcome.unconfirmedCount > 0) {
+                    "已确认处理 ${outcome.confirmedIds.size} 项；${outcome.unconfirmedCount} 项尚未获系统状态确认，已保留记录"
+                } else {
+                    String.format("已确认处理 %d 项（待系统释放 %.1f MB），示例媒体不计入空间", outcome.confirmedIds.size, mb)
+                }
+                showSnackbar(message, durationMs = 4500L)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("FlipYearViewModel", "system trash confirmation failed", e)
+                showSnackbar("无法确认系统回收站状态，请重扫相册检查；未确认记录将保留", durationMs = 4500L)
             }
-            showSnackbar(message)
         }
     }
 

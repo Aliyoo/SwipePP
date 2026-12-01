@@ -167,7 +167,8 @@ object SmartTagHeuristics {
     const val CLIP_CATEGORY_STRONG_LIFT = 0.052f
     const val MIN_IMAGE_LUMA_STD = 0.03f
     const val MAX_TAGS_PER_PHOTO = 3
-    const val CONTENT_LABEL_VERSION = 5
+    // Reindex rows incorrectly advanced by earlier failed inference paths.
+    const val CONTENT_LABEL_VERSION = 6
 }
 
 fun PhotoItemEntity.smartCategories(): List<SmartCategory> = SmartCategory.keysInCsv(contentLabels)

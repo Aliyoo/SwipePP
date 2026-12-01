@@ -32,25 +32,33 @@ internal fun pairLivePhotoItems(
         }
     }
 
+    // Only mutually unique, non-ambiguous candidates may be displayed as a pair.
+    // This remains a presentation heuristic, not authority for destructive file operations.
+    val candidateLists = images.map { imageItem ->
+        val image = imageItem.photo
+        val base = normalizedPairBaseName(imageItem.displayName)
+        if (base.isBlank() || image.imageFormatKind !in LIVE_STILL_FORMATS) {
+            emptyList()
+        } else {
+            videosByBase[base].orEmpty().filter { videoItem ->
+                val video = videoItem.photo
+                !video.mediaStoreKey.isNullOrBlank() &&
+                    !video.contentUri.isNullOrBlank() &&
+                    video.durationMs in 1L..MAX_LIVE_VIDEO_DURATION_MS &&
+                    bucketMatches(image.bucketName, video.bucketName) &&
+                    abs(video.takenAtMillis - image.takenAtMillis) <= MAX_LIVE_PAIR_TIME_DELTA_MS
+            }
+        }
+    }
+    val candidateCounts = candidateLists.flatten().groupingBy { it.photo.mediaStoreKey }.eachCount()
     val consumedVideoKeys = HashSet<String>()
     val pairedImages = ArrayList<PhotoItemEntity>(images.size)
 
-    for (imageItem in images) {
+    for ((index, imageItem) in images.withIndex()) {
         val image = imageItem.photo
-        val format = image.imageFormatKind
-        val base = normalizedPairBaseName(imageItem.displayName)
-        val candidates = videosByBase[base].orEmpty().filter { videoItem ->
-            val video = videoItem.photo
-            video.mediaStoreKey !in consumedVideoKeys &&
-                video.durationMs in 1L..MAX_LIVE_VIDEO_DURATION_MS &&
-                bucketMatches(image.bucketName, video.bucketName) &&
-                abs(video.takenAtMillis - image.takenAtMillis) <= MAX_LIVE_PAIR_TIME_DELTA_MS
-        }
-        val pairedVideo = candidates.minByOrNull {
-            abs(it.photo.takenAtMillis - image.takenAtMillis)
-        }?.photo
-
-        if (pairedVideo != null && format in LIVE_STILL_FORMATS) {
+        val pairedVideo = candidateLists[index].singleOrNull()?.photo
+            ?.takeIf { candidateCounts[it.mediaStoreKey] == 1 }
+        if (pairedVideo != null) {
             pairedVideo.mediaStoreKey?.let { consumedVideoKeys.add(it) }
             pairedImages += image.copy(
                 isAnimated = true,
@@ -75,7 +83,7 @@ internal fun pairLivePhotoItems(
 private fun bucketMatches(imageBucket: String?, videoBucket: String?): Boolean {
     val image = imageBucket?.trim().orEmpty()
     val video = videoBucket?.trim().orEmpty()
-    return image.isEmpty() || video.isEmpty() || image.equals(video, ignoreCase = true)
+    return image.isNotEmpty() && video.isNotEmpty() && image.equals(video, ignoreCase = true)
 }
 
 private val LIVE_STILL_FORMATS = setOf(

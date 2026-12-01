@@ -36,6 +36,10 @@ enum class MediaStoreVisibilityCheck {
     ERROR
 }
 
+enum class SystemMediaState {
+    ACTIVE, TRASHED, ABSENT, UNKNOWN
+}
+
 data class ResolvedGeoLocation(
     val latitude: Double,
     val longitude: Double,
@@ -116,10 +120,14 @@ class LocalMediaScanner(private val context: Context) {
     }
 
     suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
-        if (checkMediaAccess() == MediaAccessLevel.NONE) return@withContext emptyList()
+        val accessAtStart = checkMediaAccess()
+        check(accessAtStart != MediaAccessLevel.NONE) { "Media access revoked before scan" }
 
         val rawImages = queryImages()
         val rawVideos = queryVideos()
+        checkMediaAccess().let { accessAfterScan ->
+            check(accessAfterScan == accessAtStart) { "Media access changed during scan" }
+        }
         val pairing = pairLivePhotoItems(rawImages, rawVideos)
         val imageDisplayNames = rawImages.mapNotNull { item ->
             item.photo.mediaStoreKey?.let { it to item.displayName }
@@ -232,14 +240,16 @@ class LocalMediaScanner(private val context: Context) {
 
         val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
 
-        runCatching {
-            context.contentResolver.query(
+        // A failed or incomplete query is not an empty media collection.
+        run {
+            val cursor = context.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 null,
                 null,
                 sortOrder
-            )?.use { cursor ->
+            ) ?: error("MediaStore images query returned null")
+            cursor.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
@@ -379,14 +389,16 @@ class LocalMediaScanner(private val context: Context) {
 
         val sortOrder = "${MediaStore.Video.Media.DATE_TAKEN} DESC, ${MediaStore.Video.Media.DATE_ADDED} DESC"
 
-        runCatching {
-            context.contentResolver.query(
+        // A failed or incomplete query is not an empty media collection.
+        run {
+            val cursor = context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 projection,
                 null,
                 null,
                 sortOrder
-            )?.use { cursor ->
+            ) ?: error("MediaStore videos query returned null")
+            cursor.use { cursor ->
                 val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
                 val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
@@ -644,8 +656,14 @@ class LocalMediaScanner(private val context: Context) {
             for (index in photos.indices) {
                 val photo = photos[index]
                 val physicalUris = photo.physicalMediaUris
-                if (photo.isSample || physicalUris.isEmpty() || physicalUris.any { !it.startsWith("content://") }) {
+                if (photo.isSample) {
                     deleted += photo
+                    continue
+                }
+                if (photo.motionPhotoKind == MotionPhotoType.PAIRED || physicalUris.isEmpty() ||
+                    physicalUris.any { !it.startsWith("content://") }) {
+                    failed += photo
+                    lastReason = "媒体路径无效或动态照片配对未经确认，已保留原始文件"
                     continue
                 }
                 val uris = physicalUris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
@@ -695,6 +713,41 @@ class LocalMediaScanner(private val context: Context) {
                 recoverableIntentSender = null
             )
         }
+
+    /**
+     * The default MediaStore query hides trashed entries. Explicitly include them
+     * and distinguish a real trash flag from missing/permission-filtered results.
+     */
+    fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return SystemMediaState.UNKNOWN
+        val uri = photo.contentUri?.let(Uri::parse) ?: return SystemMediaState.UNKNOWN
+        if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return SystemMediaState.UNKNOWN
+        return runCatching {
+            val args = android.os.Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
+            val cursor = context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.SIZE),
+                args,
+                null
+            ) ?: return@runCatching SystemMediaState.UNKNOWN
+            cursor.use {
+                if (!it.moveToFirst()) {
+                    if (checkMediaAccess() == MediaAccessLevel.FULL) SystemMediaState.ABSENT
+                    else SystemMediaState.UNKNOWN
+                } else if (it.getInt(1) != 0 ||
+                    (photo.fileSizeBytes > 0L && (it.isNull(2) || it.getLong(2) != photo.fileSizeBytes))) {
+                    SystemMediaState.UNKNOWN
+                } else if (it.getInt(0) == 1) {
+                    SystemMediaState.TRASHED
+                } else {
+                    SystemMediaState.ACTIVE
+                }
+            }
+        }.getOrDefault(SystemMediaState.UNKNOWN)
+    }
 
     fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {
         return runCatching {

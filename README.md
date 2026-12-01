@@ -4,7 +4,7 @@
 
 **SwipePP**（曾用名 FlipYear）是一款本地优先的 Android 3D 照片与视频整理应用：将相册按年份装进 3D 书架上的年度影集，以**摩登画报（Deco）**视觉语言呈现——结合不规则杂志拼图封面、双模式翻书月历、时间刻度弧形滑动清理、连拍智能堆叠、多阶无级缩放画廊、足迹地图和摇一摇撤销，让"清理相册"变成一次翻阅典藏年鉴的体验。全部数据保存在本机，无需联网账号。
 
-- 当前分支：`feat/deco-album-ui`
+- 当前分支：`fix/deco-stabilization`（稳定化候选，未经发布验收）
 - 应用名：`SwipePP`（应用 ID `com.aistudio.flipyear.xkqmvz.deco`，通过 `.deco` 后缀支持与无后缀主分支应用并存安装；源码包路径 `com.example`）
 - SDK：`minSdk 24` · `targetSdk 36` · `compileSdk 36`（`minorApiLevel 1`）· Kotlin + Jetpack Compose 单 Activity 架构
 
@@ -75,7 +75,7 @@
 |---|---|
 | UI | Jetpack Compose（Material 3、Navigation-Compose、自定义 Canvas 手绘图标/瀑布流/多边形拼图）、Edge-to-edge |
 | 架构 | MVVM + 纯函数派生层：`MainActivity` → `FlipYearApp` → `FlipYearViewModel` + `LibraryDerivationEngine` → `PhotoRepository` |
-| 持久化 | Room v6（KSP，含 v2→v6 完整数据库迁移）+ `SharedPreferences`（首帧同步主题与用户偏好） |
+| 持久化 | Room v15（KSP，注册 v2→v15 迁移；历史升级验证待执行）+ `SharedPreferences`（首帧同步主题与用户偏好） |
 | 媒体与文件 | MediaStore API（增量扫描、分区存储写请求 `createWriteRequest` / `createDeleteRequest`、部分照片授权 `READ_MEDIA_VISUAL_USER_SELECTED`） |
 | 图像与导出 | Coil（含视频帧解码与分级降采样）、`ExifInterface`、离屏 Canvas 高清拼图渲染（`YearbookCollageExporter`）与 Bitmap 压缩管线 |
 | 视频 | Media3 ExoPlayer 内联播放 |
@@ -93,7 +93,7 @@
     ├── data/                          # 数据与系统交互层
     │   ├── LocalMediaScanner.kt       # MediaStore 扫描、权限检测、EXIF GPS 回填与地理编码缓存
     │   ├── PhotoRepository.kt         # 统一数据仓库
-    │   ├── FlipYearDatabase.kt        # Room 数据库（v6）与版本迁移
+    │   ├── FlipYearDatabase.kt        # Room 数据库（v15）与版本迁移
     │   ├── FlipYearDao.kt             # Room DAO
     │   ├── PhotoEntities.kt           # 媒体、月度印章、统计、封面与拼图变换实体
     │   ├── BatchMediaEditor.kt        # 批量安全压缩、同日定位推断与 EXIF 定位写入
@@ -173,14 +173,23 @@ KEY_PASSWORD    # keyAlias 固定为 upload
 
 > 注：批量压缩生成新文件、写入 EXIF 定位或从回收站永久删除系统媒体时，均遵循 Android 分区存储规范，通过系统 `MediaStore` 弹窗请求用户单次授权确认。
 
+## 稳定化整改与媒体安全
+
+- [整改实施计划](docs/engineering/DECO_STABILIZATION_PLAN.md)
+- 压缩副本通过字节完整性验证后才允许登记；原图暂存、Room 统计和操作日志完成状态在同一事务中提交。预计压缩净节省不等于当前已释放空间。
+- Room v15 新增持久化压缩操作日志。中断操作保留恢复记录，重扫时提示检查副本，不自动删除原图或不明文件。
+- 动态照片基于文件名、相册和时间进行的配对仍属启发式匹配；在强证据配对及双文件恢复机制验证完成之前，暂不允许永久清理此类配对媒体。
+- 系统回收站授权请求创建失败或启动失败时不推进本地清理状态。
+- AI 索引失败保持待处理状态，采用游标遍历避免损坏媒体阻塞后续正常媒体。模型缓存按 SHA-256 校验。
+
 ## 测试
 
-`app/src/test/java/com/example/` 下包含 13 个 JVM 单元测试与 Robolectric Compose UI 测试文件（覆盖弧形清理与摇一摇撤销、书架筛选切换、全屏灯箱布局与导航栏 Insets、毛玻璃遮罩点击穿透、双主题切换、时间轴月度印章、高级搜索筛选、封面智能策展、安全压缩与定位推断，以及 `LibraryDerivationEngine` 线性派生重构验证）；`app/src/androidTest/` 提供仪器测试入口。
+`app/src/test/java/com/example/` 下包含 JVM 单元测试与 Robolectric Compose UI 测试文件（覆盖弧形清理与摇一摇撤销、书架筛选切换、全屏灯箱布局与导航栏 Insets、毛玻璃遮罩点击穿透、双主题切换、时间轴月度印章、高级搜索筛选、封面智能策展、安全压缩与定位推断，以及 `LibraryDerivationEngine` 线性派生重构验证）；`app/src/androidTest/` 提供仪器测试入口。
 
 ## 贡献与反馈
 
 - 欢迎通过 Issue 反馈问题或建议；也欢迎 PR，请沿用现有的 Kotlin + Jetpack Compose 代码风格与单 Activity + MVVM 结构。
-- 提交 PR 前请先在本地运行 `./gradlew :app:testDebugUnitTest` 确认测试通过；仓库已配置 GitHub Actions CI 自动执行单元测试与 Debug 构建验证。
+- 提交 PR 前请先在本地运行 `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 确认验证通过；仓库已配置 GitHub Actions CI 自动执行单元测试与 Debug 构建验证。
 - 请勿提交 `.env`、`local.properties`、签名 keystore 等本地文件或真实密钥（已在 `.gitignore` 中排除）。
 
 ## License

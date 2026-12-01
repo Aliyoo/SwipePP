@@ -89,6 +89,8 @@ interface FlipYearDao {
             "mediaSubtype = :mediaSubtype, isAnimated = :isAnimated, motionPhotoType = :motionPhotoType, " +
             "motionVideoUri = :motionVideoUri, motionVideoDurationMs = :motionVideoDurationMs, " +
             "motionVideoOffset = :motionVideoOffset, motionVideoLength = :motionVideoLength, " +
+            "contentLabels = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN '' ELSE contentLabels END, " +
+            "contentLabelVersion = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN 0 ELSE contentLabelVersion END, " +
             "pairedMediaStoreKey = :pairedMediaStoreKey, fileSizeBytes = :fileSizeBytes, " +
             "widthPx = :widthPx, heightPx = :heightPx, mediaProbeVersion = 0 " +
             "WHERE mediaStoreKey = :mediaStoreKey AND isSample = 0"
@@ -189,7 +191,11 @@ interface FlipYearDao {
     )
     suspend fun getPhotosPendingSmartTagging(version: Int, limit: Int): List<PhotoItemEntity>
 
-    @Query("SELECT COUNT(*) FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED'")
+    // Stable keyset traversal lets one damaged image remain pending without starving later rows.
+    @Query("SELECT * FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE' AND id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getPendingSmartTaggingAfter(version: Int, afterId: Long, limit: Int): List<PhotoItemEntity>
+
+    @Query("SELECT COUNT(*) FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE'")
     suspend fun countPhotosPendingSmartTagging(version: Int): Int
 
     @Query("UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version WHERE id = :id")
@@ -208,24 +214,36 @@ interface FlipYearDao {
     @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE'")
     suspend fun getAllEmbeddings(): List<PhotoEmbeddingEntity>
 
+    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.contentLabelVersion = :version AND e.photoId > :afterId ORDER BY e.photoId LIMIT :limit")
+    suspend fun getVisibleEmbeddingsPage(version: Int, afterId: Long, limit: Int): List<PhotoEmbeddingEntity>
+
+    @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
+    suspend fun deleteOrphanedEmbeddings(): Int
+
     @Transaction
     suspend fun applySmartTagBatch(
         updates: List<SmartTagBatchUpdate>,
         embeddings: List<PhotoEmbeddingEntity>,
         version: Int,
         deleteEmbeddingIds: List<Long> = emptyList()
-    ) {
-        for (u in updates) {
-            updatePhotoContentLabels(u.id, u.labelsCsv, version)
+    ): List<Long> {
+        val current = updates.map { it.id }.distinct().chunked(SQLITE_BIND_CHUNK)
+            .flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        val accepted = updates.distinctBy { it.id }.filter { update ->
+            val row = current[update.id] ?: return@filter false
+            row.status != PhotoStatus.PURGED.name &&
+                row.mediaVisibility == MediaVisibility.VISIBLE.name &&
+                row.contentLabelVersion < version &&
+                (update.expectedSource == null || row.sameIndexSource(update.expectedSource))
         }
-        if (deleteEmbeddingIds.isNotEmpty()) {
-            deleteEmbeddingIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                deleteEmbeddingsByPhotoIds(chunk)
-            }
+        val ids = accepted.map { it.id }.toSet()
+        for (u in accepted) updatePhotoContentLabels(u.id, u.labelsCsv, version)
+        deleteEmbeddingIds.filter { it in ids }.chunked(SQLITE_BIND_CHUNK).forEach {
+            deleteEmbeddingsByPhotoIds(it)
         }
-        if (embeddings.isNotEmpty()) {
-            upsertEmbeddings(embeddings)
-        }
+        val verifiedEmbeddings = embeddings.filter { it.photoId in ids }
+        if (verifiedEmbeddings.isNotEmpty()) upsertEmbeddings(verifiedEmbeddings)
+        return accepted.map { it.id }
     }
 
     @Query("SELECT * FROM photos WHERE id IN (:ids)")
@@ -233,6 +251,9 @@ interface FlipYearDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPhotosIgnoreConflicts(photos: List<PhotoItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCompressedCopiesStrict(photos: List<PhotoItemEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhotos(photos: List<PhotoItemEntity>)
@@ -412,6 +433,99 @@ interface FlipYearDao {
 
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     suspend fun getCleanupStatsSync(): CleanupStatsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMediaOperation(operation: MediaOperationJournalEntity)
+
+    @Query("SELECT * FROM media_operation_journal WHERE operationId = :operationId")
+    suspend fun getMediaOperation(operationId: String): MediaOperationJournalEntity?
+
+    @Query("SELECT COUNT(*) FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED')")
+    suspend fun countUnresolvedMediaOperations(): Int
+
+    @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED') ORDER BY createdAtMillis")
+    suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
+
+    @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
+    suspend fun transitionMediaOperation(
+        operationId: String, expectedStage: String, nextStage: String,
+        targetUri: String?, now: Long, error: String?
+    ): Int
+
+    @Query("UPDATE media_operation_journal SET stage = 'NEEDS_RECONCILIATION', updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED')")
+    suspend fun markMediaOperationNeedsReconciliation(operationId: String, now: Long, error: String)
+
+    @Query("SELECT * FROM media_operation_journal WHERE stage = 'NEEDS_RECONCILIATION' ORDER BY createdAtMillis DESC")
+    fun observeRecoveryOperations(): Flow<List<MediaOperationJournalEntity>>
+
+    // Acknowledgement only closes the record; it must never mutate the media itself.
+    @Query("UPDATE media_operation_journal SET stage = 'ACKNOWLEDGED', updatedAtMillis = :now WHERE operationId = :operationId AND stage = 'NEEDS_RECONCILIATION'")
+    suspend fun acknowledgeRecoveryOperation(operationId: String, now: Long): Int
+
+    /** Idempotent local accounting after a successful system trash/delete operation. */
+    @Transaction
+    suspend fun commitVaultPurge(ids: List<Long>, immediateRelease: Boolean, now: Long): Long {
+        val currentRows = ids.distinct().chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        val eligible = currentRows.filter {
+            it.status == PhotoStatus.TRASHED.name || (it.isSample && it.status != PhotoStatus.PURGED.name)
+        }
+        val samples = eligible.filter { it.isSample }
+        val devices = eligible.filter { !it.isSample }
+        samples.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            markPhotosPurgedPendingRelease(it, ReclaimStage.FREED_CONFIRMED.name, now)
+        }
+        if (devices.isEmpty()) return 0L
+        val bytes = devices.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val stage = if (immediateRelease) ReclaimStage.FREED_CONFIRMED else ReclaimStage.SYSTEM_TRASH_PENDING
+        devices.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            markPhotosPurgedPendingRelease(it, stage.name, now)
+        }
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(
+            if (immediateRelease) stats.copy(
+                totalPurgedBytes = stats.totalPurgedBytes + bytes,
+                totalPurgedCount = stats.totalPurgedCount + devices.size
+            ) else stats.copy(
+                pendingSystemTrashBytes = stats.pendingSystemTrashBytes + bytes,
+                pendingSystemTrashCount = stats.pendingSystemTrashCount + devices.size
+            )
+        )
+        return bytes
+    }
+
+    /** Recheck the state inside the transaction; repeated reconciliation cannot double count. */
+    @Transaction
+    suspend fun commitConfirmedSystemReleases(confirmedIds: List<Long>, unknownIds: List<Long>, now: Long): Int {
+        val pending = getPendingSystemReleasePhotos().associateBy { it.id }
+        val unknown = unknownIds.distinct().filter { it in pending && it !in confirmedIds }
+        unknown.chunked(SQLITE_BIND_CHUNK).forEach {
+            updatePhotosReclaimStage(it, ReclaimStage.UNKNOWN.name, null)
+        }
+        val confirmed = confirmedIds.distinct().mapNotNull { pending[it] }
+        if (confirmed.isEmpty()) return 0
+        confirmed.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+            updatePhotosReclaimStage(it, ReclaimStage.FREED_CONFIRMED.name, now)
+        }
+        val bytes = confirmed.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(stats.copy(
+            totalPurgedBytes = stats.totalPurgedBytes + bytes,
+            totalPurgedCount = stats.totalPurgedCount + confirmed.size,
+            pendingSystemTrashBytes = (stats.pendingSystemTrashBytes - bytes).coerceAtLeast(0L),
+            pendingSystemTrashCount = (stats.pendingSystemTrashCount - confirmed.size).coerceAtLeast(0)
+        ))
+        return confirmed.size
+    }
+
+    @Transaction
+    suspend fun recordCompressionSavings(bytes: Long, count: Int) {
+        if (bytes <= 0 || count <= 0) return
+        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
+        upsertCleanupStats(stats.copy(
+            totalCompressedSavedBytes = stats.totalCompressedSavedBytes + bytes,
+            totalCompressedCount = stats.totalCompressedCount + count
+        ))
+    }
 
     // ---- Resumable cleanup sessions ----
 
@@ -705,28 +819,37 @@ interface FlipYearDao {
             markDeviceMediaMissing(chunk, "CONFIRMED_REMOVED", scannedAtMillis)
         }
         if (externallyDeletedTrashedIds.isNotEmpty()) {
-            externallyDeletedTrashedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                markExternallyDeletedPhotosFreed(chunk, scannedAtMillis)
+            val eligible = externallyDeletedTrashedIds.distinct().chunked(SQLITE_BIND_CHUNK)
+                .flatMap { getPhotosByIds(it) }
+                .filter { !it.isSample && it.status == PhotoStatus.TRASHED.name &&
+                    it.mediaVisibility == MediaVisibility.CONFIRMED_REMOVED.name &&
+                    it.motionPhotoKind != MotionPhotoType.PAIRED }
+            if (eligible.isNotEmpty()) {
+                eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+                    markExternallyDeletedPhotosFreed(it, scannedAtMillis)
+                }
+                val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+                upsertCleanupStats(current.copy(
+                    totalPurgedBytes = current.totalPurgedBytes + eligible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) },
+                    totalPurgedCount = current.totalPurgedCount + eligible.size
+                ))
             }
-            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
-            upsertCleanupStats(
-                current.copy(
-                    totalPurgedBytes = current.totalPurgedBytes + externallyDeletedBytes,
-                    totalPurgedCount = current.totalPurgedCount + externallyDeletedTrashedIds.size
-                )
-            )
         }
         if (restoredSystemTrashIds.isNotEmpty()) {
-            restoredSystemTrashIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                restoreSystemTrashPendingPhotos(chunk, scannedAtMillis)
+            val eligible = restoredSystemTrashIds.distinct().chunked(SQLITE_BIND_CHUNK)
+                .flatMap { getPhotosByIds(it) }
+                .filter { !it.isSample && it.status == PhotoStatus.PURGED.name &&
+                    it.reclaimStage in listOf(ReclaimStage.SYSTEM_TRASH_PENDING.name, ReclaimStage.UNKNOWN.name) }
+            if (eligible.isNotEmpty()) {
+                eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+                    restoreSystemTrashPendingPhotos(it, scannedAtMillis)
+                }
+                val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+                upsertCleanupStats(current.copy(
+                    pendingSystemTrashBytes = (current.pendingSystemTrashBytes - eligible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }).coerceAtLeast(0L),
+                    pendingSystemTrashCount = (current.pendingSystemTrashCount - eligible.size).coerceAtLeast(0)
+                ))
             }
-            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
-            upsertCleanupStats(
-                current.copy(
-                    pendingSystemTrashBytes = (current.pendingSystemTrashBytes - restoredSystemTrashBytes).coerceAtLeast(0L),
-                    pendingSystemTrashCount = (current.pendingSystemTrashCount - restoredSystemTrashIds.size).coerceAtLeast(0)
-                )
-            )
         }
         if (newItems.isNotEmpty()) {
             newItems.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
@@ -739,6 +862,7 @@ interface FlipYearDao {
         if (deleteSamples) {
             deleteSamplePhotos()
         }
+        if (deleteSamples || confirmedRemovedIds.isNotEmpty()) deleteOrphanedEmbeddings()
     }
 
     /**
@@ -827,22 +951,56 @@ interface FlipYearDao {
     suspend fun applySafeCompressedPhotosBatch(
         newCompressedPhotos: List<PhotoItemEntity>,
         originalPhotoIdsToTrash: List<Long>,
-        trashedAtMillis: Long
+        trashedAtMillis: Long,
+        savedBytes: Long = 0L,
+        journalOperationIds: List<String> = emptyList(),
+        expectedSources: List<PhotoItemEntity> = emptyList()
     ) {
-        if (newCompressedPhotos.isNotEmpty()) {
-            newCompressedPhotos.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                insertPhotosIgnoreConflicts(chunk)
+        require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
+        require(journalOperationIds.distinct().size == journalOperationIds.size)
+        val operations = journalOperationIds.map { id -> requireNotNull(getMediaOperation(id)) }
+        require(operations.map { it.sourcePhotoId }.distinct().size == operations.size)
+        require(operations.map { it.targetContentUri }.distinct().size == operations.size)
+        for (op in operations) {
+            val index = originalPhotoIdsToTrash.indexOf(op.sourcePhotoId)
+            check(index >= 0 && op.operationType == "COMPRESSION" &&
+                op.stage == MediaOperationStage.FILE_VERIFIED.name &&
+                !op.targetContentUri.isNullOrBlank() &&
+                op.sourceContentUri != op.targetContentUri &&
+                newCompressedPhotos[index].contentUri == op.targetContentUri) {
+                "Compression operation evidence mismatch"
             }
         }
-        if (originalPhotoIdsToTrash.isNotEmpty()) {
-            originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                updatePhotosStatus(
-                    ids = chunk,
-                    status = PhotoStatus.TRASHED.name,
-                    trashedAtMillis = trashedAtMillis
-                )
-                markCompressionOriginalTrashSources(chunk)
-            }
+        require(originalPhotoIdsToTrash.distinct().size == originalPhotoIdsToTrash.size)
+        val sources = originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(sources.size == originalPhotoIdsToTrash.size && sources.all {
+            it.status in listOf(PhotoStatus.UNREVIEWED.name, PhotoStatus.KEPT.name) &&
+                it.mediaVisibility == MediaVisibility.VISIBLE.name
+        }) { "Compression source changed before commit" }
+        val sourcesById = sources.associateBy { it.id }
+        check(expectedSources.all { expected -> sourcesById[expected.id]?.sameIndexSource(expected) == true }) {
+            "Compression source content changed before commit"
+        }
+        check(operations.all { sourcesById[it.sourcePhotoId]?.contentUri == it.sourceContentUri }) {
+            "Compression source URI changed before commit"
+        }
+        // A conflicting copy is not proof that the new file is safely registered.
+        // Roll back this entire Room transaction instead of staging the original.
+        newCompressedPhotos.chunked(SQLITE_BIND_CHUNK).forEach { insertCompressedCopiesStrict(it) }
+        originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosStatus(
+                ids = chunk,
+                status = PhotoStatus.TRASHED.name,
+                trashedAtMillis = trashedAtMillis
+            )
+            markCompressionOriginalTrashSources(chunk)
+        }
+        recordCompressionSavings(savedBytes, newCompressedPhotos.size)
+        for (op in operations) {
+            check(transitionMediaOperation(
+                op.operationId, MediaOperationStage.FILE_VERIFIED.name, MediaOperationStage.COMPLETED.name,
+                op.targetContentUri, trashedAtMillis, null
+            ) == 1) { "Compression journal completion failed" }
         }
     }
 
