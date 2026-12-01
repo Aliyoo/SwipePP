@@ -43,6 +43,7 @@ import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1170,14 +1171,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         computeSemanticSearchResult(keyword).matches
 
     private suspend fun loadDebiasedEmbeddingCache(expectedBytes: Int): List<CachedEmbeddingRow> {
-        val rawRows = database.flipYearDao().getAllEmbeddings()
-        if (rawRows.isEmpty()) return emptyList()
+        val dao = database.flipYearDao()
+        val version = com.example.data.smarttag.SmartTagHeuristics.CONTENT_LABEL_VERSION
         val neutralBaseline = smartTagAnalyzer.neutralConceptBaseline()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val out = ArrayList<CachedEmbeddingRow>(rawRows.size)
+            val out = ArrayList<CachedEmbeddingRow>()
             val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
-            for (row in rawRows) {
-                if (row.embeddingFp16.size != expectedBytes) continue
+            var afterId = 0L
+            while (true) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val page = dao.getVisibleEmbeddingsPage(version, afterId, 512)
+                if (page.isEmpty()) break
+                for (row in page) {
+                    afterId = row.photoId
+                    if (row.embeddingFp16.size != expectedBytes) continue
                 val base = if (neutralBaseline != null && neutralBaseline.size == v.size) {
                     com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
                     var dot = 0f
@@ -1203,6 +1210,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         imageBaseline = base
                     )
                 )
+                }
             }
             out
         }
