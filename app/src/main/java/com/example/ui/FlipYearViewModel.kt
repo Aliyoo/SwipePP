@@ -2410,6 +2410,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun notifyVaultPurgeBlocked(message: String) {
+        showSnackbar(message, durationMs = 4500L)
+    }
+
     fun buildSystemTrashIntentForVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos): PendingIntent? {
         return repository.buildSystemTrashIntent(targets)
     }
