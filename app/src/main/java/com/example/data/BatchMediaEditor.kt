@@ -442,6 +442,17 @@ class BatchMediaEditor(private val context: Context) {
             heightPx = newH,
             status = PhotoStatus.KEPT.name,
             trashedAtMillis = null,
+            trashSource = TrashSource.NONE.name,
+            reclaimStage = ReclaimStage.NONE.name,
+            systemTrashedAtMillis = null,
+            spaceReleaseVerifiedAtMillis = null,
+            mediaVisibility = MediaVisibility.VISIBLE.name,
+            missingSinceMillis = null,
+            missingScanCount = 0,
+            lastSeenAtMillis = null,
+            contentLabels = "",
+            contentLabelVersion = 0,
+            mediaProbeVersion = 0,
             caption = copyCaption
         )
         return SingleCompressOutcome.Compressed(
@@ -671,6 +682,17 @@ class BatchMediaEditor(private val context: Context) {
                     heightPx = finalH,
                     status = PhotoStatus.KEPT.name,
                     trashedAtMillis = null,
+                    trashSource = TrashSource.NONE.name,
+                    reclaimStage = ReclaimStage.NONE.name,
+                    systemTrashedAtMillis = null,
+                    spaceReleaseVerifiedAtMillis = null,
+                    mediaVisibility = MediaVisibility.VISIBLE.name,
+                    missingSinceMillis = null,
+                    missingScanCount = 0,
+                    lastSeenAtMillis = null,
+                    contentLabels = "",
+                    contentLabelVersion = 0,
+                    mediaProbeVersion = 0,
                     isBestInStack = photo.isBestInStack,
                     caption = if (photo.caption.contains("已压缩")) photo.caption else "${photo.caption.ifBlank { "照片" }} · 已压缩"
                 )
