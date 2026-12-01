@@ -652,8 +652,14 @@ class LocalMediaScanner(private val context: Context) {
             for (index in photos.indices) {
                 val photo = photos[index]
                 val physicalUris = photo.physicalMediaUris
-                if (photo.isSample || physicalUris.isEmpty() || physicalUris.any { !it.startsWith("content://") }) {
+                if (photo.isSample) {
                     deleted += photo
+                    continue
+                }
+                if (photo.motionPhotoKind == MotionPhotoType.PAIRED || physicalUris.isEmpty() ||
+                    physicalUris.any { !it.startsWith("content://") }) {
+                    failed += photo
+                    lastReason = "媒体路径无效或动态照片配对未经确认，已保留原始文件"
                     continue
                 }
                 val uris = physicalUris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
