@@ -313,4 +313,33 @@ class MediaVisibilityRobolectricTest {
         assertEquals(500L, dao.getCleanupStatsSync()!!.totalCompressedSavedBytes)
         assertEquals(1, dao.getCleanupStatsSync()!!.totalCompressedCount)
     }
+    @Test
+    fun compressionJournalCompletesAtomicallyWithSourceStaging() = runTest {
+        val dao = db.flipYearDao()
+        val source = photo(1L).copy(contentUri = "content://media/images/1")
+        val copy = photo(2L).copy(contentUri = "content://media/images/2", fileSizeBytes = 500L)
+        dao.insertPhotos(listOf(source))
+        val journal = com.example.data.MediaOperationJournal(dao)
+        journal.beginCompression("op-1", source, "copy.jpg")
+        journal.targetCreated("op-1", copy.contentUri!!)
+        journal.fileVerified("op-1", copy.contentUri!!)
+        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(source.id), 5_000L, 500L, listOf("op-1"))
+        assertEquals("COMPLETED", dao.getMediaOperation("op-1")!!.stage)
+        assertEquals(0, journal.pendingCount())
+        assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
+    }
+
+    @Test
+    fun interruptedCompressionJournalDoesNotStageOriginal() = runTest {
+        val dao = db.flipYearDao()
+        val source = photo(1L).copy(contentUri = "content://media/images/1")
+        dao.insertPhotos(listOf(source))
+        val journal = com.example.data.MediaOperationJournal(dao)
+        journal.beginCompression("op-2", source, "copy.jpg")
+        journal.targetCreated("op-2", "content://media/images/2")
+        journal.needsReconciliation("op-2", "simulated interruption")
+        assertEquals("NEEDS_RECONCILIATION", dao.getMediaOperation("op-2")!!.stage)
+        assertEquals(1, journal.pendingCount())
+        assertEquals(PhotoStatus.KEPT, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
+    }
 }
