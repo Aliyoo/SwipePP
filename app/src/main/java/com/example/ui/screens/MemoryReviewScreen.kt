@@ -182,7 +182,7 @@ fun MemoryReviewScreen(
 
     LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos) {
         val stored = storedSession
-        if (stored != null && sessionPhotos.isEmpty()) {
+        if (stored != null && sessionPhotos.isEmpty() && !uiState.isLoading) {
             val byId = uiState.allAccessiblePhotos.associateBy { it.id }
             val resolved = stored.ids.mapNotNull { byId[it] }
             sessionPhotos = resolved
