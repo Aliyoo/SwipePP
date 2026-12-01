@@ -121,7 +121,7 @@ class ClipEmbedder(private val context: Context) {
         }
     }
 
-    private fun modelFileForAsset(asset: String): java.io.File = synchronized(modelFileLock) {
+    private fun modelFileForAsset(asset: String): java.io.File = synchronized(modelFileLocks.computeIfAbsent(asset) { Any() }) {
         // Model files are large and must never enter cloud backup or the Java heap.
         val dir = java.io.File(context.noBackupFilesDir, "onnx_models").apply { mkdirs() }
         val out = java.io.File(dir, asset)
@@ -393,7 +393,7 @@ class ClipEmbedder(private val context: Context) {
     }
 
     companion object {
-        private val modelFileLock = Any()
+        private val modelFileLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
         const val INPUT_SIZE = 224
         const val EMBEDDING_DIM = 1024
         const val VISION_INPUT_NAME = "image"
