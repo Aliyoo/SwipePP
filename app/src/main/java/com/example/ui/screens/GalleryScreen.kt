@@ -337,8 +337,7 @@ fun GalleryScreen(
     onStartMemoryReview: () -> Unit = {},
     onStartSimilarityIndex: () -> Unit = {},
     onClearSimilarityIndex: () -> Unit = {},
-    onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity, String?) -> Unit = { _, _, _ -> },
-    onDismissSimilarityGroup: (String) -> Unit = {},
+    onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onContinueCleanup: () -> Unit = {},
     onResetGlobalMediaFilter: () -> Unit = {},
@@ -1573,7 +1572,7 @@ fun GalleryScreen(
                         captionFallback = { _, index -> "相似照片 #${index + 1}" },
                         testTagPrefix = "similar",
                         onConfirmKeepPhoto = { chosen ->
-                            onKeepOnlySimilarPhoto(groupPhotos, chosen, group.groupId)
+                            onKeepOnlySimilarPhoto(groupPhotos, chosen)
                             selectedSimilarityGroup = null
                         },
                         onInspectPhoto = { lightboxPhoto = it },
@@ -1587,8 +1586,7 @@ fun GalleryScreen(
                                     tone = GalleryButtonTone.GLASS,
                                     onClick = {
                                         onBulkKeepPhotos(groupPhotos, false)
-                                        onDismissSimilarityGroup(group.groupId)
-                                        selectedSimilarityGroup = null
+                                                selectedSimilarityGroup = null
                                     },
                                     modifier = Modifier.weight(1f).testTag("similarity_keep_group_button")
                                 )
@@ -1736,6 +1734,7 @@ private fun filterSimilarityGroupsForGallery(
         val orderedPhotos = group.photoIdsCsv.split(',')
             .mapNotNull { it.toLongOrNull() }
             .mapNotNull { photosById[it] }
+            .filter { it.status != PhotoStatus.KEPT.name }
         if (orderedPhotos.size < 2) return@mapNotNull null
         val albumFiltered = if (selectedAlbum == null) {
             orderedPhotos

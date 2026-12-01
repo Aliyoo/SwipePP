@@ -1226,13 +1226,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun dismissSimilarityGroup(groupId: String) {
-        viewModelScope.launch {
-            database.flipYearDao().deleteSimilarityEdges(listOf(groupId))
-            database.flipYearDao().deleteSimilarityGroups(listOf(groupId))
-        }
-    }
-
     fun clearSimilarityIndex() {
         similarityIndexJob?.cancel()
         viewModelScope.launch {
@@ -1897,7 +1890,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun keepOnlySimilarPhoto(photos: List<PhotoItemEntity>, chosenPhoto: PhotoItemEntity, groupId: String? = null) {
+    fun keepOnlySimilarPhoto(photos: List<PhotoItemEntity>, chosenPhoto: PhotoItemEntity) {
         val distinctPhotos = photos.distinctBy { it.id }
         val others = distinctPhotos.filter { it.id != chosenPhoto.id }
         if (distinctPhotos.isEmpty() || distinctPhotos.none { it.id == chosenPhoto.id }) return
@@ -1919,10 +1912,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             pushUndo(snapshot)
             val newlyStamped = repository.keepBestAndTrashOthers(chosenPhoto, others)
-            if (groupId != null) {
-                database.flipYearDao().deleteSimilarityEdges(listOf(groupId))
-                database.flipYearDao().deleteSimilarityGroups(listOf(groupId))
-            }
             showSnackbar(
                 text = "已保留所选照片，其余 ${others.size} 张移入回收站",
                 undoSnapshot = snapshot

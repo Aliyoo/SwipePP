@@ -751,8 +751,7 @@ fun FlipYearApp(
                                 onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) },
                                 onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
-                                onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto,
-                                onDismissSimilarityGroup = viewModel::dismissSimilarityGroup
+                                onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto
                             )
                         }
 
