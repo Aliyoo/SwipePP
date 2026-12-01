@@ -762,7 +762,7 @@ fun FlipYearApp(
                                 },
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
-                                    navigateToTab(FlipYearRoutes.VAULT)
+                                    navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)
                                 },
                                 onBack = { navController.popBackStack() }
                             )
