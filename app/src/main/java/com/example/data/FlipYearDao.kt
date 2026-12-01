@@ -391,6 +391,27 @@ interface FlipYearDao {
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     suspend fun getCleanupStatsSync(): CleanupStatsEntity?
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMediaOperation(operation: MediaOperationJournalEntity)
+
+    @Query("SELECT * FROM media_operation_journal WHERE operationId = :operationId")
+    suspend fun getMediaOperation(operationId: String): MediaOperationJournalEntity?
+
+    @Query("SELECT COUNT(*) FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED')")
+    suspend fun countUnresolvedMediaOperations(): Int
+
+    @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED') ORDER BY createdAtMillis")
+    suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
+
+    @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
+    suspend fun transitionMediaOperation(
+        operationId: String, expectedStage: String, nextStage: String,
+        targetUri: String?, now: Long, error: String?
+    ): Int
+
+    @Query("UPDATE media_operation_journal SET stage = 'NEEDS_RECONCILIATION', updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage NOT IN ('COMPLETED', 'FAILED')")
+    suspend fun markMediaOperationNeedsReconciliation(operationId: String, now: Long, error: String)
+
     /** Idempotent local accounting after a successful system trash/delete operation. */
     @Transaction
     suspend fun commitVaultPurge(ids: List<Long>, immediateRelease: Boolean, now: Long): Long {
@@ -880,9 +901,20 @@ interface FlipYearDao {
         newCompressedPhotos: List<PhotoItemEntity>,
         originalPhotoIdsToTrash: List<Long>,
         trashedAtMillis: Long,
-        savedBytes: Long = 0L
+        savedBytes: Long = 0L,
+        journalOperationIds: List<String> = emptyList()
     ) {
         require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
+        require(journalOperationIds.distinct().size == journalOperationIds.size)
+        val operations = journalOperationIds.map { id -> requireNotNull(getMediaOperation(id)) }
+        for (op in operations) {
+            val index = originalPhotoIdsToTrash.indexOf(op.sourcePhotoId)
+            check(index >= 0 && op.operationType == "COMPRESSION" &&
+                op.stage == MediaOperationStage.FILE_VERIFIED.name &&
+                newCompressedPhotos[index].contentUri == op.targetContentUri) {
+                "Compression operation evidence mismatch"
+            }
+        }
         require(originalPhotoIdsToTrash.distinct().size == originalPhotoIdsToTrash.size)
         val sources = originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
         check(sources.size == originalPhotoIdsToTrash.size && sources.all {
@@ -901,6 +933,12 @@ interface FlipYearDao {
             markCompressionOriginalTrashSources(chunk)
         }
         recordCompressionSavings(savedBytes, newCompressedPhotos.size)
+        for (op in operations) {
+            check(transitionMediaOperation(
+                op.operationId, MediaOperationStage.FILE_VERIFIED.name, MediaOperationStage.COMPLETED.name,
+                op.targetContentUri, trashedAtMillis, null
+            ) == 1) { "Compression journal completion failed" }
+        }
     }
 
     @Transaction
