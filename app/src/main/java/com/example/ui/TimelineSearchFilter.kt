@@ -270,6 +270,28 @@ data class TimelineSearchQuery(
 
 const val SEARCH_UNLOCATED_TOKEN = "__UNLOCATED__"
 
+enum class SemanticSearchStatus {
+    INACTIVE,
+    INDEXING,
+    MODEL_UNAVAILABLE,
+    NO_INDEX,
+    SEARCHING,
+    READY,
+    EMPTY_NO_MATCH
+}
+
+@Immutable
+data class SemanticSearchResult(
+    val status: SemanticSearchStatus = SemanticSearchStatus.INACTIVE,
+    val matches: Map<Long, Float> = emptyMap(),
+    val indexedCount: Int = 0,
+    val totalCount: Int = 0,
+    val taggedCount: Int = 0,
+    val failedCount: Int = 0,
+    val indexError: String? = null,
+    val errorMessage: String? = null
+)
+
 private val CURATED_SCENE_DESCRIPTORS = listOf(
     "红叶", "落日", "晚霞", "日出", "黄昏", "晨雾",
     "湖", "海", "雪", "山", "咖啡", "拿铁", "手冲",
@@ -637,6 +659,35 @@ fun countDescriptiveTagMatches(entries: List<GalleryEntry>): Map<DescriptiveTag,
 }
 
 /**
+ * Parses a keyword against the exact library slice being filtered. This must stay aligned with
+ * [filterGalleryEntriesBySearch]: a location/album visible only outside the current slice remains
+ * a visual/lexical token rather than becoming a hard structured qualifier.
+ */
+fun parseTimelineKeywordForEntries(
+    rawKeyword: String,
+    entries: List<GalleryEntry>,
+    nowMillis: Long = System.currentTimeMillis()
+): ParsedSearchKeyword {
+    val knownLocs = HashSet<String>(32)
+    val knownAlbums = HashSet<String>(32)
+    for (entry in entries) {
+        when (entry) {
+            is GalleryEntry.Single -> {
+                entry.photo.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
+                entry.photo.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
+            }
+            is GalleryEntry.Burst -> {
+                for (p in entry.photos) {
+                    p.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
+                    p.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
+                }
+            }
+        }
+    }
+    return parseTimelineKeyword(rawKeyword, knownLocs, knownAlbums, nowMillis)
+}
+
+/**
  * High-speed O(N) filter & relevance ranker for [GalleryEntry] items across date range, locations,
  * descriptive tags, structured keyword decomposition, and debiased semantic search scores.
  *
@@ -665,28 +716,7 @@ fun filterGalleryEntriesBySearch(
 
     val hasKeyword = query.keyword.isNotBlank()
     val parsed = if (hasKeyword) {
-        val knownLocs = HashSet<String>(32)
-        val knownAlbums = HashSet<String>(32)
-        for (entry in entries) {
-            when (entry) {
-                is GalleryEntry.Single -> {
-                    entry.photo.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
-                    entry.photo.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
-                }
-                is GalleryEntry.Burst -> {
-                    for (p in entry.photos) {
-                        p.locationName?.takeIf { it.isNotBlank() }?.let { knownLocs.add(it) }
-                        p.bucketName?.takeIf { it.isNotBlank() }?.let { knownAlbums.add(it) }
-                    }
-                }
-            }
-        }
-        parseTimelineKeyword(
-            rawKeyword = query.keyword,
-            knownLocations = knownLocs,
-            knownAlbums = knownAlbums,
-            nowMillis = nowMillis
-        )
+        parseTimelineKeywordForEntries(query.keyword, entries, nowMillis)
     } else {
         null
     }
@@ -816,11 +846,11 @@ fun filterGalleryEntriesBySearch(
                     }
                 }
                 if (bestPhotoMatch != null) {
-                    val surfaced = if (bestPhotoMatch.id == entry.bestPhoto.id) {
+                    val surfaced = (if (bestPhotoMatch.id == entry.bestPhoto.id) {
                         entry
                     } else {
                         entry.copy(bestPhoto = bestPhotoMatch)
-                    }
+                    }).copy(searchMatchedPhotoIds = matchScores.keys.toSet())
                     val representativeMatches = matchScores.containsKey(surfaced.representativePhoto.id)
                     scored.add(
                         if (representativeMatches) {
@@ -846,6 +876,107 @@ fun filterGalleryEntriesBySearch(
     }
 
     return scored.map { it.first }
+}
+
+data class GallerySearchResultSplit(
+    val primary: List<GalleryEntry>,
+    val weakSemantic: List<GalleryEntry>
+)
+
+/**
+ * Splits already-filtered results into direct/strong matches and weak semantic-only matches.
+ * Entries are weak only when their visual tokens are not fully satisfied lexically and their
+ * calibrated semantic lift is below the strong-match threshold. Pure structured/date/location
+ * results always stay in the primary list.
+ */
+fun splitWeakSemanticOnlyEntries(
+    entries: List<GalleryEntry>,
+    visualTokens: List<String>,
+    semanticScores: Map<Long, Float>
+): GallerySearchResultSplit {
+    fun isStrongPhoto(photo: PhotoItemEntity): Boolean {
+        if (visualTokens.isEmpty()) return true
+        val capLower = photo.caption.lowercase(Locale.ROOT)
+        val locLower = photo.locationName?.lowercase(Locale.ROOT)
+        val bucketLower = photo.bucketName?.lowercase(Locale.ROOT)
+        val allLexicalMatched = visualTokens.all { rawToken ->
+            val token = rawToken.lowercase(Locale.ROOT)
+            capLower.contains(token) ||
+                locLower?.contains(token) == true ||
+                bucketLower?.contains(token) == true ||
+                smartContentMatchesToken(photo, rawToken)
+        }
+        if (allLexicalMatched) return true
+        val semanticLift = semanticScores[photo.id] ?: return false
+        return semanticLift >= SEMANTIC_STRONG_LIFT
+    }
+
+    fun isStrongEntry(entry: GalleryEntry): Boolean = when (entry) {
+        is GalleryEntry.Single -> isStrongPhoto(entry.photo)
+        is GalleryEntry.Burst -> {
+            val matchedPhotos = entry.searchMatchedPhotoIds?.let { ids ->
+                entry.photos.filter { it.id in ids }
+            }.orEmpty().ifEmpty { listOf(entry.bestPhoto) }
+            matchedPhotos.any(::isStrongPhoto)
+        }
+    }
+
+    val primary = ArrayList<GalleryEntry>(entries.size)
+    val weak = ArrayList<GalleryEntry>()
+    for (entry in entries) {
+        if (isStrongEntry(entry)) primary.add(entry) else weak.add(entry)
+    }
+    return GallerySearchResultSplit(primary = primary, weakSemantic = weak)
+}
+
+/**
+ * Compact human-readable explanation of why the current result set matched. The summary favors
+ * concrete location/album, caption, and smart-tag evidence first, then reports semantic confidence.
+ */
+fun buildSearchHitExplanation(
+    entries: List<GalleryEntry>,
+    parsed: ParsedSearchKeyword,
+    semanticScores: Map<Long, Float>
+): String? {
+    if (entries.isEmpty()) return null
+    fun photos(entry: GalleryEntry): List<PhotoItemEntity> = when (entry) {
+        is GalleryEntry.Single -> listOf(entry.photo)
+        is GalleryEntry.Burst -> entry.photos
+    }
+    val allPhotos = entries.flatMap(::photos)
+    val parts = LinkedHashSet<String>()
+
+    for (token in parsed.locationOrAlbumTokens.take(3)) {
+        val lower = token.lowercase(Locale.ROOT)
+        val hitLocation = allPhotos.any { it.locationName?.lowercase(Locale.ROOT)?.contains(lower) == true }
+        val hitAlbum = allPhotos.any { it.bucketName?.lowercase(Locale.ROOT)?.contains(lower) == true }
+        when {
+            hitLocation -> parts.add("包含地点“${token}”")
+            hitAlbum -> parts.add("包含相册“${token}”")
+        }
+    }
+
+    for (token in parsed.visualTokens.take(3)) {
+        val hitSmart = allPhotos.any { smartContentMatchesToken(it, token) }
+        val hitCaption = allPhotos.any { it.caption.contains(token, ignoreCase = true) }
+        when {
+            hitSmart -> parts.add("标签“${token}”")
+            hitCaption -> parts.add("包含“${token}”")
+        }
+    }
+
+    if (parsed.visualTokens.isNotEmpty() && semanticScores.isNotEmpty()) {
+        var highCount = 0
+        var possibleCount = 0
+        for (photo in allPhotos) {
+            val lift = semanticScores[photo.id] ?: continue
+            if (lift >= SEMANTIC_STRONG_LIFT) highCount++ else possibleCount++
+        }
+        if (highCount > 0) parts.add("画面语义相近（高）$highCount 项")
+        if (possibleCount > 0) parts.add("画面语义相近（可能）$possibleCount 项")
+    }
+
+    return parts.take(4).joinToString(" · ").ifBlank { null }
 }
 
 /**

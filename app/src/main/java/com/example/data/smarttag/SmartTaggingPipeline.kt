@@ -27,6 +27,8 @@ class SmartTaggingPipeline(
         val processed: Int = 0,
         val total: Int = 0,
         val tagged: Int = 0,
+        val failed: Int = 0,
+        val lastError: String? = null,
         val isRunning: Boolean = false
     )
 
@@ -50,6 +52,8 @@ class SmartTaggingPipeline(
 
         var processed = 0
         var tagged = 0
+        var failed = 0
+        var lastError: String? = null
         var keepGoing = true
         while (keepGoing) {
             currentCoroutineContext().ensureActive()
@@ -96,10 +100,12 @@ class SmartTaggingPipeline(
                     // Undecodable rows are still advanced past this version to avoid infinite retries.
                     labelUpdates.add(SmartTagBatchUpdate(id = photo.id, labelsCsv = ""))
                     staleEmbeddingIds.add(photo.id)
+                    failed++
+                    lastError = "图片解码失败"
                 }
                 processed++
                 if (processed % 4 == 0) {
-                    onProgress(Progress(processed, total, tagged, isRunning = true))
+                    onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = true))
                 }
                 delay(INTER_ITEM_DELAY_MS)
             }
@@ -110,12 +116,13 @@ class SmartTaggingPipeline(
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "batch write failed", t)
+                lastError = t.message ?: "标签批量写入失败"
             }
-            onProgress(Progress(processed, total, tagged, isRunning = keepGoing))
+            onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = keepGoing))
             if (!keepGoing || processed >= total) break
         }
 
-        onProgress(Progress(processed, total, tagged, isRunning = false))
+        onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = false))
         processed
     }
 

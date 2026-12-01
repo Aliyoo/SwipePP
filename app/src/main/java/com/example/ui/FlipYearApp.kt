@@ -714,7 +714,7 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onComputeSemanticMatches = viewModel::computeSemanticMatches,
+                                onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
                                 onStartCustomCleanup = { sessionTitle, photoIds, includeRev ->
                                     if (photoIds.isNotEmpty()) {
