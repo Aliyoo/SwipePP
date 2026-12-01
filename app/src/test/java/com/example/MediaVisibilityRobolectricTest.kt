@@ -136,6 +136,7 @@ class MediaVisibilityRobolectricTest {
             newItems = emptyList(),
             invalidateMonthKeys = emptyList(),
             deleteSamples = false,
+            confirmedRemovedIds = listOf(1L),
             externallyDeletedTrashedIds = listOf(1L),
             scannedAtMillis = 10_000L,
             externallyDeletedBytes = 1_000L
@@ -286,5 +287,30 @@ class MediaVisibilityRobolectricTest {
         assertEquals(listOf(1L), dao.getPendingSmartTaggingAfter(999, 0L, 1).map { it.id })
         assertEquals(listOf(3L), dao.getPendingSmartTaggingAfter(999, 1L, 10).map { it.id })
         assertEquals(2, dao.countPhotosPendingSmartTagging(999))
+    }
+    @Test
+    fun compressionCopyConflictRollsBackOriginalAndLedger() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L), photo(2L)))
+        val conflictingCopy = photo(2L).copy(fileSizeBytes = 500L)
+        val error = runCatching {
+            dao.applySafeCompressedPhotosBatch(
+                listOf(conflictingCopy), listOf(1L), 5_000L, savedBytes = 500L
+            )
+        }.exceptionOrNull()
+        org.junit.Assert.assertNotNull(error)
+        assertEquals(PhotoStatus.KEPT, dao.getPhotosByIds(listOf(1L)).single().photoStatus)
+        assertEquals(0L, dao.getCleanupStatsSync()?.totalCompressedSavedBytes ?: 0L)
+    }
+
+    @Test
+    fun compressionCommitRecordsSavingsWithOriginalStaging() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(1L)))
+        val copy = photo(2L).copy(fileSizeBytes = 500L)
+        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(1L), 5_000L, savedBytes = 500L)
+        assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(1L)).single().photoStatus)
+        assertEquals(500L, dao.getCleanupStatsSync()!!.totalCompressedSavedBytes)
+        assertEquals(1, dao.getCleanupStatsSync()!!.totalCompressedCount)
     }
 }
