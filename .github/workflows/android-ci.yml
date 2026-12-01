@@ -2,13 +2,21 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop, 'feat/**', 'fix/**']
   pull_request:
-    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -20,14 +28,28 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
-
-      - name: Run JVM and Robolectric unit tests
-        run: gradle :app:testDebugUnitTest
 
       - name: Generate debug signing keystore
-        run: keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Android Debug"
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Android Debug"
+          fi
+
+      - name: Run JVM and Robolectric unit tests
+        run: bash ./gradlew :app:testDebugUnitTest
+
+      - name: Run Android lint
+        run: bash ./gradlew :app:lintDebug
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug
+        run: bash ./gradlew :app:assembleDebug
+
+      - name: Upload validation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-validation-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: warn
