@@ -25,13 +25,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -161,6 +165,7 @@ private enum class MemoryAction { KEEP, TREASURE, TRASH }
  * Low-pressure memory review flow. The queue is persisted as photo IDs so process death quietly
  * restores the current round, but the UI never presents it as a task or shows a remaining count.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
@@ -311,13 +316,6 @@ fun MemoryReviewScreen(
                 }
             }
 
-            if (showSettings) {
-                MemoryReviewExclusionPanel(
-                    exclusions = exclusions,
-                    onChange = ::updateExclusions,
-                    onOpenDatePicker = { showDatePicker = true }
-                )
-            }
 
             when {
                 session == null -> MemoryReviewModeSelection(
@@ -386,6 +384,22 @@ fun MemoryReviewScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showSettings) {
+        ModalBottomSheet(
+            onDismissRequest = { showSettings = false },
+            containerColor = DecoPaperCream
+        ) {
+            MemoryReviewExclusionPanel(
+                exclusions = exclusions,
+                onChange = ::updateExclusions,
+                onOpenDatePicker = {
+                    showSettings = false
+                    showDatePicker = true
+                }
+            )
         }
     }
 
@@ -511,6 +525,7 @@ private fun MemoryReviewCard(
     total: Int,
     onAction: (MemoryAction) -> Unit
 ) {
+    var visualDragY by remember(photo.id) { mutableFloatStateOf(0f) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -531,6 +546,7 @@ private fun MemoryReviewCard(
                 .clip(RoundedCornerShape(3.dp))
                 .background(DecoGroundDeep)
                 .border(1.5.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+                .graphicsLayer { translationY = visualDragY * 0.24f }
                 .pointerInput(photo.id) {
                     var dragX = 0f
                     var dragY = 0f
@@ -539,12 +555,14 @@ private fun MemoryReviewCard(
                             change.consume()
                             dragX += amount.x
                             dragY += amount.y
+                            visualDragY = dragY
                         },
                         onDragEnd = {
                             val x = dragX
                             val y = dragY
                             dragX = 0f
                             dragY = 0f
+                            visualDragY = 0f
                             if (abs(y) > abs(x) && y < -140f) {
                                 onAction(MemoryAction.TRASH)
                             } else if (abs(y) > abs(x) && y > 140f) {
@@ -561,6 +579,21 @@ private fun MemoryReviewCard(
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
+            if (visualDragY < -28f) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(DecoVerm.copy(alpha = 0.20f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("移入回收站", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
+                }
+            } else if (visualDragY > 28f) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(DecoGold.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("保留", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
+                }
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(

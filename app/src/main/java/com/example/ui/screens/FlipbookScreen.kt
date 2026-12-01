@@ -1149,7 +1149,7 @@ private fun AnnualTreasureOverview(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "annual_treasure_recommendations") {
-                if (recommendations.isNotEmpty() || recentlyDismissedRecommendation != null) {
+                if (recommendations.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1174,41 +1174,6 @@ private fun AnnualTreasureOverview(
                                 color = DecoGold,
                                 maxLines = 1
                             )
-                        }
-                        recentlyDismissedRecommendation?.let { dismissed ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(DecoGold.copy(alpha = 0.10f))
-                                    .padding(start = 8.dp)
-                                    .testTag("treasure_recommendation_feedback_undo")
-                            ) {
-                                Text(
-                                    text = "已标记不感兴趣",
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 11.sp,
-                                    color = DecoInkOnGround.copy(alpha = 0.72f),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = "撤销",
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = DecoGold,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clickable {
-                                            onUndoRecommendationNotInterested(dismissed.id)
-                                            recentlyDismissedRecommendation = null
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                                        .testTag("treasure_recommendation_undo_${dismissed.id}")
-                                )
-                            }
                         }
                         Row(
                             modifier = Modifier
@@ -1414,6 +1379,45 @@ private fun AnnualTreasureOverview(
                         }
                     }
                 }
+            }
+        }
+
+        recentlyDismissedRecommendation?.let { dismissed ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(DecoGold.copy(alpha = 0.16f))
+                    .border(0.8.dp, DecoGold.copy(alpha = 0.42f), RoundedCornerShape(2.dp))
+                    .padding(start = 10.dp)
+                    .testTag("treasure_recommendation_feedback_undo")
+            ) {
+                Text(
+                    text = "已标记不感兴趣",
+                    fontFamily = DecoDisplayFontFamily,
+                    fontSize = 11.sp,
+                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "撤销",
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = DecoGold,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            onUndoRecommendationNotInterested(dismissed.id)
+                            recentlyDismissedRecommendation = null
+                        }
+                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .testTag("treasure_recommendation_undo_${dismissed.id}")
+                )
             }
         }
     }

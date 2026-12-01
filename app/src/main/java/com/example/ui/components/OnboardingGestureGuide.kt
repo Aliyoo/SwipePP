@@ -303,7 +303,7 @@ fun OnboardingGestureGuideOverlay(
                                 .testTag("onboarding_start_button")
                         ) {
                             Text(
-                                text = "知道了，开始整理",
+                                text = "知道了",
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp,
