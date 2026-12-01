@@ -25,6 +25,15 @@ interface FlipYearDao {
     @Query("SELECT * FROM yearbook_covers")
     fun observeYearbookCovers(): Flow<List<YearbookCoverConfigEntity>>
 
+    @Query("SELECT * FROM recommendation_feedback")
+    fun observeRecommendationFeedback(): Flow<List<RecommendationFeedbackEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecommendationFeedback(feedback: RecommendationFeedbackEntity)
+
+    @Query("DELETE FROM recommendation_feedback WHERE photoId = :photoId")
+    suspend fun deleteRecommendationFeedback(photoId: Long)
+
     @Query("SELECT COUNT(*) FROM photos")
     suspend fun getTotalPhotoCount(): Int
 

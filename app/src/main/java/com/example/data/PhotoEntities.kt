@@ -174,6 +174,18 @@ data class PhotoItemEntity(
         }
 }
 
+enum class RecommendationFeedbackAction {
+    NOT_INTERESTED,
+    ACCEPTED
+}
+
+@Entity(tableName = "recommendation_feedback")
+data class RecommendationFeedbackEntity(
+    @PrimaryKey val photoId: Long,
+    val action: String,
+    val createdAtMillis: Long
+)
+
 @Entity(tableName = "device_favorite_timestamps")
 data class DeviceFavoriteTimestampEntity(
     @PrimaryKey val mediaStoreKey: String,

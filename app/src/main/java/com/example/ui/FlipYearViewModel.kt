@@ -20,6 +20,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoRepository
 import com.example.data.PhotoRestoreSpec
 import com.example.data.PhotoStatus
+import com.example.data.RecommendationFeedbackAction
 import com.example.data.MediaVisibility
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
@@ -248,6 +249,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     )
 
     private val cleanerSessionDbMutex = Mutex()
+    private val recommendationFeedbackMutex = Mutex()
     private val cleanerSessionMutations = Channel<CleanerSessionMutation>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
@@ -545,8 +547,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     val uiState: StateFlow<FlipYearUiState> = combine(
         derivedLibraryFlow,
-        metaFlow
-    ) { data, meta ->
+        metaFlow,
+        repository.recommendationFeedback
+    ) { data, meta, recommendationFeedback ->
         FlipYearUiState(
             isLoading = false,
             isScanningDevice = meta.scanning,
@@ -559,6 +562,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             timelineSortOrder = data.sortOrder,
             allPhotos = data.allPhotos,
             allAccessiblePhotos = data.allAccessiblePhotos,
+            recommendationFeedback = recommendationFeedback,
             galleryEntries = data.galleryEntries,
             galleryIndex = data.galleryIndex,
             yearbooks = data.yearbooks,
@@ -1495,6 +1499,30 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun acceptTreasureRecommendation(photo: PhotoItemEntity) {
+        toggleFavoritePhoto(photo, true) {
+            recommendationFeedbackMutex.withLock {
+                repository.recordRecommendationFeedback(photo.id, RecommendationFeedbackAction.ACCEPTED)
+            }
+        }
+    }
+
+    fun markRecommendationNotInterested(photo: PhotoItemEntity) {
+        viewModelScope.launch {
+            recommendationFeedbackMutex.withLock {
+                repository.recordRecommendationFeedback(photo.id, RecommendationFeedbackAction.NOT_INTERESTED)
+            }
+        }
+    }
+
+    fun undoRecommendationNotInterested(photoId: Long) {
+        viewModelScope.launch {
+            recommendationFeedbackMutex.withLock {
+                repository.clearRecommendationFeedback(photoId)
+            }
+        }
+    }
+
     fun swipeTrashPhoto(
         photo: PhotoItemEntity,
         fromCleanerSession: Boolean = false,
@@ -1595,7 +1623,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun toggleFavoritePhoto(photo: PhotoItemEntity, newFavorite: Boolean) {
+    fun toggleFavoritePhoto(
+        photo: PhotoItemEntity,
+        newFavorite: Boolean,
+        afterFavoriteAppliedExtra: suspend () -> Unit = {}
+    ) {
         val actionText = if (newFavorite) "珍藏" else "取消珍藏"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
@@ -1627,6 +1659,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.KEPT, photo.year, photo.month)
                         if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
                     }
+                    afterFavoriteAppliedExtra()
                 }
             )
         }

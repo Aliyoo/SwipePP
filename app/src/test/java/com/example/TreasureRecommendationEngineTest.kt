@@ -3,6 +3,8 @@ package com.example
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.RecommendationFeedbackAction
+import com.example.data.RecommendationFeedbackEntity
 import com.example.ui.domain.TreasureRecommendationEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -26,7 +28,8 @@ class TreasureRecommendationEngineTest {
         bucket: String = "Camera",
         caption: String = "photo$id",
         subtype: MediaSubtype = MediaSubtype.CAMERA,
-        day: Int = id.toInt().coerceIn(1, 27)
+        day: Int = id.toInt().coerceIn(1, 27),
+        location: String? = null
     ) = PhotoItemEntity(
         id = id,
         year = 2026,
@@ -44,6 +47,7 @@ class TreasureRecommendationEngineTest {
         burstGroupId = burstGroupId,
         isBestInStack = best,
         bucketName = bucket,
+        locationName = location,
         caption = caption,
         isSample = false
     )
@@ -98,4 +102,59 @@ class TreasureRecommendationEngineTest {
         assertEquals(1, result.count { it.photo.burstGroupId == "b1" })
         assertTrue(result.count { it.photo.day == 2 } <= 2)
     }
+    @Test
+    fun notInterestedFeedbackSuppressesPhotoOnlyDuringCooldown() {
+        val now = 1_800_000_000_000L
+        val target = photo(30, quality = 96, day = 10)
+        val fallback = photo(31, quality = 88, day = 11)
+        val activeFeedback = listOf(
+            RecommendationFeedbackEntity(
+                photoId = 30,
+                action = RecommendationFeedbackAction.NOT_INTERESTED.name,
+                createdAtMillis = now - 1_000L
+            )
+        )
+
+        val suppressed = TreasureRecommendationEngine.recommend(
+            2026,
+            listOf(target, fallback),
+            recommendationFeedback = activeFeedback,
+            nowMillis = now
+        )
+        assertEquals(listOf(31L), suppressed.map { it.photo.id })
+
+        val expired = TreasureRecommendationEngine.recommend(
+            2026,
+            listOf(target, fallback),
+            recommendationFeedback = activeFeedback,
+            nowMillis = now + TreasureRecommendationEngine.NOT_INTERESTED_COOLDOWN_MILLIS
+        )
+        assertTrue(30L in expired.map { it.photo.id })
+    }
+
+    @Test
+    fun recommendationsCapSameSmartCategoryAndLocation() {
+        val categorized = (1..4).map {
+            photo(
+                it.toLong(),
+                quality = 95 - it,
+                labels = "NATURE",
+                day = 10 + it
+            )
+        }
+        val categoryResult = TreasureRecommendationEngine.recommend(2026, categorized, maxRecommendations = 4)
+        assertEquals(2, categoryResult.size)
+
+        val located = (1..4).map {
+            photo(
+                (10 + it).toLong(),
+                quality = 95 - it,
+                day = 20 + it,
+                location = "杭州"
+            )
+        }
+        val locationResult = TreasureRecommendationEngine.recommend(2026, located, maxRecommendations = 4)
+        assertEquals(2, locationResult.size)
+    }
+
 }
