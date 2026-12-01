@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CleanupSessionEntity::class,
         CleanupSessionCardEntity::class,
         YearbookCoverConfigEntity::class,
-        RecommendationFeedbackEntity::class
+        RecommendationFeedbackEntity::class,
+        MediaOperationJournalEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -184,6 +185,24 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `media_operation_journal` (" +
+                        "`operationId` TEXT NOT NULL PRIMARY KEY, " +
+                        "`operationType` TEXT NOT NULL, " +
+                        "`sourcePhotoId` INTEGER NOT NULL, " +
+                        "`sourceContentUri` TEXT NOT NULL, " +
+                        "`targetDisplayName` TEXT NOT NULL, " +
+                        "`targetContentUri` TEXT, " +
+                        "`stage` TEXT NOT NULL, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "`lastError` TEXT)"
+                )
+            }
+        }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -206,7 +225,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                     .build()
                     .also { INSTANCE = it }
             }
