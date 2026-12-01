@@ -556,6 +556,8 @@ class PhotoRepository(
     }
 
     fun buildSystemTrashIntent(photos: List<PhotoItemEntity>): PendingIntent? {
+        if (photos.any { !it.isSample && (it.motionPhotoKind == MotionPhotoType.PAIRED ||
+                it.contentUri?.startsWith("content://") != true) }) return null
         val realMediaUris = photos
             .filter { !it.isSample }
             .flatMap { it.physicalMediaUris }
