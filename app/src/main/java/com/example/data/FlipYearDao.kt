@@ -209,6 +209,9 @@ interface FlipYearDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertPhotosIgnoreConflicts(photos: List<PhotoItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCompressedCopiesStrict(photos: List<PhotoItemEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPhotos(photos: List<PhotoItemEntity>)
 
@@ -867,23 +870,28 @@ interface FlipYearDao {
     suspend fun applySafeCompressedPhotosBatch(
         newCompressedPhotos: List<PhotoItemEntity>,
         originalPhotoIdsToTrash: List<Long>,
-        trashedAtMillis: Long
+        trashedAtMillis: Long,
+        savedBytes: Long = 0L
     ) {
-        if (newCompressedPhotos.isNotEmpty()) {
-            newCompressedPhotos.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                insertPhotosIgnoreConflicts(chunk)
-            }
+        require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
+        require(originalPhotoIdsToTrash.distinct().size == originalPhotoIdsToTrash.size)
+        val sources = originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(sources.size == originalPhotoIdsToTrash.size && sources.all {
+            it.status in listOf(PhotoStatus.UNREVIEWED.name, PhotoStatus.KEPT.name) &&
+                it.mediaVisibility == MediaVisibility.VISIBLE.name
+        }) { "Compression source changed before commit" }
+        // A conflicting copy is not proof that the new file is safely registered.
+        // Roll back this entire Room transaction instead of staging the original.
+        newCompressedPhotos.chunked(SQLITE_BIND_CHUNK).forEach { insertCompressedCopiesStrict(it) }
+        originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosStatus(
+                ids = chunk,
+                status = PhotoStatus.TRASHED.name,
+                trashedAtMillis = trashedAtMillis
+            )
+            markCompressionOriginalTrashSources(chunk)
         }
-        if (originalPhotoIdsToTrash.isNotEmpty()) {
-            originalPhotoIdsToTrash.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                updatePhotosStatus(
-                    ids = chunk,
-                    status = PhotoStatus.TRASHED.name,
-                    trashedAtMillis = trashedAtMillis
-                )
-                markCompressionOriginalTrashSources(chunk)
-            }
-        }
+        recordCompressionSavings(savedBytes, newCompressedPhotos.size)
     }
 
     @Transaction
