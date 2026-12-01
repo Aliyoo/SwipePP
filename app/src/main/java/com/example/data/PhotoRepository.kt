@@ -576,20 +576,17 @@ class PhotoRepository(
         preset: CompressionPreset,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
-        val result = batchEditor.compressPhotosNearLossless(photos, preset, onProgress)
+        val result = batchEditor.compressPhotosNearLossless(photos.distinctBy { it.id }, preset, onProgress)
         if (result.compressedUpdates.isNotEmpty()) {
             val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
             val originalIds = result.compressedUpdates.map { it.id }
-            if (newCopies.size == originalIds.size) {
-                dao.applySafeCompressedPhotosBatch(
-                    newCompressedPhotos = newCopies,
-                    originalPhotoIdsToTrash = originalIds,
-                    trashedAtMillis = System.currentTimeMillis()
-                )
-            } else {
-                dao.applyCompressedPhotosBatch(result.compressedUpdates)
-            }
-            dao.recordCompressionSavings(result.totalSavedBytes, result.compressedUpdates.size)
+            check(newCopies.size == originalIds.size) { "Compressed copy not registered" }
+            dao.applySafeCompressedPhotosBatch(
+                newCompressedPhotos = newCopies,
+                originalPhotoIdsToTrash = originalIds,
+                trashedAtMillis = System.currentTimeMillis(),
+                savedBytes = result.totalSavedBytes
+            )
         }
         result
     }
