@@ -264,6 +264,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
     }
     private var smartTagIndexedOnce = false
+    private var interruptedCompressionNoticeShown = false
 
     // Semantic-search caches. Invalidated automatically by Room's InvalidationTracker whenever
     // photos or photo_embeddings change.
@@ -742,6 +743,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     preserveLocalFavorites = migrationPending || !systemFavoritesSupported
                 )
                 repository.reconcileSystemTrashReleases()
+                val interruptedOperations = repository.reconcileInterruptedCompressionOperations()
+                if (interruptedOperations > 0 && !interruptedCompressionNoticeShown) {
+                    interruptedCompressionNoticeShown = true
+                    showSnackbar("检测到 $interruptedOperations 项未完成媒体操作，已保留恢复记录，不自动清理原图；请检查相册中的另存副本", durationMs = 6000L)
+                }
                 if (migrationPending) {
                     migrateLegacyFavoritesIfNeeded(result.favoriteExportCandidates)
                 }
