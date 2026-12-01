@@ -60,7 +60,8 @@ data class CompressedPhotoUpdate(
     val newWidthPx: Int,
     val newHeightPx: Int,
     val savedBytes: Long,
-    val newCompressedPhoto: PhotoItemEntity? = null
+    val newCompressedPhoto: PhotoItemEntity? = null,
+    val journalOperationId: String? = null
 )
 
 data class BatchCompressionResult(
@@ -247,6 +248,13 @@ class BatchMediaEditor(private val context: Context) {
         photos: List<PhotoItemEntity>,
         preset: CompressionPreset,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
+    ): BatchCompressionResult = compressPhotosWithJournal(photos, preset, null, onProgress)
+
+    internal suspend fun compressPhotosWithJournal(
+        photos: List<PhotoItemEntity>,
+        preset: CompressionPreset,
+        journal: MediaOperationJournal?,
+        onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
         val imageTargets = photos.filter { !it.isVideo && isSafelyCompressibleImage(it) }
         val skippedVideos = photos.count { it.isVideo }
@@ -264,7 +272,7 @@ class BatchMediaEditor(private val context: Context) {
             val outcome = when {
                 photo.isSample -> compressSamplePhotoMetadata(photo, preset)
                 photo.contentUri?.startsWith("content://") != true -> SingleCompressOutcome.Failed
-                else -> compressDevicePhotoSafeCopy(photo, preset)
+                else -> compressDevicePhotoSafeCopy(photo, preset, journal)
             }
 
             when (outcome) {
@@ -453,9 +461,10 @@ class BatchMediaEditor(private val context: Context) {
      * MediaStore file instead of overwriting the original in place. The original photo is moved
      * into FlipYear's two-stage Trash Vault so the user can always restore the original if needed.
      */
-    private fun compressDevicePhotoSafeCopy(
+    private suspend fun compressDevicePhotoSafeCopy(
         photo: PhotoItemEntity,
-        preset: CompressionPreset
+        preset: CompressionPreset,
+        journal: MediaOperationJournal?
     ): SingleCompressOutcome {
         val uri = runCatching { Uri.parse(photo.contentUri) }.getOrNull()
             ?: return SingleCompressOutcome.Failed
@@ -570,7 +579,8 @@ class BatchMediaEditor(private val context: Context) {
                     .replace(Regex("[^A-Za-z0-9_\\-\u4e00-\u9fa5]"), "_")
                     .take(32)
                     .ifBlank { "SwipePP_${photo.id}" }
-                val displayName = "${safeBaseName}_cmp_${System.currentTimeMillis() % 100000}.jpg"
+                val operationId = java.util.UUID.randomUUID().toString()
+                val displayName = "${safeBaseName}_cmp_$operationId.jpg"
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -590,9 +600,25 @@ class BatchMediaEditor(private val context: Context) {
                     }
                 }
 
+                journal?.beginCompression(operationId, photo, displayName)
                 val newUri = runCatching {
                     resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                }.getOrNull() ?: return SingleCompressOutcome.Failed
+                }.getOrNull()
+                if (newUri == null) {
+                    journal?.needsReconciliation(operationId, "MediaStore insert did not return a URI")
+                    return SingleCompressOutcome.Failed
+                }
+                journal?.targetCreated(operationId, newUri.toString())
+
+                suspend fun failCopy(reason: String): SingleCompressOutcome {
+                    val removed = runCatching { resolver.delete(newUri, null, null) > 0 }.getOrDefault(false)
+                    if (removed) {
+                        journal?.targetRemoved(operationId, newUri.toString(), reason)
+                    } else {
+                        journal?.needsReconciliation(operationId, reason)
+                    }
+                    return SingleCompressOutcome.Failed
+                }
 
                 val writeSuccess = runCatching {
                     resolver.openOutputStream(newUri, "w")?.use { out ->
@@ -604,10 +630,7 @@ class BatchMediaEditor(private val context: Context) {
                     } ?: false
                 }.getOrDefault(false)
 
-                if (!writeSuccess) {
-                    runCatching { resolver.delete(newUri, null, null) }
-                    return SingleCompressOutcome.Failed
-                }
+                if (!writeSuccess) return failCopy("Compressed copy write failed")
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val published = runCatching {
@@ -616,18 +639,20 @@ class BatchMediaEditor(private val context: Context) {
                         }
                         resolver.update(newUri, doneValues, null, null) > 0
                     }.getOrDefault(false)
-                    if (!published) {
-                        runCatching { resolver.delete(newUri, null, null) }
-                        return SingleCompressOutcome.Failed
-                    }
+                    if (!published) return failCopy("Compressed copy publication failed")
                 }
 
                 val newMediaId = runCatching { ContentUris.parseId(newUri) }.getOrNull()
                 val newMediaKey = newMediaId?.takeIf { it > 0L }?.let { "img_$it" }
-                if (newMediaKey == null) {
-                    runCatching { resolver.delete(newUri, null, null) }
-                    return SingleCompressOutcome.Failed
-                }
+                if (newMediaKey == null) return failCopy("Compressed copy media key unavailable")
+                val verified = runCatching {
+                    val expected = tempFile.inputStream().use { compressionSha256(it) }
+                    resolver.openInputStream(newUri)?.use {
+                        compressionSha256(it).contentEquals(expected)
+                    } == true
+                }.getOrDefault(false)
+                if (!verified) return failCopy("Compressed copy content verification failed")
+                journal?.fileVerified(operationId, newUri.toString())
                 val newCopy = photo.copy(
                     id = 0,
                     mediaStoreKey = newMediaKey,
@@ -657,7 +682,8 @@ class BatchMediaEditor(private val context: Context) {
                         newWidthPx = finalW,
                         newHeightPx = finalH,
                         savedBytes = (photo.fileSizeBytes - compressedBytes).coerceAtLeast(0L),
-                        newCompressedPhoto = newCopy
+                        newCompressedPhoto = newCopy,
+                        journalOperationId = operationId.takeIf { journal != null }
                     )
                 )
             } finally {
@@ -668,6 +694,17 @@ class BatchMediaEditor(private val context: Context) {
                 workingBitmap.recycle()
             }
         }
+    }
+
+    private fun compressionSha256(input: java.io.InputStream): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+        return digest.digest()
     }
 
     private fun applyExifOrientation(source: Bitmap, orientation: Int): Bitmap {
