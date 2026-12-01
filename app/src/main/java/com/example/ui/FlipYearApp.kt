@@ -209,6 +209,8 @@ fun FlipYearApp(
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val recoveryOperations by viewModel.recoveryOperations.collectAsStateWithLifecycle()
+    var showRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     val navController = rememberNavController()
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -840,7 +842,9 @@ fun FlipYearApp(
                                 onRestoreAll = { targets -> viewModel.restoreAllFromVault(targets) },
                                 onConfirmPurgeTargets = confirmVaultPurgeTargets,
                                 onClearSessionFilter = { viewModel.setVaultSessionFilter(null) },
-                                onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) }
+                                onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                recoveryCount = recoveryOperations.size,
+                                onOpenRecovery = { showRecoveryDialog = true }
                             )
                         }
 
@@ -1181,6 +1185,14 @@ fun FlipYearApp(
                     }
 
                 }
+                }
+
+                if (showRecoveryDialog) {
+                    com.example.ui.components.MediaRecoveryDialog(
+                        operations = recoveryOperations,
+                        onAcknowledge = viewModel::acknowledgeRecoveryOperation,
+                        onDismiss = { showRecoveryDialog = false }
+                    )
                 }
 
                 cleanerSessionConflict?.let { conflict ->
