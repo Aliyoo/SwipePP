@@ -748,28 +748,37 @@ interface FlipYearDao {
             markDeviceMediaMissing(chunk, "CONFIRMED_REMOVED", scannedAtMillis)
         }
         if (externallyDeletedTrashedIds.isNotEmpty()) {
-            externallyDeletedTrashedIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                markExternallyDeletedPhotosFreed(chunk, scannedAtMillis)
+            val eligible = externallyDeletedTrashedIds.distinct().chunked(SQLITE_BIND_CHUNK)
+                .flatMap { getPhotosByIds(it) }
+                .filter { !it.isSample && it.status == PhotoStatus.TRASHED.name &&
+                    it.mediaVisibility == MediaVisibility.CONFIRMED_REMOVED.name &&
+                    it.motionPhotoKind != MotionPhotoType.PAIRED }
+            if (eligible.isNotEmpty()) {
+                eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+                    markExternallyDeletedPhotosFreed(it, scannedAtMillis)
+                }
+                val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+                upsertCleanupStats(current.copy(
+                    totalPurgedBytes = current.totalPurgedBytes + eligible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) },
+                    totalPurgedCount = current.totalPurgedCount + eligible.size
+                ))
             }
-            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
-            upsertCleanupStats(
-                current.copy(
-                    totalPurgedBytes = current.totalPurgedBytes + externallyDeletedBytes,
-                    totalPurgedCount = current.totalPurgedCount + externallyDeletedTrashedIds.size
-                )
-            )
         }
         if (restoredSystemTrashIds.isNotEmpty()) {
-            restoredSystemTrashIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-                restoreSystemTrashPendingPhotos(chunk, scannedAtMillis)
+            val eligible = restoredSystemTrashIds.distinct().chunked(SQLITE_BIND_CHUNK)
+                .flatMap { getPhotosByIds(it) }
+                .filter { !it.isSample && it.status == PhotoStatus.PURGED.name &&
+                    it.reclaimStage in listOf(ReclaimStage.SYSTEM_TRASH_PENDING.name, ReclaimStage.UNKNOWN.name) }
+            if (eligible.isNotEmpty()) {
+                eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
+                    restoreSystemTrashPendingPhotos(it, scannedAtMillis)
+                }
+                val current = getCleanupStatsSync() ?: CleanupStatsEntity()
+                upsertCleanupStats(current.copy(
+                    pendingSystemTrashBytes = (current.pendingSystemTrashBytes - eligible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }).coerceAtLeast(0L),
+                    pendingSystemTrashCount = (current.pendingSystemTrashCount - eligible.size).coerceAtLeast(0)
+                ))
             }
-            val current = getCleanupStatsSync() ?: CleanupStatsEntity()
-            upsertCleanupStats(
-                current.copy(
-                    pendingSystemTrashBytes = (current.pendingSystemTrashBytes - restoredSystemTrashBytes).coerceAtLeast(0L),
-                    pendingSystemTrashCount = (current.pendingSystemTrashCount - restoredSystemTrashIds.size).coerceAtLeast(0)
-                )
-            )
         }
         if (newItems.isNotEmpty()) {
             newItems.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
