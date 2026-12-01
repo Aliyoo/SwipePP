@@ -63,6 +63,13 @@ class MediaOperationJournal(private val dao: FlipYearDao) {
         ) == 1) { "Compression journal verification transition failed" }
     }
 
+    suspend fun targetRemoved(operationId: String, uri: String, error: String) {
+        check(dao.transitionMediaOperation(
+            operationId, MediaOperationStage.TARGET_CREATED.name, MediaOperationStage.FAILED.name,
+            uri, System.currentTimeMillis(), error
+        ) == 1) { "Compression journal cleanup transition failed" }
+    }
+
     suspend fun needsReconciliation(operationId: String, error: String) {
         dao.markMediaOperationNeedsReconciliation(operationId, System.currentTimeMillis(), error)
     }
