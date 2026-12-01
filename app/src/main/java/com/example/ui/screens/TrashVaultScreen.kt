@@ -158,7 +158,9 @@ fun TrashVaultScreen(
     onConfirmPurgeTargets: (List<PhotoItemEntity>) -> Unit,
     onClearSessionFilter: () -> Unit = {},
     onBrowseToOrganize: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recoveryCount: Int = 0,
+    onOpenRecovery: () -> Unit = {}
 ) {
     var showPurgeDialog by remember { mutableStateOf(false) }
     var savedPurgeSelectionIds by remember { mutableStateOf<Set<Long>?>(null) }
@@ -231,6 +233,16 @@ fun TrashVaultScreen(
                     letterSpacing = 0.4.sp,
                     modifier = Modifier.padding(top = 10.dp)
                 )
+            }
+
+            if (recoveryCount > 0) {
+                TextButton(
+                    onClick = onOpenRecovery,
+                    modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
+                        .testTag("vault_open_recovery")
+                ) {
+                    Text("媒体恢复记录 · $recoveryCount 项待确认", color = DecoVerm)
+                }
             }
 
             // Session filter banner when arriving from Cleaner completion page

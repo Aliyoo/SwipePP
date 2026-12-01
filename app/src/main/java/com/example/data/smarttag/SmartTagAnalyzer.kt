@@ -48,12 +48,13 @@ class SmartTagAnalyzer(context: Context) {
         if (includeClip) {
             val analysis = runClip(bitmap)
             if (analysis != null) {
-                usedClip = true
-                if (!analysis.isLowInfo) {
+                if (analysis.isLowInfo) {
+                    usedClip = true
+                } else if (analysis.embedding.size == ClipEmbedder.EMBEDDING_DIM &&
+                    analysis.embedding.all { it.isFinite() }) {
+                    embeddingBytes = encodeEmbeddingFp16(analysis.embedding)
                     clipCategories.addAll(analysis.categories)
-                    if (analysis.embedding.size == ClipEmbedder.EMBEDDING_DIM) {
-                        embeddingBytes = encodeEmbeddingFp16(analysis.embedding)
-                    }
+                    usedClip = true
                 }
             }
         }
@@ -73,6 +74,7 @@ class SmartTagAnalyzer(context: Context) {
                 try {
                     clipEmbedder.analyze(bitmap)
                 } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     Log.w(TAG, "CLIP inference failed", t)
                     null
                 }
@@ -89,6 +91,7 @@ class SmartTagAnalyzer(context: Context) {
                 try {
                     clipEmbedder.encodeText(query)
                 } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     Log.w(TAG, "CLIP text encoding failed", t)
                     null
                 }
@@ -120,6 +123,7 @@ class SmartTagAnalyzer(context: Context) {
                     decodeDrawableArtwork(photo, drawableResolver)
                 }
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
                 Log.w(TAG, "decode failed for photo ${photo.id}", t)
                 null
             }

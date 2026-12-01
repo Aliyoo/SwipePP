@@ -32,6 +32,12 @@ data class MediaSyncResult(
     val favoriteExportCandidates: List<PhotoItemEntity> = emptyList()
 )
 
+data class VaultConfirmation(
+    val confirmedIds: Set<Long>,
+    val pendingBytes: Long,
+    val unconfirmedCount: Int
+)
+
 enum class SystemFavoriteWriteStatus {
     APPLIED,
     NEEDS_CONSENT,
@@ -47,6 +53,8 @@ class PhotoRepository(
     private val scanner: LocalMediaScanner,
     private val batchEditor: BatchMediaEditor
 ) {
+    private val mutationCoordinator = MediaMutationCoordinator(dao, batchEditor)
+
     val allActivePhotos: Flow<List<PhotoItemEntity>> = dao.observeAllActivePhotos()
     val trashedPhotos: Flow<List<PhotoItemEntity>> = dao.observeTrashedPhotos()
     val monthStamps: Flow<List<MonthStampEntity>> = dao.observeMonthStamps()
@@ -111,13 +119,17 @@ class PhotoRepository(
         dao.getDeviceMediaCount() > 0
     }
 
-    suspend fun syncLocalDeviceMedia(preserveLocalFavorites: Boolean = false): MediaSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncLocalDeviceMedia(preserveLocalFavorites: Boolean = false): MediaSyncResult =
+        mutationCoordinator.withLibraryMutation { syncLocalDeviceMediaLocked(preserveLocalFavorites) }
+
+    private suspend fun syncLocalDeviceMediaLocked(preserveLocalFavorites: Boolean): MediaSyncResult = withContext(Dispatchers.IO) {
         val scannedAtMillis = System.currentTimeMillis()
         val accessLevel = scanner.checkMediaAccess()
         if (accessLevel == MediaAccessLevel.NONE) {
             return@withContext MediaSyncResult(0, 0, 0, 0, emptyList())
         }
         val scanned = scanner.scanAllLocalPhotosAndVideos()
+        check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before reconciliation" }
         val existingRows = dao.getAllDeviceMediaSyncRowsSync()
         val favoriteTombstones = dao.getFavoriteTimestampTombstones().associateBy { it.mediaStoreKey }
         val existingByKey = HashMap<String, DeviceMediaSyncRow>(existingRows.size * 2)
@@ -152,12 +164,17 @@ class PhotoRepository(
             }
         }
 
+        // A paired video is physically present even when omitted from the logical gallery.
+        // Never infer external deletion merely because pairing hides its standalone row.
+        scanned.mapNotNullTo(scannedKeys) { it.pairedMediaStoreKey }
+
         val vanishedIds = ArrayList<Long>()
         val temporarilyInaccessibleIds = ArrayList<Long>()
         val missingGraceIds = ArrayList<Long>()
         val confirmedRemovedIds = ArrayList<Long>()
         val externallyDeletedTrashedRows = ArrayList<DeviceMediaSyncRow>()
         val restoredSystemTrashRows = ArrayList<DeviceMediaSyncRow>()
+        val systemTrashEvidenceCandidates = ArrayList<Long>()
         for (row in existingRows) {
             val key = row.mediaStoreKey
             if (key != null && key !in scannedKeys) {
@@ -175,7 +192,7 @@ class PhotoRepository(
                     MediaVisibility.CONFIRMED_REMOVED -> {
                         confirmedRemovedIds.add(row.id)
                         if (row.status == PhotoStatus.TRASHED.name) {
-                            externallyDeletedTrashedRows.add(row)
+                            systemTrashEvidenceCandidates.add(row.id)
                         }
                     }
                     else -> Unit
@@ -186,6 +203,26 @@ class PhotoRepository(
                 (row.reclaimStage == ReclaimStage.SYSTEM_TRASH_PENDING.name || row.reclaimStage == ReclaimStage.UNKNOWN.name)
             ) {
                 restoredSystemTrashRows.add(row)
+            }
+        }
+
+        // Missing from a normal gallery query is not proof of permanent deletion.
+        val confirmedSystemTrashIds = ArrayList<Long>()
+        if (systemTrashEvidenceCandidates.isNotEmpty()) {
+            val candidates = systemTrashEvidenceCandidates.chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+                .flatMap { dao.getPhotosByIds(it) }
+            val rowsById = existingRows.associateBy { it.id }
+            for (photo in candidates) {
+                if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    when (scanner.querySystemMediaState(photo)) {
+                        SystemMediaState.TRASHED -> confirmedSystemTrashIds.add(photo.id)
+                        SystemMediaState.ABSENT -> rowsById[photo.id]?.let { externallyDeletedTrashedRows.add(it) }
+                        else -> Unit
+                    }
+                } else if (photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.MISSING) {
+                    rowsById[photo.id]?.let { externallyDeletedTrashedRows.add(it) }
+                }
             }
         }
 
@@ -222,6 +259,7 @@ class PhotoRepository(
             restoredSystemTrashRows.isNotEmpty()
         ) {
             val invalidateKeys = (newItems + metadataUpdates).map { yearMonthKey(it.year, it.month) }.distinct()
+            check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before sync commit" }
             dao.syncDeviceMediaBatch(
                 vanishedIds = vanishedIds,
                 newItems = newItems,
@@ -242,6 +280,10 @@ class PhotoRepository(
                 externallyDeletedBytes = externallyDeletedTrashedRows.sumOf { it.fileSizeBytes },
                 restoredSystemTrashBytes = restoredSystemTrashRows.sumOf { it.fileSizeBytes }
             )
+        }
+
+        if (confirmedSystemTrashIds.isNotEmpty()) {
+            dao.commitVaultPurge(confirmedSystemTrashIds, false, scannedAtMillis)
         }
 
         MediaSyncResult(
@@ -556,6 +598,8 @@ class PhotoRepository(
     }
 
     fun buildSystemTrashIntent(photos: List<PhotoItemEntity>): PendingIntent? {
+        if (photos.any { !it.isSample && (it.motionPhotoKind == MotionPhotoType.PAIRED ||
+                it.contentUri?.startsWith("content://") != true) }) return null
         val realMediaUris = photos
             .filter { !it.isSample }
             .flatMap { it.physicalMediaUris }
@@ -573,33 +617,10 @@ class PhotoRepository(
         photos: List<PhotoItemEntity>,
         preset: CompressionPreset,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
-    ): BatchCompressionResult = withContext(Dispatchers.IO) {
-        val result = batchEditor.compressPhotosNearLossless(photos, preset, onProgress)
-        if (result.compressedUpdates.isNotEmpty()) {
-            val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
-            val originalIds = result.compressedUpdates.map { it.id }
-            if (newCopies.size == originalIds.size) {
-                dao.applySafeCompressedPhotosBatch(
-                    newCompressedPhotos = newCopies,
-                    originalPhotoIdsToTrash = originalIds,
-                    trashedAtMillis = System.currentTimeMillis()
-                )
-            } else {
-                dao.applyCompressedPhotosBatch(result.compressedUpdates)
-            }
-            val saved = result.totalSavedBytes
-            if (saved > 0L) {
-                val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-                dao.upsertCleanupStats(
-                    current.copy(
-                        totalCompressedSavedBytes = current.totalCompressedSavedBytes + saved,
-                        totalCompressedCount = current.totalCompressedCount + result.compressedUpdates.size
-                    )
-                )
-            }
-        }
-        result
-    }
+    ): BatchCompressionResult = mutationCoordinator.compressPhotosNearLossless(photos, preset, onProgress)
+
+    suspend fun reconcileInterruptedCompressionOperations(): Int =
+        mutationCoordinator.reconcileInterruptedCompressionOperations()
 
     suspend fun removeSamplePhotos(): Int {
         val removed = dao.deleteSamplePhotos()
@@ -637,72 +658,45 @@ class PhotoRepository(
             deleteResult
         }
 
-    suspend fun purgeTrashedPhotos(photos: List<PhotoItemEntity>, immediateRelease: Boolean = false): Long {
-        if (photos.isEmpty()) return 0L
-        val now = System.currentTimeMillis()
-        val sampleIds = photos.filter { it.isSample }.map { it.id }
-        val devicePhotos = photos.filter { !it.isSample }
-        if (sampleIds.isNotEmpty()) {
-            sampleIds.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-                dao.markPhotosPurgedPendingRelease(chunk, ReclaimStage.FREED_CONFIRMED.name, now)
-            }
+    suspend fun purgeTrashedPhotos(photos: List<PhotoItemEntity>, immediateRelease: Boolean = false): Long =
+        withContext(Dispatchers.IO) {
+            dao.commitVaultPurge(photos.map { it.id }, immediateRelease, System.currentTimeMillis())
         }
-        if (devicePhotos.isEmpty()) return 0L
-        val freed = devicePhotos.sumOf { it.fileSizeBytes }
-        val stage = if (immediateRelease) ReclaimStage.FREED_CONFIRMED else ReclaimStage.SYSTEM_TRASH_PENDING
-        devicePhotos.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.markPhotosPurgedPendingRelease(chunk, stage.name, now)
+
+    /** Only positive provider evidence can confirm a new system-trash operation. */
+    suspend fun confirmSystemTrash(ids: List<Long>): VaultConfirmation = withContext(Dispatchers.IO) {
+        val distinctIds = ids.distinct()
+        val rows = distinctIds.chunked(FlipYearDao.SQLITE_BIND_CHUNK).flatMap { dao.getPhotosByIds(it) }
+        val eligible = rows.filter { photo ->
+            photo.isSample || (photo.status == PhotoStatus.TRASHED.name &&
+                photo.motionPhotoKind != MotionPhotoType.PAIRED &&
+                scanner.querySystemMediaState(photo) == SystemMediaState.TRASHED)
         }
-        val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-        dao.upsertCleanupStats(
-            if (immediateRelease) {
-                current.copy(
-                    totalPurgedBytes = current.totalPurgedBytes + freed,
-                    totalPurgedCount = current.totalPurgedCount + devicePhotos.size
-                )
-            } else {
-                current.copy(
-                    pendingSystemTrashBytes = current.pendingSystemTrashBytes + freed,
-                    pendingSystemTrashCount = current.pendingSystemTrashCount + devicePhotos.size
-                )
-            }
-        )
-        return freed
+        val bytes = dao.commitVaultPurge(eligible.map { it.id }, false, System.currentTimeMillis())
+        val committed = eligible.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+            .flatMap { dao.getPhotosByIds(it) }.filter { it.status == PhotoStatus.PURGED.name }
+        VaultConfirmation(committed.map { it.id }.toSet(), bytes, distinctIds.size - committed.size)
     }
 
     suspend fun reconcileSystemTrashReleases(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         if (scanner.checkMediaAccess() != MediaAccessLevel.FULL) return@withContext 0
         val pending = dao.getPendingSystemReleasePhotos()
-        if (pending.isEmpty()) return@withContext 0
         val expired = pending.filter { photo ->
             photo.systemTrashedAtMillis?.let { nowMillis - it >= SYSTEM_TRASH_RETENTION_MS } == true
         }
-        val confirmed = expired.filter { photo ->
-            photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.MISSING
-        }
-        val unknown = expired.filter { photo ->
-            photo.contentUri?.let { scanner.checkMediaStoreEntryVisibility(it) } == MediaStoreVisibilityCheck.VISIBLE
-        }
-        if (unknown.isNotEmpty()) {
-            unknown.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-                dao.updatePhotosReclaimStage(chunk, ReclaimStage.UNKNOWN.name, null)
+        val confirmed = ArrayList<Long>()
+        val unknown = ArrayList<Long>()
+        for (photo in expired) {
+            if (photo.contentUri.isNullOrBlank()) continue
+            if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
+            when (scanner.querySystemMediaState(photo)) {
+                SystemMediaState.ABSENT -> confirmed.add(photo.id)
+                SystemMediaState.ACTIVE -> unknown.add(photo.id)
+                else -> Unit
             }
         }
-        if (confirmed.isEmpty()) return@withContext 0
-        confirmed.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.updatePhotosReclaimStage(chunk, ReclaimStage.FREED_CONFIRMED.name, nowMillis)
-        }
-        val confirmedBytes = confirmed.sumOf { it.fileSizeBytes }
-        val current = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-        dao.upsertCleanupStats(
-            current.copy(
-                totalPurgedBytes = current.totalPurgedBytes + confirmedBytes,
-                totalPurgedCount = current.totalPurgedCount + confirmed.size,
-                pendingSystemTrashBytes = (current.pendingSystemTrashBytes - confirmedBytes).coerceAtLeast(0L),
-                pendingSystemTrashCount = (current.pendingSystemTrashCount - confirmed.size).coerceAtLeast(0)
-            )
-        )
-        confirmed.size
+        if (scanner.checkMediaAccess() != MediaAccessLevel.FULL) return@withContext 0
+        dao.commitConfirmedSystemReleases(confirmed, unknown, nowMillis)
     }
 
     private suspend fun syncMonthStamp(year: Int, month: Int): Boolean {

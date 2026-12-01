@@ -116,28 +116,49 @@ class ClipEmbedder(private val context: Context) {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
         }
-        return env.createSession(modelFileForAsset(asset).absolutePath, opts)
+        return opts.use {
+            env.createSession(modelFileForAsset(asset).absolutePath, it)
+        }
     }
 
-    private fun modelFileForAsset(asset: String): java.io.File {
-        // noBackupFilesDir: 150MB+ 的模型副本会撑爆 25MB 云备份配额，导致应用数据备份被整体跳过
+    private fun modelFileForAsset(asset: String): java.io.File = synchronized(modelFileLocks.computeIfAbsent(asset) { Any() }) {
+        // Model files are large and must never enter cloud backup or the Java heap.
         val dir = java.io.File(context.noBackupFilesDir, "onnx_models").apply { mkdirs() }
         val out = java.io.File(dir, asset)
-        val assetLen = try {
-            context.assets.openFd(asset).use { it.length }
-        } catch (t: Throwable) {
-            -1L
+        val expectedHash = context.assets.open(asset).use { sha256(it) }
+        if (out.isFile && runCatching {
+                out.inputStream().use { sha256(it) }.contentEquals(expectedHash)
+            }.getOrDefault(false)) {
+            return@synchronized out
         }
-        val upToDate = out.exists() && assetLen >= 0 && out.length() == assetLen
-        if (!upToDate) {
-            val tmp = java.io.File(dir, "$asset.tmp")
+        val tmp = java.io.File.createTempFile("model-", ".tmp", dir)
+        try {
             context.assets.open(asset).use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output, bufferSize = 256 * 1024) }
+                java.io.FileOutputStream(tmp).use { output ->
+                    input.copyTo(output, bufferSize = 256 * 1024)
+                    output.fd.sync()
+                }
             }
-            if (out.exists()) out.delete()
-            tmp.renameTo(out)
+            check(tmp.inputStream().use { sha256(it) }.contentEquals(expectedHash)) {
+                "Model asset checksum mismatch: $asset"
+            }
+            // Same-directory replacement; retain the previous model if publishing fails.
+            check(tmp.renameTo(out)) { "Unable to publish model asset: $asset" }
+            out
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
-        return out
+    }
+
+    private fun sha256(input: java.io.InputStream): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(256 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+        return digest.digest()
     }
 
     private fun loadCategoryTable(): CategoryTable {
@@ -372,6 +393,7 @@ class ClipEmbedder(private val context: Context) {
     }
 
     companion object {
+        private val modelFileLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
         const val INPUT_SIZE = 224
         const val EMBEDDING_DIM = 1024
         const val VISION_INPUT_NAME = "image"

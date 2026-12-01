@@ -208,8 +208,17 @@ data class PhotoEmbeddingEntity(
 
 data class SmartTagBatchUpdate(
     val id: Long,
-    val labelsCsv: String
+    val labelsCsv: String,
+    val expectedSource: PhotoItemEntity? = null
 )
+
+/** Compare the content identity, not mutable UI decisions such as favorites. */
+internal fun PhotoItemEntity.sameIndexSource(other: PhotoItemEntity): Boolean =
+    id == other.id && mediaStoreKey == other.mediaStoreKey && contentUri == other.contentUri &&
+        drawableName == other.drawableName && isSample == other.isSample &&
+        takenAtMillis == other.takenAtMillis && fileSizeBytes == other.fileSizeBytes &&
+        widthPx == other.widthPx && heightPx == other.heightPx && mimeType == other.mimeType &&
+        durationMs == other.durationMs
 
 data class DeviceMediaKeyRow(
     val id: Long,
