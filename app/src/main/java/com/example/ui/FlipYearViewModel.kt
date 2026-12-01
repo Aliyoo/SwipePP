@@ -216,6 +216,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         batchEditor = batchEditor
     )
 
+    val recoveryOperations = database.flipYearDao().observeRecoveryOperations()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun acknowledgeRecoveryOperation(operationId: String) {
+        viewModelScope.launch {
+            try {
+                val changed = database.flipYearDao().acknowledgeRecoveryOperation(operationId, System.currentTimeMillis())
+                if (changed > 0) showSnackbar("已关闭恢复记录，原图与副本均未被修改")
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                showSnackbar("无法更新恢复记录，请重试")
+            }
+        }
+    }
+
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
