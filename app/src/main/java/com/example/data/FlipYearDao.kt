@@ -160,7 +160,11 @@ interface FlipYearDao {
     )
     suspend fun getPhotosPendingSmartTagging(version: Int, limit: Int): List<PhotoItemEntity>
 
-    @Query("SELECT COUNT(*) FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED'")
+    // Stable keyset traversal lets one damaged image remain pending without starving later rows.
+    @Query("SELECT * FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE' AND id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getPendingSmartTaggingAfter(version: Int, afterId: Long, limit: Int): List<PhotoItemEntity>
+
+    @Query("SELECT COUNT(*) FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE'")
     suspend fun countPhotosPendingSmartTagging(version: Int): Int
 
     @Query("UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version WHERE id = :id")
@@ -176,7 +180,7 @@ interface FlipYearDao {
     suspend fun getEmbeddingsForIds(ids: List<Long>): List<PhotoEmbeddingEntity>
 
     // Excludes trashed/purged photos so semantic search only scores visible media
-    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED')")
+    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE'")
     suspend fun getAllEmbeddings(): List<PhotoEmbeddingEntity>
 
     @Transaction
