@@ -75,7 +75,6 @@ object TreasureRecommendationEngine {
             }
             .map { it.photoId }
             .toHashSet()
-        val usedBursts = HashSet<String>()
         val candidates = ArrayList<Candidate>()
         val sortedPool = yearPhotos.sortedWith(
             compareByDescending<PhotoItemEntity> { it.isBestInStack }
@@ -90,9 +89,6 @@ object TreasureRecommendationEngine {
             if (photo.qualityScore < MIN_QUALITY_SCORE) continue
             if (photo.mediaSubtypeKind != MediaSubtype.STANDARD && photo.mediaSubtypeKind != MediaSubtype.CAMERA) continue
             if (YearbookCoverCurator.isLikelyScreenshotOrUtility(photo)) continue
-            val burst = photo.burstGroupId
-            if (!burst.isNullOrBlank() && !usedBursts.add(burst)) continue
-
             var base = photo.qualityScore
             if (photo.photoStatus == PhotoStatus.KEPT) base += 8
             if (!photo.locationName.isNullOrBlank()) base += 6
@@ -122,11 +118,14 @@ object TreasureRecommendationEngine {
 
         val result = ArrayList<TreasureRecommendation>(maxRecommendations)
         val dayCounts = HashMap<Int, Int>()
+        val usedBursts = HashSet<String>()
         val categoryCounts = HashMap<com.example.data.smarttag.SmartCategory, Int>()
         val locationCounts = HashMap<String, Int>()
         for (candidate in ranked) {
             if (result.size >= maxRecommendations) break
             val photo = candidate.photo
+            val burstKey = photo.burstGroupId
+            if (!burstKey.isNullOrBlank() && burstKey in usedBursts) continue
             val monthDay = run {
                 calendar.timeInMillis = photo.takenAtMillis
                 (calendar.get(Calendar.MONTH) + 1) * 100 + calendar.get(Calendar.DAY_OF_MONTH)
@@ -144,6 +143,7 @@ object TreasureRecommendationEngine {
             if (locationKey != null) {
                 locationCounts[locationKey] = (locationCounts[locationKey] ?: 0) + 1
             }
+            if (!burstKey.isNullOrBlank()) usedBursts.add(burstKey)
             val total = candidate.baseScore + candidate.semanticScore
             val reason = when {
                 candidate.sharedLabel != null -> "与你珍藏的${candidate.sharedLabel.zhLabel}相近"

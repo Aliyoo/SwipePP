@@ -157,4 +157,20 @@ class TreasureRecommendationEngineTest {
         assertEquals(2, locationResult.size)
     }
 
+    @Test
+    fun quotaRejectionAllowsFallbackFrameFromSameBurst() {
+        val input = listOf(
+            photo(1, quality = 99, labels = "NATURE", day = 1, location = "杭州"),
+            photo(2, quality = 98, labels = "NATURE", day = 2, location = "杭州"),
+            photo(3, quality = 80, labels = "NATURE", day = 3, location = "杭州", burstGroupId = "burst-a", best = true),
+            photo(4, quality = 79, labels = "FOOD", day = 4, location = "上海", burstGroupId = "burst-a")
+        )
+
+        val result = TreasureRecommendationEngine.recommend(2026, input, maxRecommendations = 4)
+
+        assertTrue(3L !in result.map { it.photo.id })
+        assertTrue(4L in result.map { it.photo.id })
+        assertEquals(1, result.count { it.photo.burstGroupId == "burst-a" })
+    }
+
 }
