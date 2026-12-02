@@ -516,7 +516,7 @@ fun BurstGalleryGrid(
                         .background(DecoGold)
                 )
                 Text(
-                    text = activeZoomTier.label,
+                    text = activeZoomTier.displayLabel(),
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,

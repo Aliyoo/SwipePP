@@ -604,4 +604,14 @@
     <string name="month_selected_all">已选本月</string>
     <string name="month_select_all">选本月</string>
     <string name="month_revisit_short">重温</string>
+    <string name="gallery_zoom_compact_4">4列紧凑网格</string>
+    <string name="gallery_zoom_standard_3">3列标准网格</string>
+    <string name="gallery_zoom_waterfall_2">大图瀑布流</string>
+    <string name="gallery_zoom_waterfall_1">沉浸大图流</string>
+    <string name="gallery_day_header_month_day">%1$d月%2$d日</string>
+    <string name="gallery_day_header_day">%1$d日</string>
+    <string name="gallery_items_count">%1$d 项</string>
+    <string name="burst_count_suffix">%1$d 连拍</string>
+    <string name="burst_expand_compare">点击展开对比</string>
+    <string name="gallery_current_layout_cd">当前视图：%1$s，点按切换布局</string>
 </resources>

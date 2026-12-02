@@ -83,14 +83,12 @@ import kotlinx.coroutines.launch
  * 4-col compact grid <-> 3-col standard grid <-> justified natural-ratio waterfall <-> immersive 1-col stream.
  */
 enum class GalleryZoomTier(
-    val label: String,
-    val shortChipLabel: String,
     val isWaterfall: Boolean
 ) {
-    COMPACT_4(label = "4列紧凑网格", shortChipLabel = "4列", isWaterfall = false),
-    STANDARD_3(label = "3列标准网格", shortChipLabel = "3列", isWaterfall = false),
-    WATERFALL_2(label = "大图瀑布流", shortChipLabel = "瀑布流", isWaterfall = true),
-    WATERFALL_1(label = "沉浸大图流", shortChipLabel = "大图", isWaterfall = true);
+    COMPACT_4(isWaterfall = false),
+    STANDARD_3(isWaterfall = false),
+    WATERFALL_2(isWaterfall = true),
+    WATERFALL_1(isWaterfall = true);
 
     fun zoomIn(): GalleryZoomTier = when (this) {
         COMPACT_4 -> STANDARD_3
@@ -117,6 +115,16 @@ enum class GalleryZoomTier(
         WATERFALL_1 -> defaultGalleryZoomTier(preferredColumns)
     }
 }
+
+@Composable
+internal fun GalleryZoomTier.displayLabel(): String = stringResource(
+    when (this) {
+        GalleryZoomTier.COMPACT_4 -> R.string.gallery_zoom_compact_4
+        GalleryZoomTier.STANDARD_3 -> R.string.gallery_zoom_standard_3
+        GalleryZoomTier.WATERFALL_2 -> R.string.gallery_zoom_waterfall_2
+        GalleryZoomTier.WATERFALL_1 -> R.string.gallery_zoom_waterfall_1
+    }
+)
 
 fun defaultGalleryZoomTier(preferredColumns: Int): GalleryZoomTier =
     if (preferredColumns >= 4) GalleryZoomTier.COMPACT_4 else GalleryZoomTier.STANDARD_3
@@ -517,7 +525,7 @@ internal fun GalleryJustifiedWaterfallList(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (showMonthHeaders) "${row.month}月${row.day}日" else "${row.day}日",
+                            text = if (showMonthHeaders) stringResource(R.string.gallery_day_header_month_day, row.month, row.day) else stringResource(R.string.gallery_day_header_day, row.day),
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
@@ -525,7 +533,7 @@ internal fun GalleryJustifiedWaterfallList(
                             color = DecoInkOnGround
                         )
                         Text(
-                            text = "${row.itemCount} 项",
+                            text = stringResource(R.string.gallery_items_count, row.itemCount),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 12.sp,
                             letterSpacing = 1.sp,
@@ -698,7 +706,7 @@ private fun JustifiedWaterfallRow(
                                         kind = DecoIconKind.CHECK_CIRCLE,
                                         color = DecoMat,
                                         iconSize = 14.dp,
-                                        contentDescription = "已保留"
+                                        contentDescription = stringResource(R.string.gallery_status_kept)
                                     )
                                 }
                             }
@@ -719,7 +727,7 @@ private fun JustifiedWaterfallRow(
                                         color = DecoPaperCream,
                                         selected = true,
                                         iconSize = 13.dp,
-                                        contentDescription = "珍藏"
+                                        contentDescription = stringResource(R.string.action_favorite)
                                     )
                                 }
                             }
@@ -780,7 +788,7 @@ private fun JustifiedWaterfallRow(
                         ) {
                             PhotoArtwork(
                                 photo = entry.representativePhoto,
-                                contentDescription = "连拍组，共 ${entry.photos.size} 张，点击展开或长按多选",
+                                contentDescription = stringResource(R.string.burst_group_collapsed_cd, entry.photos.size),
                                 showVideoBadge = false,
                                 downsampleTier = decodeTier,
                                 targetSizePx = decodePx,
@@ -821,7 +829,7 @@ private fun JustifiedWaterfallRow(
                                     iconSize = 11.dp
                                 )
                                 Text(
-                                    text = "${entry.photos.size} 连拍",
+                                    text = stringResource(R.string.burst_count_suffix, entry.photos.size),
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
@@ -850,9 +858,9 @@ private fun JustifiedWaterfallRow(
                             ) {
                                 Text(
                                     text = if (isSelectionMode) {
-                                        if (allSelected) "已选整组" else "点击选整组"
+                                        stringResource(if (allSelected) R.string.burst_selected_group else R.string.burst_select_group)
                                     } else {
-                                        "点击展开对比"
+                                        stringResource(R.string.burst_expand_compare)
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = DecoDisplayFontFamily,
@@ -928,7 +936,7 @@ fun GalleryZoomTierIconButton(
                     kind = kind,
                     color = iconTint,
                     iconSize = 18.dp,
-                    contentDescription = "当前视图：${tier.label}，点按切换布局"
+                    contentDescription = stringResource(R.string.gallery_current_layout_cd, tier.displayLabel())
                 )
             }
         }
