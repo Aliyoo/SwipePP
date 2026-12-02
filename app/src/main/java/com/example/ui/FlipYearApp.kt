@@ -206,6 +206,7 @@ fun FlipYearApp(
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onToggleShakeUndo: (Boolean) -> Unit = {},
+    onToggleCleanupStreak: (Boolean) -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -671,6 +672,7 @@ fun FlipYearApp(
                                 },
                                 onToggleShowEmptyMonths = onToggleShowEmptyMonths,
                                 onToggleShakeUndo = onToggleShakeUndo,
+                                onToggleCleanupStreak = onToggleCleanupStreak,
                                 onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,

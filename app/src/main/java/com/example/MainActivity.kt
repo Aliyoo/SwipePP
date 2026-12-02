@@ -57,7 +57,8 @@ class MainActivity : ComponentActivity() {
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
                     onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,
-                    onToggleShakeUndo = themePreferences::setShakeUndoEnabled
+                    onToggleShakeUndo = themePreferences::setShakeUndoEnabled,
+                    onToggleCleanupStreak = themePreferences::setShowCleanupStreak
                 )
             }
         }

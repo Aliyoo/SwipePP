@@ -218,7 +218,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val repository = PhotoRepository(
         dao = database.flipYearDao(),
         scanner = scanner,
-        batchEditor = batchEditor
+        batchEditor = batchEditor,
+        cleanupStreakPrefs = application.getSharedPreferences("flipyear_cleanup_progress", android.content.Context.MODE_PRIVATE)
     )
 
     val recoveryOperations = database.flipYearDao().observeRecoveryOperations()

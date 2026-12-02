@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -34,6 +36,12 @@ jobs:
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Android Debug"
           fi
+
+      - name: Check newly added hardcoded UI strings
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch origin +refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}
+          python3 tools/check_hardcoded_strings.py origin/${{ github.base_ref }}...HEAD --strict
 
       - name: Run JVM and Robolectric unit tests
         run: bash ./gradlew :app:testDebugUnitTest

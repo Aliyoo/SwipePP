@@ -136,6 +136,7 @@ fun BookshelfScreen(
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onToggleShakeUndo: (Boolean) -> Unit = {},
+    onToggleCleanupStreak: (Boolean) -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
     onContinueCleanup: () -> Unit = {},
@@ -167,7 +168,7 @@ fun BookshelfScreen(
         slotTransforms: List<CollageSlotTransform>,
         includeYearWatermark: Boolean
     ) -> CollageExportResult = { _, _, _, _, _, _, _, _ ->
-        CollageExportResult(false, "", "导出服务未就绪")
+        CollageExportResult(false, "", "导出服务未就绪") // hardcoded-string-ok
     },
     modifier: Modifier = Modifier
 ) {
@@ -217,13 +218,13 @@ fun BookshelfScreen(
             ) {
                 val summaryText = when {
                     uiState.pendingTrashBytes > 0L ->
-                        "待释放 ${formatStorageSize(uiState.pendingTrashBytes)}"
+                        stringResource(R.string.bookshelf_pending_release, formatStorageSize(uiState.pendingTrashBytes))
                     totalFreedBytes > 0L ->
-                        "已释放 ${formatStorageSize(totalFreedBytes)}"
+                        stringResource(R.string.bookshelf_total_freed, formatStorageSize(totalFreedBytes))
                     totalMediaCount > 0 ->
-                        "共 $totalMediaCount 项回忆 · 空间账本"
+                        stringResource(R.string.bookshelf_media_count_ledger, totalMediaCount)
                     else ->
-                        "空间账本"
+                        stringResource(R.string.bookshelf_space_ledger)
                 }
                 val dotAccent = when {
                     uiState.pendingTrashBytes > 0L -> verm
@@ -356,7 +357,7 @@ fun BookshelfScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "当前包含内置示例影集",
+                            text = stringResource(R.string.bookshelf_sample_notice),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = 0.2.sp,
@@ -378,7 +379,7 @@ fun BookshelfScreen(
                                 .padding(horizontal = 12.dp)
                         ) {
                             Text(
-                                text = "移除示例",
+                                text = stringResource(R.string.action_remove_sample),
                                 fontSize = 14.sp,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -409,9 +410,9 @@ fun BookshelfScreen(
                     ) {
                         Text(
                             text = if (uiState.inaccessibleMediaCount > 0) {
-                                "当前仅授权部分媒体，${uiState.inaccessibleMediaCount} 项已整理媒体暂时隐藏；点击开放全部本地相册"
+                                stringResource(R.string.bookshelf_partial_access_hidden, uiState.inaccessibleMediaCount)
                             } else {
-                                "当前仅授权部分媒体，点击开放全部本地相册"
+                                stringResource(R.string.bookshelf_partial_access)
                             },
                             fontSize = 12.sp,
                             letterSpacing = 0.2.sp,
@@ -419,7 +420,7 @@ fun BookshelfScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "去授权",
+                            text = stringResource(R.string.action_grant_access_short),
                             fontSize = 12.sp,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -445,15 +446,21 @@ fun BookshelfScreen(
 
             val backgroundIssueLines = buildList {
                 uiState.backgroundWorkFailures[BackgroundWorkKind.GPS]?.let {
-                    add("定位解析失败 ${it.failedCount} 次：${it.lastError}")
+                    add(stringResource(R.string.background_issue_gps, it.failedCount, it.lastError))
                 }
                 uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
-                    add("媒体探测失败 ${it.failedCount} 次：${it.lastError}")
+                    add(stringResource(R.string.background_issue_media_probe, it.failedCount, it.lastError))
                 }
                 val smartFailed = uiState.smartTagFailedCount
                 val smartError = uiState.smartTagLastError
                 if (!uiState.isIndexingSmartTags && (smartFailed > 0 || smartError != null)) {
-                    add("智能识别未完成 ${smartFailed.coerceAtLeast(1)} 项：${smartError ?: "部分媒体暂无法识别"}")
+                    add(
+                        stringResource(
+                            R.string.background_issue_smart_tag,
+                            smartFailed.coerceAtLeast(1),
+                            smartError ?: stringResource(R.string.smart_tag_pending_fallback)
+                        )
+                    )
                 }
             }
             if (backgroundIssueLines.isNotEmpty()) {
@@ -669,6 +676,8 @@ fun BookshelfScreen(
             compressedCount = uiState.stats.totalCompressedCount,
             pendingTrashBytes = uiState.pendingTrashBytes,
             pendingTrashCount = uiState.trashedPhotos.size,
+            cleanupStreakDays = uiState.stats.cleanedStreakDays,
+            showCleanupStreak = userPreferences.showCleanupStreak,
             onOpenVault = onOpenVault,
             onDismiss = { showStorageLedger = false }
         )
@@ -733,6 +742,7 @@ fun BookshelfScreen(
             onSelectTimelineSortOrder = onSelectTimelineSortOrder,
             onToggleShowEmptyMonths = onToggleShowEmptyMonths,
             onToggleShakeUndo = onToggleShakeUndo,
+            onToggleCleanupStreak = onToggleCleanupStreak,
             onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
             onSelectDefaultStartTab = onSelectDefaultStartTab,
             onSelectGalleryGridDensity = onSelectGalleryGridDensity,
@@ -759,17 +769,17 @@ private fun ScanRecoveryCard(
     val verm = palette.decoVerm
     val mat = palette.decoMat
     val title = when (scanError.kind) {
-        ScanErrorKind.PERMISSION_NONE -> "无法访问本地相册"
-        ScanErrorKind.PERMISSION_PARTIAL -> "当前仅能访问部分媒体"
-        ScanErrorKind.QUERY_FAILED -> "相册索引查询失败"
-        ScanErrorKind.IO_FAILED -> "读取媒体文件失败"
-        ScanErrorKind.EMPTY_SCAN_SUSPECT -> "扫描结果可能不完整"
-        ScanErrorKind.CANCELLED -> "扫描已取消"
-        ScanErrorKind.UNKNOWN -> "本地媒体扫描失败"
+        ScanErrorKind.PERMISSION_NONE -> stringResource(R.string.scan_error_permission_none)
+        ScanErrorKind.PERMISSION_PARTIAL -> stringResource(R.string.scan_error_permission_partial)
+        ScanErrorKind.QUERY_FAILED -> stringResource(R.string.scan_error_query_failed)
+        ScanErrorKind.IO_FAILED -> stringResource(R.string.scan_error_io_failed)
+        ScanErrorKind.EMPTY_SCAN_SUSPECT -> stringResource(R.string.scan_error_empty_suspect)
+        ScanErrorKind.CANCELLED -> stringResource(R.string.scan_error_cancelled)
+        ScanErrorKind.UNKNOWN -> stringResource(R.string.scan_error_unknown)
     }
     val detail = scanError.detail ?: when (scanError.kind) {
-        ScanErrorKind.EMPTY_SCAN_SUSPECT -> "已保留现有整理数据；可重试扫描，或先加载示例影集体验"
-        else -> "已保留现有整理数据；可重试扫描，重新授权，或先加载示例影集体验"
+        ScanErrorKind.EMPTY_SCAN_SUSPECT -> stringResource(R.string.scan_recovery_detail_empty)
+        else -> stringResource(R.string.scan_recovery_detail_generic)
     }
     Surface(
         shape = RoundedCornerShape(3.dp),
@@ -795,7 +805,7 @@ private fun ScanRecoveryCard(
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GalleryActionButton(
-                    text = "重试扫描",
+                    text = stringResource(R.string.action_retry_scan),
                     onClick = onRetry,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 34.dp,
@@ -804,7 +814,7 @@ private fun ScanRecoveryCard(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GalleryActionButton(
-                        text = "重新授权",
+                        text = stringResource(R.string.action_reauthorize_media),
                         onClick = onRequestPermission,
                         tone = GalleryButtonTone.GLASS,
                         height = 34.dp,
@@ -812,7 +822,7 @@ private fun ScanRecoveryCard(
                         modifier = Modifier.testTag("scan_repermission_button")
                     )
                     GalleryActionButton(
-                        text = "加载示例",
+                        text = stringResource(R.string.action_load_sample_short),
                         onClick = onLoadDemoArchive,
                         tone = GalleryButtonTone.GLASS,
                         height = 34.dp,
@@ -847,7 +857,7 @@ private fun BackgroundWorkRecoveryCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "后台索引需要恢复",
+                    text = stringResource(R.string.background_work_recovery_title),
                     fontSize = 13.sp,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -864,7 +874,7 @@ private fun BackgroundWorkRecoveryCard(
                 }
             }
             GalleryActionButton(
-                text = "重试",
+                text = stringResource(R.string.action_retry),
                 onClick = onRetry,
                 tone = GalleryButtonTone.IMMERSIVE,
                 height = 34.dp,
@@ -1033,8 +1043,8 @@ private fun DecoVermilionActionStrip(
     val isCleanupMode = unreviewedCount > 0
     // 统一走共享朱红通栏（顶缘纸黄受光边 + 朱红深影 + 金中缝），首页仅放大高度与主动作占比
     DecoVermStrip(
-        leftLabel = "翻阅月历",
-        rightLabel = if (isCleanupMode) "进入整理" else "重温回忆",
+        leftLabel = stringResource(R.string.action_browse_calendar),
+        rightLabel = stringResource(if (isCleanupMode) R.string.action_enter_cleanup else R.string.action_revisit_memories),
         onLeft = onBrowseMonths,
         onRight = onStartCleanup,
         modifier = modifier,

@@ -67,6 +67,8 @@ internal fun BookshelfStorageLedgerSheet(
     compressedCount: Int,
     pendingTrashBytes: Long,
     pendingTrashCount: Int,
+    cleanupStreakDays: Int = 0,
+    showCleanupStreak: Boolean = true,
     onOpenVault: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -91,14 +93,14 @@ internal fun BookshelfStorageLedgerSheet(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "空间释放账本",
+                    text = stringResource(R.string.ledger_title),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                     color = DecoInkOnGround
                 )
                 Text(
-                    text = "删除释放与批量压缩节省分开统计，回收站中的媒体可随时还原",
+                    text = stringResource(R.string.ledger_subtitle),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     color = DecoInkOnGround.copy(alpha = 0.72f)
@@ -120,9 +122,9 @@ internal fun BookshelfStorageLedgerSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CompactMetricSlot(
-                        label = "删除已释放",
+                        label = stringResource(R.string.ledger_metric_purged),
                         value = formatStorageSize(purgedBytes),
-                        subLabel = "$purgedCount 项",
+                        subLabel = stringResource(R.string.ledger_count_items, purgedCount),
                         modifier = Modifier.weight(1f)
                     )
                     VerticalDivider(
@@ -131,9 +133,9 @@ internal fun BookshelfStorageLedgerSheet(
                         color = DecoGold.copy(alpha = 0.35f)
                     )
                     CompactMetricSlot(
-                        label = "压缩共节省",
+                        label = stringResource(R.string.ledger_metric_compressed),
                         value = formatStorageSize(compressedSavedBytes),
-                        subLabel = "$compressedCount 张",
+                        subLabel = stringResource(R.string.ledger_count_photos, compressedCount),
                         modifier = Modifier.weight(1f)
                     )
                     VerticalDivider(
@@ -142,9 +144,9 @@ internal fun BookshelfStorageLedgerSheet(
                         color = DecoGold.copy(alpha = 0.35f)
                     )
                     CompactMetricSlot(
-                        label = "回收站待清",
+                        label = stringResource(R.string.ledger_metric_pending),
                         value = formatStorageSize(pendingTrashBytes),
-                        subLabel = "$pendingTrashCount 项",
+                        subLabel = stringResource(R.string.ledger_count_items, pendingTrashCount),
                         dotAccent = DecoVerm,
                         modifier = Modifier
                             .weight(1f)
@@ -153,9 +155,52 @@ internal fun BookshelfStorageLedgerSheet(
                 }
             }
 
+            if (showCleanupStreak) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(DecoPanelShape)
+                        .background(DecoMat.copy(alpha = 0.42f))
+                        .border(1.dp, DecoGold.copy(alpha = 0.32f), DecoPanelShape)
+                        .testTag("cleanup_streak_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ledger_streak_title),
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = DecoInkOnGround
+                            )
+                            Text(
+                                text = stringResource(R.string.ledger_streak_value, cleanupStreakDays),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = if (cleanupStreakDays > 0) DecoVerm else DecoInkOnGround.copy(alpha = 0.55f)
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.ledger_streak_subtitle),
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            color = DecoInkOnGround.copy(alpha = 0.64f)
+                        )
+                    }
+                }
+            }
+
             if (pendingTrashCount > 0) {
                 DecoVermButton(
-                    text = "去回收站释放空间 (${formatStorageSize(pendingTrashBytes)})",
+                    text = stringResource(R.string.ledger_open_vault_with_size, formatStorageSize(pendingTrashBytes)),
                     onClick = {
                         onDismiss()
                         onOpenVault()
@@ -166,7 +211,7 @@ internal fun BookshelfStorageLedgerSheet(
                 )
             } else {
                 GalleryActionButton(
-                    text = "知道了",
+                    text = stringResource(R.string.action_done),
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 48.dp,
                     onClick = onDismiss,
@@ -324,17 +369,17 @@ internal fun EmptyLibraryPermissionCard(
                 }
 
                 val title = when {
-                    isScanning -> "正在扫描本地照片和视频..."
-                    activeFilter != MediaFilter.ALL -> "当前筛选分类下暂无媒体"
-                    accessLevel == MediaAccessLevel.NONE -> "读取全部本地照片与视频"
-                    else -> "设备相册暂未检测到照片或视频"
+                    isScanning -> stringResource(R.string.empty_library_scanning_title)
+                    activeFilter != MediaFilter.ALL -> stringResource(R.string.empty_library_filtered_title)
+                    accessLevel == MediaAccessLevel.NONE -> stringResource(R.string.empty_library_permission_title)
+                    else -> stringResource(R.string.empty_library_none_title)
                 }
 
                 val desc = when {
-                    isScanning -> "正在按年份和月份自动整理你的相册与连拍组。"
-                    activeFilter != MediaFilter.ALL -> "切换回“全部”即可查看你的完整年度影集。"
-                    accessLevel == MediaAccessLevel.NONE -> "授权后，SwipePP 将自动在设备本地扫描全部照片和视频，生成 3D 年度影集并智能识别相似连拍，数据全程不上传云端。"
-                    else -> "你可以先拍照/录屏后点击重新扫描，或加载精选示例影集（含 4K 视频与连拍）立即体验全部功能。"
+                    isScanning -> stringResource(R.string.empty_library_scanning_desc)
+                    activeFilter != MediaFilter.ALL -> stringResource(R.string.empty_library_filtered_desc)
+                    accessLevel == MediaAccessLevel.NONE -> stringResource(R.string.empty_library_permission_desc)
+                    else -> stringResource(R.string.empty_library_none_desc)
                 }
 
                 Text(
@@ -359,7 +404,7 @@ internal fun EmptyLibraryPermissionCard(
                 when {
                     activeFilter != MediaFilter.ALL -> {
                         GalleryActionButton(
-                            text = "查看全部照片和视频",
+                            text = stringResource(R.string.action_view_all_media),
                             tone = GalleryButtonTone.IMMERSIVE,
                             onClick = onResetFilter,
                             modifier = Modifier.fillMaxWidth()
@@ -376,7 +421,7 @@ internal fun EmptyLibraryPermissionCard(
                                 .testTag("grant_media_permission_button")
                         )
                         GalleryActionButton(
-                            text = "先加载示例影集体验",
+                            text = stringResource(R.string.action_load_demo_first),
                             tone = GalleryButtonTone.GLASS,
                             onClick = onLoadDemo,
                             modifier = Modifier
@@ -386,7 +431,7 @@ internal fun EmptyLibraryPermissionCard(
                     }
                     else -> {
                         GalleryActionButton(
-                            text = "重新扫描本地相册",
+                            text = stringResource(R.string.action_rescan_local_library),
                             leadingIconKind = DecoIconKind.REFRESH,
                             tone = GalleryButtonTone.IMMERSIVE,
                             onClick = onRescan,

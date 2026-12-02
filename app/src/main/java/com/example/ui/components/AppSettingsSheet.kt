@@ -100,6 +100,7 @@ fun AppSettingsSheet(
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit,
     onToggleShowEmptyMonths: (Boolean) -> Unit,
     onToggleShakeUndo: (Boolean) -> Unit = {},
+    onToggleCleanupStreak: (Boolean) -> Unit = {},
     onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
@@ -169,7 +170,7 @@ fun AppSettingsSheet(
             ) {
 
             // Section 1: Chronology & Default Views
-            SettingsSectionGroup(title = "浏览与时间轴") {
+            SettingsSectionGroup(title = stringResource(R.string.settings_section_browse_timeline)) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -180,7 +181,7 @@ fun AppSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "全局时间顺序",
+                            text = stringResource(R.string.settings_timeline_order),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -188,7 +189,7 @@ fun AppSettingsSheet(
                             color = InkPrimary
                         )
                         Text(
-                            text = "年度 · 月历 · 画廊 · 整理",
+                            text = stringResource(R.string.settings_timeline_order_subtitle),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
                             letterSpacing = 1.sp,
@@ -200,13 +201,13 @@ fun AppSettingsSheet(
                         items = listOf(
                             SegmentedOption(
                                 value = TimelineSortOrder.NEWEST_FIRST,
-                                label = "最新优先（倒序）",
+                                label = stringResource(R.string.settings_sort_newest),
                                 iconKind = DecoIconKind.ARROW_DOWN,
                                 testTag = "settings_sort_newest"
                             ),
                             SegmentedOption(
                                 value = TimelineSortOrder.OLDEST_FIRST,
-                                label = "最早优先（正序）",
+                                label = stringResource(R.string.settings_sort_oldest),
                                 iconKind = DecoIconKind.ARROW_UP,
                                 testTag = "settings_sort_oldest"
                             )
@@ -257,14 +258,14 @@ fun AppSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "首页年度封面默认样式",
+                            text = stringResource(R.string.settings_cover_style_title),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = InkPrimary
                         )
                         Text(
-                            text = "单年可独立定制",
+                            text = stringResource(R.string.settings_cover_style_subtitle),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 10.5.sp,
                             color = InkTertiary
@@ -337,7 +338,7 @@ fun AppSettingsSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "月历显示空白月份",
+                            text = stringResource(R.string.settings_show_empty_months),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -345,7 +346,7 @@ fun AppSettingsSheet(
                             color = InkPrimary
                         )
                         Text(
-                            text = "关闭时仅展示含照片或视频的月份",
+                            text = stringResource(R.string.settings_show_empty_months_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 12.sp,
                             letterSpacing = 1.sp,
@@ -394,7 +395,7 @@ fun AppSettingsSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "摇一摇撤销",
+                            text = stringResource(R.string.settings_shake_undo_title),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -402,7 +403,7 @@ fun AppSettingsSheet(
                             color = InkPrimary
                         )
                         Text(
-                            text = "关闭后仍可使用整理页撤销按钮",
+                            text = stringResource(R.string.settings_shake_undo_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 12.sp,
                             letterSpacing = 1.sp,
@@ -432,13 +433,63 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCleanupStreak(!preferences.showCleanupStreak)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("settings_cleanup_streak_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_cleanup_streak_title),
+                            fontFamily = DecoDisplayFontFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_cleanup_streak_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.sp,
+                            color = InkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = preferences.showCleanupStreak,
+                        onCheckedChange = { enabled ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCleanupStreak(enabled)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                            checkedTrackColor = DecoGold,
+                            uncheckedThumbColor = DecoGold,
+                            uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                            uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.testTag("settings_cleanup_streak_switch")
+                    )
+                }
+
                 // Flipbook default view
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "月历默认视图",
+                        text = stringResource(R.string.settings_flipbook_default_view),
                         fontFamily = DecoDisplayFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -484,7 +535,7 @@ fun AppSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "App 默认启动页",
+                            text = stringResource(R.string.settings_default_start_tab),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -492,7 +543,7 @@ fun AppSettingsSheet(
                             color = InkPrimary
                         )
                         Text(
-                            text = "下次启动生效",
+                            text = stringResource(R.string.settings_default_start_tab_subtitle),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
                             letterSpacing = 1.sp,
@@ -538,7 +589,7 @@ fun AppSettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "画廊网格密度",
+                        text = stringResource(R.string.settings_gallery_density),
                         fontFamily = DecoDisplayFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -570,7 +621,7 @@ fun AppSettingsSheet(
 
             // Section 2: Appearance Theme (shares preview artwork with standalone ThemeAppearanceSheet)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecoSectionHeader(title = "外观与主题")
+                DecoSectionHeader(title = stringResource(R.string.settings_section_appearance))
                 ThemePreviewCardsRow(
                     currentMode = preferences.themeMode,
                     onSelectMode = { mode ->
@@ -581,12 +632,12 @@ fun AppSettingsSheet(
             }
 
             // Section 3: Library & Maintenance
-            SettingsSectionGroup(title = "相册与维护") {
+            SettingsSectionGroup(title = stringResource(R.string.settings_section_library)) {
                 val scanSubtitle = when {
-                    isScanningDevice -> "正在增量扫描本地媒体…"
+                    isScanningDevice -> stringResource(R.string.settings_scanning_media)
                     totalImageCount + totalVideoCount > 0 ->
-                        "已收录 $totalImageCount 张照片 · $totalVideoCount 个视频"
-                    else -> "扫描设备相册以构建年度影集"
+                        stringResource(R.string.settings_media_counts, totalImageCount, totalVideoCount)
+                    else -> stringResource(R.string.settings_scan_empty_subtitle)
                 }
                 SettingsActionRow(
                     iconKind = DecoIconKind.REFRESH,
@@ -612,14 +663,14 @@ fun AppSettingsSheet(
                 )
 
                 val permissionStatus = when (mediaAccessLevel) {
-                    MediaAccessLevel.FULL -> "已授权访问全部照片与视频"
-                    MediaAccessLevel.PARTIAL -> "当前仅授权部分媒体 · 点此扩展范围"
-                    MediaAccessLevel.NONE -> "尚未授予相册访问权限"
+                    MediaAccessLevel.FULL -> stringResource(R.string.settings_permission_full)
+                    MediaAccessLevel.PARTIAL -> stringResource(R.string.settings_permission_partial)
+                    MediaAccessLevel.NONE -> stringResource(R.string.settings_permission_none)
                 }
                 SettingsActionRow(
                     iconKind = DecoIconKind.FOLDER_OPEN,
                     iconTint = DecoGold,
-                    title = "管理相册访问权限",
+                    title = stringResource(R.string.settings_manage_media_permission),
                     subtitle = permissionStatus,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -640,8 +691,8 @@ fun AppSettingsSheet(
                         iconTint = DecoVermInk,
                         sealTint = DecoVerm,
                         titleColor = DecoVermInk,
-                        title = "移除示例影集",
-                        subtitle = "清除内置体验照片，仅保留设备真实相册",
+                        title = stringResource(R.string.settings_remove_demo_title),
+                        subtitle = stringResource(R.string.settings_remove_demo_subtitle),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDismiss()
