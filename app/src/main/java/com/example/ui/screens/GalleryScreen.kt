@@ -1767,7 +1767,7 @@ private fun filterSimilarityGroupsForGallery(
         val orderedPhotos = group.photoIdsCsv.split(',')
             .mapNotNull { it.toLongOrNull() }
             .mapNotNull { photosById[it] }
-            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
+            .filter { it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
         if (orderedPhotos.size < 2) return@mapNotNull null
         val albumFiltered = if (selectedAlbum == null) {
             orderedPhotos
@@ -1901,7 +1901,7 @@ private fun SimilarityGalleryIndex(
                         }
                         visibleGroups.isEmpty() && uiState.similarityGroups.isNotEmpty() -> "索引已完成；当前筛选下没有两组以上可整理相似照片，受保护项会保留原处"
                         visibleGroups.isEmpty() -> "按需扫描语义向量，找出非连拍的相似照片"
-                        else -> "发现 ${visibleGroups.size} 组相似照片 · 不自动删除"
+                        else -> "发现 ${visibleGroups.size} 组相似照片（共 ${visibleGroups.sumOf { it.photoCount }} 项） · 不自动删除"
                     },
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
