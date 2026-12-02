@@ -17,13 +17,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CleanupStatsEntity::class,
         CleanupSessionEntity::class,
         CleanupSessionCardEntity::class,
+        CleanupSessionActionEntity::class,
         YearbookCoverConfigEntity::class,
         RecommendationFeedbackEntity::class,
         MediaOperationJournalEntity::class,
         SimilarityGroupEntity::class,
         SimilarityEdgeEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -279,6 +280,28 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cleanup_session_actions` (" +
+                        "`sessionId` TEXT NOT NULL, " +
+                        "`actionId` TEXT NOT NULL, " +
+                        "`snapshotId` INTEGER NOT NULL, " +
+                        "`cardKey` TEXT NOT NULL, " +
+                        "`operationId` TEXT NOT NULL, " +
+                        "`photoStatesJson` TEXT NOT NULL, " +
+                        "`description` TEXT NOT NULL, " +
+                        "`actionLabel` TEXT NOT NULL, " +
+                        "`undoScope` TEXT, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`undoneAtMillis` INTEGER, " +
+                        "PRIMARY KEY(`sessionId`, `actionId`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_cleanup_session_actions_sessionId_createdAtMillis ON cleanup_session_actions(sessionId, createdAtMillis)")
+            }
+        }
+
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -301,7 +324,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
                     .build()
                     .also { INSTANCE = it }
             }

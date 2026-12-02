@@ -9,6 +9,7 @@ import android.content.IntentSender
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BatchMediaEditor
+import com.example.data.CleanupSessionActionEntity
 import com.example.data.CleanupSessionEntity
 import com.example.data.CleanupStatsEntity
 import com.example.data.CompressionPreset
@@ -79,6 +80,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 // Zero-centered semantic lift constants calibrated on Chinese-CLIP RN50 + CLC2 neutral baseline.
 // Each photo's Hubness baseline `dot(imgVec, neutralMean)` is subtracted from `dot(imgVec, queryVec)`,
@@ -254,6 +257,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
+    private val restoredCleanerUndoSessionIds = mutableSetOf<String>()
     private val mediaFilter = MutableStateFlow(MediaFilter.ALL)
     private val timelineSortOrder = MutableStateFlow(
         ThemePreferences(application).userPreferences.value.timelineSortOrder
@@ -2773,6 +2777,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 requestId = cleanerSessionUndoNoticeSerial
             )
         }
+        snapshot.cleanerSessionId?.let { sessionId ->
+            database.flipYearDao().markCleanupSessionActionUndone(
+                sessionId = sessionId,
+                snapshotId = snapshot.id,
+                undoneAtMillis = System.currentTimeMillis()
+            )
+        }
         val msg = if (triggeredByShake) {
             "已摇动撤销 · ${snapshot.description}"
         } else {
@@ -2919,6 +2930,18 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun bindCleanerSession(sessionId: String) {
         currentCleanerSessionId.value = sessionId
+        if (!restoredCleanerUndoSessionIds.add(sessionId)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val actions = database.flipYearDao().getActiveCleanupSessionActions(sessionId)
+            val snapshots = actions.mapNotNull(::undoSnapshotFromCleanupAction)
+            if (snapshots.isEmpty()) return@launch
+            val existingIds = undoStack.value.mapTo(HashSet()) { it.id }
+            val restored = snapshots.filter { it.id !in existingIds }
+            undoStack.value = (undoStack.value + restored).takeLast(25)
+            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + restored)
+                .distinctBy { it.id }
+                .takeLast(25)
+        }
     }
 
     fun unbindCleanerSession(sessionId: String) {
@@ -2930,6 +2953,29 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         undoStack.value = (undoStack.value + boundSnapshot).takeLast(25)
         if (inCleanerSession) {
             cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + boundSnapshot).takeLast(25)
+            persistCleanerUndoSnapshot(boundSnapshot)
+        }
+    }
+
+    private fun persistCleanerUndoSnapshot(snapshot: UndoSnapshot) {
+        val sessionId = snapshot.cleanerSessionId ?: return
+        val cardKey = snapshot.cardKey ?: return
+        val actionId = UUID.randomUUID().toString()
+        viewModelScope.launch(Dispatchers.IO) {
+            database.flipYearDao().upsertCleanupSessionAction(
+                CleanupSessionActionEntity(
+                    sessionId = sessionId,
+                    actionId = actionId,
+                    snapshotId = snapshot.id,
+                    cardKey = cardKey,
+                    operationId = actionId,
+                    photoStatesJson = serializePhotoStateBackups(snapshot.photoStates),
+                    description = snapshot.description,
+                    actionLabel = snapshot.actionLabel,
+                    undoScope = snapshot.undoScope,
+                    createdAtMillis = System.currentTimeMillis()
+                )
+            )
         }
     }
 
@@ -2963,6 +3009,66 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 }
+
+private fun serializePhotoStateBackups(states: List<PhotoStateBackup>): String {
+    val array = JSONArray()
+    for (state in states) {
+        val item = JSONObject()
+        item.put("photoId", state.photoId)
+        item.put("year", state.year)
+        item.put("month", state.month)
+        item.put("previousStatus", state.previousStatus)
+        item.put("previousFavorite", state.previousFavorite)
+        item.put("previousFavoritedAtMillis", state.previousFavoritedAtMillis?.let(JSONObject::wrap) ?: JSONObject.NULL)
+        item.put("previousBucketName", state.previousBucketName ?: JSONObject.NULL)
+        item.put("restoreLocation", state.restoreLocation)
+        item.put("previousLocationName", state.previousLocationName ?: JSONObject.NULL)
+        item.put("previousLatitude", state.previousLatitude ?: JSONObject.NULL)
+        item.put("previousLongitude", state.previousLongitude ?: JSONObject.NULL)
+        item.put("previousGpsScanned", state.previousGpsScanned)
+        item.put("favoriteTouched", state.favoriteTouched)
+        array.put(item)
+    }
+    return array.toString()
+}
+
+private fun deserializePhotoStateBackups(json: String): List<PhotoStateBackup> {
+    val array = JSONArray(json)
+    return buildList {
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            add(
+                PhotoStateBackup(
+                    photoId = item.getLong("photoId"),
+                    year = item.getInt("year"),
+                    month = item.getInt("month"),
+                    previousStatus = item.getString("previousStatus"),
+                    previousFavorite = item.getBoolean("previousFavorite"),
+                    previousFavoritedAtMillis = if (item.isNull("previousFavoritedAtMillis")) null else item.getLong("previousFavoritedAtMillis"),
+                    previousBucketName = if (item.isNull("previousBucketName")) null else item.getString("previousBucketName"),
+                    restoreLocation = item.optBoolean("restoreLocation"),
+                    previousLocationName = if (item.isNull("previousLocationName")) null else item.getString("previousLocationName"),
+                    previousLatitude = if (item.isNull("previousLatitude")) null else item.getDouble("previousLatitude"),
+                    previousLongitude = if (item.isNull("previousLongitude")) null else item.getDouble("previousLongitude"),
+                    previousGpsScanned = item.optBoolean("previousGpsScanned"),
+                    favoriteTouched = item.optBoolean("favoriteTouched")
+                )
+            )
+        }
+    }
+}
+
+private fun undoSnapshotFromCleanupAction(action: CleanupSessionActionEntity): UndoSnapshot? = runCatching {
+    UndoSnapshot(
+        id = action.snapshotId,
+        photoStates = deserializePhotoStateBackups(action.photoStatesJson),
+        description = action.description,
+        actionLabel = action.actionLabel,
+        cardKey = action.cardKey,
+        cleanerSessionId = action.sessionId,
+        undoScope = action.undoScope
+    )
+}.getOrNull()
 
 private const val PRECOMPUTED_LARGE_PHOTO_THRESHOLD_BYTES = 3_000_000L
 private const val FAVORITE_CONSENT_CHUNK_SIZE = 1_000

@@ -813,6 +813,16 @@ interface FlipYearDao {
         )
     }
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCleanupSessionAction(action: CleanupSessionActionEntity)
+
+    @Query("SELECT * FROM cleanup_session_actions WHERE sessionId = :sessionId AND undoneAtMillis IS NULL ORDER BY createdAtMillis ASC, actionId ASC")
+    suspend fun getActiveCleanupSessionActions(sessionId: String): List<CleanupSessionActionEntity>
+
+    @Query("UPDATE cleanup_session_actions SET undoneAtMillis = :undoneAtMillis WHERE sessionId = :sessionId AND snapshotId = :snapshotId AND undoneAtMillis IS NULL")
+    suspend fun markCleanupSessionActionUndone(sessionId: String, snapshotId: Long, undoneAtMillis: Long): Int
+
+
     @Query("DELETE FROM photos WHERE isSample = 1")
     suspend fun deleteSamplePhotos(): Int
 

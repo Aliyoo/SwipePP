@@ -397,6 +397,26 @@ data class CleanupSessionCardEntity(
     val decisionRecorded: Boolean = false
 )
 
+@Entity(
+    tableName = "cleanup_session_actions",
+    primaryKeys = ["sessionId", "actionId"],
+    indices = [Index(value = ["sessionId", "createdAtMillis"])]
+)
+data class CleanupSessionActionEntity(
+    val sessionId: String,
+    val actionId: String,
+    val snapshotId: Long,
+    val cardKey: String,
+    val operationId: String,
+    val photoStatesJson: String,
+    val description: String,
+    val actionLabel: String,
+    val undoScope: String? = null,
+    val createdAtMillis: Long,
+    val undoneAtMillis: Long? = null
+)
+
+
 enum class YearbookCoverMode(val label: String) {
     SMART_CAROUSEL("智能默认"),
     CUSTOM_COLLAGE("不规则拼图"),
