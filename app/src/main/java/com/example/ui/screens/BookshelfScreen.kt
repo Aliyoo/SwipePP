@@ -68,7 +68,10 @@ import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.YearbookCoverMode
 import com.example.sensor.rememberHapticEngine
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.FlipYearUiState
+import com.example.ui.ScanErrorKind
+import com.example.ui.ScanErrorState
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
 import com.example.ui.components.Adaptive3DBookshelfCarousel
@@ -79,6 +82,8 @@ import com.example.ui.components.DecoVermStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.ContinueCleanupCard
+import com.example.ui.components.GalleryActionButton
+import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.ThemeAppearanceSheet
 import com.example.ui.components.YearbookCoverStudioSheet
@@ -137,6 +142,7 @@ fun BookshelfScreen(
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
     onRescanDeviceMedia: () -> Unit,
+    onRetryBackgroundWork: () -> Unit = {},
     onSelectFilter: (MediaFilter) -> Unit,
     onLoadDemoArchive: () -> Unit,
     onRemoveDemoArchive: () -> Unit = {},
@@ -424,6 +430,43 @@ fun BookshelfScreen(
                 }
             }
 
+            uiState.scanError?.let { scanError ->
+                ScanRecoveryCard(
+                    scanError = scanError,
+                    onRetry = onRescanDeviceMedia,
+                    onRequestPermission = onRequestMediaPermission,
+                    onLoadDemoArchive = onLoadDemoArchive,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp)
+                )
+            }
+
+            val backgroundIssueLines = buildList {
+                uiState.backgroundWorkFailures[BackgroundWorkKind.GPS]?.let {
+                    add("定位解析失败 ${it.failedCount} 次：${it.lastError}")
+                }
+                uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
+                    add("媒体探测失败 ${it.failedCount} 次：${it.lastError}")
+                }
+                val smartFailed = uiState.smartTagFailedCount
+                val smartError = uiState.smartTagLastError
+                if (!uiState.isIndexingSmartTags && (smartFailed > 0 || smartError != null)) {
+                    add("智能识别未完成 ${smartFailed.coerceAtLeast(1)} 项：${smartError ?: "部分媒体暂无法识别"}")
+                }
+            }
+            if (backgroundIssueLines.isNotEmpty()) {
+                BackgroundWorkRecoveryCard(
+                    lines = backgroundIssueLines,
+                    onRetry = onRetryBackgroundWork,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp)
+                )
+            }
+
             // 全部 / 照片 / 视频 文本 tab 条带：计数 + 金色动画下划线（基线保留，画报重绘）
             if (totalMediaCount > 0) {
                 Column(
@@ -700,6 +743,135 @@ fun BookshelfScreen(
             onRemoveDemoArchive = onRemoveDemoArchive,
             onDismiss = { showSettingsSheet = false }
         )
+    }
+}
+
+@Composable
+private fun ScanRecoveryCard(
+    scanError: ScanErrorState,
+    onRetry: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onLoadDemoArchive: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val verm = palette.decoVerm
+    val mat = palette.decoMat
+    val title = when (scanError.kind) {
+        ScanErrorKind.PERMISSION_NONE -> "无法访问本地相册"
+        ScanErrorKind.PERMISSION_PARTIAL -> "当前仅能访问部分媒体"
+        ScanErrorKind.QUERY_FAILED -> "相册索引查询失败"
+        ScanErrorKind.IO_FAILED -> "读取媒体文件失败"
+        ScanErrorKind.EMPTY_SCAN_SUSPECT -> "扫描结果可能不完整"
+        ScanErrorKind.CANCELLED -> "扫描已取消"
+        ScanErrorKind.UNKNOWN -> "本地媒体扫描失败"
+    }
+    val detail = scanError.detail ?: when (scanError.kind) {
+        ScanErrorKind.EMPTY_SCAN_SUSPECT -> "已保留现有整理数据；可重试扫描，或先加载示例影集体验"
+        else -> "已保留现有整理数据；可重试扫描，重新授权，或先加载示例影集体验"
+    }
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = mat.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, verm.copy(alpha = 0.55f)),
+        modifier = modifier.testTag("scan_recovery_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontFamily = DecoDisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = ink
+            )
+            Text(
+                text = detail,
+                fontSize = 12.sp,
+                color = ink.copy(alpha = 0.72f)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                GalleryActionButton(
+                    text = "重试扫描",
+                    onClick = onRetry,
+                    tone = GalleryButtonTone.IMMERSIVE,
+                    height = 34.dp,
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.testTag("scan_retry_button")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GalleryActionButton(
+                        text = "重新授权",
+                        onClick = onRequestPermission,
+                        tone = GalleryButtonTone.GLASS,
+                        height = 34.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.testTag("scan_repermission_button")
+                    )
+                    GalleryActionButton(
+                        text = "加载示例",
+                        onClick = onLoadDemoArchive,
+                        tone = GalleryButtonTone.GLASS,
+                        height = 34.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.testTag("scan_load_demo_button")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundWorkRecoveryCard(
+    lines: List<String>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val mat = palette.decoMat
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = mat.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, palette.decoGold.copy(alpha = 0.48f)),
+        modifier = modifier.testTag("background_work_recovery_card")
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "后台索引需要恢复",
+                    fontSize = 13.sp,
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = ink
+                )
+                lines.take(2).forEach { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.5.sp,
+                        color = ink.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            GalleryActionButton(
+                text = "重试",
+                onClick = onRetry,
+                tone = GalleryButtonTone.IMMERSIVE,
+                height = 34.dp,
+                shape = RoundedCornerShape(3.dp),
+                modifier = Modifier.testTag("background_work_retry_button")
+            )
+        }
     }
 }
 

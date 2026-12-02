@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -50,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +82,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -174,6 +179,8 @@ fun FootprintMapScreen(
     val mapStyle = remember(mapStyleName) {
         runCatching { FootprintMapStyle.valueOf(mapStyleName) }.getOrDefault(FootprintMapStyle.AMAP_ZH)
     }
+    val context = LocalContext.current
+    val networkAvailable = rememberMapNetworkAvailable(context)
     var tileRetryTrigger by remember { mutableIntStateOf(0) }
     var tileLoadedCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
     var tileFailedCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
@@ -709,34 +716,92 @@ fun FootprintMapScreen(
                 }
             }
 
-            // Subtle retry pill only shown when online tiles fail to load (e.g. temporary offline state)
-            if (mapStyle != FootprintMapStyle.VECTOR && tileFailedCount > 0 && tileLoadedCount == 0) {
+            val tileIssue = when {
+                mapStyle == FootprintMapStyle.VECTOR -> null
+                !networkAvailable -> "网络不可用，在线地图瓦片暂时无法加载"
+                tileFailedCount > 0 && tileLoadedCount == 0 -> stringResource(R.string.action_retry_map_tiles)
+                else -> null
+            }
+            if (tileIssue != null) {
                 DecoPosterPanel(
-                    onClick = { tileRetryTrigger++ },
                     borderAlpha = 0.70f,
                     shadowElevation = 6.dp,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .testTag("map_tile_retry_pill")
+                        .testTag("map_tile_recovery_card")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DecoIcon(
-                            kind = DecoIconKind.REFRESH,
-                            color = verm,
-                            iconSize = 16.dp,
-                            contentDescription = stringResource(R.string.action_retry_map_tiles)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tileIssue,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ink
+                            )
+                            Text(
+                                text = if (!networkAvailable) "恢复网络后点击重载；也可以先切换到离线矢量图层" else "若持续失败，请切换图层或稍后再试",
+                                fontSize = 11.5.sp,
+                                color = ink.copy(alpha = 0.68f)
+                            )
+                        }
+                        TextButton(
+                            onClick = { tileRetryTrigger++ },
+                            modifier = Modifier.testTag("map_tile_reload_button")
+                        ) {
+                            Text("重载", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                        }
+                        TextButton(
+                            onClick = {
+                                val entries = FootprintMapStyle.entries
+                                val next = entries[(entries.indexOf(mapStyle) + 1) % entries.size]
+                                mapStyleName = next.name
+                                tileRetryTrigger++
+                            },
+                            modifier = Modifier.testTag("map_tile_switch_layer_button")
+                        ) {
+                            Text("切换", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
+                        }
+                    }
+                }
+            }
+
+            if (!uiState.isIndexingGps && uiState.hasMediaLocationPermission && uiState.hasDeviceMedia && totalVisibleCount > 0 && locatedCount == 0) {
+                DecoPosterPanel(
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .testTag("map_no_location_data_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = stringResource(R.string.action_retry_map_tiles),
+                            text = "已找到媒体，但暂无可展示的定位数据",
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ink
+                            color = ink,
+                            modifier = Modifier.weight(1f)
                         )
+                        TextButton(
+                            onClick = { onTriggerGpsBackfill(true) },
+                            modifier = Modifier.testTag("map_reparse_location_button")
+                        ) {
+                            Text("重新解析", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                        }
                     }
                 }
             }
@@ -1465,3 +1530,38 @@ private fun DecoGhostButton(
 }
 
 
+
+@Composable
+private fun rememberMapNetworkAvailable(context: android.content.Context): Boolean {
+    val connectivityManager = remember(context) {
+        context.getSystemService(ConnectivityManager::class.java)
+    }
+    var available by remember(connectivityManager) {
+        mutableStateOf(
+            connectivityManager?.activeNetwork?.let { network ->
+                connectivityManager.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            } == true
+        )
+    }
+    DisposableEffect(connectivityManager) {
+        val manager = connectivityManager ?: return@DisposableEffect onDispose {}
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                available = true
+            }
+
+            override fun onLost(network: Network) {
+                available = manager.activeNetwork?.let {
+                    manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                } == true
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                available = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        onDispose { manager.unregisterNetworkCallback(callback) }
+    }
+    return available
+}

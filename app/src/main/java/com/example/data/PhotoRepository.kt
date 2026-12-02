@@ -24,6 +24,11 @@ internal fun favoriteTimestampForScannedItem(
     return if (matchesTombstone) tombstone.favoritedAtMillis else scannedAtMillis
 }
 
+data class MediaProbeBackfillResult(
+    val processed: Int,
+    val failedCount: Int
+)
+
 data class MediaSyncResult(
     val totalFound: Int,
     val imageCount: Int,
@@ -304,10 +309,10 @@ class PhotoRepository(
      */
     suspend fun backfillMediaProbe(
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int = withContext(Dispatchers.IO) {
+    ): MediaProbeBackfillResult = withContext(Dispatchers.IO) {
         val version = MEDIA_PROBE_VERSION
         val total = dao.countPendingMediaProbe(version)
-        if (total == 0) return@withContext 0
+        if (total == 0) return@withContext MediaProbeBackfillResult(0, 0)
 
         var processed = 0
         val failedIds = ArrayList<Long>()
@@ -359,7 +364,7 @@ class PhotoRepository(
             processed += results.size + probedOnlyIds.size
             onProgress(processed, total)
         }
-        processed
+        MediaProbeBackfillResult(processed, failedIds.size)
     }
 
     /**

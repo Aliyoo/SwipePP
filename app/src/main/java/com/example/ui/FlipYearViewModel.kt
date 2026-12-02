@@ -250,6 +250,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val mediaAccessLevel = MutableStateFlow(repository.checkMediaAccess())
     private val hasMediaLocationPermission = MutableStateFlow(repository.hasMediaLocationAccess())
     private val isScanningDevice = MutableStateFlow(false)
+    private val scanErrorState = MutableStateFlow<ScanErrorState?>(null)
+    private val backgroundWorkFailures = MutableStateFlow<Map<BackgroundWorkKind, BackgroundWorkFailure>>(emptyMap())
     private val gpsIndexProgress = MutableStateFlow(GpsIndexProgress())
     private val smartTagProgress = MutableStateFlow(SmartTagIndexProgress())
     private val batchTaskProgress = MutableStateFlow(BatchTaskProgress())
@@ -366,11 +368,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val total: Int = 0
     )
 
+    private data class RecoveryMeta(
+        val access: MediaAccessLevel,
+        val hasLocationPerm: Boolean,
+        val scanError: ScanErrorState?,
+        val backgroundFailures: Map<BackgroundWorkKind, BackgroundWorkFailure>
+    )
+
     private data class UiMeta(
         val undoDepth: Int,
         val cleanerSessionUndoDepth: Int,
         val access: MediaAccessLevel,
         val hasLocationPerm: Boolean,
+        val scanError: ScanErrorState?,
+        val backgroundFailures: Map<BackgroundWorkKind, BackgroundWorkFailure>,
         val scanning: Boolean,
         val gpsProgress: GpsIndexProgress,
         val smartTagProgress: SmartTagIndexProgress,
@@ -445,7 +456,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val metaFlow = combine(
         combine(undoStack, cleanerSessionUndoStack) { global, session -> global.size to session.size },
-        combine(mediaAccessLevel, hasMediaLocationPermission) { a, loc -> a to loc },
+        combine(mediaAccessLevel, hasMediaLocationPermission, scanErrorState, backgroundWorkFailures) { access, location, scanError, failures ->
+            RecoveryMeta(access, location, scanError, failures)
+        },
         combine(isScanningDevice, gpsIndexProgress, smartTagProgress, batchTaskProgress, similarityIndexProgress) { scan, gps, smartTag, batch, similarity ->
             listOf(scan, gps, smartTag, batch, similarity)
         },
@@ -453,13 +466,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             listOf(snack, stamp, filterIds, custom, events)
         },
         activeCleanerSessionFlow
-    ) { undoPair, accessPair, workList, feedbackList, activeCleanerSession ->
+    ) { undoPair, recoveryMeta, workList, feedbackList, activeCleanerSession ->
         @Suppress("UNCHECKED_CAST")
         UiMeta(
             undoDepth = undoPair.first,
             cleanerSessionUndoDepth = undoPair.second,
-            access = accessPair.first,
-            hasLocationPerm = accessPair.second,
+            access = recoveryMeta.access,
+            hasLocationPerm = recoveryMeta.hasLocationPerm,
+            scanError = recoveryMeta.scanError,
+            backgroundFailures = recoveryMeta.backgroundFailures,
             scanning = workList[0] as Boolean,
             gpsProgress = workList[1] as GpsIndexProgress,
             smartTagProgress = workList[2] as SmartTagIndexProgress,
@@ -602,6 +617,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         FlipYearUiState(
             isLoading = false,
             isScanningDevice = meta.scanning,
+            scanError = meta.scanError,
             isIndexingGps = meta.gpsProgress.isIndexing,
             gpsIndexedCount = meta.gpsProgress.processed,
             gpsTotalCount = meta.gpsProgress.total,
@@ -645,6 +661,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             smartTagIndexedCount = meta.smartTagProgress.processed,
             smartTagTotalCount = meta.smartTagProgress.total,
             smartTagRevision = meta.smartTagProgress.revision,
+            smartTagFailedCount = meta.smartTagProgress.failed,
+            smartTagLastError = meta.smartTagProgress.lastError,
+            backgroundWorkFailures = meta.backgroundFailures,
             isIndexingSimilarity = meta.similarityProgress.message != null,
             similarityIndexProcessed = meta.similarityProgress.processed,
             similarityIndexTotal = meta.similarityProgress.total
@@ -771,6 +790,49 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun requiredMediaPermissions(): Array<String> = repository.requiredMediaPermissions()
 
+    private fun classifyScanError(t: Throwable): ScanErrorKind = when (t) {
+        is SecurityException -> ScanErrorKind.PERMISSION_NONE
+        is java.io.IOException -> ScanErrorKind.IO_FAILED
+        is android.database.sqlite.SQLiteException -> ScanErrorKind.QUERY_FAILED
+        is IllegalStateException -> {
+            val message = t.message.orEmpty()
+            when {
+                message.contains("query", ignoreCase = true) || message.contains("cursor", ignoreCase = true) -> ScanErrorKind.QUERY_FAILED
+                message.contains("media access", ignoreCase = true) || message.contains("permission", ignoreCase = true) -> ScanErrorKind.PERMISSION_NONE
+                else -> ScanErrorKind.UNKNOWN
+            }
+        }
+        else -> ScanErrorKind.UNKNOWN
+    }
+
+    fun retryScanDeviceMedia() {
+        scanDeviceMedia(silent = false)
+    }
+
+    fun retryFailedBackgroundWork() {
+        startFullGpsBackfill()
+        startSmartTagBackfill()
+        startMediaProbeBackfill()
+    }
+
+    private fun recordBackgroundFailure(kind: BackgroundWorkKind, error: String, additionalFailures: Int = 1) {
+        val now = System.currentTimeMillis()
+        backgroundWorkFailures.value = backgroundWorkFailures.value.toMutableMap().apply {
+            val previous = this[kind]
+            this[kind] = BackgroundWorkFailure(
+                kind = kind,
+                failedCount = if (additionalFailures == 1) (previous?.failedCount ?: 0) + 1 else additionalFailures,
+                lastError = error,
+                occurredAtMillis = now
+            )
+        }
+    }
+
+    private fun clearBackgroundFailure(kind: BackgroundWorkKind) {
+        if (kind !in backgroundWorkFailures.value) return
+        backgroundWorkFailures.value = backgroundWorkFailures.value - kind
+    }
+
     fun refreshPermissionAndScan(silent: Boolean = false) {
         val prevLocationAccess = hasMediaLocationPermission.value
         val level = repository.checkMediaAccess()
@@ -788,6 +850,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             isScanningDevice.value = true
             try {
+                val accessBeforeScan = repository.checkMediaAccess()
+                if (accessBeforeScan == MediaAccessLevel.NONE) {
+                    scanErrorState.value = ScanErrorState(
+                        kind = ScanErrorKind.PERMISSION_NONE,
+                        detail = "尚未授予照片与视频访问权限",
+                        occurredAtMillis = System.currentTimeMillis()
+                    )
+                    return@launch
+                }
+                scanErrorState.value = null
+                val hadDeviceMediaBeforeScan = uiState.value.hasDeviceMedia
                 hasMediaLocationPermission.value = repository.hasMediaLocationAccess()
                 val systemFavoritesSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 val migrationPending = systemFavoritesSupported && !isSystemFavoriteMigrationComplete()
@@ -802,6 +875,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 if (migrationPending) {
                     migrateLegacyFavoritesIfNeeded(result.favoriteExportCandidates)
+                }
+                if (result.totalFound == 0 && hadDeviceMediaBeforeScan) {
+                    scanErrorState.value = ScanErrorState(
+                        kind = ScanErrorKind.EMPTY_SCAN_SUSPECT,
+                        detail = "本次扫描返回空结果，但本地已有媒体索引",
+                        occurredAtMillis = System.currentTimeMillis()
+                    )
                 }
                 if (!silent) {
                     if (result.totalFound > 0) {
@@ -821,6 +901,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "device media scan failed", t)
+                val kind = classifyScanError(t)
+                scanErrorState.value = ScanErrorState(
+                    kind = kind,
+                    detail = when (kind) {
+                        ScanErrorKind.QUERY_FAILED -> "系统相册索引查询暂时失败"
+                        ScanErrorKind.IO_FAILED -> "读取媒体文件时发生错误"
+                        ScanErrorKind.PERMISSION_NONE -> "相册访问权限已变化或被撤销"
+                        else -> t.message
+                    },
+                    occurredAtMillis = System.currentTimeMillis()
+                )
                 if (!silent) {
                     showBanner("本地媒体扫描失败，已保留现有整理数据；请稍后重试")
                 }
@@ -1001,11 +1092,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                 }
+                clearBackgroundFailure(BackgroundWorkKind.GPS)
                 if (notifyResult && newlyLocated > 0) {
                     showBanner("已完成全部定位解析，新增 $newlyLocated 项足迹媒体")
                 } else if (notifyResult && forceRescan) {
                     showBanner("全部定位检查完成，当前足迹已是最新")
                 }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "gps backfill failed", t)
+                recordBackgroundFailure(BackgroundWorkKind.GPS, t.message ?: "定位解析失败")
             } finally {
                 gpsIndexProgress.value = GpsIndexProgress(isIndexing = false, processed = 0, total = 0)
             }
@@ -1027,11 +1123,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (mediaProbeJob?.isActive == true) return
         mediaProbeJob = viewModelScope.launch {
             try {
-                repository.backfillMediaProbe()
-            } catch (t: Throwable) {
-                if (t !is kotlinx.coroutines.CancellationException) {
-                    android.util.Log.w("FlipYearViewModel", "media probe backfill failed", t)
+                val result = repository.backfillMediaProbe()
+                if (result.failedCount > 0) {
+                    recordBackgroundFailure(BackgroundWorkKind.MEDIA_PROBE, "有 ${result.failedCount} 项媒体探测暂时失败", result.failedCount)
+                } else {
+                    clearBackgroundFailure(BackgroundWorkKind.MEDIA_PROBE)
                 }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "media probe backfill failed", t)
+                recordBackgroundFailure(BackgroundWorkKind.MEDIA_PROBE, t.message ?: "媒体探测失败")
             }
         }
     }
@@ -1094,12 +1195,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     }
                     if (completed) smartTagIndexedOnce = true
                 } while (smartTagRerunRequested)
-            } catch (t: Throwable) {
-                if (t !is kotlinx.coroutines.CancellationException) {
-                    android.util.Log.w("FlipYearViewModel", "smart tag backfill failed", t)
-                    val prev = smartTagProgress.value
-                    smartTagProgress.value = prev.copy(lastError = t.message ?: "智能标签索引失败")
+                if (smartTagProgress.value.failed == 0 && smartTagProgress.value.lastError == null) {
+                    clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
                 }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "smart tag backfill failed", t)
+                val message = t.message ?: "智能标签索引失败"
+                recordBackgroundFailure(BackgroundWorkKind.SMART_TAGS, message)
+                val prev = smartTagProgress.value
+                smartTagProgress.value = prev.copy(lastError = message)
             } finally {
                 val prev = smartTagProgress.value
                 smartTagProgress.value = prev.copy(isIndexing = false)
