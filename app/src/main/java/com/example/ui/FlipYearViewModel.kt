@@ -1890,8 +1890,27 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            pushUndo(scopedSnapshot, inCleanerSession = fromCleanerSession)
-            val newlyStamped = repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
+            val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
+            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
+            val sessionId = sessionSnapshot.cleanerSessionId
+            val cardKey = sessionSnapshot.cardKey
+            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                repository.markPhotosStatusWithCleanerDecision(
+                    ids = listOf(photo.id),
+                    status = PhotoStatus.TRASHED,
+                    affectedMonths = setOf(photo.year to photo.month),
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    keptDelta = 0,
+                    favoritedDelta = 0,
+                    trashedDelta = 1,
+                    trashedBytesDelta = if (photo.isSample) 0L else photo.fileSizeBytes,
+                    trashedPhotoIds = setOf(photo.id),
+                    action = cleanerActionEntity(sessionSnapshot)
+                )
+            } else {
+                repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
+            }
             if (!fromCleanerSession && showFeedback) {
                 showSnackbar(
                     text = "已将 1 项${mediaNoun}移入回收站",
@@ -1959,19 +1978,60 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     afterFavoriteApplied = { onCompleted(true) },
                     afterFavoriteRejected = { onCompleted(false) },
                     applyLocalFavorite = { ids, isFavorite, favoritedAtMillis ->
-                        val newlyStamped = repository.setPhotosFavoriteAndStatus(
-                            ids = ids,
-                            isFavorite = isFavorite,
-                            favoritedAtMillis = favoritedAtMillis,
-                            status = PhotoStatus.KEPT,
-                            affectedMonths = setOf(photo.year to photo.month)
-                        )
+                        val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
+                        val sessionId = sessionSnapshot.cleanerSessionId
+                        val cardKey = sessionSnapshot.cardKey
+                        val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                            repository.setPhotosFavoriteAndStatusWithCleanerDecision(
+                                ids = ids,
+                                isFavorite = isFavorite,
+                                favoritedAtMillis = favoritedAtMillis,
+                                status = PhotoStatus.KEPT,
+                                affectedMonths = setOf(photo.year to photo.month),
+                                sessionId = sessionId,
+                                cardKey = cardKey,
+                                keptDelta = 1,
+                                favoritedDelta = if (markFavorite || photo.isFavorite) 1 else 0,
+                                trashedDelta = 0,
+                                trashedBytesDelta = 0L,
+                                trashedPhotoIds = emptySet(),
+                                action = cleanerActionEntity(sessionSnapshot)
+                            )
+                        } else {
+                            repository.setPhotosFavoriteAndStatus(
+                                ids = ids,
+                                isFavorite = isFavorite,
+                                favoritedAtMillis = favoritedAtMillis,
+                                status = PhotoStatus.KEPT,
+                                affectedMonths = setOf(photo.year to photo.month)
+                            )
+                        }
                         if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
                     }
                 )
             } else {
-                pushUndo(scopedSnapshot, inCleanerSession = fromCleanerSession)
-                completeKeep()
+                val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
+                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
+                val sessionId = sessionSnapshot.cleanerSessionId
+                val cardKey = sessionSnapshot.cardKey
+                if (fromCleanerSession && sessionId != null && cardKey != null) {
+                    val newlyStamped = repository.markPhotosStatusWithCleanerDecision(
+                        ids = listOf(photo.id),
+                        status = PhotoStatus.KEPT,
+                        affectedMonths = setOf(photo.year to photo.month),
+                        sessionId = sessionId,
+                        cardKey = cardKey,
+                        keptDelta = 1,
+                        favoritedDelta = if (markFavorite || photo.isFavorite) 1 else 0,
+                        trashedDelta = 0,
+                        trashedBytesDelta = 0L,
+                        trashedPhotoIds = emptySet(),
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                    if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
+                } else {
+                    completeKeep()
+                }
                 if (!fromCleanerSession && showFeedback) {
                     showSnackbar(
                         text = "已标记保留 1 项",
@@ -2966,25 +3026,28 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun cleanerActionEntity(snapshot: UndoSnapshot): CleanupSessionActionEntity? {
+        val sessionId = snapshot.cleanerSessionId ?: return null
+        val cardKey = snapshot.cardKey ?: return null
+        val actionId = snapshot.id.toString()
+        return CleanupSessionActionEntity(
+            sessionId = sessionId,
+            actionId = actionId,
+            snapshotId = snapshot.id,
+            cardKey = cardKey,
+            operationId = actionId,
+            photoStatesJson = serializePhotoStateBackups(snapshot.photoStates),
+            description = snapshot.description,
+            actionLabel = snapshot.actionLabel,
+            undoScope = snapshot.undoScope,
+            createdAtMillis = System.currentTimeMillis()
+        )
+    }
+
     private fun persistCleanerUndoSnapshot(snapshot: UndoSnapshot) {
-        val sessionId = snapshot.cleanerSessionId ?: return
-        val cardKey = snapshot.cardKey ?: return
-        val actionId = UUID.randomUUID().toString()
+        val action = cleanerActionEntity(snapshot) ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            database.flipYearDao().upsertCleanupSessionAction(
-                CleanupSessionActionEntity(
-                    sessionId = sessionId,
-                    actionId = actionId,
-                    snapshotId = snapshot.id,
-                    cardKey = cardKey,
-                    operationId = actionId,
-                    photoStatesJson = serializePhotoStateBackups(snapshot.photoStates),
-                    description = snapshot.description,
-                    actionLabel = snapshot.actionLabel,
-                    undoScope = snapshot.undoScope,
-                    createdAtMillis = System.currentTimeMillis()
-                )
-            )
+            database.flipYearDao().upsertCleanupSessionAction(action)
         }
     }
 

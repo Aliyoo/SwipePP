@@ -371,6 +371,63 @@ interface FlipYearDao {
     }
 
 
+    @Transaction
+    suspend fun commitCleanupPhotoStatusDecision(
+        ids: List<Long>,
+        status: String,
+        trashedAtMillis: Long?,
+        cleanupStreakDays: Int?,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        processedAtMillis: Long,
+        action: CleanupSessionActionEntity?
+    ) {
+        updatePhotosStatusWithCleanupStreak(ids, status, trashedAtMillis, cleanupStreakDays)
+        recordCleanupSessionDecision(
+            sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
+            trashedBytesDelta, trashedPhotoIds, processedAtMillis
+        )
+        action?.let { upsertCleanupSessionAction(it) }
+    }
+
+    @Transaction
+    suspend fun commitCleanupFavoriteStatusDecision(
+        ids: List<Long>,
+        isFavorite: Boolean,
+        favoritedAtMillis: Long?,
+        status: String,
+        trashedAtMillis: Long?,
+        cleanupStreakDays: Int?,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        processedAtMillis: Long,
+        action: CleanupSessionActionEntity?
+    ) {
+        ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosFavoriteAndStatus(chunk, isFavorite, favoritedAtMillis, status, trashedAtMillis)
+        }
+        if (cleanupStreakDays != null) {
+            ensureCleanupStatsRow()
+            updateCleanupStreakDays(cleanupStreakDays)
+        }
+        recordCleanupSessionDecision(
+            sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
+            trashedBytesDelta, trashedPhotoIds, processedAtMillis
+        )
+        action?.let { upsertCleanupSessionAction(it) }
+    }
+
+
     @Query("UPDATE photos SET trashSource = 'COMPRESSION_ORIGINAL' WHERE id IN (:ids)")
     suspend fun markCompressionOriginalTrashSources(ids: List<Long>)
 

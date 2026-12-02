@@ -279,6 +279,60 @@ class CleanupSessionPersistenceTest {
     }
 
     @Test
+    fun statusSessionAndUndoActionCommitTogether() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(
+            listOf(
+                PhotoItemEntity(
+                    id = 7L,
+                    year = 2026,
+                    month = 11,
+                    day = 30,
+                    takenAtMillis = 7L,
+                    fileSizeBytes = 500L,
+                    widthPx = 10,
+                    heightPx = 10,
+                    status = PhotoStatus.UNREVIEWED.name
+                )
+            )
+        )
+        dao.createCleanupSession(session("atomic"), listOf("single_7"))
+        val action = CleanupSessionActionEntity(
+            sessionId = "atomic",
+            actionId = "7",
+            snapshotId = 7L,
+            cardKey = "single_7",
+            operationId = "7",
+            photoStatesJson = "[]",
+            description = "undo",
+            actionLabel = "undo",
+            createdAtMillis = 2_000L
+        )
+
+        dao.commitCleanupPhotoStatusDecision(
+            ids = listOf(7L),
+            status = PhotoStatus.TRASHED.name,
+            trashedAtMillis = 2_000L,
+            cleanupStreakDays = 3,
+            sessionId = "atomic",
+            cardKey = "single_7",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 500L,
+            trashedPhotoIds = setOf(7L),
+            processedAtMillis = 2_000L,
+            action = action
+        )
+
+        assertEquals(PhotoStatus.TRASHED.name, dao.getPhotosByIds(listOf(7L)).single().status)
+        assertTrue(dao.getCleanupSessionCards("atomic").single { it.cardKey == "single_7" }.processed)
+        assertEquals(listOf(action), dao.getActiveCleanupSessionActions("atomic"))
+        assertEquals(3, dao.getCleanupStatsSync()?.cleanedStreakDays)
+    }
+
+
+    @Test
     fun restoredQueueKeepsPersistedOrderAndAppendsNewMedia() {
         fun photo(id: Long) = PhotoItemEntity(
             id = id,

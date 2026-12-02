@@ -565,6 +565,85 @@ class PhotoRepository(
         return newlyStamped
     }
 
+
+    suspend fun markPhotosStatusWithCleanerDecision(
+        ids: List<Long>,
+        status: PhotoStatus,
+        affectedMonths: Set<Pair<Int, Int>>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        action: com.example.data.CleanupSessionActionEntity?
+    ): Boolean {
+        if (ids.isEmpty()) return false
+        val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
+        val cleanupUpdate = cleanupActivityUpdateFor(status)
+        dao.commitCleanupPhotoStatusDecision(
+            ids = ids,
+            status = status.name,
+            trashedAtMillis = trashedAt,
+            cleanupStreakDays = cleanupUpdate?.first,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = trashedDelta,
+            trashedBytesDelta = trashedBytesDelta,
+            trashedPhotoIds = trashedPhotoIds,
+            processedAtMillis = System.currentTimeMillis(),
+            action = action
+        )
+        commitCleanupActivityDay(cleanupUpdate)
+        var newlyStamped = false
+        affectedMonths.forEach { (y, m) -> if (syncMonthStamp(y, m)) newlyStamped = true }
+        return newlyStamped
+    }
+
+    suspend fun setPhotosFavoriteAndStatusWithCleanerDecision(
+        ids: List<Long>,
+        isFavorite: Boolean,
+        favoritedAtMillis: Long?,
+        status: PhotoStatus,
+        affectedMonths: Set<Pair<Int, Int>>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        action: com.example.data.CleanupSessionActionEntity?
+    ): Boolean {
+        if (ids.isEmpty()) return false
+        val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
+        val cleanupUpdate = cleanupActivityUpdateFor(status)
+        dao.commitCleanupFavoriteStatusDecision(
+            ids = ids,
+            isFavorite = isFavorite,
+            favoritedAtMillis = favoritedAtMillis,
+            status = status.name,
+            trashedAtMillis = trashedAt,
+            cleanupStreakDays = cleanupUpdate?.first,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = trashedDelta,
+            trashedBytesDelta = trashedBytesDelta,
+            trashedPhotoIds = trashedPhotoIds,
+            processedAtMillis = System.currentTimeMillis(),
+            action = action
+        )
+        commitCleanupActivityDay(cleanupUpdate)
+        var newlyStamped = false
+        affectedMonths.forEach { (y, m) -> if (syncMonthStamp(y, m)) newlyStamped = true }
+        return newlyStamped
+    }
+
     suspend fun writeFavoritesToSystem(
         photos: List<PhotoItemEntity>,
         isFavorite: Boolean
