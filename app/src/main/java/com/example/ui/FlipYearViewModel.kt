@@ -20,6 +20,8 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoRepository
 import com.example.data.PhotoRestoreSpec
 import com.example.data.PhotoStatus
+import com.example.data.SimilarityEdgeEntity
+import com.example.data.SimilarityGroupEntity
 import com.example.data.RecommendationFeedbackAction
 import com.example.data.MediaVisibility
 import com.example.data.ResolvedGeoLocation
@@ -38,6 +40,8 @@ import com.example.ui.components.resolveSampleDrawable
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
 import com.example.ui.domain.LibraryDerivationEngine
+import com.example.ui.domain.SimilarPhotoGroupingEngine
+import com.example.ui.domain.SimilarityPhotoInput
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
@@ -249,6 +253,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val gpsIndexProgress = MutableStateFlow(GpsIndexProgress())
     private val smartTagProgress = MutableStateFlow(SmartTagIndexProgress())
     private val batchTaskProgress = MutableStateFlow(BatchTaskProgress())
+    private val similarityIndexProgress = MutableStateFlow(BatchTaskProgress())
     private val snackbarMessage = MutableStateFlow<SnackbarMessage?>(null)
     private val recentlyStampedMonthKey = MutableStateFlow<String?>(null)
     private val vaultSessionFilterIds = MutableStateFlow<Set<Long>?>(null)
@@ -270,6 +275,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val cleanerSessionMutations = Channel<CleanerSessionMutation>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
+    private var similarityIndexJob: Job? = null
     @Volatile private var smartTagRerunRequested = false
     private val smartTagAnalyzerLazy = lazy { SmartTagAnalyzer(application) }
     private val smartTagAnalyzer by smartTagAnalyzerLazy
@@ -369,6 +375,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val gpsProgress: GpsIndexProgress,
         val smartTagProgress: SmartTagIndexProgress,
         val batchProgress: BatchTaskProgress,
+        val similarityProgress: BatchTaskProgress,
         val snackbar: SnackbarMessage?,
         val recentStamp: String?,
         val vaultSessionFilter: Set<Long>?,
@@ -439,8 +446,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val metaFlow = combine(
         combine(undoStack, cleanerSessionUndoStack) { global, session -> global.size to session.size },
         combine(mediaAccessLevel, hasMediaLocationPermission) { a, loc -> a to loc },
-        combine(isScanningDevice, gpsIndexProgress, smartTagProgress, batchTaskProgress) { scan, gps, smartTag, batch ->
-            listOf(scan, gps, smartTag, batch)
+        combine(isScanningDevice, gpsIndexProgress, smartTagProgress, batchTaskProgress, similarityIndexProgress) { scan, gps, smartTag, batch, similarity ->
+            listOf(scan, gps, smartTag, batch, similarity)
         },
         combine(snackbarMessage, recentlyStampedMonthKey, vaultSessionFilterIds, customCleanerSession, cleanerSessionEventsFlow) { snack, stamp, filterIds, custom, events ->
             listOf(snack, stamp, filterIds, custom, events)
@@ -457,6 +464,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             gpsProgress = workList[1] as GpsIndexProgress,
             smartTagProgress = workList[2] as SmartTagIndexProgress,
             batchProgress = workList[3] as BatchTaskProgress,
+            similarityProgress = workList[4] as BatchTaskProgress,
             snackbar = feedbackList[0] as SnackbarMessage?,
             recentStamp = feedbackList[1] as String?,
             vaultSessionFilter = feedbackList[2] as Set<Long>?,
@@ -588,8 +596,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     val uiState: StateFlow<FlipYearUiState> = combine(
         derivedLibraryFlow,
         metaFlow,
-        repository.recommendationFeedback
-    ) { data, meta, recommendationFeedback ->
+        repository.recommendationFeedback,
+        repository.similarityGroups
+    ) { data, meta, recommendationFeedback, similarityGroups ->
         FlipYearUiState(
             isLoading = false,
             isScanningDevice = meta.scanning,
@@ -603,6 +612,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             allPhotos = data.allPhotos,
             allAccessiblePhotos = data.allAccessiblePhotos,
             recommendationFeedback = recommendationFeedback,
+            similarityGroups = similarityGroups,
             galleryEntries = data.galleryEntries,
             galleryIndex = data.galleryIndex,
             yearbooks = data.yearbooks,
@@ -634,7 +644,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             isIndexingSmartTags = meta.smartTagProgress.isIndexing,
             smartTagIndexedCount = meta.smartTagProgress.processed,
             smartTagTotalCount = meta.smartTagProgress.total,
-            smartTagRevision = meta.smartTagProgress.revision
+            smartTagRevision = meta.smartTagProgress.revision,
+            isIndexingSimilarity = meta.similarityProgress.message != null,
+            similarityIndexProcessed = meta.similarityProgress.processed,
+            similarityIndexTotal = meta.similarityProgress.total
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1164,6 +1177,112 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 indexError = progress.lastError,
                 errorMessage = t.message ?: "语义搜索失败"
             )
+        }
+    }
+
+    fun startSimilarityIndexRebuild() {
+        if (similarityIndexJob?.isActive == true) return
+        similarityIndexJob = viewModelScope.launch {
+            val totalHint = uiState.value.allAccessiblePhotos.count {
+                it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name
+            }
+            similarityIndexProgress.value = BatchTaskProgress(
+                message = "正在读取语义向量",
+                processed = 0,
+                total = totalHint
+            )
+            try {
+                val embeddingRows = database.flipYearDao().getAllEmbeddings()
+                if (embeddingRows.isEmpty()) {
+                    similarityIndexProgress.value = BatchTaskProgress()
+                    showSnackbar("暂无可用语义向量，请先完成智能识别")
+                    return@launch
+                }
+                val photos = repository.getPhotosByIds(embeddingRows.map { it.photoId })
+                val photoById = photos.associateBy { it.id }
+                val inputs = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    val out = ArrayList<SimilarityPhotoInput>(embeddingRows.size)
+                    embeddingRows.forEachIndexed { index, row ->
+                        val photo = photoById[row.photoId] ?: return@forEachIndexed
+                        if (photo.isVideo) return@forEachIndexed
+                        out += SimilarityPhotoInput(
+                            photoId = photo.id,
+                            embeddingFp16 = row.embeddingFp16,
+                            burstGroupId = photo.burstGroupId,
+                            pairedMediaKeys = setOfNotNull(
+                                photo.mediaStoreKey,
+                                photo.contentUri,
+                                photo.pairedMediaStoreKey,
+                                photo.motionVideoUri
+                            ).filter { it.isNotBlank() }.toSet(),
+                            qualityScore = photo.qualityScore,
+                            isBestInStack = photo.isBestInStack,
+                            isFavorite = photo.isFavorite
+                        )
+                        if ((index + 1) % 256 == 0 || index + 1 == embeddingRows.size) {
+                            similarityIndexProgress.value = BatchTaskProgress(
+                                message = "正在比较相似照片",
+                                processed = index + 1,
+                                total = embeddingRows.size
+                            )
+                        }
+                    }
+                    out
+                }
+                val groups = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    SimilarPhotoGroupingEngine.buildGroups(inputs)
+                }
+                val now = System.currentTimeMillis()
+                val groupEntities = ArrayList<SimilarityGroupEntity>(groups.size)
+                val edgeEntities = ArrayList<SimilarityEdgeEntity>()
+                for (group in groups) {
+                    val groupPhotos = group.photoIds.mapNotNull { photoById[it] }
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(group.photoIds.sorted().joinToString(",").toByteArray())
+                        .joinToString("") { "%02x".format(it) }
+                        .take(24)
+                    val groupId = "sim_v${SimilarPhotoGroupingEngine.ALGORITHM_VERSION}_$digest"
+                    groupEntities += SimilarityGroupEntity(
+                        groupId = groupId,
+                        algorithmVersion = SimilarPhotoGroupingEngine.ALGORITHM_VERSION,
+                        representativePhotoId = group.representativePhotoId,
+                        photoIdsCsv = group.photoIds.joinToString(","),
+                        photoCount = group.photoIds.size,
+                        totalBytes = groupPhotos.sumOf { it.fileSizeBytes },
+                        updatedAtMillis = now
+                    )
+                    group.edges.forEach { edge ->
+                        edgeEntities += SimilarityEdgeEntity(groupId, edge.firstPhotoId, edge.secondPhotoId, edge.score)
+                    }
+                }
+                similarityIndexProgress.value = BatchTaskProgress(
+                    message = "正在写入相似索引",
+                    processed = embeddingRows.size,
+                    total = embeddingRows.size
+                )
+                database.flipYearDao().replaceSimilarityIndex(groupEntities, edgeEntities)
+                similarityIndexProgress.value = BatchTaskProgress()
+                val coverageSuffix = if (embeddingRows.size < totalHint) {
+                    "；语义向量覆盖 ${embeddingRows.size}/$totalHint 张"
+                } else {
+                    ""
+                }
+                showSnackbar("已发现 ${groupEntities.size} 组相似照片$coverageSuffix")
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
+                similarityIndexProgress.value = BatchTaskProgress()
+                showSnackbar("相似照片索引失败，请稍后重试")
+            }
+        }
+    }
+
+    fun clearSimilarityIndex() {
+        similarityIndexJob?.cancel()
+        viewModelScope.launch {
+            database.flipYearDao().replaceSimilarityIndex(emptyList(), emptyList())
+            similarityIndexProgress.value = BatchTaskProgress()
+            showSnackbar("已清除相似照片索引")
         }
     }
 
@@ -1826,6 +1945,36 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 undoSnapshot = snapshot
             )
             if (newlyStamped) triggerMonthStamped(chosenBest.year, chosenBest.month)
+        }
+    }
+
+    fun keepOnlySimilarPhoto(photos: List<PhotoItemEntity>, chosenPhoto: PhotoItemEntity) {
+        val distinctPhotos = photos.distinctBy { it.id }
+        val others = distinctPhotos.filter { it.id != chosenPhoto.id }
+        if (distinctPhotos.isEmpty() || distinctPhotos.none { it.id == chosenPhoto.id }) return
+        val snapshot = UndoSnapshot(
+            photoStates = distinctPhotos.map {
+                PhotoStateBackup(
+                    photoId = it.id,
+                    year = it.year,
+                    month = it.month,
+                    previousStatus = it.status,
+                    previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
+                    previousBucketName = it.bucketName
+                )
+            },
+            description = "已还原相似照片组 (${distinctPhotos.size} 张)",
+            actionLabel = "撤销：仅留所选（移入回收站 ${others.size} 张）"
+        )
+        viewModelScope.launch {
+            pushUndo(snapshot)
+            val newlyStamped = repository.keepBestAndTrashOthers(chosenPhoto, others)
+            showSnackbar(
+                text = "已保留所选照片，其余 ${others.size} 张移入回收站",
+                undoSnapshot = snapshot
+            )
+            if (newlyStamped) triggerMonthStamped(chosenPhoto.year, chosenPhoto.month)
         }
     }
 

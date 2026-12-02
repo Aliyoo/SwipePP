@@ -28,6 +28,35 @@ interface FlipYearDao {
     @Query("SELECT * FROM recommendation_feedback")
     fun observeRecommendationFeedback(): Flow<List<RecommendationFeedbackEntity>>
 
+    @Query("SELECT * FROM similarity_groups ORDER BY photoCount DESC, totalBytes DESC")
+    fun observeSimilarityGroups(): Flow<List<SimilarityGroupEntity>>
+
+    @Query("SELECT * FROM similarity_edges WHERE groupId IN (:groupIds)")
+    suspend fun getSimilarityEdgesForGroups(groupIds: List<String>): List<SimilarityEdgeEntity>
+
+    @Query("DELETE FROM similarity_edges")
+    suspend fun clearSimilarityEdges()
+
+    @Query("DELETE FROM similarity_groups")
+    suspend fun clearSimilarityGroups()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSimilarityGroups(groups: List<SimilarityGroupEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSimilarityEdges(edges: List<SimilarityEdgeEntity>)
+
+    @Transaction
+    suspend fun replaceSimilarityIndex(
+        groups: List<SimilarityGroupEntity>,
+        edges: List<SimilarityEdgeEntity>
+    ) {
+        clearSimilarityEdges()
+        clearSimilarityGroups()
+        upsertSimilarityGroups(groups)
+        upsertSimilarityEdges(edges)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecommendationFeedback(feedback: RecommendationFeedbackEntity)
 

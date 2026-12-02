@@ -63,6 +63,7 @@ class PhotoRepository(
     }
     val yearbookCovers: Flow<List<YearbookCoverConfigEntity>> = dao.observeYearbookCovers()
     val recommendationFeedback: Flow<List<RecommendationFeedbackEntity>> = dao.observeRecommendationFeedback()
+    val similarityGroups: Flow<List<SimilarityGroupEntity>> = dao.observeSimilarityGroups()
 
     suspend fun saveYearbookCover(
         year: Int,

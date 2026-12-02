@@ -11,6 +11,7 @@ import com.example.data.MediaAccessLevel
 import com.example.data.MonthStampEntity
 import com.example.data.PhotoItemEntity
 import com.example.data.RecommendationFeedbackEntity
+import com.example.data.SimilarityGroupEntity
 import com.example.data.YearbookCoverMode
 import com.example.ui.components.TimelineClusterLayout
 import com.example.ui.theme.TimelineSortOrder
@@ -379,6 +380,7 @@ data class FlipYearUiState(
     val allPhotos: List<PhotoItemEntity> = emptyList(),
     val allAccessiblePhotos: List<PhotoItemEntity> = emptyList(),
     val recommendationFeedback: List<RecommendationFeedbackEntity> = emptyList(),
+    val similarityGroups: List<SimilarityGroupEntity> = emptyList(),
     val galleryEntries: List<GalleryEntry> = emptyList(),
     val galleryIndex: PrecomputedGalleryIndex = PrecomputedGalleryIndex.EMPTY,
     val yearbooks: List<YearbookSummary> = emptyList(),
@@ -410,5 +412,8 @@ data class FlipYearUiState(
     val isIndexingSmartTags: Boolean = false,
     val smartTagIndexedCount: Int = 0,
     val smartTagTotalCount: Int = 0,
-    val smartTagRevision: Int = 0
+    val smartTagRevision: Int = 0,
+    val isIndexingSimilarity: Boolean = false,
+    val similarityIndexProcessed: Int = 0,
+    val similarityIndexTotal: Int = 0
 )

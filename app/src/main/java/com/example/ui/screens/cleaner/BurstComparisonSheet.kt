@@ -72,12 +72,39 @@ internal fun BurstComparisonSheet(
     onConfirmKeepBest: (PhotoItemEntity) -> Unit,
     onInspectPhoto: (PhotoItemEntity) -> Unit = {}
 ) {
+    PhotoComparisonSheet(
+        photos = stack.photos,
+        initialSelectedPhoto = stack.bestPhoto,
+        title = "连拍精选对比 · 共 ${stack.photos.size} 张",
+        subtitle = "轻触切换保留帧，再次点击或点放大钮查看原图细节，确认后仅保留选中项。",
+        confirmBadgeText = { movedCount, freedBytes -> "移走 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
+        captionFallback = { _, index -> "连拍帧 #${index + 1}" },
+        testTagPrefix = "burst",
+        onConfirmKeepPhoto = onConfirmKeepBest,
+        onInspectPhoto = onInspectPhoto
+    )
+}
+
+@Composable
+internal fun PhotoComparisonSheet(
+    photos: List<PhotoItemEntity>,
+    initialSelectedPhoto: PhotoItemEntity,
+    title: String,
+    subtitle: String,
+    confirmBadgeText: (movedCount: Int, freedBytes: Long) -> String,
+    captionFallback: (PhotoItemEntity, Int) -> String,
+    testTagPrefix: String,
+    onConfirmKeepPhoto: (PhotoItemEntity) -> Unit,
+    onInspectPhoto: (PhotoItemEntity) -> Unit = {},
+    onPhotoSelected: (PhotoItemEntity) -> Unit = {},
+    trailingContent: (@Composable () -> Unit)? = null
+) {
     val palette = LocalFlipYearPalette.current
     val decoGold = palette.decoGold
     val decoMat = palette.decoMat
     val decoVerm = palette.decoVerm
     val inkOnGround = palette.decoInkOnGround
-    var selectedPhoto by remember(stack) { mutableStateOf(stack.bestPhoto) }
+    var selectedPhoto by remember(photos, initialSelectedPhoto) { mutableStateOf(initialSelectedPhoto) }
 
     Column(
         modifier = Modifier
@@ -94,7 +121,7 @@ internal fun BurstComparisonSheet(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "连拍精选对比 · 共 ${stack.photos.size} 张",
+                    text = title,
                     fontSize = 20.sp,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -108,7 +135,7 @@ internal fun BurstComparisonSheet(
                         .background(DecoSheetGoldBrush(decoGold))
                 )
                 Text(
-                    text = "轻触切换保留帧，再次点击或点放大钮查看原图细节，确认后仅保留选中项。",
+                    text = subtitle,
                     fontSize = 14.sp,
                     color = inkOnGround.copy(alpha = 0.66f)
                 )
@@ -120,7 +147,7 @@ internal fun BurstComparisonSheet(
                 shape = RoundedCornerShape(3.dp),
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, decoGold.copy(alpha = 0.55f)),
-                modifier = Modifier.testTag("burst_inspect_selected_button")
+                modifier = Modifier.testTag("${testTagPrefix}_inspect_selected_button")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
@@ -148,7 +175,7 @@ internal fun BurstComparisonSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(stack.photos, key = { _, p -> p.id }) { idx, photo ->
+            itemsIndexed(photos, key = { _, p -> p.id }) { idx, photo ->
                 val isSelected = photo.id == selectedPhoto.id
                 // 金框画片：选中 2.5dp 金描边 + 金晕；未选 1dp 弱金
                 Surface(
@@ -165,9 +192,10 @@ internal fun BurstComparisonSheet(
                                 onInspectPhoto(photo)
                             } else {
                                 selectedPhoto = photo
+                                onPhotoSelected(photo)
                             }
                         }
-                        .testTag("burst_choice_${idx}")
+                        .testTag("${testTagPrefix}_choice_${idx}")
                 ) {
                     Column(
                         modifier = Modifier
@@ -203,10 +231,11 @@ internal fun BurstComparisonSheet(
                                     .size(36.dp)
                                     .clickable {
                                         selectedPhoto = photo
+                                        onPhotoSelected(photo)
                                         onInspectPhoto(photo)
                                     }
                                     .padding(6.dp)
-                                    .testTag("burst_inspect_detail_${idx}")
+                                    .testTag("${testTagPrefix}_inspect_detail_${idx}")
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -276,7 +305,7 @@ internal fun BurstComparisonSheet(
                             )
                         }
                         Text(
-                            text = photo.caption.ifBlank { "连拍帧 #${idx + 1}" },
+                            text = photo.caption.ifBlank { captionFallback(photo, idx) },
                             // 机器文件名走 mono（latin 保留），用户题注/中文兜底走画报美术字
                             fontFamily = if (photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)) {
                                 JetBrainsMonoFontFamily
@@ -293,16 +322,18 @@ internal fun BurstComparisonSheet(
             }
         }
 
-        val freedIfConfirmed = stack.photos.filter { it.id != selectedPhoto.id }.sumOf { it.fileSizeBytes }
+        val remainingPhotos = photos.filter { it.id != selectedPhoto.id }
+        val freedIfConfirmed = remainingPhotos.sumOf { it.fileSizeBytes }
         // 朱红通栏确认条（主 20sp 纸黄字，画片圆角 3dp）
         DecoVermStripButton(
             title = "确认仅保留此张",
-            badgeText = "移走 ${stack.photos.size - 1} 张 · ${formatStorageSize(freedIfConfirmed)}",
+            badgeText = confirmBadgeText(remainingPhotos.size, freedIfConfirmed),
             leadingIconKind = DecoIconKind.CHECK_CIRCLE,
-            onClick = { onConfirmKeepBest(selectedPhoto) },
+            onClick = { onConfirmKeepPhoto(selectedPhoto) },
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("confirm_burst_selection_button")
+                .testTag("confirm_${testTagPrefix}_selection_button")
         )
+        trailingContent?.invoke()
     }
 }

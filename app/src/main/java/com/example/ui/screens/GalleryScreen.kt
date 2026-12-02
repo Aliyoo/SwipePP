@@ -40,10 +40,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +89,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
+import com.example.data.SimilarityGroupEntity
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.DateRangeFilter
@@ -109,7 +113,9 @@ import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.GallerySmartFilter
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
+import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.formatStorageSize
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
 import com.example.ui.components.TimelineSearchFilterSheet
@@ -121,6 +127,7 @@ import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.filterTreasuredGalleryEntries
 import com.example.ui.parseTimelineKeywordForEntries
 import com.example.ui.splitWeakSemanticOnlyEntries
+import com.example.ui.screens.cleaner.PhotoComparisonSheet
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
@@ -293,6 +300,7 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
         GallerySmartFilter.SPECIAL_FORMATS -> allEntries.filter { entry ->
             entry.anyPhoto { it.imageFormatKind in setOf(ImageFormat.HEIC, ImageFormat.AVIF, ImageFormat.RAW) }
         }
+        GallerySmartFilter.SIMILAR_PHOTOS -> emptyList()
     }
     return if (selectedAlbum == null) {
         base
@@ -307,7 +315,7 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 fun GalleryScreen(
     uiState: FlipYearUiState,
     onSelectBestInBurst: (groupId: String, photoId: Long) -> Unit,
@@ -327,6 +335,9 @@ fun GalleryScreen(
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onStartMemoryReview: () -> Unit = {},
+    onStartSimilarityIndex: () -> Unit = {},
+    onClearSimilarityIndex: () -> Unit = {},
+    onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onContinueCleanup: () -> Unit = {},
     onResetGlobalMediaFilter: () -> Unit = {},
@@ -338,6 +349,10 @@ fun GalleryScreen(
     var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var smartFilter by remember { mutableStateOf(GallerySmartFilter.ALL) }
     var selectedAlbumFilter by remember { mutableStateOf<String?>(null) }
+    var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
+    var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
+    var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
+    var similaritySelectedPhotoId by remember { mutableStateOf<Long?>(null) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var galleryZoomTier by rememberSaveable { mutableStateOf(defaultGalleryZoomTier(galleryColumns)) }
     LaunchedEffect(galleryColumns) {
@@ -572,6 +587,27 @@ fun GalleryScreen(
         }
     }
     val semanticScores = semanticSearchResult.matches
+    val similarityPhotosById = remember(uiState.allAccessiblePhotos) {
+        uiState.allAccessiblePhotos.associateBy { it.id }
+    }
+    val visibleSimilarityGroups = remember(
+        uiState.similarityGroups,
+        similarityPhotosById,
+        searchQuery,
+        semanticScores,
+        selectedAlbumFilter
+    ) {
+        filterSimilarityGroupsForGallery(
+            groups = uiState.similarityGroups,
+            photosById = similarityPhotosById,
+            query = searchQuery,
+            semanticScores = semanticScores,
+            selectedAlbum = selectedAlbumFilter
+        )
+    }
+    val visibleSimilarityPhotoCount = remember(visibleSimilarityGroups) {
+        visibleSimilarityGroups.sumOf { it.photoCount }
+    }
 
     val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
         filterGalleryEntriesBySearch(chipFilteredEntries, searchQuery, semanticScores)
@@ -676,6 +712,8 @@ fun GalleryScreen(
 
     val onPhotoClickStable = remember {
         { photo: PhotoItemEntity ->
+            similarityGroupToReopen = null
+            similarityLightboxPhotos = null
             lightboxPhoto = photo
         }
     }
@@ -940,7 +978,7 @@ fun GalleryScreen(
                                 TimelineGlobalSearchBar(
                                     rawKeyword = rawSearchKeyword,
                                     searchQuery = searchQuery,
-                                    resultCount = displayedEntries.size,
+                                    resultCount = if (smartFilter == GallerySmartFilter.SIMILAR_PHOTOS) visibleSimilarityPhotoCount else displayedEntries.size,
                                     onKeywordChange = { rawSearchKeyword = it },
                                     onOpenDateRangePicker = {
                                         pendingPickerInitialRange = searchQuery.dateRange
@@ -1099,10 +1137,12 @@ fun GalleryScreen(
                                     livePhotoEntries.size,
                                     animatedImageEntries.size,
                                     screenshotEntries.size,
-                                    specialFormatEntries.size
+                                    specialFormatEntries.size,
+                                    visibleSimilarityGroups.size
                                 ) {
                                     buildList {
                                         add(GallerySmartFilter.ALL to "全部")
+                                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (visibleSimilarityGroups.isNotEmpty()) "相似照片 (${visibleSimilarityGroups.size})" else "相似照片")
                                         add(GallerySmartFilter.TREASURED to if (treasuredMediaCount > 0) "珍藏 ($treasuredMediaCount)" else "珍藏")
                                         if (burstEntries.isNotEmpty()) add(GallerySmartFilter.BURSTS to "连拍组 (${burstEntries.size})")
                                         if (largePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LARGE_PHOTOS to "大图 (${largePhotoEntries.size})")
@@ -1186,7 +1226,19 @@ fun GalleryScreen(
                     }
                 }
 
-                if (displayedEntries.isEmpty()) {
+                if (smartFilter == GallerySmartFilter.SIMILAR_PHOTOS) {
+                    SimilarityGalleryIndex(
+                        uiState = uiState,
+                        groups = visibleSimilarityGroups,
+                        onOpenGroup = { group ->
+                            similaritySelectedPhotoId = null
+                            selectedSimilarityGroup = group
+                        },
+                        onRebuildIndex = onStartSimilarityIndex,
+                        onClearIndex = onClearSimilarityIndex,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    )
+                } else if (displayedEntries.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1219,6 +1271,7 @@ fun GalleryScreen(
                                         smartFilter == GallerySmartFilter.ANIMATED_IMAGES -> DecoIconKind.BOLT
                                         smartFilter == GallerySmartFilter.SCREENSHOTS -> DecoIconKind.PHONE
                                         smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> DecoIconKind.PHOTO
+                                        smartFilter == GallerySmartFilter.SIMILAR_PHOTOS -> DecoIconKind.LAYERS
                                         else -> DecoIconKind.PHOTO_LIBRARY
                                     },
                                     color = DecoGold,
@@ -1504,6 +1557,80 @@ fun GalleryScreen(
         )
     }
 
+    selectedSimilarityGroup?.let { group ->
+        val groupPhotoIds = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
+        val photosById = uiState.allAccessiblePhotos.associateBy { it.id }
+        val groupPhotos = groupPhotoIds.mapNotNull { photosById[it] }
+            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
+        if (groupPhotos.size < 2) {
+            LaunchedEffect(group.groupId, groupPhotos.size) {
+                selectedSimilarityGroup = null
+            }
+        } else {
+            ModalBottomSheet(
+                onDismissRequest = { selectedSimilarityGroup = null },
+                containerColor = DecoMat
+            ) {
+                Column {
+                    PhotoComparisonSheet(
+                        photos = groupPhotos,
+                        initialSelectedPhoto = groupPhotos.firstOrNull { it.id == similaritySelectedPhotoId }
+                            ?: groupPhotos.firstOrNull { it.id == group.representativePhotoId }
+                            ?: groupPhotos.first(),
+                        title = "相似照片对比 · 共 ${groupPhotos.size} 张",
+                        subtitle = "轻触选择要保留的代表帧；确认后其余照片只移入回收站，不会直接删除。",
+                        confirmBadgeText = { movedCount, freedBytes -> "移入回收站 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
+                        captionFallback = { _, index -> "相似照片 #${index + 1}" },
+                        testTagPrefix = "similar",
+                        onConfirmKeepPhoto = { chosen ->
+                            similaritySelectedPhotoId = null
+                            onKeepOnlySimilarPhoto(groupPhotos, chosen)
+                            selectedSimilarityGroup = null
+                        },
+                        onPhotoSelected = { similaritySelectedPhotoId = it.id },
+                        onInspectPhoto = {
+                            similarityGroupToReopen = group
+                            similarityLightboxPhotos = groupPhotos
+                            selectedSimilarityGroup = null
+                            lightboxPhoto = it
+                        },
+                        trailingContent = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GalleryActionButton(
+                                    text = "保留整组",
+                                    tone = GalleryButtonTone.GLASS,
+                                    onClick = {
+                                        similaritySelectedPhotoId = null
+                                        onBulkKeepPhotos(groupPhotos, false)
+                                                selectedSimilarityGroup = null
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("similarity_keep_group_button")
+                                )
+                                GalleryActionButton(
+                                    text = "逐张整理",
+                                    tone = GalleryButtonTone.GLASS,
+                                    onClick = {
+                                        similaritySelectedPhotoId = null
+                                        onStartCustomCleanup(
+                                            "整理相似照片 · ${groupPhotos.size} 张",
+                                            groupPhotos.map { it.id }.toSet(),
+                                            true
+                                        )
+                                        selectedSimilarityGroup = null
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("similarity_open_cleanup_button")
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
     if (showSearchFilterSheet) {
         val availableYears = remember(uiState.yearbooks) {
             uiState.yearbooks.map { it.year }.distinct().sortedDescending()
@@ -1515,21 +1642,32 @@ fun GalleryScreen(
             hasUnlocatedMedia = uiState.unlocatedPhotos.isNotEmpty(),
             extractedKeywordTags = extractedKeywordTags,
             previewResultCount = { draftQuery, draftSmart, draftAlbum ->
-                val smartAndAlbumEntries = filterGalleryEntriesBySmartAndAlbum(
-                    allEntries = allEntries,
-                    smartFilter = draftSmart,
-                    selectedAlbum = draftAlbum,
-                    burstEntries = burstEntries,
-                    treasuredEntries = treasuredEntries,
-                    largePhotoEntries = largePhotoEntries,
-                    missingLocationEntries = missingLocationEntries
-                )
-                val previewSemantic = if (draftQuery.keyword == searchQuery.keyword) {
-                    semanticScores
+                if (draftSmart == GallerySmartFilter.SIMILAR_PHOTOS) {
+                    val previewSemantic = if (draftQuery.keyword == searchQuery.keyword) semanticScores else emptyMap()
+                    filterSimilarityGroupsForGallery(
+                        groups = uiState.similarityGroups,
+                        photosById = similarityPhotosById,
+                        query = draftQuery,
+                        semanticScores = previewSemantic,
+                        selectedAlbum = draftAlbum
+                    ).sumOf { it.photoCount }
                 } else {
-                    emptyMap()
+                    val smartAndAlbumEntries = filterGalleryEntriesBySmartAndAlbum(
+                        allEntries = allEntries,
+                        smartFilter = draftSmart,
+                        selectedAlbum = draftAlbum,
+                        burstEntries = burstEntries,
+                        treasuredEntries = treasuredEntries,
+                        largePhotoEntries = largePhotoEntries,
+                        missingLocationEntries = missingLocationEntries
+                    )
+                    val previewSemantic = if (draftQuery.keyword == searchQuery.keyword) {
+                        semanticScores
+                    } else {
+                        emptyMap()
+                    }
+                    filterGalleryEntriesBySearch(smartAndAlbumEntries, draftQuery, previewSemantic).size
                 }
-                filterGalleryEntriesBySearch(smartAndAlbumEntries, draftQuery, previewSemantic).size
             },
             onApplyQuery = { nextQuery ->
                 searchQuery = nextQuery
@@ -1556,6 +1694,7 @@ fun GalleryScreen(
             animatedImageCount = animatedImageEntries.size,
             screenshotCount = screenshotEntries.size,
             specialFormatCount = specialFormatEntries.size,
+            similarityGroupCount = visibleSimilarityGroups.size,
             allBurstsExpanded = allBurstsExpanded,
             onSelectSmartFilter = { smartFilter = it },
             onSelectAlbum = { selectedAlbumFilter = it },
@@ -1582,8 +1721,8 @@ fun GalleryScreen(
     }
 
     lightboxPhoto?.let { photo ->
-        val flatPhotos = remember(displayedEntries) {
-            displayedEntries.flatMap { entry ->
+        val flatPhotos = remember(displayedEntries, similarityLightboxPhotos) {
+            similarityLightboxPhotos ?: displayedEntries.flatMap { entry ->
                 when (entry) {
                     is GalleryEntry.Single -> listOf(entry.photo)
                     is GalleryEntry.Burst -> entry.photos
@@ -1595,10 +1734,157 @@ fun GalleryScreen(
             photo = photo,
             photos = flatPhotos.ifEmpty { listOf(photo) },
             initialIndex = startIdx,
-            onDismiss = { lightboxPhoto = null },
+            onDismiss = {
+                lightboxPhoto = null
+                similarityLightboxPhotos = null
+                similarityGroupToReopen?.let { selectedSimilarityGroup = it }
+                similarityGroupToReopen = null
+            },
             onKeep = onKeepPhoto,
             onTrash = onTrashPhoto,
             onToggleFavorite = onToggleFavorite
         )
+    }
+}
+
+
+private fun filterSimilarityGroupsForGallery(
+    groups: List<SimilarityGroupEntity>,
+    photosById: Map<Long, PhotoItemEntity>,
+    query: TimelineSearchQuery,
+    semanticScores: Map<Long, Float>,
+    selectedAlbum: String?
+): List<SimilarityGroupEntity> {
+    return groups.mapNotNull { group ->
+        val orderedPhotos = group.photoIdsCsv.split(',')
+            .mapNotNull { it.toLongOrNull() }
+            .mapNotNull { photosById[it] }
+            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
+        if (orderedPhotos.size < 2) return@mapNotNull null
+        val albumFiltered = if (selectedAlbum == null) {
+            orderedPhotos
+        } else {
+            orderedPhotos.filter { it.bucketName == selectedAlbum }
+        }
+        if (albumFiltered.size < 2) return@mapNotNull null
+        val searchedPhotos = filterGalleryEntriesBySearch(
+            albumFiltered.map { GalleryEntry.Single(it) },
+            query,
+            semanticScores
+        ).map { it.primaryPhoto }
+        if (searchedPhotos.size < 2) return@mapNotNull null
+        group.copy(
+            representativePhotoId = searchedPhotos.first().id,
+            photoIdsCsv = searchedPhotos.joinToString(",") { it.id.toString() },
+            photoCount = searchedPhotos.size,
+            totalBytes = searchedPhotos.sumOf { it.fileSizeBytes }
+        )
+    }
+}
+
+@Composable
+private fun SimilarityGalleryIndex(
+    uiState: FlipYearUiState,
+    groups: List<SimilarityGroupEntity>,
+    onOpenGroup: (SimilarityGroupEntity) -> Unit,
+    onRebuildIndex: () -> Unit,
+    onClearIndex: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val photosById = remember(uiState.allAccessiblePhotos) { uiState.allAccessiblePhotos.associateBy { it.id } }
+    val visibleGroups = groups
+    LazyColumn(
+        modifier = modifier.testTag("similarity_gallery_index"),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "similarity_status") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = when {
+                        uiState.isIndexingSimilarity -> "正在建立相似索引 ${uiState.similarityIndexProcessed}/${uiState.similarityIndexTotal}"
+                        visibleGroups.isEmpty() -> "按需扫描语义向量，找出非连拍的相似照片"
+                        else -> "发现 ${visibleGroups.size} 组相似照片 · 不自动删除"
+                    },
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = DecoInkOnGround
+                )
+                if (!uiState.isIndexingSimilarity && uiState.smartTagTotalCount > uiState.smartTagIndexedCount) {
+                    Text(
+                        text = "语义向量已识别 ${uiState.smartTagIndexedCount}/${uiState.smartTagTotalCount}；本次扫描只覆盖已识别照片",
+                        fontSize = 12.sp,
+                        color = DecoInkOnGround.copy(alpha = 0.64f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GalleryActionButton(
+                        text = if (visibleGroups.isEmpty()) "开始索引" else "重建索引",
+                        tone = GalleryButtonTone.IMMERSIVE,
+                        onClick = onRebuildIndex,
+                        modifier = Modifier.testTag("similarity_rebuild_button")
+                    )
+                    if (visibleGroups.isNotEmpty()) {
+                        GalleryActionButton(
+                            text = "清除索引",
+                            tone = GalleryButtonTone.IMMERSIVE,
+                            onClick = onClearIndex,
+                            modifier = Modifier.testTag("similarity_clear_button")
+                        )
+                    }
+                }
+            }
+        }
+        items(visibleGroups, key = { it.groupId }) { group ->
+            val ids = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
+            val representative = photosById[group.representativePhotoId] ?: ids.firstNotNullOfOrNull { photosById[it] }
+            Surface(
+                onClick = { onOpenGroup(group) },
+                shape = RoundedCornerShape(3.dp),
+                color = DecoMat.copy(alpha = 0.44f),
+                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.36f)),
+                modifier = Modifier.fillMaxWidth().testTag("similarity_group_${group.groupId}")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(DecoGroundDeep)
+                    ) {
+                        if (representative != null) {
+                            PhotoArtwork(
+                                photo = representative,
+                                contentDescription = "相似组代表帧",
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${group.photoCount} 张相似照片",
+                            fontFamily = DecoDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = DecoInkOnGround
+                        )
+                        Text(
+                            text = "约 ${"%.1f".format(group.totalBytes / 1024f / 1024f)} MB · 点按对比整理",
+                            fontSize = 12.sp,
+                            color = DecoInkOnGround.copy(alpha = 0.64f)
+                        )
+                    }
+                    Text(
+                        text = "整理",
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoGold
+                    )
+                }
+            }
+        }
     }
 }
