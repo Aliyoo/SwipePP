@@ -380,9 +380,9 @@ fun FlipbookScreen(
             val cleanedMonthCount = remember(monthPages) { monthPages.count { it.isCleaned } }
             val populatedMonthCount = remember(monthPages) { monthPages.count { it.totalPhotos > 0 } }
             val topSubtitle = if (showGalleryMode) {
-                "$year 年度影集 · ${populatedMonthCount} 个活跃月 · 展开管理连拍"
+                stringResource(R.string.flipbook_subtitle_gallery, year, populatedMonthCount)
             } else {
-                "$year 年度影集 · 已归档 $cleanedMonthCount/$populatedMonthCount 月"
+                stringResource(R.string.flipbook_subtitle_calendar, year, cleanedMonthCount, populatedMonthCount)
             }
 
             AnimatedContent(
@@ -421,8 +421,8 @@ fun FlipbookScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         DecoSealButton(
-                            labelTop = "返",
-                            labelBottom = "回",
+                            labelTop = stringResource(R.string.cleaner_seal_back_top),
+                            labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
                             onClick = onBack,
                             testTag = "flipbook_back_button",
                             contentDescriptionText = stringResource(R.string.cd_back),
@@ -431,7 +431,7 @@ fun FlipbookScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${ganzhiOfYear(year)}年 · 年鉴",
+                                text = stringResource(R.string.flipbook_yearbook_title, ganzhiOfYear(year)),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 21.sp,
@@ -457,8 +457,8 @@ fun FlipbookScreen(
                             exit = fadeOut(tween(120))
                         ) {
                             DecoSealButton(
-                                labelTop = "多",
-                                labelBottom = "选",
+                                labelTop = stringResource(R.string.flipbook_multiselect_top),
+                                labelBottom = stringResource(R.string.flipbook_multiselect_bottom),
                                 onClick = {
                                     haptics.bookshelfDetent()
                                     explicitSelectionMode = true
@@ -471,29 +471,29 @@ fun FlipbookScreen(
                         }
 
                         DecoSealButton(
-                            labelTop = "回",
-                            labelBottom = "顾",
+                            labelTop = stringResource(R.string.flipbook_review_top),
+                            labelBottom = stringResource(R.string.flipbook_review_bottom),
                             onClick = {
                                 haptics.pageFlipLift()
                                 focusManager.clearFocus(force = true)
                                 onStartMemoryReview()
                             },
                             testTag = "annual_memory_review_button",
-                            contentDescriptionText = "开始轻量回顾",
+                            contentDescriptionText = stringResource(R.string.flipbook_start_memory_review),
                             size = 40.dp,
                             fontSize = 14.sp
                         )
 
                         DecoSealButton(
-                            labelTop = "珍",
-                            labelBottom = "藏",
+                            labelTop = stringResource(R.string.flipbook_treasure_top),
+                            labelBottom = stringResource(R.string.flipbook_treasure_bottom),
                             onClick = {
                                 haptics.pageFlipLift()
                                 focusManager.clearFocus(force = true)
                                 showAnnualTreasure = true
                             },
                             testTag = "annual_treasure_button",
-                            contentDescriptionText = "查看年度珍藏",
+                            contentDescriptionText = stringResource(R.string.flipbook_open_treasures),
                             size = 40.dp,
                             fontSize = 14.sp
                         )
@@ -517,7 +517,7 @@ fun FlipbookScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "该年份暂无照片或视频",
+                        text = stringResource(R.string.flipbook_empty_year),
                         fontSize = 14.sp,
                         color = DecoInkOnGround.copy(alpha = 0.62f)
                     )
@@ -781,9 +781,9 @@ fun FlipbookScreen(
                                 val isCleanup = currentPageModel.unreviewedCount > 0
                                 Text(
                                     text = if (isCleanup) {
-                                        "待清 ${currentPageModel.unreviewedCount} 项 · ${formatStorageSize(currentPageModel.reclaimableBytes)}"
+                                        stringResource(R.string.flipbook_month_pending, currentPageModel.unreviewedCount, formatStorageSize(currentPageModel.reclaimableBytes))
                                     } else {
-                                        "已归档 ${currentPageModel.keptCount}"
+                                        stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
                                     },
                                     fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
@@ -795,8 +795,8 @@ fun FlipbookScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 DecoVermStrip(
-                                    leftLabel = if (isCleanup) "整理${monthName}" else "重温${monthName}",
-                                    rightLabel = if (showGalleryMode) "返回月历" else "翻阅画廊",
+                                    leftLabel = if (isCleanup) stringResource(R.string.flipbook_clean_month, monthName) else stringResource(R.string.flipbook_revisit_month, monthName),
+                                    rightLabel = if (showGalleryMode) stringResource(R.string.flipbook_back_calendar) else stringResource(R.string.flipbook_open_gallery),
                                     onLeft = {
                                         onStartMonthCleanup(
                                             currentPageModel.year,
@@ -1085,8 +1085,8 @@ private fun AnnualTreasureOverview(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DecoSealButton(
-                    labelTop = "返",
-                    labelBottom = "回",
+                    labelTop = stringResource(R.string.cleaner_seal_back_top),
+                    labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
                     onClick = onBack,
                     testTag = "annual_treasure_back_button",
                     contentDescriptionText = stringResource(R.string.cd_back),
@@ -1096,7 +1096,7 @@ private fun AnnualTreasureOverview(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${ganzhiOfYear(year)}年 · 年度珍藏",
+                        text = stringResource(R.string.annual_treasure_title, ganzhiOfYear(year)),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 21.sp,
@@ -1107,9 +1107,9 @@ private fun AnnualTreasureOverview(
                     )
                     Text(
                         text = when {
-                            totalCount > 0 -> "$totalCount 项 · ${groups.size} 个月 · 详情可连续滑动"
-                            recommendations.isNotEmpty() -> "0 项 · 可从智能推荐开始"
-                            else -> "0 项 · 本年度暂无珍藏"
+                            totalCount > 0 -> stringResource(R.string.annual_treasure_summary, totalCount, groups.size)
+                            recommendations.isNotEmpty() -> stringResource(R.string.annual_treasure_empty_with_recommendations)
+                            else -> stringResource(R.string.annual_treasure_empty)
                         },
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
@@ -1426,7 +1426,7 @@ private fun AnnualTreasureOverview(
                                         .testTag("annual_treasure_empty_organize_button")
                                 ) {
                                     Text(
-                                        text = "去整理相册",
+                                        text = stringResource(R.string.annual_treasure_organize),
                                         fontFamily = DecoDisplayFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
@@ -1455,7 +1455,7 @@ private fun AnnualTreasureOverview(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${group.photos.size} 项",
+                                text = stringResource(R.string.annual_treasure_month_count, group.photos.size),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 color = DecoGold,
@@ -1489,7 +1489,7 @@ private fun AnnualTreasureOverview(
                                     ) {
                                         PhotoArtwork(
                                             photo = photo,
-                                            contentDescription = "${monthChineseName(group.month)}珍藏",
+                                            contentDescription = stringResource(R.string.annual_treasure_month_cd, monthChineseName(group.month)),
                                             showVideoBadge = true,
                                             downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
                                             modifier = Modifier.fillMaxSize()

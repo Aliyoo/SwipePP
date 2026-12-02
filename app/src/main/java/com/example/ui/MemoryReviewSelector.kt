@@ -7,9 +7,9 @@ import com.example.data.PhotoStatus
 import java.util.Calendar
 import kotlin.random.Random
 
-enum class MemoryReviewMode(val prefKey: String, val label: String) {
-    RANDOM("random", "随机回顾"),
-    ON_THIS_DAY("on_this_day", "往年今日")
+enum class MemoryReviewMode(val prefKey: String) {
+    RANDOM("random"),
+    ON_THIS_DAY("on_this_day")
 }
 
 data class MemoryReviewExclusions(

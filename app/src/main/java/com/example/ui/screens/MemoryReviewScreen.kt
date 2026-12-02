@@ -283,7 +283,11 @@ fun MemoryReviewScreen(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = session?.mode?.label ?: stringResource(R.string.memory_review_title),
+                    text = when (session?.mode) {
+                        MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
+                        MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
+                        null -> stringResource(R.string.memory_review_title)
+                    },
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
