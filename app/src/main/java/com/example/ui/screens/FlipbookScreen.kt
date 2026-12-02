@@ -1528,7 +1528,7 @@ private fun AnnualTreasureOverview(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "撤销",
+                    text = stringResource(R.string.action_undo),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
@@ -1643,7 +1643,7 @@ private fun DecoMonthPosterPage(
                     if (cover != null) {
                         PhotoArtwork(
                             photo = cover,
-                            contentDescription = "${page.month}月封面画片",
+                            contentDescription = stringResource(R.string.flipbook_month_cover_cd, page.month),
                             showVideoBadge = false,
                             downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
                             modifier = Modifier.fillMaxSize()
@@ -1699,13 +1699,14 @@ private fun DecoMonthPosterPage(
                     )
 
                     // 美术字月份（错位阴影 2/4/6dp）+ 干支纪年副标；照片暗部用纸黄
+                    val monthYearContentDescription = stringResource(R.string.flipbook_month_year_cd, page.year, page.month)
                     Row(
                         verticalAlignment = Alignment.Bottom,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = 12.dp, bottom = 8.dp)
                             .semantics(mergeDescendants = true) {
-                                contentDescription = "${page.year}年${page.month}月"
+                                contentDescription = monthYearContentDescription
                             }
                     ) {
                         DecoArtText(
@@ -1715,7 +1716,7 @@ private fun DecoMonthPosterPage(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${ganzhiOfYear(page.year)}年",
+                            text = stringResource(R.string.flipbook_ganzhi_year, ganzhiOfYear(page.year)),
                             fontSize = 13.sp,
                             fontFamily = DecoDisplayFontFamily,
                             letterSpacing = 1.sp,
@@ -1750,11 +1751,14 @@ private fun DecoMonthPosterPage(
             Spacer(modifier = Modifier.height(6.dp))
 
             // 元信息行 + 归档释放量（画廊态附基线缩放档位切换）
-            val editorialMetaLine = remember(page.totalPhotos, page.videoCount, page.burstGroupCount) {
+            val metaTotalTemplate = stringResource(R.string.flipbook_meta_total)
+            val metaVideosTemplate = stringResource(R.string.flipbook_meta_videos)
+            val metaBurstsTemplate = stringResource(R.string.flipbook_meta_bursts)
+            val editorialMetaLine = remember(page.totalPhotos, page.videoCount, page.burstGroupCount, metaTotalTemplate, metaVideosTemplate, metaBurstsTemplate) {
                 buildString {
-                    append("共 ${page.totalPhotos} 项")
-                    if (page.videoCount > 0) append(" · ${page.videoCount} 视频")
-                    if (page.burstGroupCount > 0) append(" · ${page.burstGroupCount} 组连拍")
+                    append(metaTotalTemplate.replace("%1\$d", page.totalPhotos.toString()))
+                    if (page.videoCount > 0) append(metaVideosTemplate.replace("%1\$d", page.videoCount.toString()))
+                    if (page.burstGroupCount > 0) append(metaBurstsTemplate.replace("%1\$d", page.burstGroupCount.toString()))
                 }
             }
             Row(
@@ -1813,7 +1817,7 @@ private fun DecoMonthPosterPage(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "${monthChineseName(page.month)}暂无照片或视频",
+                        text = stringResource(R.string.flipbook_empty_month, monthChineseName(page.month)),
                         fontSize = 15.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.SemiBold,
@@ -1822,7 +1826,7 @@ private fun DecoMonthPosterPage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "这一页留白给未来的回忆，左右滑动可浏览其他月份",
+                        text = stringResource(R.string.flipbook_empty_month_hint),
                         fontSize = 14.sp,
                         color = DecoInkOnGround.copy(alpha = 0.64f),
                         textAlign = TextAlign.Center
@@ -2002,7 +2006,7 @@ private fun CalendarDaySlot(
     modifier: Modifier = Modifier
 ) {
     val hasPhoto = coverPhoto != null
-    val dayDesc = if (hasPhoto) "${month}月${day}日，${itemsCount}项媒体，点击进入整理" else "${month}月${day}日，无照片"
+    val dayDesc = if (hasPhoto) stringResource(R.string.calendar_day_with_media_cd, month, day, itemsCount) else stringResource(R.string.calendar_day_empty_cd, month, day)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
@@ -2020,7 +2024,7 @@ private fun CalendarDaySlot(
         if (coverPhoto != null) {
             PhotoArtwork(
                 photo = coverPhoto,
-                contentDescription = "${day}日媒体",
+                contentDescription = stringResource(R.string.calendar_day_media_cd, day),
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.MICRO_THUMB,
                 targetSizePx = 144,
@@ -2087,7 +2091,7 @@ private fun CalendarDaySlot(
                     color = DecoPaperCream,
                     selected = true,
                     iconSize = 9.dp,
-                    contentDescription = "已整理星标"
+                    contentDescription = stringResource(R.string.cleaned_star_cd)
                 )
             }
         } else if (itemsCount > 1) {
@@ -2207,7 +2211,7 @@ private fun DecoMonthArchiveSeal(
     val statusDesc = if (freedBytes > 0L) {
         stringResource(R.string.stamp_month_staged, month, formatStorageSize(freedBytes))
     } else {
-        "${month}月已整理完成，全部保留"
+        stringResource(R.string.month_cleaned_all_kept, month)
     }
 
     Column(
@@ -2233,7 +2237,7 @@ private fun DecoMonthArchiveSeal(
             iconSize = 11.dp
         )
         Text(
-            text = "已整理",
+            text = stringResource(R.string.month_cleaned_label),
             fontSize = 12.sp,
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
@@ -2280,9 +2284,9 @@ private fun FlipbookViewModeSwitch(
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DecoModeTab(
             testTag = "flipbook_mode_calendar",
-            desc = "月历视图",
+            desc = stringResource(R.string.flipbook_calendar_view_desc),
             isSelected = !showGalleryMode,
-            label = "月历",
+            label = stringResource(R.string.flipbook_calendar_label),
             iconKind = DecoIconKind.CALENDAR,
             iconTint = calendarIconColor,
             textColor = calendarTextColor,
@@ -2290,9 +2294,9 @@ private fun FlipbookViewModeSwitch(
         )
         DecoModeTab(
             testTag = "flipbook_mode_gallery",
-            desc = "连拍画廊视图",
+            desc = stringResource(R.string.flipbook_gallery_view_desc),
             isSelected = showGalleryMode,
-            label = "画廊",
+            label = stringResource(R.string.flipbook_gallery_label),
             iconKind = DecoIconKind.GRID,
             iconTint = galleryIconColor,
             textColor = galleryTextColor,

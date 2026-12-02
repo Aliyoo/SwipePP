@@ -391,4 +391,22 @@
     <string name="similarity_group_count">%1$d 张相似照片</string>
     <string name="similarity_group_size_hint">约 %1$s MB · 点按对比整理</string>
     <string name="similarity_organize">整理</string>
+    <string name="flipbook_month_cover_cd">%1$d月封面画片</string>
+    <string name="flipbook_month_year_cd">%1$d年%2$d月</string>
+    <string name="flipbook_ganzhi_year">%1$s年</string>
+    <string name="flipbook_meta_total">共 %1$d 项</string>
+    <string name="flipbook_meta_videos"> · %1$d 视频</string>
+    <string name="flipbook_meta_bursts"> · %1$d 组连拍</string>
+    <string name="flipbook_empty_month">%1$s暂无照片或视频</string>
+    <string name="flipbook_empty_month_hint">这一页留白给未来的回忆，左右滑动可浏览其他月份</string>
+    <string name="calendar_day_with_media_cd">%1$d月%2$d日，%3$d项媒体，点击进入整理</string>
+    <string name="calendar_day_empty_cd">%1$d月%2$d日，无照片</string>
+    <string name="calendar_day_media_cd">%1$d日媒体</string>
+    <string name="cleaned_star_cd">已整理星标</string>
+    <string name="month_cleaned_all_kept">%1$d月已整理完成，全部保留</string>
+    <string name="month_cleaned_label">已整理</string>
+    <string name="flipbook_calendar_view_desc">月历视图</string>
+    <string name="flipbook_calendar_label">月历</string>
+    <string name="flipbook_gallery_view_desc">连拍画廊视图</string>
+    <string name="flipbook_gallery_label">画廊</string>
 </resources>
