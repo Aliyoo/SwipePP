@@ -366,10 +366,42 @@ data class CleanerSessionUndoNotice(
     val requestId: Long = 0L
 )
 
+enum class ScanErrorKind {
+    PERMISSION_NONE,
+    PERMISSION_PARTIAL,
+    QUERY_FAILED,
+    IO_FAILED,
+    EMPTY_SCAN_SUSPECT,
+    CANCELLED,
+    UNKNOWN
+}
+
+@Immutable
+data class ScanErrorState(
+    val kind: ScanErrorKind,
+    val detail: String? = null,
+    val occurredAtMillis: Long = 0L
+)
+
+enum class BackgroundWorkKind {
+    GPS,
+    SMART_TAGS,
+    MEDIA_PROBE
+}
+
+@Immutable
+data class BackgroundWorkFailure(
+    val kind: BackgroundWorkKind,
+    val failedCount: Int,
+    val lastError: String,
+    val occurredAtMillis: Long
+)
+
 @Immutable
 data class FlipYearUiState(
     val isLoading: Boolean = true,
     val isScanningDevice: Boolean = false,
+    val scanError: ScanErrorState? = null,
     val isIndexingGps: Boolean = false,
     val gpsIndexedCount: Int = 0,
     val gpsTotalCount: Int = 0,
@@ -413,6 +445,9 @@ data class FlipYearUiState(
     val smartTagIndexedCount: Int = 0,
     val smartTagTotalCount: Int = 0,
     val smartTagRevision: Int = 0,
+    val smartTagFailedCount: Int = 0,
+    val smartTagLastError: String? = null,
+    val backgroundWorkFailures: Map<BackgroundWorkKind, BackgroundWorkFailure> = emptyMap(),
     val isIndexingSimilarity: Boolean = false,
     val similarityIndexProcessed: Int = 0,
     val similarityIndexTotal: Int = 0

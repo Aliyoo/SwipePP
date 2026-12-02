@@ -699,7 +699,8 @@ fun FlipYearApp(
                                     navigateToTab(FlipYearRoutes.VAULT)
                                 },
                                 onRequestMediaPermission = requestMediaAccess,
-                                onRescanDeviceMedia = { viewModel.scanDeviceMedia(silent = false) },
+                                onRescanDeviceMedia = viewModel::retryScanDeviceMedia,
+                                onRetryBackgroundWork = viewModel::retryFailedBackgroundWork,
                                 onSelectFilter = viewModel::setMediaFilter,
                                 onLoadDemoArchive = viewModel::loadDemoArchive,
                                 onRemoveDemoArchive = viewModel::removeDemoArchive,
