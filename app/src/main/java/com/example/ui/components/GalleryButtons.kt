@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -245,6 +246,7 @@ fun GalleryActionButton(
             .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(
                     color = when (tone) {
@@ -361,6 +363,7 @@ fun GallerySelectableChip(
             }
             .border(width = 1.dp, brush = borderBrush, shape = shape)
             .clickable(
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(color = if (selected) Color.White else inkPrimary),
                 onClick = onClick
@@ -453,6 +456,7 @@ fun GalleryTactileOrbButton(
                 }
                 .border(width = 1.25.dp, brush = rimBrush, shape = CircleShape)
                 .clickable(
+                    role = Role.Button,
                     interactionSource = interactionSource,
                     indication = ripple(color = accentColor),
                     onClick = onClick
@@ -593,6 +597,7 @@ fun GallerySculptedHeroButton(
             .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(color = contentColor),
                 onClick = onClick
