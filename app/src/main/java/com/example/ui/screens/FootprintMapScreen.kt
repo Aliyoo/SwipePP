@@ -451,7 +451,7 @@ fun FootprintMapScreen(
 
         // 足迹山河图 水印（deco-app.html MapScreen 左下题签）
         Text(
-            text = "足迹山河图",
+            text = stringResource(R.string.footprint_map_watermark),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
@@ -523,10 +523,10 @@ fun FootprintMapScreen(
                             )
                             val statsLabel = when {
                                 uiState.isIndexingGps && uiState.gpsTotalCount > 0 ->
-                                    "解析定位 ${uiState.gpsIndexedCount}/${uiState.gpsTotalCount}"
+                                    stringResource(R.string.footprint_gps_progress, uiState.gpsIndexedCount, uiState.gpsTotalCount)
                                 totalVisibleCount > 0 ->
-                                    "${clusters.size} 个足迹 · 已定位 $locatedCount/$totalVisibleCount"
-                                else -> "暂无带定位信息的照片"
+                                    stringResource(R.string.footprint_stats, clusters.size, locatedCount, totalVisibleCount)
+                                else -> stringResource(R.string.footprint_empty_no_gps)
                             }
                             Text(
                                 text = statsLabel,
@@ -553,7 +553,7 @@ fun FootprintMapScreen(
                                         kind = DecoIconKind.REFRESH,
                                         color = ink.copy(alpha = 0.72f),
                                         iconSize = 16.dp,
-                                        contentDescription = "重新解析全部照片定位"
+                                        contentDescription = stringResource(R.string.footprint_rescan_gps_cd)
                                     )
                                 }
                             }
@@ -688,7 +688,14 @@ fun FootprintMapScreen(
                                 iconSize = 15.dp
                             )
                             Text(
-                                text = "当前仅显示${uiState.mediaFilter.label}",
+                                text = stringResource(
+                                    R.string.footprint_global_filter,
+                                    when (uiState.mediaFilter) {
+                                        MediaFilter.PHOTOS -> stringResource(R.string.media_filter_photos)
+                                        MediaFilter.VIDEOS -> stringResource(R.string.media_filter_videos)
+                                        MediaFilter.ALL -> stringResource(R.string.gallery_filter_all)
+                                    }
+                                ),
                                 fontSize = 13.sp,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -697,7 +704,7 @@ fun FootprintMapScreen(
                         }
                         TextButton(onClick = onResetGlobalMediaFilter) {
                             Text(
-                                "显示全部",
+                                stringResource(R.string.gallery_show_all),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 color = gold
@@ -954,9 +961,9 @@ fun FootprintMapScreen(
                         )
                         Text(
                             text = if (unlocatedPhotos.isNotEmpty()) {
-                                "当前 ${unlocatedPhotos.size} 项媒体均不含定位信息"
+                                stringResource(R.string.footprint_unlocated_empty_count, unlocatedPhotos.size)
                             } else {
-                                "尚未发现带定位信息的照片"
+                                stringResource(R.string.footprint_no_located_media)
                             },
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -966,9 +973,9 @@ fun FootprintMapScreen(
                         )
                         Text(
                             text = if (unlocatedPhotos.isNotEmpty()) {
-                                "截图、社交软件保存图或拍摄时未开启定位开关的照片/视频不会写入定位坐标。你可以点击下方直接查看或批量补全定位。"
+                                stringResource(R.string.footprint_unlocated_explanation)
                             } else {
-                                "当本地相册包含拍摄位置时，这里会自动在地图上聚合足迹并支持按地点批量清理。"
+                                stringResource(R.string.footprint_empty_explanation)
                             },
                             fontSize = 14.sp,
                             color = ink.copy(alpha = 0.75f),
@@ -980,7 +987,7 @@ fun FootprintMapScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 GalleryActionButton(
-                                    text = "批量补全定位",
+                                    text = stringResource(R.string.footprint_batch_fill_location),
                                     leadingIconKind = DecoIconKind.EDIT_LOCATION,
                                     onClick = { showBatchLocationSheet = true },
                                     tone = GalleryButtonTone.IMMERSIVE,
@@ -991,7 +998,7 @@ fun FootprintMapScreen(
                                         .testTag("empty_map_batch_location_button")
                                 )
                                 DecoGhostButton(
-                                    text = "查看 (${unlocatedPhotos.size})",
+                                    text = stringResource(R.string.footprint_view_count, unlocatedPhotos.size),
                                     onClick = {
                                         selectedLocationName = UNLOCATED_LOCATION_KEY
                                     },
@@ -1132,7 +1139,7 @@ fun FootprintMapScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "无定位信息的照片与视频",
+                                text = stringResource(R.string.footprint_unlocated_title),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
@@ -1141,7 +1148,7 @@ fun FootprintMapScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${unlocatedPhotos.size} 项媒体 · ${formatStorageSize(totalBytes)} · 截图/网图/未开定位拍摄",
+                                text = stringResource(R.string.footprint_unlocated_summary, unlocatedPhotos.size, formatStorageSize(totalBytes)),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
                                 color = ink.copy(alpha = 0.68f),
@@ -1174,15 +1181,15 @@ fun FootprintMapScreen(
                                     lightboxPhotos = orderedUnlocated
                                     lightboxPhoto = photo
                                 },
-                                showAllLabel = if (unlocatedPhotos.size > 24) "查看全部" else null,
+                                showAllLabel = if (unlocatedPhotos.size > 24) stringResource(R.string.action_view_all) else null,
                                 onShowAllClick = { onCleanLocation(UNLOCATED_LOCATION_KEY, unreviewedUnlocated == 0) },
                                 keyPrefix = "unlocated"
                             )
 
                             // 朱红通栏双动作条
                             DecoVermStrip(
-                                leftLabel = "批量补全定位",
-                                rightLabel = if (unreviewedUnlocated > 0) "整理 ($unreviewedUnlocated)" else "浏览全部",
+                                leftLabel = stringResource(R.string.footprint_batch_fill_location),
+                                rightLabel = if (unreviewedUnlocated > 0) stringResource(R.string.footprint_organize_count, unreviewedUnlocated) else stringResource(R.string.footprint_browse_all),
                                 onLeft = { showBatchLocationSheet = true },
                                 onRight = {
                                     onCleanLocation(UNLOCATED_LOCATION_KEY, unreviewedUnlocated == 0)
@@ -1256,9 +1263,8 @@ fun FootprintMapScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "%d 项媒体 · %s",
+                                        text = stringResource(
+                                            R.string.footprint_cluster_summary,
                                             cluster.photos.size,
                                             formatStorageSize(cluster.totalBytes)
                                         ),
@@ -1324,15 +1330,15 @@ fun FootprintMapScreen(
                                     lightboxPhotos = orderedClusterPhotos
                                     lightboxPhoto = photo
                                 },
-                                showAllLabel = if (cluster.photos.size > 24) "查看全部" else null,
+                                showAllLabel = if (cluster.photos.size > 24) stringResource(R.string.action_view_all) else null,
                                 onShowAllClick = { onCleanLocation(cluster.locationName, cluster.unreviewedCount == 0) },
                                 keyPrefix = "cluster_${cluster.locationName}"
                             )
 
                             // 朱红通栏：查看此地媒体 / 整理此地
                             DecoVermStrip(
-                                leftLabel = "查看此地",
-                                rightLabel = "整理此地",
+                                leftLabel = stringResource(R.string.footprint_view_here),
+                                rightLabel = stringResource(R.string.footprint_organize_here),
                                 onLeft = {
                                     if (orderedClusterPhotos.isNotEmpty()) {
                                         lightboxPhotos = orderedClusterPhotos
@@ -1419,7 +1425,7 @@ private fun DecoSealTag(
         )
     ) {
         Text(
-            text = if (hasPending) "$pendingCount 待清" else "已整理",
+            text = if (hasPending) stringResource(R.string.footprint_pending_count, pendingCount) else stringResource(R.string.footprint_cleaned_label),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 12.sp,

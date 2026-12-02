@@ -486,4 +486,26 @@
     <string name="action_clear">清除</string>
     <string name="timeline_reset_filters">重置筛选</string>
     <string name="timeline_advanced_search_hint">按智能分类、相册、日期、拍摄地点与标签组合查找</string>
+    <string name="footprint_gps_progress">解析定位 %1$d/%2$d</string>
+    <string name="footprint_stats">%1$d 个足迹 · 已定位 %2$d/%3$d</string>
+    <string name="footprint_empty_no_gps">暂无带定位信息的照片</string>
+    <string name="footprint_rescan_gps_cd">重新解析全部照片定位</string>
+    <string name="footprint_global_filter">当前仅显示%1$s</string>
+    <string name="footprint_unlocated_empty_count">当前 %1$d 项媒体均不含定位信息</string>
+    <string name="footprint_no_located_media">尚未发现带定位信息的照片</string>
+    <string name="footprint_unlocated_explanation">截图、社交软件保存图或拍摄时未开启定位开关的照片/视频不会写入定位坐标。你可以点击下方直接查看或批量补全定位。</string>
+    <string name="footprint_empty_explanation">当本地相册包含拍摄位置时，这里会自动在地图上聚合足迹并支持按地点批量清理。</string>
+    <string name="footprint_batch_fill_location">批量补全定位</string>
+    <string name="footprint_view_count">查看（%1$d）</string>
+    <string name="footprint_unlocated_title">无定位信息的照片与视频</string>
+    <string name="footprint_unlocated_summary">%1$d 项媒体 · %2$s · 截图/网图/未开定位拍摄</string>
+    <string name="action_view_all">查看全部</string>
+    <string name="footprint_organize_count">整理（%1$d）</string>
+    <string name="footprint_browse_all">浏览全部</string>
+    <string name="footprint_map_watermark">足迹山河图</string>
+    <string name="footprint_cluster_summary">%1$d 项媒体 · %2$s</string>
+    <string name="footprint_view_here">查看此地</string>
+    <string name="footprint_organize_here">整理此地</string>
+    <string name="footprint_pending_count">%1$d 待清</string>
+    <string name="footprint_cleaned_label">已整理</string>
 </resources>
