@@ -43,7 +43,9 @@ def added_lines_by_file(diff_text: str):
         if raw.startswith("+") and not raw.startswith("+++"):
             result[current_file].add(new_line)
             new_line += 1
-        elif raw.startswith("-") and not raw.startswith("---"):
+        elif raw.startswith("-"):
+            continue
+        elif raw.startswith("\\"):
             continue
         else:
             new_line += 1
