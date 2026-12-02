@@ -1,5 +1,6 @@
 package com.example.ui.screens.cleaner
 
+import com.example.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -73,13 +75,17 @@ internal fun BurstComparisonSheet(
     onConfirmKeepBest: (PhotoItemEntity) -> Unit,
     onInspectPhoto: (PhotoItemEntity) -> Unit = {}
 ) {
+    val confirmBadgeTemplate = stringResource(R.string.burst_confirm_badge)
+    val frameCaptionTemplate = stringResource(R.string.burst_frame_caption)
     PhotoComparisonSheet(
         photos = stack.photos,
         initialSelectedPhoto = stack.bestPhoto,
-        title = "连拍精选对比 · 共 ${stack.photos.size} 张",
-        subtitle = "轻触切换保留帧，再次点击或点放大钮查看原图细节，确认后仅保留选中项。",
-        confirmBadgeText = { movedCount, freedBytes -> "移走 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
-        captionFallback = { _, index -> "连拍帧 #${index + 1}" },
+        title = stringResource(R.string.burst_compare_title, stack.photos.size),
+        subtitle = stringResource(R.string.burst_compare_subtitle),
+        confirmBadgeText = { movedCount, freedBytes ->
+            confirmBadgeTemplate.replace("%1\$d", movedCount.toString()).replace("%2\$s", formatStorageSize(freedBytes))
+        },
+        captionFallback = { _, index -> frameCaptionTemplate.replace("%1\$d", (index + 1).toString()) },
         testTagPrefix = "burst",
         onConfirmKeepPhoto = onConfirmKeepBest,
         onInspectPhoto = onInspectPhoto
@@ -170,10 +176,10 @@ internal fun PhotoComparisonSheet(
                         kind = DecoIconKind.EXPAND,
                         color = decoGold,
                         iconSize = 13.dp,
-                        contentDescription = "查看原图详情"
+                        contentDescription = stringResource(R.string.burst_inspect_cd)
                     )
                     Text(
-                        text = "看大图",
+                        text = stringResource(R.string.burst_inspect_label),
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -261,7 +267,7 @@ internal fun PhotoComparisonSheet(
                                         kind = DecoIconKind.EXPAND,
                                         color = DecoPaperCream,
                                         iconSize = 13.dp,
-                                        contentDescription = "查看第 ${idx + 1} 张详情"
+                                        contentDescription = stringResource(R.string.burst_frame_detail_cd, idx + 1)
                                     )
                                 }
                             }
@@ -287,7 +293,7 @@ internal fun PhotoComparisonSheet(
                                             iconSize = 12.dp
                                         )
                                         Text(
-                                            text = "保留",
+                                            text = stringResource(R.string.comparison_keep_label),
                                             fontSize = 12.sp,
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Bold,
@@ -303,7 +309,7 @@ internal fun PhotoComparisonSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "画质 ${photo.qualityScore}",
+                                text = stringResource(R.string.comparison_quality_label, photo.qualityScore),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -329,7 +335,7 @@ internal fun PhotoComparisonSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val protectionText = if (photo.id in protectedPhotoIds) "受保护 · 保留原处" else null
+                        val protectionText = if (photo.id in protectedPhotoIds) stringResource(R.string.comparison_protected_label) else null
                         val relationText = if (!isSelected && protectionText == null) relationLabel(photo, selectedPhoto) else null
                         if (protectionText != null || relationText != null) {
                             Text(
@@ -345,7 +351,7 @@ internal fun PhotoComparisonSheet(
                         ) {
                             val targeted = isTargeted(photo)
                             Text(
-                                text = if (targeted) "将移入回收站 · 点按保留" else "保留原处 · 点按移入",
+                                text = if (targeted) stringResource(R.string.comparison_targeted_label) else stringResource(R.string.comparison_untargeted_label),
                                 fontSize = 11.sp,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
@@ -374,7 +380,7 @@ internal fun PhotoComparisonSheet(
         val freedIfConfirmed = remainingPhotos.sumOf { it.fileSizeBytes }
         // 朱红通栏确认条（主 20sp 纸黄字，画片圆角 3dp）
         DecoVermStripButton(
-            title = "确认仅保留此张",
+            title = stringResource(R.string.comparison_confirm_title),
             badgeText = confirmBadgeText(remainingPhotos.size, freedIfConfirmed),
             leadingIconKind = DecoIconKind.CHECK_CIRCLE,
             onClick = {

@@ -460,4 +460,17 @@
     <string name="gallery_clear_search_filters">清除搜索与筛选</string>
     <string name="gallery_view_all_media">查看全部媒体</string>
     <string name="gallery_show_all_media_types">显示全部照片与视频</string>
+    <string name="burst_compare_title">连拍精选对比 · 共 %1$d 张</string>
+    <string name="burst_compare_subtitle">轻触切换保留帧，再次点击或点放大钮查看原图细节，确认后仅保留选中项。</string>
+    <string name="burst_confirm_badge">移走 %1$d 张 · %2$s</string>
+    <string name="burst_frame_caption">连拍帧 #%1$d</string>
+    <string name="burst_inspect_cd">查看原图详情</string>
+    <string name="burst_inspect_label">看大图</string>
+    <string name="burst_frame_detail_cd">查看第 %1$d 张详情</string>
+    <string name="comparison_keep_label">保留</string>
+    <string name="comparison_quality_label">画质 %1$d</string>
+    <string name="comparison_protected_label">受保护 · 保留原处</string>
+    <string name="comparison_targeted_label">将移入回收站 · 点按保留</string>
+    <string name="comparison_untargeted_label">保留原处 · 点按移入</string>
+    <string name="comparison_confirm_title">确认仅保留此张</string>
 </resources>
