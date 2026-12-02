@@ -428,6 +428,31 @@ interface FlipYearDao {
     }
 
 
+    @Transaction
+    suspend fun commitCleanupKeepBestDecision(
+        bestPhotoId: Long,
+        otherPhotoIds: List<Long>,
+        trashedAtMillis: Long,
+        cleanupStreakDays: Int?,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        processedAtMillis: Long,
+        action: CleanupSessionActionEntity?
+    ) {
+        keepBestAndTrashOthersWithCleanupStreak(bestPhotoId, otherPhotoIds, trashedAtMillis, cleanupStreakDays)
+        recordCleanupSessionDecision(
+            sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
+            trashedBytesDelta, trashedPhotoIds, processedAtMillis
+        )
+        action?.let { upsertCleanupSessionAction(it) }
+    }
+
+
     @Query("UPDATE photos SET trashSource = 'COMPRESSION_ORIGINAL' WHERE id IN (:ids)")
     suspend fun markCompressionOriginalTrashSources(ids: List<Long>)
 

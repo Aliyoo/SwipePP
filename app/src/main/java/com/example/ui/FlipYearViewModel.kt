@@ -2202,9 +2202,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            pushUndo(snapshot, inCleanerSession = fromCleanerSession)
+            val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
+            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
             repository.setBestInStack(stack.groupId, chosenBest.id)
-            val newlyStamped = repository.keepBestAndTrashOthers(chosenBest, others)
+            val sessionId = sessionSnapshot.cleanerSessionId
+            val cardKey = sessionSnapshot.cardKey
+            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                repository.keepBestAndTrashOthersWithCleanerDecision(
+                    bestPhoto = chosenBest,
+                    others = others,
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    action = cleanerActionEntity(sessionSnapshot)
+                )
+            } else {
+                repository.keepBestAndTrashOthers(chosenBest, others)
+            }
             showSnackbar(
                 text = "已仅留最佳照片，${others.size} 张相似连拍移入回收站",
                 undoSnapshot = snapshot

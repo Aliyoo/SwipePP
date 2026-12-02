@@ -644,6 +644,33 @@ class PhotoRepository(
         return newlyStamped
     }
 
+    suspend fun keepBestAndTrashOthersWithCleanerDecision(
+        bestPhoto: PhotoItemEntity,
+        others: List<PhotoItemEntity>,
+        sessionId: String,
+        cardKey: String,
+        action: com.example.data.CleanupSessionActionEntity?
+    ): Boolean {
+        val cleanupUpdate = cleanupActivityUpdateFor(PhotoStatus.TRASHED)
+        dao.commitCleanupKeepBestDecision(
+            bestPhotoId = bestPhoto.id,
+            otherPhotoIds = others.map { it.id },
+            trashedAtMillis = System.currentTimeMillis(),
+            cleanupStreakDays = cleanupUpdate?.first,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = 1,
+            favoritedDelta = if (bestPhoto.isFavorite) 1 else 0,
+            trashedDelta = others.size,
+            trashedBytesDelta = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes },
+            trashedPhotoIds = others.mapTo(HashSet()) { it.id },
+            processedAtMillis = System.currentTimeMillis(),
+            action = action
+        )
+        commitCleanupActivityDay(cleanupUpdate)
+        return syncMonthStamp(bestPhoto.year, bestPhoto.month)
+    }
+
     suspend fun writeFavoritesToSystem(
         photos: List<PhotoItemEntity>,
         isFavorite: Boolean
