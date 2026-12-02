@@ -1749,6 +1749,7 @@ fun GalleryScreen(
     if (showDateRangePicker) {
         TimelineDateRangePickerDialog(
             initialRange = pendingPickerInitialRange ?: searchQuery.dateRange,
+            titleText = stringResource(R.string.timeline_choose_date_range),
             onConfirm = { newRange ->
                 searchQuery = searchQuery.copy(dateRange = newRange)
                 showDateRangePicker = false

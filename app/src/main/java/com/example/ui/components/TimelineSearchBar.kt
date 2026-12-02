@@ -298,7 +298,7 @@ fun TimelineGlobalSearchBar(
                             iconSize = 17.dp
                         )
                         Text(
-                            text = if (filterCount > 0) "筛选 $filterCount" else "筛选",
+                            text = if (filterCount > 0) stringResource(R.string.timeline_filter_count, filterCount) else stringResource(R.string.timeline_filter_label),
                             style = MaterialTheme.typography.labelLarge,
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 12.sp,
@@ -361,7 +361,7 @@ fun TimelineGlobalSearchBar(
                         border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.45f))
                     ) {
                         Text(
-                            text = "匹配 $resultCount 项",
+                            text = stringResource(R.string.timeline_match_count, resultCount),
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
@@ -426,7 +426,7 @@ fun TimelineGlobalSearchBar(
                     RemovableFilterPill(
                         iconKind = if (isUnlocated) DecoIconKind.LOCATION_OFF else DecoIconKind.LOCATION,
                         iconTint = if (isUnlocated) DecoVerm else DecoGold,
-                        label = if (isUnlocated) "无定位信息" else loc,
+                        label = if (isUnlocated) stringResource(R.string.timeline_no_location) else loc,
                         onClick = onOpenFilterSheet,
                         onRemove = { onRemoveLocation(loc) },
                         testTag = "active_filter_loc_$loc"
@@ -541,7 +541,7 @@ private fun RemovableFilterPill(
                         kind = DecoIconKind.CLOSE,
                         color = DecoInkOnGround.copy(alpha = 0.66f),
                         iconSize = 13.dp,
-                        contentDescription = "移除筛选 $label"
+                        contentDescription = stringResource(R.string.timeline_remove_filter, label)
                     )
                 }
             }
@@ -637,7 +637,7 @@ fun TimelineSearchFilterSheet(
                         color = DecoInkOnGround
                     )
                     Text(
-                        text = "按智能分类、相册、日期、拍摄地点与标签组合查找",
+                        text = stringResource(R.string.timeline_advanced_search_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = DecoInkOnGround.copy(alpha = 0.7f)
                     )
@@ -660,7 +660,7 @@ fun TimelineSearchFilterSheet(
                             .testTag("filter_sheet_reset_button")
                     ) {
                         Text(
-                            text = "重置筛选",
+                            text = stringResource(R.string.timeline_reset_filters),
                             fontFamily = DecoDisplayFontFamily,
                             color = DecoVerm,
                             fontWeight = FontWeight.SemiBold
@@ -708,7 +708,7 @@ fun TimelineSearchFilterSheet(
                             iconSize = 18.dp
                         )
                         Text(
-                            text = "智能视图",
+                            text = stringResource(R.string.timeline_smart_view),
                             style = MaterialTheme.typography.titleSmall,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -755,16 +755,19 @@ fun TimelineSearchFilterSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val smartChoices = buildList {
-                        add(GallerySmartFilter.ALL to "全部")
-                        add(GallerySmartFilter.TREASURED to if (treasuredCount > 0) "珍藏 ($treasuredCount)" else "珍藏")
-                        if (burstCount > 0) add(GallerySmartFilter.BURSTS to "连拍组 ($burstCount)")
-                        if (largePhotoCount > 0) add(GallerySmartFilter.LARGE_PHOTOS to "大图省空间 ($largePhotoCount)")
-                        if (missingLocationCount > 0) add(GallerySmartFilter.MISSING_LOCATION to "缺定位 ($missingLocationCount)")
-                        if (livePhotoCount > 0) add(GallerySmartFilter.LIVE_PHOTOS to "Live 图 ($livePhotoCount)")
-                        if (animatedImageCount > 0) add(GallerySmartFilter.ANIMATED_IMAGES to "动图 ($animatedImageCount)")
-                        if (screenshotCount > 0) add(GallerySmartFilter.SCREENSHOTS to "截图/录屏 ($screenshotCount)")
+                        val filterCountTemplate = stringResource(R.string.gallery_filter_with_count)
+                            fun countedFilterLabel(label: String, count: Int): String =
+                                filterCountTemplate.replace("%1\$s", label).replace("%2\$d", count.toString())
+                            add(GallerySmartFilter.ALL to GallerySmartFilter.ALL.displayLabel())
+                        add(GallerySmartFilter.TREASURED to if (treasuredCount > 0) countedFilterLabel(GallerySmartFilter.TREASURED.displayLabel(), treasuredCount) else GallerySmartFilter.TREASURED.displayLabel())
+                        if (burstCount > 0) add(GallerySmartFilter.BURSTS to countedFilterLabel(GallerySmartFilter.BURSTS.displayLabel(), burstCount))
+                        if (largePhotoCount > 0) add(GallerySmartFilter.LARGE_PHOTOS to countedFilterLabel(GallerySmartFilter.LARGE_PHOTOS.displayLabel(), largePhotoCount))
+                        if (missingLocationCount > 0) add(GallerySmartFilter.MISSING_LOCATION to countedFilterLabel(GallerySmartFilter.MISSING_LOCATION.displayLabel(), missingLocationCount))
+                        if (livePhotoCount > 0) add(GallerySmartFilter.LIVE_PHOTOS to countedFilterLabel(GallerySmartFilter.LIVE_PHOTOS.displayLabel(), livePhotoCount))
+                        if (animatedImageCount > 0) add(GallerySmartFilter.ANIMATED_IMAGES to countedFilterLabel(GallerySmartFilter.ANIMATED_IMAGES.displayLabel(), animatedImageCount))
+                        if (screenshotCount > 0) add(GallerySmartFilter.SCREENSHOTS to countedFilterLabel(GallerySmartFilter.SCREENSHOTS.displayLabel(), screenshotCount))
                         if (specialFormatCount > 0) add(GallerySmartFilter.SPECIAL_FORMATS to "HEIC/RAW ($specialFormatCount)")
-                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (similarityGroupCount > 0) "相似照片 ($similarityGroupCount)" else "相似照片")
+                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (similarityGroupCount > 0) countedFilterLabel(GallerySmartFilter.SIMILAR_PHOTOS.displayLabel(), similarityGroupCount) else GallerySmartFilter.SIMILAR_PHOTOS.displayLabel())
                     }
                     smartChoices.forEach { (filterOption, textLabel) ->
                         val selected = draftSmartFilter == filterOption
@@ -798,7 +801,7 @@ fun TimelineSearchFilterSheet(
                             iconSize = 18.dp
                         )
                         Text(
-                            text = "相册分类",
+                            text = stringResource(R.string.timeline_album_category),
                             style = MaterialTheme.typography.titleSmall,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -990,7 +993,7 @@ fun TimelineSearchFilterSheet(
                                     iconSize = 13.dp
                                 )
                                 Text(
-                                    text = "无定位信息",
+                                    text = stringResource(R.string.timeline_no_location),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
@@ -1101,7 +1104,7 @@ fun TimelineSearchFilterSheet(
                         .testTag("filter_sheet_floating_footer")
                 ) {
                     GalleryActionButton(
-                        text = "应用筛选 ($liveMatchCount 项)",
+                        text = stringResource(R.string.timeline_apply_filter_count, liveMatchCount),
                         leadingIconKind = DecoIconKind.SEARCH,
                         tone = if (liveMatchCount > 0) GalleryButtonTone.IMMERSIVE else GalleryButtonTone.GLASS,
                         height = 52.dp,
@@ -1131,7 +1134,7 @@ fun TimelineDateRangePickerDialog(
     initialRange: DateRangeFilter?,
     onConfirm: (DateRangeFilter?) -> Unit,
     onDismiss: () -> Unit,
-    titleText: String = "选择拍摄日期范围"
+    titleText: String
 ) {
     val pickerState = rememberDateRangePickerState(
         initialSelectedStartDateMillis = initialRange?.startDateKey?.let(DateRangeFilter::dateKeyToUtcMillis),
@@ -1152,7 +1155,7 @@ fun TimelineDateRangePickerDialog(
                 modifier = Modifier.testTag("date_range_confirm_button")
             ) {
                 Text(
-                    text = "确定",
+                    text = stringResource(R.string.action_confirm),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = DecoGold
@@ -1167,7 +1170,7 @@ fun TimelineDateRangePickerDialog(
                         modifier = Modifier.testTag("date_range_clear_button")
                     ) {
                         Text(
-                            text = "清除",
+                            text = stringResource(R.string.action_clear),
                             fontFamily = DecoDisplayFontFamily,
                             color = DecoVerm
                         )

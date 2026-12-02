@@ -473,4 +473,17 @@
     <string name="comparison_targeted_label">将移入回收站 · 点按保留</string>
     <string name="comparison_untargeted_label">保留原处 · 点按移入</string>
     <string name="comparison_confirm_title">确认仅保留此张</string>
+    <string name="timeline_filter_label">筛选</string>
+    <string name="timeline_filter_count">筛选 %1$d</string>
+    <string name="timeline_match_count">匹配 %1$d 项</string>
+    <string name="timeline_no_location">无定位信息</string>
+    <string name="timeline_remove_filter">移除筛选 %1$s</string>
+    <string name="timeline_smart_view">智能视图</string>
+    <string name="timeline_album_category">相册分类</string>
+    <string name="timeline_apply_filter_count">应用筛选（%1$d 项）</string>
+    <string name="timeline_choose_date_range">选择拍摄日期范围</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_clear">清除</string>
+    <string name="timeline_reset_filters">重置筛选</string>
+    <string name="timeline_advanced_search_hint">按智能分类、相册、日期、拍摄地点与标签组合查找</string>
 </resources>
