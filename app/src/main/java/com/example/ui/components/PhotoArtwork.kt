@@ -127,6 +127,7 @@ fun PhotoArtwork(
     }
     val needsOverlayBox = (showVideoBadge && photo.isVideo) ||
         (showFormatBadge && mediaBadgeLabel != null) || variant != null
+    val epoch = com.example.ui.LocalMediaAccessEpoch.current
     val contentUri = photo.contentUri
 
     if (!needsOverlayBox) {
@@ -134,10 +135,12 @@ fun PhotoArtwork(
         if (!contentUri.isNullOrBlank()) {
             val context = LocalContext.current
             val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
+            val request = remember(contentUri, photo.mediaStoreKey, epoch, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
                 FlipYearImageLoaders.buildPhotoImageRequest(
                     context = context,
                     contentUri = contentUri,
+                    mediaStoreKey = photo.mediaStoreKey,
+                    accessEpoch = epoch,
                     isVideo = photo.isVideo,
                     tier = downsampleTier,
                     overrideSizePx = targetSizePx,
@@ -183,10 +186,12 @@ fun PhotoArtwork(
         if (!contentUri.isNullOrBlank()) {
             val context = LocalContext.current
             val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
+            val request = remember(contentUri, photo.mediaStoreKey, epoch, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
                 FlipYearImageLoaders.buildPhotoImageRequest(
                     context = context,
                     contentUri = contentUri,
+                    mediaStoreKey = photo.mediaStoreKey,
+                    accessEpoch = epoch,
                     isVideo = photo.isVideo,
                     tier = downsampleTier,
                     overrideSizePx = targetSizePx,

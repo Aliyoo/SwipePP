@@ -1650,7 +1650,7 @@ private fun DecoMonthPosterPage(
                 if (page.isCleaned) {
                     val freedBytes = page.stamp?.freedBytes ?: 0L
                     Text(
-                        text = if (freedBytes > 0L) "释放 ${formatStorageSize(freedBytes)}" else "全部保留",
+                        text = if (freedBytes > 0L) stringResource(R.string.stamp_staged_size, formatStorageSize(freedBytes)) else stringResource(R.string.stamp_cleaned),
                         fontFamily = DecoDisplayFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2081,7 +2081,7 @@ private fun DecoMonthArchiveSeal(
     }
 
     val statusDesc = if (freedBytes > 0L) {
-        "${month}月已整理完成，待释放或已释放 ${formatStorageSize(freedBytes)}"
+        stringResource(R.string.stamp_month_staged, month, formatStorageSize(freedBytes))
     } else {
         "${month}月已整理完成，全部保留"
     }

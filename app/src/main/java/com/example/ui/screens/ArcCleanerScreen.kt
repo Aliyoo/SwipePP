@@ -209,11 +209,11 @@ fun ArcCleanerScreen(
     queue: List<CleanupCardItem>,
     undoStackDepth: Int,
     onBack: () -> Unit,
-    onKeepPhoto: (PhotoItemEntity, Boolean) -> Unit,
-    onTrashPhoto: (PhotoItemEntity) -> Unit,
-    onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit,
-    onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit,
-    onTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit,
+    onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
+    onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
+    onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean, (Boolean) -> Unit) -> Unit,
+    onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, (Boolean) -> Unit) -> Unit,
+    onTrashEntireStack: (CleanupCardItem.BurstStack, (Boolean) -> Unit) -> Unit,
     onSelectBestInStack: (String, Long) -> Unit,
     onUndoSession: (Boolean) -> String?,
     onOpenVaultForSession: (Set<Long>) -> Unit = {},
@@ -227,7 +227,7 @@ fun ArcCleanerScreen(
     entrySource: CleanerEntrySource = CleanerEntrySource.BOOKSHELF,
     initialFocusDay: Int? = null,
     timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
-    onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
+    onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) {} },
     lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
     restoredSession: ActiveCleanerSession? = null,
     canPersistCompletion: Boolean = true,
@@ -372,59 +372,62 @@ fun ArcCleanerScreen(
         return true
     }
 
+    val committingCards = remember { mutableSetOf<String>() }
+    fun commitDecision(record: SessionDecisionRecord, apply: ((Boolean) -> Unit) -> Unit) {
+        if (!committingCards.add(record.cardKey)) return
+        apply { success ->
+            committingCards.remove(record.cardKey)
+            if (success) recordDecision(record)
+        }
+    }
     val handleTrashSingle: (PhotoItemEntity) -> Unit = { photo ->
-        recordDecision(
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
                 trashedIds = setOf(photo.id),
-                trashedBytes = photo.fileSizeBytes
+                trashedBytes = if (photo.isSample) 0 else photo.fileSizeBytes
             )
-        )
-        onTrashPhoto(photo)
+        ) { done -> onTrashPhoto(photo, done) }
     }
     val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = { photo, favorite ->
-        recordDecision(
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
                 keptDelta = 1,
                 treasuredKeptDelta = if (favorite || photo.isFavorite) 1 else 0
             )
-        )
-        onKeepPhoto(photo, favorite)
+        ) { done -> onKeepPhoto(photo, favorite, done) }
     }
     val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = { stack, favorite ->
-        recordDecision(
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
                 keptDelta = stack.photos.size,
                 treasuredKeptDelta = stack.photos.count { it.isFavorite } +
                     if (favorite && !stack.bestPhoto.isFavorite) 1 else 0
             )
-        )
-        onKeepEntireStack(stack, favorite)
+        ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
     val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = { stack, chosen ->
         val others = stack.photos.filter { it.id != chosen.id }
-        recordDecision(
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
                 keptDelta = 1,
                 treasuredKeptDelta = if (chosen.isFavorite) 1 else 0,
                 trashedIds = others.mapTo(HashSet()) { it.id },
-                trashedBytes = others.sumOf { it.fileSizeBytes }
+                trashedBytes = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             )
-        )
-        onKeepBestInStack(stack, chosen)
+        ) { done -> onKeepBestInStack(stack, chosen, done) }
     }
     val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = { stack ->
-        recordDecision(
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
                 trashedIds = stack.photos.mapTo(HashSet()) { it.id },
-                trashedBytes = stack.totalBytes
+                trashedBytes = stack.photos.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             )
-        )
-        onTrashEntireStack(stack)
+        ) { done -> onTrashEntireStack(stack, done) }
     }
 
     val shakeDetector = remember(context) { ShakeDetector(context) }
@@ -639,8 +642,12 @@ fun ArcCleanerScreen(
             }
 
             var completionPersisted by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion) {
-                if (!completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
+            val queueKeys = remember(queue) { queue.mapTo(HashSet()) { it.stableKey } }
+            val waitingForAccess = restoredSession?.cards.orEmpty().any {
+                !it.processed && it.cardKey !in processedCardKeys && it.cardKey !in queueKeys
+            }
+            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion, waitingForAccess) {
+                if (!waitingForAccess && !completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
                     (processedCardKeys.isNotEmpty() || restoredTotalCount > 0)
                 ) {
                     completionPersisted = true
@@ -648,7 +655,9 @@ fun ArcCleanerScreen(
                 }
             }
 
-            if (displayedQueue.isEmpty()) {
+            if (displayedQueue.isEmpty() && waitingForAccess) {
+                Text(stringResource(R.string.cleaner_access_paused), color = DecoInkOnGround, modifier = Modifier.padding(20.dp))
+            } else if (displayedQueue.isEmpty()) {
                 CleanupCompletedCelebration(
                     title = title,
                     monthNumber = monthNumber,
@@ -1211,14 +1220,14 @@ fun ArcCleanerScreen(
             },
             onKeep = { target, fav ->
                 if (isFromBurstStack) {
-                    onKeepPhoto(target, fav)
+                    onKeepPhoto(target, fav) {}
                 } else {
                     handleKeepSingle(target, fav)
                 }
             },
             onTrash = { target ->
                 if (isFromBurstStack) {
-                    onTrashPhoto(target)
+                    onTrashPhoto(target) {}
                 } else {
                     handleTrashSingle(target)
                 }

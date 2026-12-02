@@ -471,26 +471,28 @@ fun BlurredAmbientPhotoBackdrop(
     if (!supportsHardwareBlur || photo == null) return
 
     val context = LocalContext.current
-    val coverKey = remember(photo.id, photo.contentUri, photo.drawableName, photo.isVideo) {
-        Triple(photo.contentUri, photo.drawableName, photo.isVideo)
-    }
-
+    val epoch = com.example.ui.LocalMediaAccessEpoch.current
     Crossfade(
-        targetState = coverKey,
+        targetState = photo,
         animationSpec = tween(durationMillis = 420),
         label = "ambient_photo_blur",
         modifier = modifier
-    ) { (contentUri, drawableName, isVideo) ->
+    ) { cover ->
+        val contentUri = cover.contentUri
+        val drawableName = cover.drawableName
+        val isVideo = cover.isVideo
         val blurModifier = Modifier
             .fillMaxSize()
             .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
 
         if (!contentUri.isNullOrBlank()) {
             val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, isVideo) {
+            val request = remember(contentUri, cover.mediaStoreKey, epoch, isVideo) {
                 FlipYearImageLoaders.buildPhotoImageRequest(
                     context = context,
                     contentUri = contentUri,
+                    mediaStoreKey = cover.mediaStoreKey,
+                    accessEpoch = epoch,
                     isVideo = isVideo,
                     tier = ImageDownsampleTier.AMBIENT_BLUR,
                     overrideSizePx = 128,

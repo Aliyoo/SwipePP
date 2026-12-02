@@ -1,0 +1,1013 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 17,
+    "identityHash": "f3a4671366b2da79073fa46f0cfd9237",
+    "entities": [
+      {
+        "tableName": "photos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `mediaStoreKey` TEXT, `mediaType` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `mimeType` TEXT, `imageFormat` TEXT NOT NULL, `mediaSubtype` TEXT NOT NULL, `isAnimated` INTEGER NOT NULL, `motionPhotoType` TEXT NOT NULL, `motionVideoUri` TEXT, `motionVideoDurationMs` INTEGER NOT NULL, `motionVideoOffset` INTEGER, `motionVideoLength` INTEGER, `pairedMediaStoreKey` TEXT, `year` INTEGER NOT NULL, `month` INTEGER NOT NULL, `day` INTEGER NOT NULL, `takenAtMillis` INTEGER NOT NULL, `fileSizeBytes` INTEGER NOT NULL, `widthPx` INTEGER NOT NULL, `heightPx` INTEGER NOT NULL, `drawableName` TEXT, `contentUri` TEXT, `status` TEXT NOT NULL, `isFavorite` INTEGER NOT NULL, `favoritedAtMillis` INTEGER, `burstGroupId` TEXT, `qualityScore` INTEGER NOT NULL, `isBestInStack` INTEGER NOT NULL, `visualVariant` TEXT NOT NULL, `caption` TEXT NOT NULL, `bucketName` TEXT, `locationName` TEXT, `latitude` REAL, `longitude` REAL, `trashedAtMillis` INTEGER, `trashSource` TEXT NOT NULL, `mediaVisibility` TEXT NOT NULL, `lastSeenAtMillis` INTEGER, `missingSinceMillis` INTEGER, `missingScanCount` INTEGER NOT NULL, `reclaimStage` TEXT NOT NULL, `systemTrashedAtMillis` INTEGER, `spaceReleaseVerifiedAtMillis` INTEGER, `retainedCopyBytes` INTEGER, `isSample` INTEGER NOT NULL, `gpsScanned` INTEGER NOT NULL, `contentLabels` TEXT NOT NULL, `contentLabelVersion` INTEGER NOT NULL, `mediaProbeVersion` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreKey",
+            "columnName": "mediaStoreKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "mediaType",
+            "columnName": "mediaType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "imageFormat",
+            "columnName": "imageFormat",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaSubtype",
+            "columnName": "mediaSubtype",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isAnimated",
+            "columnName": "isAnimated",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "motionPhotoType",
+            "columnName": "motionPhotoType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "motionVideoUri",
+            "columnName": "motionVideoUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "motionVideoDurationMs",
+            "columnName": "motionVideoDurationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "motionVideoOffset",
+            "columnName": "motionVideoOffset",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "motionVideoLength",
+            "columnName": "motionVideoLength",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pairedMediaStoreKey",
+            "columnName": "pairedMediaStoreKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "month",
+            "columnName": "month",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "day",
+            "columnName": "day",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "takenAtMillis",
+            "columnName": "takenAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fileSizeBytes",
+            "columnName": "fileSizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "widthPx",
+            "columnName": "widthPx",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heightPx",
+            "columnName": "heightPx",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "drawableName",
+            "columnName": "drawableName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "contentUri",
+            "columnName": "contentUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isFavorite",
+            "columnName": "isFavorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favoritedAtMillis",
+            "columnName": "favoritedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "burstGroupId",
+            "columnName": "burstGroupId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "qualityScore",
+            "columnName": "qualityScore",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBestInStack",
+            "columnName": "isBestInStack",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "visualVariant",
+            "columnName": "visualVariant",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "caption",
+            "columnName": "caption",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bucketName",
+            "columnName": "bucketName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "locationName",
+            "columnName": "locationName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "trashedAtMillis",
+            "columnName": "trashedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "trashSource",
+            "columnName": "trashSource",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaVisibility",
+            "columnName": "mediaVisibility",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSeenAtMillis",
+            "columnName": "lastSeenAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "missingSinceMillis",
+            "columnName": "missingSinceMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "missingScanCount",
+            "columnName": "missingScanCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reclaimStage",
+            "columnName": "reclaimStage",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "systemTrashedAtMillis",
+            "columnName": "systemTrashedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "spaceReleaseVerifiedAtMillis",
+            "columnName": "spaceReleaseVerifiedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "retainedCopyBytes",
+            "columnName": "retainedCopyBytes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isSample",
+            "columnName": "isSample",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gpsScanned",
+            "columnName": "gpsScanned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentLabels",
+            "columnName": "contentLabels",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentLabelVersion",
+            "columnName": "contentLabelVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaProbeVersion",
+            "columnName": "mediaProbeVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_photos_mediaStoreKey",
+            "unique": true,
+            "columnNames": [
+              "mediaStoreKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_photos_mediaStoreKey` ON `${TABLE_NAME}` (`mediaStoreKey`)"
+          },
+          {
+            "name": "index_photos_status_takenAtMillis",
+            "unique": false,
+            "columnNames": [
+              "status",
+              "takenAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_photos_status_takenAtMillis` ON `${TABLE_NAME}` (`status`, `takenAtMillis`)"
+          },
+          {
+            "name": "index_photos_year_month_status",
+            "unique": false,
+            "columnNames": [
+              "year",
+              "month",
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_photos_year_month_status` ON `${TABLE_NAME}` (`year`, `month`, `status`)"
+          },
+          {
+            "name": "index_photos_isSample_gpsScanned_status",
+            "unique": false,
+            "columnNames": [
+              "isSample",
+              "gpsScanned",
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_photos_isSample_gpsScanned_status` ON `${TABLE_NAME}` (`isSample`, `gpsScanned`, `status`)"
+          },
+          {
+            "name": "index_photos_burstGroupId",
+            "unique": false,
+            "columnNames": [
+              "burstGroupId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_photos_burstGroupId` ON `${TABLE_NAME}` (`burstGroupId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "vault_selection",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operationId` TEXT NOT NULL, `photoId` INTEGER NOT NULL, `mediaStoreKey` TEXT, `stagedAtMillis` INTEGER, `consent` TEXT NOT NULL, `resolved` INTEGER NOT NULL, PRIMARY KEY(`operationId`, `photoId`))",
+        "fields": [
+          {
+            "fieldPath": "operationId",
+            "columnName": "operationId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoId",
+            "columnName": "photoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreKey",
+            "columnName": "mediaStoreKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stagedAtMillis",
+            "columnName": "stagedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "consent",
+            "columnName": "consent",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "resolved",
+            "columnName": "resolved",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "operationId",
+            "photoId"
+          ]
+        }
+      },
+      {
+        "tableName": "device_favorite_timestamps",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`mediaStoreKey` TEXT NOT NULL, `favoritedAtMillis` INTEGER NOT NULL, `takenAtMillis` INTEGER NOT NULL, `fileSizeBytes` INTEGER NOT NULL, PRIMARY KEY(`mediaStoreKey`))",
+        "fields": [
+          {
+            "fieldPath": "mediaStoreKey",
+            "columnName": "mediaStoreKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favoritedAtMillis",
+            "columnName": "favoritedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "takenAtMillis",
+            "columnName": "takenAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fileSizeBytes",
+            "columnName": "fileSizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "mediaStoreKey"
+          ]
+        }
+      },
+      {
+        "tableName": "photo_embeddings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`photoId` INTEGER NOT NULL, `embeddingFp16` BLOB NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`photoId`))",
+        "fields": [
+          {
+            "fieldPath": "photoId",
+            "columnName": "photoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "embeddingFp16",
+            "columnName": "embeddingFp16",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "photoId"
+          ]
+        }
+      },
+      {
+        "tableName": "month_stamps",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`yearMonthKey` TEXT NOT NULL, `year` INTEGER NOT NULL, `month` INTEGER NOT NULL, `cleanedAtMillis` INTEGER NOT NULL, `freedBytes` INTEGER NOT NULL, PRIMARY KEY(`yearMonthKey`))",
+        "fields": [
+          {
+            "fieldPath": "yearMonthKey",
+            "columnName": "yearMonthKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "month",
+            "columnName": "month",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cleanedAtMillis",
+            "columnName": "cleanedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "freedBytes",
+            "columnName": "freedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "yearMonthKey"
+          ]
+        }
+      },
+      {
+        "tableName": "cleanup_stats",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `totalPurgedBytes` INTEGER NOT NULL, `totalPurgedCount` INTEGER NOT NULL, `cleanedStreakDays` INTEGER NOT NULL, `totalCompressedSavedBytes` INTEGER NOT NULL, `totalCompressedCount` INTEGER NOT NULL, `pendingSystemTrashBytes` INTEGER NOT NULL, `pendingSystemTrashCount` INTEGER NOT NULL, `legacyUnverifiedBytes` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalPurgedBytes",
+            "columnName": "totalPurgedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalPurgedCount",
+            "columnName": "totalPurgedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cleanedStreakDays",
+            "columnName": "cleanedStreakDays",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalCompressedSavedBytes",
+            "columnName": "totalCompressedSavedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalCompressedCount",
+            "columnName": "totalCompressedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pendingSystemTrashBytes",
+            "columnName": "pendingSystemTrashBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pendingSystemTrashCount",
+            "columnName": "pendingSystemTrashCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "legacyUnverifiedBytes",
+            "columnName": "legacyUnverifiedBytes",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "cleanup_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionId` TEXT NOT NULL, `title` TEXT NOT NULL, `source` TEXT NOT NULL, `year` INTEGER, `month` INTEGER, `day` INTEGER, `locationKey` TEXT, `includeReviewed` INTEGER NOT NULL, `isCustom` INTEGER NOT NULL, `customPhotoIdsCsv` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `state` TEXT NOT NULL, `keptCount` INTEGER NOT NULL, `favoritedCount` INTEGER NOT NULL, `trashedCount` INTEGER NOT NULL, `trashedBytes` INTEGER NOT NULL, `trashedPhotoIdsCsv` TEXT NOT NULL, PRIMARY KEY(`sessionId`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "month",
+            "columnName": "month",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "day",
+            "columnName": "day",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "locationKey",
+            "columnName": "locationKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "includeReviewed",
+            "columnName": "includeReviewed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCustom",
+            "columnName": "isCustom",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customPhotoIdsCsv",
+            "columnName": "customPhotoIdsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "keptCount",
+            "columnName": "keptCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favoritedCount",
+            "columnName": "favoritedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trashedCount",
+            "columnName": "trashedCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trashedBytes",
+            "columnName": "trashedBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "trashedPhotoIdsCsv",
+            "columnName": "trashedPhotoIdsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionId"
+          ]
+        }
+      },
+      {
+        "tableName": "cleanup_session_cards",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionId` TEXT NOT NULL, `cardKey` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `processed` INTEGER NOT NULL, `processedAtMillis` INTEGER, `decisionRecorded` INTEGER NOT NULL, PRIMARY KEY(`sessionId`, `cardKey`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cardKey",
+            "columnName": "cardKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ordinal",
+            "columnName": "ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "processed",
+            "columnName": "processed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "processedAtMillis",
+            "columnName": "processedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decisionRecorded",
+            "columnName": "decisionRecorded",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionId",
+            "cardKey"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_cleanup_session_cards_sessionId_processed",
+            "unique": false,
+            "columnNames": [
+              "sessionId",
+              "processed"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_cleanup_session_cards_sessionId_processed` ON `${TABLE_NAME}` (`sessionId`, `processed`)"
+          }
+        ]
+      },
+      {
+        "tableName": "yearbook_covers",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`year` INTEGER NOT NULL, `mode` TEXT NOT NULL, `selectedPhotoIdsCsv` TEXT NOT NULL, `intervalSeconds` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `collageTemplateId` TEXT NOT NULL, `collageSpacingDp` REAL NOT NULL, `collageBackdrop` TEXT NOT NULL, `slotTransformsCsv` TEXT NOT NULL, PRIMARY KEY(`year`))",
+        "fields": [
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mode",
+            "columnName": "mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "selectedPhotoIdsCsv",
+            "columnName": "selectedPhotoIdsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "intervalSeconds",
+            "columnName": "intervalSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "collageTemplateId",
+            "columnName": "collageTemplateId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "collageSpacingDp",
+            "columnName": "collageSpacingDp",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "collageBackdrop",
+            "columnName": "collageBackdrop",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slotTransformsCsv",
+            "columnName": "slotTransformsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "year"
+          ]
+        }
+      },
+      {
+        "tableName": "recommendation_feedback",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`photoId` INTEGER NOT NULL, `action` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`photoId`))",
+        "fields": [
+          {
+            "fieldPath": "photoId",
+            "columnName": "photoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "action",
+            "columnName": "action",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "photoId"
+          ]
+        }
+      },
+      {
+        "tableName": "media_operation_journal",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operationId` TEXT NOT NULL, `operationType` TEXT NOT NULL, `sourcePhotoId` INTEGER NOT NULL, `sourceContentUri` TEXT NOT NULL, `targetDisplayName` TEXT NOT NULL, `targetContentUri` TEXT, `stage` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `lastError` TEXT, PRIMARY KEY(`operationId`))",
+        "fields": [
+          {
+            "fieldPath": "operationId",
+            "columnName": "operationId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operationType",
+            "columnName": "operationType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourcePhotoId",
+            "columnName": "sourcePhotoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceContentUri",
+            "columnName": "sourceContentUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetDisplayName",
+            "columnName": "targetDisplayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetContentUri",
+            "columnName": "targetContentUri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stage",
+            "columnName": "stage",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastError",
+            "columnName": "lastError",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "operationId"
+          ]
+        }
+      },
+      {
+        "tableName": "similarity_groups",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`groupId` TEXT NOT NULL, `algorithmVersion` INTEGER NOT NULL, `representativePhotoId` INTEGER NOT NULL, `photoIdsCsv` TEXT NOT NULL, `photoCount` INTEGER NOT NULL, `totalBytes` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`groupId`))",
+        "fields": [
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "algorithmVersion",
+            "columnName": "algorithmVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "representativePhotoId",
+            "columnName": "representativePhotoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoIdsCsv",
+            "columnName": "photoIdsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "photoCount",
+            "columnName": "photoCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalBytes",
+            "columnName": "totalBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "groupId"
+          ]
+        }
+      },
+      {
+        "tableName": "similarity_edges",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`groupId` TEXT NOT NULL, `firstPhotoId` INTEGER NOT NULL, `secondPhotoId` INTEGER NOT NULL, `score` REAL NOT NULL, PRIMARY KEY(`groupId`, `firstPhotoId`, `secondPhotoId`))",
+        "fields": [
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstPhotoId",
+            "columnName": "firstPhotoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "secondPhotoId",
+            "columnName": "secondPhotoId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "score",
+            "columnName": "score",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "groupId",
+            "firstPhotoId",
+            "secondPhotoId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f3a4671366b2da79073fa46f0cfd9237')"
+    ]
+  }
+}

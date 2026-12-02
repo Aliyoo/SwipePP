@@ -235,6 +235,8 @@ object FlipYearImageLoaders {
     fun buildPhotoImageRequest(
         context: Context,
         contentUri: String,
+        mediaStoreKey: String?,
+        accessEpoch: Long,
         isVideo: Boolean,
         tier: ImageDownsampleTier,
         overrideSizePx: Int? = null,
@@ -243,6 +245,10 @@ object FlipYearImageLoaders {
         val resolvedPx = (overrideSizePx ?: tier.maxSizePx).coerceIn(96, tier.maxSizePx.coerceAtLeast(overrideSizePx ?: 96))
         val cacheKey = buildString(contentUri.length + 20) {
             append(contentUri)
+            append('|')
+            append(mediaStoreKey)
+            append('|')
+            append(accessEpoch)
             append('#')
             append(resolvedPx)
             append(if (isVideo) 'v' else 'i')

@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.app.PendingIntent
-import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -625,7 +624,10 @@ class BatchMediaEditor(private val context: Context) {
 
                 journal?.beginCompression(operationId, photo, displayName)
                 val newUri = runCatching {
-                    resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    resolver.insert(collection, values)
                 }.getOrNull()
                 if (newUri == null) {
                     journal?.needsReconciliation(operationId, "MediaStore insert did not return a URI")
@@ -665,8 +667,7 @@ class BatchMediaEditor(private val context: Context) {
                     if (!published) return failCopy("Compressed copy publication failed")
                 }
 
-                val newMediaId = runCatching { ContentUris.parseId(newUri) }.getOrNull()
-                val newMediaKey = newMediaId?.takeIf { it > 0L }?.let { "img_$it" }
+                val newMediaKey = LocalMediaScanner(context).publishedImageKey(newUri)
                 if (newMediaKey == null) return failCopy("Compressed copy media key unavailable")
                 val verified = runCatching {
                     val expected = tempFile.inputStream().use { compressionSha256(it) }
@@ -679,6 +680,7 @@ class BatchMediaEditor(private val context: Context) {
                 val newCopy = photo.copy(
                     id = 0,
                     mediaStoreKey = newMediaKey,
+                    retainedCopyBytes = null,
                     mimeType = "image/jpeg",
                     imageFormat = ImageFormat.JPEG.name,
                     isAnimated = false,

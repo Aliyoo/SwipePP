@@ -56,6 +56,19 @@ class CleanupSessionPersistenceTest {
     )
 
     @Test
+    fun unavailableQueuedCardsBlockCompletionAndKeepOriginalOrdinals() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("access"), listOf("single_2", "single_1", "burst_a"))
+        dao.syncCleanupSessionCards("access", listOf("single_1"), 2000)
+        dao.completeCleanupSession("access", 2100)
+        assertEquals("access", dao.getActiveCleanupSession()?.sessionId)
+        dao.syncCleanupSessionCards("access", listOf("burst_a", "single_1", "single_2"), 3000)
+        val cards = dao.getCleanupSessionCards("access")
+        assertEquals(listOf("single_2", "single_1", "burst_a"), cards.map { it.cardKey })
+        assertTrue(cards.none { it.processed })
+    }
+
+    @Test
     fun decisionAndRollbackPersistProgressAndSummary() = runTest {
         val dao = db.flipYearDao()
         dao.createCleanupSession(session("s1"), listOf("single_1", "single_2", "burst_a"))

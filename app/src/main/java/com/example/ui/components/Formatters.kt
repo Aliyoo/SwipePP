@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -192,7 +194,7 @@ fun CleanedCompletionBadge(
     }
 
     val statusDesc = if (freedBytes > 0L) {
-        "${month}月已整理完成，待释放或已释放 ${formatStorageSize(freedBytes)}"
+        stringResource(R.string.stamp_month_staged, month, formatStorageSize(freedBytes))
     } else {
         "${month}月已整理完成，全部保留"
     }
@@ -232,7 +234,7 @@ fun CleanedCompletionBadge(
                     color = DecoGold
                 )
                 Text(
-                    text = if (freedBytes > 0L) "释放 ${formatStorageSize(freedBytes)}" else "全部保留",
+                    text = if (freedBytes > 0L) stringResource(R.string.stamp_staged_size, formatStorageSize(freedBytes)) else stringResource(R.string.stamp_cleaned),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 10.sp,
