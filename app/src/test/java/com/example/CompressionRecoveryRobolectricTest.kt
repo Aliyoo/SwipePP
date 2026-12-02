@@ -11,11 +11,13 @@ import com.example.data.FlipYearDatabase
 import com.example.data.MediaMutationCoordinator
 import com.example.data.MediaOperationJournalEntity
 import com.example.data.MediaOperationStage
+import com.example.data.MediaStoreCompressionArtifacts
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -113,6 +115,15 @@ class CompressionRecoveryRobolectricTest {
         assertEquals(1, afterRetry.unresolvedCount)
         assertEquals(CompressionRecoveryOutcome.MISSING.name, dao.getMediaOperation(entry.operationId)!!.lastError)
         assertTrue(store.deleted.isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun preAndroid10KeepsUnverifiedArtifactAndRefusesDeletion() {
+        val artifacts = MediaStoreCompressionArtifacts(context)
+        val entry = operation(targetUri)
+        assertEquals(listOf(CompressionArtifact(targetUri, isOwnedOutput = false)), artifacts.find(entry))
+        assertFalse(artifacts.deleteOwned(targetUri, entry.targetDisplayName))
     }
 
     private fun operation(target: String?, stage: MediaOperationStage = MediaOperationStage.TARGET_CREATED): MediaOperationJournalEntity {
