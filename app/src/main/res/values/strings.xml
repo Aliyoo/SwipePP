@@ -372,4 +372,23 @@
     <string name="annual_treasure_organize">去整理相册</string>
     <string name="annual_treasure_month_count">%1$d 项</string>
     <string name="annual_treasure_month_cd">%1$s珍藏</string>
+    <string name="similarity_compare_title">相似照片对比 · 共 %1$d 张</string>
+    <string name="similarity_compare_subtitle">轻触选择要保留的代表帧；确认后其余照片只移入回收站，不会直接删除。</string>
+    <string name="similarity_confirm_badge">移入回收站 %1$d 张 · %2$s</string>
+    <string name="similarity_caption_fallback">相似照片 #%1$d</string>
+    <string name="similarity_direct_relation">与所选照片直接相似</string>
+    <string name="similarity_indirect_relation">通过组内照片关联</string>
+    <string name="similarity_keep_group">保留整组</string>
+    <string name="similarity_review_individually">逐张整理</string>
+    <string name="similarity_cleanup_title">整理相似照片 · %1$d 张</string>
+    <string name="similarity_empty_filtered_explanation">索引已完成；当前筛选下没有两组以上可整理相似照片，受保护项会保留原处</string>
+    <string name="similarity_empty_explanation">按需扫描语义向量，找出非连拍的相似照片</string>
+    <string name="similarity_found_summary">发现 %1$d 组相似照片（共 %2$d 项） · 不自动删除</string>
+    <string name="similarity_start_index">开始索引</string>
+    <string name="similarity_rebuild_index">重建索引</string>
+    <string name="similarity_clear_index">清除索引</string>
+    <string name="similarity_group_representative_cd">相似组代表帧</string>
+    <string name="similarity_group_count">%1$d 张相似照片</string>
+    <string name="similarity_group_size_hint">约 %1$s MB · 点按对比整理</string>
+    <string name="similarity_organize">整理</string>
 </resources>

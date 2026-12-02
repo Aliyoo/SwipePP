@@ -1559,13 +1559,22 @@ fun GalleryScreen(
                         .mapTo(HashSet()) { it.id }
                     val initiallyIndirectIds = groupPhotos.filter { it.id != initialBaseline.id && !directlySimilar(it, initialBaseline) }
                         .mapTo(HashSet()) { it.id }
+                    val similarityConfirmBadgeTemplate = stringResource(R.string.similarity_confirm_badge)
+                    val similarityCaptionTemplate = stringResource(R.string.similarity_caption_fallback)
+                    val directRelationLabel = stringResource(R.string.similarity_direct_relation)
+                    val indirectRelationLabel = stringResource(R.string.similarity_indirect_relation)
+                    val similarityCleanupTitleTemplate = stringResource(R.string.similarity_cleanup_title)
                     PhotoComparisonSheet(
                         photos = groupPhotos,
                         initialSelectedPhoto = initialBaseline,
-                        title = "相似照片对比 · 共 ${groupPhotos.size} 张",
-                        subtitle = "轻触选择要保留的代表帧；确认后其余照片只移入回收站，不会直接删除。",
-                        confirmBadgeText = { movedCount, freedBytes -> "移入回收站 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
-                        captionFallback = { _, index -> "相似照片 #${index + 1}" },
+                        title = stringResource(R.string.similarity_compare_title, groupPhotos.size),
+                        subtitle = stringResource(R.string.similarity_compare_subtitle),
+                        confirmBadgeText = { movedCount, freedBytes ->
+                            similarityConfirmBadgeTemplate
+                                .replace("%1\$d", movedCount.toString())
+                                .replace("%2\$s", formatStorageSize(freedBytes))
+                        },
+                        captionFallback = { _, index -> similarityCaptionTemplate.replace("%1\$d", (index + 1).toString()) },
                         testTagPrefix = "similar",
                         onConfirmKeepPhoto = { },
                         protectedPhotoIds = protectedPhotoIds,
@@ -1579,7 +1588,7 @@ fun GalleryScreen(
                             )
                         },
                         relationLabel = { photo, selected ->
-                            if (directlySimilar(photo, selected)) "与所选照片直接相似" else "通过组内照片关联"
+                            if (directlySimilar(photo, selected)) directRelationLabel else indirectRelationLabel
                         },
                         onConfirmSelection = { chosen, targetIds ->
                             similaritySelectedPhotoId = null
@@ -1600,7 +1609,7 @@ fun GalleryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 GalleryActionButton(
-                                    text = "保留整组",
+                                    text = stringResource(R.string.similarity_keep_group),
                                     tone = GalleryButtonTone.GLASS,
                                     onClick = {
                                         similaritySelectedPhotoId = null
@@ -1610,12 +1619,12 @@ fun GalleryScreen(
                                     modifier = Modifier.weight(1f).testTag("similarity_keep_group_button")
                                 )
                                 GalleryActionButton(
-                                    text = "逐张整理",
+                                    text = stringResource(R.string.similarity_review_individually),
                                     tone = GalleryButtonTone.GLASS,
                                     onClick = {
                                         similaritySelectedPhotoId = null
                                         onStartCustomCleanup(
-                                            "整理相似照片 · ${groupPhotos.size} 张",
+                                            similarityCleanupTitleTemplate.replace("%1\$d", groupPhotos.size.toString()),
                                             groupPhotos.map { it.id }.toSet(),
                                             true
                                         )
@@ -1899,9 +1908,9 @@ private fun SimilarityGalleryIndex(
                                 )
                             } else message
                         }
-                        visibleGroups.isEmpty() && uiState.similarityGroups.isNotEmpty() -> "索引已完成；当前筛选下没有两组以上可整理相似照片，受保护项会保留原处"
-                        visibleGroups.isEmpty() -> "按需扫描语义向量，找出非连拍的相似照片"
-                        else -> "发现 ${visibleGroups.size} 组相似照片（共 ${visibleGroups.sumOf { it.photoCount }} 项） · 不自动删除"
+                        visibleGroups.isEmpty() && uiState.similarityGroups.isNotEmpty() -> stringResource(R.string.similarity_empty_filtered_explanation)
+                        visibleGroups.isEmpty() -> stringResource(R.string.similarity_empty_explanation)
+                        else -> stringResource(R.string.similarity_found_summary, visibleGroups.size, visibleGroups.sumOf { it.photoCount })
                     },
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -1917,14 +1926,14 @@ private fun SimilarityGalleryIndex(
                         )
                     } else {
                         GalleryActionButton(
-                            text = if (visibleGroups.isEmpty()) "开始索引" else "重建索引",
+                            text = if (visibleGroups.isEmpty()) stringResource(R.string.similarity_start_index) else stringResource(R.string.similarity_rebuild_index),
                             tone = GalleryButtonTone.IMMERSIVE,
                             onClick = onRebuildIndex,
                             modifier = Modifier.testTag("similarity_rebuild_button")
                         )
                         if (visibleGroups.isNotEmpty()) {
                             GalleryActionButton(
-                                text = "清除索引",
+                                text = stringResource(R.string.similarity_clear_index),
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = onClearIndex,
                                 modifier = Modifier.testTag("similarity_clear_button")
@@ -1958,26 +1967,26 @@ private fun SimilarityGalleryIndex(
                         if (representative != null) {
                             PhotoArtwork(
                                 photo = representative,
-                                contentDescription = "相似组代表帧",
+                                contentDescription = stringResource(R.string.similarity_group_representative_cd),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${group.photoCount} 张相似照片",
+                            text = stringResource(R.string.similarity_group_count, group.photoCount),
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             color = DecoInkOnGround
                         )
                         Text(
-                            text = "约 ${"%.1f".format(group.totalBytes / 1024f / 1024f)} MB · 点按对比整理",
+                            text = stringResource(R.string.similarity_group_size_hint, "%.1f".format(group.totalBytes / 1024f / 1024f)),
                             fontSize = 12.sp,
                             color = DecoInkOnGround.copy(alpha = 0.64f)
                         )
                     }
                     Text(
-                        text = "整理",
+                        text = stringResource(R.string.similarity_organize),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = DecoGold
