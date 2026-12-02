@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -244,6 +246,7 @@ fun GalleryActionButton(
                 )
             }
             .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
+            .semantics(mergeDescendants = true) { contentDescription = text }
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -595,6 +598,9 @@ fun GallerySculptedHeroButton(
                 )
             }
             .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (badgeText.isNullOrBlank()) title else "$title，$badgeText"
+            }
             .clickable(
                 enabled = enabled,
                 role = Role.Button,

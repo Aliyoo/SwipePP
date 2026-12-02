@@ -80,6 +80,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -94,6 +95,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.MediaType
 import com.example.data.MotionPhotoPlaybackResolver
@@ -314,6 +316,11 @@ private fun PhotoDetailLightboxContent(
     )
     val currentIndex = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
     val currentPhoto = sessionPhotos[currentIndex]
+    val lightboxContentDescription = stringResource(R.string.lightbox_photo_preview_cd, currentIndex + 1, sessionPhotos.size)
+    val previousPhotoLabel = stringResource(R.string.lightbox_previous_photo)
+    val nextPhotoLabel = stringResource(R.string.lightbox_next_photo)
+    val closePreviewLabel = stringResource(R.string.lightbox_close_preview)
+    val photoPreviewFallback = stringResource(R.string.lightbox_photo_preview_fallback)
 
     var scale by remember(currentPhoto.id) { mutableFloatStateOf(1f) }
     var offset by remember(currentPhoto.id) { mutableStateOf(Offset.Zero) }
@@ -402,11 +409,11 @@ private fun PhotoDetailLightboxContent(
             .focusable()
             .semantics(mergeDescendants = false) {
                 isTraversalGroup = true
-                contentDescription = "照片预览，第 ${currentIndex + 1} 项，共 ${sessionPhotos.size} 项"
+                contentDescription = lightboxContentDescription
                 customActions = buildList {
                     if (currentIndex > 0) {
                         add(
-                            CustomAccessibilityAction("上一张") {
+                            CustomAccessibilityAction(previousPhotoLabel) {
                                 scope.launch { pagerState.animateScrollToPage(currentIndex - 1) }
                                 true
                             }
@@ -414,14 +421,14 @@ private fun PhotoDetailLightboxContent(
                     }
                     if (currentIndex < sessionPhotos.lastIndex) {
                         add(
-                            CustomAccessibilityAction("下一张") {
+                            CustomAccessibilityAction(nextPhotoLabel) {
                                 scope.launch { pagerState.animateScrollToPage(currentIndex + 1) }
                                 true
                             }
                         )
                     }
                     add(
-                        CustomAccessibilityAction("关闭预览") {
+                        CustomAccessibilityAction(closePreviewLabel) {
                             requestAnimatedDismiss()
                             true
                         }
@@ -610,7 +617,7 @@ private fun PhotoDetailLightboxContent(
                     ) {
                         PhotoArtwork(
                             photo = pagePhoto,
-                            contentDescription = pagePhoto.caption.ifBlank { "照片预览" },
+                            contentDescription = pagePhoto.caption.ifBlank { photoPreviewFallback },
                             contentScale = ContentScale.Fit,
                             showVideoBadge = false,
                             downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
@@ -669,7 +676,7 @@ private fun PhotoDetailLightboxContent(
             ) {
                 ObsidianIconOrb(
                     iconKind = DecoIconKind.CLOSE,
-                    contentDescription = "关闭预览",
+                    contentDescription = closePreviewLabel,
                     onClick = { requestAnimatedDismiss() },
                     color = ObsidianOverlayGlass,
                     modifier = Modifier.testTag("lightbox_close_button")
@@ -738,7 +745,7 @@ private fun PhotoDetailLightboxContent(
                                     iconSize = 13.dp
                                 )
                                 Text(
-                                    text = "已珍藏",
+                                    text = stringResource(R.string.lightbox_treasured_state),
                                     fontFamily = DecoDisplayFontFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -770,7 +777,7 @@ private fun PhotoDetailLightboxContent(
                                 iconSize = 13.dp
                             )
                             Text(
-                                text = "画质 ${currentPhoto.qualityScore}",
+                                text = stringResource(R.string.comparison_quality_label, currentPhoto.qualityScore),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1010,7 +1017,7 @@ private fun LightboxBottomHud(
                                 if (onRestore != null) {
                                     // 回收站流内还原：金环印钮（onRestore 仅在 photoStatus==TRASHED 时出现）
                                     DecoSealOrb(
-                                        label = "还原",
+                                        label = stringResource(R.string.action_restore),
                                         orbSize = 64.dp,
                                         tone = DecoOrbTone.GOLD_RING_HALO,
                                         onClick = onRestore,
@@ -1020,7 +1027,7 @@ private fun LightboxBottomHud(
                                     if (onTrash != null) {
                                         // 入站：朱红实印
                                         DecoSealOrb(
-                                            label = "舍弃",
+                                            label = stringResource(R.string.lightbox_discard),
                                             orbSize = 64.dp,
                                             tone = DecoOrbTone.VERM_SOLID,
                                             onClick = onTrash,
@@ -1030,22 +1037,22 @@ private fun LightboxBottomHud(
                                     if (onFavorite != null) {
                                         // 珍藏：金环小章；已珍藏加外圈余辉（原型印钮纯美术字）
                                         DecoSealOrb(
-                                            label = if (photo.isFavorite) "已珍藏" else "珍藏",
+                                            label = stringResource(if (photo.isFavorite) R.string.lightbox_treasured_state else R.string.action_favorite),
                                             orbSize = 54.dp,
                                             tone = if (photo.isFavorite) DecoOrbTone.GOLD_SOLID else DecoOrbTone.GOLD_RING,
                                             onClick = onFavorite,
                                             testTag = "lightbox_favorite_button",
                                             accessibilityLabel = if (photo.isFavorite) {
-                                                "已珍藏，激活后移出珍藏"
+                                                stringResource(R.string.lightbox_favorite_remove_cd)
                                             } else {
-                                                "未珍藏，激活后收入珍藏"
+                                                stringResource(R.string.lightbox_favorite_add_cd)
                                             }
                                         )
                                     }
                                     if (onKeep != null) {
                                         // 保留：金环印钮（外圈余辉）
                                         DecoSealOrb(
-                                            label = "保留",
+                                            label = stringResource(R.string.action_keep),
                                             orbSize = 64.dp,
                                             tone = DecoOrbTone.GOLD_RING_HALO,
                                             onClick = onKeep,

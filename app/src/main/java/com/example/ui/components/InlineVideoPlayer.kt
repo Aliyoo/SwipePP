@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -185,7 +186,7 @@ fun InlineVideoPlayer(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                playbackError = "视频解码受限或文件不可用"
+                playbackError = context.getString(R.string.video_decode_error)
             }
         }
         exoPlayer.addListener(listener)
@@ -343,10 +344,10 @@ fun InlineVideoPlayer(
                         kind = DecoIconKind.REFRESH,
                         color = DecoPaperCream,
                         iconSize = 16.dp,
-                        contentDescription = "重试播放"
+                        contentDescription = stringResource(R.string.video_retry_playback)
                     )
                     Text(
-                        text = "$playbackError · 点击重试",
+                        text = stringResource(R.string.video_error_retry_text, playbackError.orEmpty()),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = DecoDisplayFontFamily,
                         color = DecoPaperCream
@@ -363,7 +364,7 @@ fun InlineVideoPlayer(
         ) {
             DecoVideoInkOrb(
                 iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
-                contentDescription = if (isPlaying) "暂停视频" else "播放视频",
+                contentDescription = stringResource(if (isPlaying) R.string.video_pause else R.string.cd_play_video),
                 onClick = togglePlayPause,
                 size = if (showFullControls) 64.dp else 54.dp,
                 iconSize = if (showFullControls) 34.dp else 28.dp,
@@ -389,7 +390,7 @@ fun InlineVideoPlayer(
                     ) {
                         DecoSealChipButton(
                             iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
-                            contentDescription = if (isPlaying) "暂停视频" else "播放视频",
+                            contentDescription = stringResource(if (isPlaying) R.string.video_pause else R.string.cd_play_video),
                             onClick = togglePlayPause,
                             modifier = Modifier.testTag("inline_video_dock_play_pause")
                         )
@@ -434,7 +435,7 @@ fun InlineVideoPlayer(
 
                         DecoSealChipButton(
                             iconKind = if (isMuted) DecoIconKind.VOLUME_OFF else DecoIconKind.VOLUME,
-                            contentDescription = if (isMuted) "取消静音" else "静音",
+                            contentDescription = stringResource(if (isMuted) R.string.video_unmute else R.string.video_mute),
                             onClick = { isMuted = !isMuted },
                             modifier = Modifier.testTag("inline_video_mute_toggle")
                         )
@@ -499,7 +500,7 @@ fun InlineVideoPlayer(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DecoVideoInkOrb(
                         iconKind = if (isMuted) DecoIconKind.VOLUME_OFF else DecoIconKind.VOLUME,
-                        contentDescription = if (isMuted) "取消静音" else "静音",
+                        contentDescription = stringResource(if (isMuted) R.string.video_unmute else R.string.video_mute),
                         onClick = { isMuted = !isMuted },
                         size = 44.dp,
                         iconSize = 18.dp,
@@ -509,7 +510,7 @@ fun InlineVideoPlayer(
                     if (onOpenFullscreen != null) {
                         DecoVideoInkOrb(
                             iconKind = DecoIconKind.FULLSCREEN,
-                            contentDescription = "全屏播放",
+                            contentDescription = stringResource(R.string.video_fullscreen),
                             onClick = {
                                 openingFullscreen = true
                                 onFullscreenPlaybackState?.invoke(exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.volume <= 0f)
@@ -608,7 +609,7 @@ private fun SampleVideoInlinePreview(
         ) {
             DecoVideoInkOrb(
                 iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
-                contentDescription = if (isPlaying) "暂停预览" else "播放预览",
+                contentDescription = stringResource(if (isPlaying) R.string.video_pause_preview else R.string.video_play_preview),
                 onClick = { isPlaying = !isPlaying },
                 size = if (showFullControls) 64.dp else 54.dp,
                 iconSize = if (showFullControls) 34.dp else 28.dp
@@ -633,7 +634,7 @@ private fun SampleVideoInlinePreview(
                             iconSize = 13.dp
                         )
                         Text(
-                            text = "示例视频动效预览 · 扫描本机视频后支持真实音画播放",
+                            text = stringResource(R.string.sample_video_preview_notice),
                             style = MaterialTheme.typography.labelSmall,
                             color = DecoInkOnGround.copy(alpha = 0.62f)
                         )
@@ -645,7 +646,7 @@ private fun SampleVideoInlinePreview(
                     ) {
                         DecoSealChipButton(
                             iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
-                            contentDescription = if (isPlaying) "暂停预览" else "播放预览",
+                            contentDescription = stringResource(if (isPlaying) R.string.video_pause_preview else R.string.video_play_preview),
                             onClick = { isPlaying = !isPlaying }
                         )
                         Text(
@@ -731,7 +732,7 @@ private fun SampleVideoInlinePreview(
                 if (onOpenFullscreen != null) {
                     DecoVideoInkOrb(
                         iconKind = DecoIconKind.FULLSCREEN,
-                        contentDescription = "全屏播放",
+                        contentDescription = stringResource(R.string.video_fullscreen),
                         onClick = onOpenFullscreen,
                         size = 44.dp,
                         iconSize = 18.dp

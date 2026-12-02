@@ -78,6 +78,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1029,6 +1031,8 @@ fun ArcCleanerScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
+                                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only)
+                                    val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1036,7 +1040,10 @@ fun ArcCleanerScreen(
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(DecoVerm)
                                             .border(1.dp, DecoPaperCream.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
-                                            .clickable {
+                                            .semantics(mergeDescendants = true) {
+                                                contentDescription = "$keepBestTitle。$keepBestDetail"
+                                            }
+                                            .clickable(role = Role.Button) {
                                                 haptics.swipeDeleteConfirm()
                                                 handleKeepBestInStack(current, current.bestPhoto)
                                             }

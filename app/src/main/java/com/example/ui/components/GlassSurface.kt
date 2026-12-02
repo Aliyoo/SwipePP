@@ -795,6 +795,7 @@ fun DecoSealButton(
             }
             .clip(RoundedCornerShape(4.dp))
             .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = contentDescriptionText ?: (labelTop + labelBottom) }
             .clickable(
                 role = Role.Button,
                 interactionSource = interactionSource,
@@ -803,11 +804,6 @@ fun DecoSealButton(
                 onClick = onClick
             )
             .then(testTag?.let { Modifier.testTag(it) } ?: Modifier)
-            .then(
-                contentDescriptionText?.let {
-                    Modifier.semantics(mergeDescendants = true) { contentDescription = it }
-                } ?: Modifier
-            )
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -913,10 +909,11 @@ fun DecoSealOrb(
                 .clip(CircleShape)
                 .background(fillColor)
                 .border(2.dp, ringColor, CircleShape)
-                .semantics {
-                    if (accessibilityLabel != null) contentDescription = accessibilityLabel
+                .semantics(mergeDescendants = true) {
+                    contentDescription = accessibilityLabel ?: label
                 }
                 .clickable(
+                    role = Role.Button,
                     interactionSource = interactionSource,
                     indication = ripple(color = contentColor),
                     onClick = onClick

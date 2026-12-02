@@ -40,7 +40,7 @@ fun MediaRecoveryDialog(
     fun openMedia(rawUri: String?) {
         val uri = rawUri?.let(Uri::parse)
         if (uri == null || uri.scheme != "content" || uri.authority != "media") {
-            error = "媒体路径暂不可用，请在系统相册中检查。"
+            error = context.getString(R.string.media_recovery_path_unavailable)
             return
         }
         try {
@@ -50,17 +50,17 @@ fun MediaRecoveryDialog(
             })
             error = null
         } catch (e: Exception) {
-            error = "无法打开该媒体，请在系统相册中检查。"
+            error = context.getString(R.string.media_recovery_open_failed)
         }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("媒体恢复记录") },
+        title = { Text(stringResource(R.string.media_recovery_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.recovery_compression_detail))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (operations.isEmpty()) Text("暂无待确认记录")
+                if (operations.isEmpty()) Text(stringResource(R.string.media_recovery_none))
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -80,9 +80,9 @@ fun MediaRecoveryDialog(
                             Text(stringResource(recoveryLabel),
                                 style = MaterialTheme.typography.bodySmall)
                             Row {
-                                TextButton(onClick = { openMedia(entry.sourceContentUri) }) { Text("原图") }
+                                TextButton(onClick = { openMedia(entry.sourceContentUri) }) { Text(stringResource(R.string.media_recovery_original)) }
                                 if (!copyRemoved && entry.targetContentUri != null) {
-                                    TextButton(onClick = { openMedia(entry.targetContentUri) }) { Text("副本") }
+                                    TextButton(onClick = { openMedia(entry.targetContentUri) }) { Text(stringResource(R.string.media_recovery_copy)) }
                                 }
                             }
                             TextButton(
@@ -94,6 +94,6 @@ fun MediaRecoveryDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("返回") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cd_back)) } }
     )
 }

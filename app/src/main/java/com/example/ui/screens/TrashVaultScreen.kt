@@ -1378,7 +1378,8 @@ private fun VaultDecoOutlineButton(
             .clip(VaultDecoShape)
             .background(gold.copy(alpha = 0.10f))
             .border(1.5.dp, gold, VaultDecoShape)
-            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = text }
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
@@ -1442,7 +1443,10 @@ private fun VaultDecoVermilionButton(
                     strokeWidth = 1.dp.toPx()
                 )
             }
-            .clickable(enabled = enabled, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (badgeText.isNullOrBlank()) title else "$title，$badgeText"
+            }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         val stackBadgeBelowTitle = !badgeText.isNullOrBlank() && LocalConfiguration.current.fontScale >= 1.75f
