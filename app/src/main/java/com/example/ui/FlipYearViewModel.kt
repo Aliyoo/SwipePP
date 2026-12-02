@@ -2118,11 +2118,30 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
             suspend fun completeKeepStack() {
                 val months = stack.photos.map { it.year to it.month }.toSet()
-                val newlyStamped = repository.markPhotosStatus(
-                    ids = stack.photos.map { it.id },
-                    status = PhotoStatus.KEPT,
-                    affectedMonths = months
-                )
+                val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
+                val sessionId = sessionSnapshot.cleanerSessionId
+                val cardKey = sessionSnapshot.cardKey
+                val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                    repository.markPhotosStatusWithCleanerDecision(
+                        ids = stack.photos.map { it.id },
+                        status = PhotoStatus.KEPT,
+                        affectedMonths = months,
+                        sessionId = sessionId,
+                        cardKey = cardKey,
+                        keptDelta = stack.photos.size,
+                        favoritedDelta = stack.photos.count { it.isFavorite } + if (markFavorite && !stack.bestPhoto.isFavorite) 1 else 0,
+                        trashedDelta = 0,
+                        trashedBytesDelta = 0L,
+                        trashedPhotoIds = emptySet(),
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                } else {
+                    repository.markPhotosStatus(
+                        ids = stack.photos.map { it.id },
+                        status = PhotoStatus.KEPT,
+                        affectedMonths = months
+                    )
+                }
                 if (newlyStamped) triggerMonthStamped(stack.bestPhoto.year, stack.bestPhoto.month)
                 onCompleted(true)
             }
@@ -2279,13 +2298,32 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            pushUndo(snapshot, inCleanerSession = fromCleanerSession)
+            val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
+            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
             val months = stack.photos.map { it.year to it.month }.toSet()
-            val newlyStamped = repository.markPhotosStatus(
-                ids = stack.photos.map { it.id },
-                status = PhotoStatus.TRASHED,
-                affectedMonths = months
-            )
+            val sessionId = sessionSnapshot.cleanerSessionId
+            val cardKey = sessionSnapshot.cardKey
+            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                repository.markPhotosStatusWithCleanerDecision(
+                    ids = stack.photos.map { it.id },
+                    status = PhotoStatus.TRASHED,
+                    affectedMonths = months,
+                    sessionId = sessionId,
+                    cardKey = cardKey,
+                    keptDelta = 0,
+                    favoritedDelta = 0,
+                    trashedDelta = stack.photos.size,
+                    trashedBytesDelta = stack.photos.filterNot { it.isSample }.sumOf { it.fileSizeBytes },
+                    trashedPhotoIds = stack.photos.mapTo(HashSet()) { it.id },
+                    action = cleanerActionEntity(sessionSnapshot)
+                )
+            } else {
+                repository.markPhotosStatus(
+                    ids = stack.photos.map { it.id },
+                    status = PhotoStatus.TRASHED,
+                    affectedMonths = months
+                )
+            }
             if (!fromCleanerSession) {
                 showSnackbar(
                     text = "已将整组 ${stack.photos.size} 张连拍移入回收站",
