@@ -100,7 +100,7 @@ internal fun DecoVermStripButton(
         border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.22f)),
         shadowElevation = 8.dp,
         modifier = modifier
-            .height(height)
+            .heightIn(min = height)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -143,8 +143,9 @@ internal fun DecoVermStripButton(
                 fontWeight = FontWeight.Bold,
                 color = DecoPaperCream,
                 letterSpacing = titleLetterSpacing,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f)
             )
             if (!badgeText.isNullOrBlank()) {

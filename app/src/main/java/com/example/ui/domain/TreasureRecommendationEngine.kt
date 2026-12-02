@@ -145,6 +145,19 @@ object TreasureRecommendationEngine {
             return locationKey != null && (locationCounts[locationKey] ?: 0) >= MAX_SAME_LOCATION
         }
 
+        fun appendRecommendation(candidate: Candidate) {
+            val photo = candidate.photo
+            val total = candidate.baseScore + candidate.semanticScore
+            val reason = when {
+                candidate.sharedLabel != null -> "与你珍藏的${candidate.sharedLabel.zhLabel}相近"
+                photo.isBestInStack -> "连拍优选"
+                photo.qualityScore >= 90 -> "高画质摄影"
+                !photo.locationName.isNullOrBlank() -> photo.locationName.orEmpty()
+                else -> "年度高光候选"
+            }
+            result.add(TreasureRecommendation(photo = photo, score = total, reason = reason))
+        }
+
         fun selectIfEligible(candidate: Candidate): Boolean {
             if (result.size >= maxRecommendations) return false
             val photo = candidate.photo
@@ -165,15 +178,7 @@ object TreasureRecommendationEngine {
                 locationCounts[locationKey] = (locationCounts[locationKey] ?: 0) + 1
             }
             if (!burstKey.isNullOrBlank()) usedBursts.add(burstKey)
-            val total = candidate.baseScore + candidate.semanticScore
-            val reason = when {
-                candidate.sharedLabel != null -> "与你珍藏的${candidate.sharedLabel.zhLabel}相近"
-                photo.isBestInStack -> "连拍优选"
-                photo.qualityScore >= 90 -> "高画质摄影"
-                !photo.locationName.isNullOrBlank() -> photo.locationName.orEmpty()
-                else -> "年度高光候选"
-            }
-            result.add(TreasureRecommendation(photo = photo, score = total, reason = reason))
+            appendRecommendation(candidate)
             return true
         }
 
@@ -241,6 +246,24 @@ object TreasureRecommendationEngine {
 
             if (selectIfEligible(candidate)) {
                 releaseBurstsWhosePreferencesBecameImpossible()
+            }
+        }
+
+        if (result.size < maxRecommendations) {
+            val selectedPhotoIds = result.mapTo(HashSet()) { it.photo.id }
+            for (candidate in rankedByScore) {
+                if (result.size >= maxRecommendations) break
+                val photo = candidate.photo
+                if (photo.id in selectedPhotoIds) continue
+                val burstKey = photo.burstGroupId
+                if (!burstKey.isNullOrBlank() && burstKey in usedBursts) continue
+                val monthDay = monthDayOf(photo)
+                if ((dayCounts[monthDay] ?: 0) >= MAX_SAME_DAY) continue
+
+                dayCounts[monthDay] = (dayCounts[monthDay] ?: 0) + 1
+                if (!burstKey.isNullOrBlank()) usedBursts.add(burstKey)
+                appendRecommendation(candidate)
+                selectedPhotoIds.add(photo.id)
             }
         }
 

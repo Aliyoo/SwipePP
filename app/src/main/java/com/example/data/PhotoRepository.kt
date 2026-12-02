@@ -515,36 +515,49 @@ class PhotoRepository(
         )
     }
 
-    suspend fun recordCleanupActivity(nowMillis: Long = System.currentTimeMillis()) {
-        val prefs = cleanupStreakPrefs ?: return
+    private fun nextCleanupActivityUpdate(nowMillis: Long, storedStreak: Int): Pair<Int, Long>? {
+        val prefs = cleanupStreakPrefs ?: return null
         val today = localEpochDayAtMillis(nowMillis)
         val lastDay = prefs.getLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, MISSING_CLEANUP_ACTIVITY_DAY)
             .takeIf { it != MISSING_CLEANUP_ACTIVITY_DAY }
+        return nextCleanupStreak(storedStreak, lastDay, today) to today
+    }
+
+    private suspend fun cleanupActivityUpdateFor(status: PhotoStatus): Pair<Int, Long>? {
+        if (status != PhotoStatus.KEPT && status != PhotoStatus.TRASHED) return null
         val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
-        val nextStreak = nextCleanupStreak(stats.cleanedStreakDays, lastDay, today)
+        return nextCleanupActivityUpdate(System.currentTimeMillis(), stats.cleanedStreakDays)
+    }
+
+    private fun commitCleanupActivityDay(update: Pair<Int, Long>?) {
+        val prefs = cleanupStreakPrefs ?: return
+        if (update != null) {
+            prefs.edit().putLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, update.second).apply()
+        }
+    }
+
+    suspend fun recordCleanupActivity(nowMillis: Long = System.currentTimeMillis()) {
+        val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
+        val update = nextCleanupActivityUpdate(nowMillis, stats.cleanedStreakDays) ?: return
         dao.ensureCleanupStatsRow()
-        dao.updateCleanupStreakDays(nextStreak)
-        prefs.edit().putLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, today).apply()
+        dao.updateCleanupStreakDays(update.first)
+        commitCleanupActivityDay(update)
     }
 
     suspend fun markPhotoStatus(photoId: Long, status: PhotoStatus, year: Int, month: Int): Boolean {
         val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
-        dao.updatePhotoStatus(photoId, status.name, trashedAt)
-        if (status == PhotoStatus.KEPT || status == PhotoStatus.TRASHED) {
-            recordCleanupActivity()
-        }
+        val cleanupUpdate = cleanupActivityUpdateFor(status)
+        dao.updatePhotoStatusWithCleanupStreak(photoId, status.name, trashedAt, cleanupUpdate?.first)
+        commitCleanupActivityDay(cleanupUpdate)
         return syncMonthStamp(year, month)
     }
 
     suspend fun markPhotosStatus(ids: List<Long>, status: PhotoStatus, affectedMonths: Set<Pair<Int, Int>>): Boolean {
         if (ids.isEmpty()) return false
         val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
-        ids.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.updatePhotosStatus(chunk, status.name, trashedAt)
-        }
-        if (status == PhotoStatus.KEPT || status == PhotoStatus.TRASHED) {
-            recordCleanupActivity()
-        }
+        val cleanupUpdate = cleanupActivityUpdateFor(status)
+        dao.updatePhotosStatusWithCleanupStreak(ids, status.name, trashedAt, cleanupUpdate?.first)
+        commitCleanupActivityDay(cleanupUpdate)
         var newlyStamped = false
         affectedMonths.forEach { (y, m) ->
             if (syncMonthStamp(y, m)) newlyStamped = true
@@ -665,18 +678,14 @@ class PhotoRepository(
         bestPhoto: PhotoItemEntity,
         others: List<PhotoItemEntity>
     ): Boolean {
-        dao.updatePhotoStatus(bestPhoto.id, PhotoStatus.KEPT.name, null)
-        if (others.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            others.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-                dao.updatePhotosStatus(
-                    ids = chunk,
-                    status = PhotoStatus.TRASHED.name,
-                    trashedAtMillis = now
-                )
-            }
-        }
-        recordCleanupActivity()
+        val cleanupUpdate = cleanupActivityUpdateFor(PhotoStatus.TRASHED)
+        dao.keepBestAndTrashOthersWithCleanupStreak(
+            bestPhotoId = bestPhoto.id,
+            otherPhotoIds = others.map { it.id },
+            trashedAtMillis = System.currentTimeMillis(),
+            cleanupStreakDays = cleanupUpdate?.first
+        )
+        commitCleanupActivityDay(cleanupUpdate)
         return syncMonthStamp(bestPhoto.year, bestPhoto.month)
     }
 

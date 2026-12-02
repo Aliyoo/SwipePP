@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -70,6 +71,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -241,6 +243,8 @@ fun ArcCleanerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
 
@@ -832,10 +836,11 @@ fun ArcCleanerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     // 卡宽同时受宽与高约束：卡比例 0.75（宽:高），纵向溢出会压住日期 pill 与金刻度
+                    val widthShare = if (compactLandscape) 0.48f else 0.75f
                     val cardWidth = minOf(
-                        (maxWidth * 0.75f).coerceIn(244.dp, 326.dp),
-                        ((maxHeight * 0.92f) * 0.75f).coerceAtLeast(244.dp),
-                    )
+                        (maxWidth * widthShare).coerceAtMost(326.dp),
+                        (maxHeight * 0.92f) * 0.75f
+                    ).coerceAtLeast(96.dp)
                     val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
 
                     HorizontalPager(
@@ -913,19 +918,21 @@ fun ArcCleanerScreen(
                 }
 
                 // Interactive "Arc as Time Scale" scrubber with Burst markers
-                ArcTimeScaleScrubber(
-                    queue = displayedQueue,
-                    currentIndex = safePage,
-                    sortOrder = timelineSortOrder,
-                    onJumpToIndex = { targetIdx ->
-                        if (targetIdx in displayedQueue.indices && targetIdx != pagerState.currentPage) {
-                            scope.launch {
-                                runCatching { pagerState.scrollToPage(targetIdx) }
+                if (!compactLandscape) {
+                    ArcTimeScaleScrubber(
+                        queue = displayedQueue,
+                        currentIndex = safePage,
+                        sortOrder = timelineSortOrder,
+                        onJumpToIndex = { targetIdx ->
+                            if (targetIdx in displayedQueue.indices && targetIdx != pagerState.currentPage) {
+                                scope.launch {
+                                    runCatching { pagerState.scrollToPage(targetIdx) }
+                                }
                             }
-                        }
-                    },
-                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                )
+                        },
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                }
 
                 // 卡片下日期地点一行（干支纪年副标 + 日期 · 地点 · 视频 · 体积）
                 Row(
@@ -987,7 +994,7 @@ fun ArcCleanerScreen(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(114.dp)
+                        .height(if (compactLandscape) 76.dp else 114.dp)
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1135,44 +1142,48 @@ fun ArcCleanerScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 28.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                        .padding(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // 入站：朱红实印
-                                    DecoSealOrb(
-                                        label = "舍弃",
-                                        orbSize = 64.dp,
-                                        tone = DecoOrbTone.VERM_SOLID,
-                                        onClick = {
-                                            haptics.swipeDeleteConfirm()
-                                            handleTrashSingle(current.photo)
-                                        },
-                                        modifier = Modifier.testTag("arc_trash_button")
-                                    )
-
-                                    // 珍藏：金环小章（原型印钮纯美术字，无图标）
-                                    DecoSealOrb(
-                                        label = "珍藏",
-                                        orbSize = 54.dp,
-                                        tone = DecoOrbTone.GOLD_RING,
-                                        onClick = {
-                                            haptics.swipeKeepConfirm()
-                                            handleKeepSingle(current.photo, true)
-                                        },
-                                        modifier = Modifier.testTag("arc_favorite_button")
-                                    )
-
-                                    // 保留：金环印钮（外圈余辉）
-                                    DecoSealOrb(
-                                        label = "保留",
-                                        orbSize = 64.dp,
-                                        tone = DecoOrbTone.GOLD_RING_HALO,
+                                    GalleryActionButton(
+                                        text = stringResource(R.string.action_keep),
                                         onClick = {
                                             haptics.swipeKeepConfirm()
                                             handleKeepSingle(current.photo, false)
                                         },
-                                        modifier = Modifier.testTag("arc_keep_button")
+                                        tone = GalleryButtonTone.IMMERSIVE,
+                                        height = 54.dp,
+                                        shape = RoundedCornerShape(3.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("arc_keep_button")
+                                    )
+                                    GalleryActionButton(
+                                        text = stringResource(R.string.action_add_treasure),
+                                        onClick = {
+                                            haptics.swipeKeepConfirm()
+                                            handleKeepSingle(current.photo, true)
+                                        },
+                                        tone = GalleryButtonTone.IMMERSIVE,
+                                        height = 54.dp,
+                                        shape = RoundedCornerShape(3.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("arc_favorite_button")
+                                    )
+                                    DecoVermStripButton(
+                                        title = stringResource(R.string.action_trash),
+                                        height = 54.dp,
+                                        titleFontSize = 14.sp,
+                                        titleLetterSpacing = 0.5.sp,
+                                        onClick = {
+                                            haptics.swipeDeleteConfirm()
+                                            handleTrashSingle(current.photo)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("arc_trash_button")
                                     )
                                 }
                             }
@@ -1182,7 +1193,7 @@ fun ArcCleanerScreen(
 
                 // Auto-fading gesture hint: smoothly retracts after 2 decisions to give the card stage maximum room
                 AnimatedVisibility(
-                    visible = sessionHistory.size < 2,
+                    visible = sessionHistory.size < 2 && !compactLandscape,
                     enter = fadeIn(tween(220)),
                     exit = fadeOut(tween(260)) + shrinkVertically(tween(260))
                 ) {

@@ -251,4 +251,14 @@
     <string name="cleaner_app_staged">应用内暂存</string>
     <string name="cleaner_staged_explanation">已移入应用回收站，示例不计入空间。确认后可查看系统回收站待释放和已释放金额。</string>
     <string name="cleaner_open_vault">查看应用回收站</string>
+    <string name="action_add_treasure">收入珍藏</string>
+    <string name="action_not_interested">不感兴趣</string>
+    <string name="recommendations_title">智能推荐</string>
+    <string name="recommendations_subtitle">只建议 · 不自动珍藏</string>
+    <string name="recommendations_empty_available">今年还没有已珍藏媒体</string>
+    <string name="recommendations_empty_unavailable">本年度暂无可推荐媒体</string>
+    <string name="recommendations_empty_hint_available">可先从上方智能推荐收入珍藏，或去整理时点击“珍藏”。</string>
+    <string name="recommendations_empty_hint_unavailable">整理时点击“珍藏”后，年度高光会汇聚在这里。</string>
+    <string name="recommendations_dismissed">已标记不感兴趣</string>
+    <string name="recommendations_generating">正在分析照片并生成推荐…</string>
 </resources>

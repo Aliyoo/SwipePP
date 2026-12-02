@@ -325,6 +325,52 @@ interface FlipYearDao {
     )
     suspend fun updatePhotosStatus(ids: List<Long>, status: String, trashedAtMillis: Long?)
 
+    @Transaction
+    suspend fun updatePhotoStatusWithCleanupStreak(
+        id: Long,
+        status: String,
+        trashedAtMillis: Long?,
+        cleanupStreakDays: Int?
+    ) {
+        updatePhotoStatus(id, status, trashedAtMillis)
+        if (cleanupStreakDays != null) {
+            ensureCleanupStatsRow()
+            updateCleanupStreakDays(cleanupStreakDays)
+        }
+    }
+
+    @Transaction
+    suspend fun updatePhotosStatusWithCleanupStreak(
+        ids: List<Long>,
+        status: String,
+        trashedAtMillis: Long?,
+        cleanupStreakDays: Int?
+    ) {
+        ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk -> updatePhotosStatus(chunk, status, trashedAtMillis) }
+        if (cleanupStreakDays != null) {
+            ensureCleanupStatsRow()
+            updateCleanupStreakDays(cleanupStreakDays)
+        }
+    }
+
+    @Transaction
+    suspend fun keepBestAndTrashOthersWithCleanupStreak(
+        bestPhotoId: Long,
+        otherPhotoIds: List<Long>,
+        trashedAtMillis: Long,
+        cleanupStreakDays: Int?
+    ) {
+        updatePhotoStatus(bestPhotoId, PhotoStatus.KEPT.name, null)
+        otherPhotoIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosStatus(chunk, PhotoStatus.TRASHED.name, trashedAtMillis)
+        }
+        if (cleanupStreakDays != null) {
+            ensureCleanupStatsRow()
+            updateCleanupStreakDays(cleanupStreakDays)
+        }
+    }
+
+
     @Query("UPDATE photos SET trashSource = 'COMPRESSION_ORIGINAL' WHERE id IN (:ids)")
     suspend fun markCompressionOriginalTrashSources(ids: List<Long>)
 

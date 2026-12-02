@@ -907,6 +907,8 @@ fun FlipYearApp(
                                 locationClusters = uiState.locationClusters,
                                 allPhotos = uiState.allPhotos,
                                 recommendationFeedback = uiState.recommendationFeedback,
+                                recommendationsGenerating = uiState.isIndexingSmartTags &&
+                                    (uiState.smartTagRunTotalCount == 0 || uiState.smartTagAttemptedCount < uiState.smartTagRunTotalCount),
                                 onBack = { navController.popBackStack() },
                                 onStartMonthCleanup = { y, m, includeReviewed, focusDay ->
                                     launchCleanerSession(
