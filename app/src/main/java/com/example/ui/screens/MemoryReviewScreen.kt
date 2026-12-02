@@ -70,6 +70,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import java.util.UUID
 import kotlin.math.abs
 
 private const val PREFS_NAME = "memory_review"
@@ -81,6 +82,7 @@ private const val KEY_KEPT = "kept"
 private const val KEY_TREASURED = "treasured"
 private const val KEY_TRASHED = "trashed"
 private const val KEY_ACTIONS = "actions"
+private const val KEY_ROUND_ID = "round_id"
 private const val KEY_BLOCK_START = "block_start"
 private const val KEY_BLOCK_END = "block_end"
 private const val KEY_EXCLUDE_VIDEOS = "exclude_videos"
@@ -97,7 +99,8 @@ private data class StoredMemorySession(
     val treasured: Int,
     val trashed: Int,
     val currentPhotoId: Long?,
-    val actions: List<MemoryAction>
+    val actions: List<MemoryAction>,
+    val roundId: String
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -119,7 +122,8 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
         actions = prefs.getString(KEY_ACTIONS, null)
             ?.split(',')
             ?.mapNotNull { name -> MemoryAction.entries.firstOrNull { it.name == name } }
-            .orEmpty()
+            .orEmpty(),
+        roundId = prefs.getString(KEY_ROUND_ID, null).orEmpty()
     )
 }
 
@@ -133,6 +137,7 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .putInt(KEY_TRASHED, session.trashed)
         .putLong(KEY_CURRENT_ID, session.currentPhotoId ?: -1L)
         .putString(KEY_ACTIONS, session.actions.joinToString(",") { it.name })
+        .putString(KEY_ROUND_ID, session.roundId)
         .apply()
 }
 
@@ -146,6 +151,7 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_TRASHED)
         .remove(KEY_CURRENT_ID)
         .remove(KEY_ACTIONS)
+        .remove(KEY_ROUND_ID)
         .apply()
 }
 
@@ -179,9 +185,9 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
 @Composable
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
-    onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
-    onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
-    onUndoLastAction: () -> Boolean,
+    onKeepPhoto: (PhotoItemEntity, Boolean, String, (Boolean) -> Unit) -> Unit,
+    onTrashPhoto: (PhotoItemEntity, String, (Boolean) -> Unit) -> Unit,
+    onUndoLastAction: (String) -> Boolean,
     canUndoLastAction: Boolean,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
@@ -224,7 +230,8 @@ fun MemoryReviewScreen(
                     treasured = 0,
                     trashed = 0,
                     currentPhotoId = selected.firstOrNull()?.id,
-                    actions = emptyList()
+                    actions = emptyList(),
+                    roundId = UUID.randomUUID().toString()
                 )
             )
         }
@@ -288,7 +295,7 @@ fun MemoryReviewScreen(
                         onClick = {
                             val current = storedSession ?: return@TextButton
                             val action = current.actions.lastOrNull() ?: return@TextButton
-                            if (current.index > 0 && onUndoLastAction()) {
+                            if (current.index > 0 && onUndoLastAction(current.roundId)) {
                                 val previousIndex = current.index - 1
                                 val previousId = current.ids.getOrNull(previousIndex)
                                 persist(
@@ -374,10 +381,10 @@ fun MemoryReviewScreen(
                                         )
                                     }
                                     when (action) {
-                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false) { success -> completeAction(success) }
-                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true) { success -> completeAction(success) }
+                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId) { success -> completeAction(success) }
+                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId) { success -> completeAction(success) }
                                         MemoryAction.TRASH -> {
-                                            onTrashPhoto(displayedPhoto, ::completeAction)
+                                            onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
                                         }
                                     }
                                 }

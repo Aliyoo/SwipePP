@@ -1816,12 +1816,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val memoryReviewUndoScope = "memory_review"
 
     val memoryReviewUndoAvailable: StateFlow<Boolean> = undoStack
-        .map { snapshots -> snapshots.any { it.undoScope == memoryReviewUndoScope } }
+        .map { snapshots -> snapshots.any { it.undoScope?.startsWith(memoryReviewUndoScope) == true } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    fun undoLastMemoryReviewAction(): Boolean {
+    fun undoLastMemoryReviewAction(roundId: String? = null): Boolean {
         val current = undoStack.value
-        val snapshot = current.lastOrNull { it.undoScope == memoryReviewUndoScope } ?: return false
+        val expectedScope = if (roundId.isNullOrEmpty()) memoryReviewUndoScope else "$memoryReviewUndoScope:$roundId"
+        val snapshot = current.lastOrNull { it.undoScope == expectedScope } ?: return false
         if (!canUndoMediaAction(snapshot)) return false
         undoStack.value = current.filterNot { it.id == snapshot.id }
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
@@ -1858,7 +1859,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromCleanerSession: Boolean = false,
         showFeedback: Boolean = true,
         fromMemoryReview: Boolean = false,
-        onCompleted: (Boolean) -> Unit = {}
+        onCompleted: (Boolean) -> Unit = {},
+        memoryReviewRoundId: String? = null
     ) {
         if (!canActOnMedia(listOf(photo))) return
         val mediaNoun = if (photo.isVideo) "视频" else "照片"
@@ -1878,7 +1880,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：移入回收站 1 项",
             cardKey = "single_${photo.id}"
         )
-        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(undoScope = memoryReviewUndoScope) else snapshot
+        val scopedSnapshot = if (fromMemoryReview) {
+            val roundSuffix = memoryReviewRoundId?.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty()
+            snapshot.copy(undoScope = memoryReviewUndoScope + roundSuffix)
+        } else snapshot
         viewModelScope.launch {
             if (!validateSelection(listOf(photo))) {
                 if (fromCleanerSession) rejectCleanerDecision(snapshot.cardKey)
@@ -1904,7 +1909,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromCleanerSession: Boolean = false,
         showFeedback: Boolean = true,
         fromMemoryReview: Boolean = false,
-        onCompleted: (Boolean) -> Unit = {}
+        onCompleted: (Boolean) -> Unit = {},
+        memoryReviewRoundId: String? = null
     ) {
         if (!canActOnMedia(listOf(photo))) {
             onCompleted(false)
@@ -1928,7 +1934,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             actionLabel = "撤销：${actionText} 1 项",
             cardKey = "single_${photo.id}"
         )
-        val scopedSnapshot = if (fromMemoryReview) snapshot.copy(undoScope = memoryReviewUndoScope) else snapshot
+        val scopedSnapshot = if (fromMemoryReview) {
+            val roundSuffix = memoryReviewRoundId?.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty()
+            snapshot.copy(undoScope = memoryReviewUndoScope + roundSuffix)
+        } else snapshot
         viewModelScope.launch {
             if (!validateSelection(listOf(photo))) {
                 if (fromCleanerSession) rejectCleanerDecision(snapshot.cardKey)
