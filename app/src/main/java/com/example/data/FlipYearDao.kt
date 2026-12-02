@@ -1170,6 +1170,37 @@ interface FlipYearDao {
      * so Room emits exactly ONE consistent snapshot update (preventing half-restored burst churn).
      */
     @Transaction
+    suspend fun rollbackCleanupDecisionAndRestorePhotoStates(
+        restores: List<PhotoRestoreSpec>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        snapshotId: Long,
+        updatedAtMillis: Long
+    ) {
+        restorePhotoStatesBatch(restores)
+        rollbackCleanupSessionDecision(
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = trashedDelta,
+            trashedBytesDelta = trashedBytesDelta,
+            trashedPhotoIds = trashedPhotoIds,
+            updatedAtMillis = updatedAtMillis
+        )
+        markCleanupSessionActionUndone(
+            sessionId = sessionId,
+            snapshotId = snapshotId,
+            undoneAtMillis = updatedAtMillis
+        )
+    }
+
+    @Transaction
     suspend fun restorePhotoStatesBatch(
         restores: List<PhotoRestoreSpec>
     ) {

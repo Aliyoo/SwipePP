@@ -7,6 +7,7 @@ import com.example.data.CleanupSessionState
 import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.PhotoRestoreSpec
 import com.example.data.CleanupSessionActionEntity
 import com.example.data.CleanupSessionCardEntity
 import com.example.ui.ActiveCleanerSession
@@ -331,6 +332,82 @@ class CleanupSessionPersistenceTest {
         assertEquals(3, dao.getCleanupStatsSync()?.cleanedStreakDays)
     }
 
+
+    @Test
+    fun undoRollbackRestoresMediaSessionAndActionTogether() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(
+            listOf(
+                PhotoItemEntity(
+                    id = 8L,
+                    year = 2026,
+                    month = 11,
+                    day = 30,
+                    takenAtMillis = 8L,
+                    fileSizeBytes = 600L,
+                    widthPx = 10,
+                    heightPx = 10,
+                    status = PhotoStatus.UNREVIEWED.name
+                )
+            )
+        )
+        dao.createCleanupSession(session("atomic-undo"), listOf("single_8"))
+        val action = CleanupSessionActionEntity(
+            sessionId = "atomic-undo",
+            actionId = "8",
+            snapshotId = 8L,
+            cardKey = "single_8",
+            operationId = "8",
+            photoStatesJson = "[]",
+            description = "undo",
+            actionLabel = "undo",
+            createdAtMillis = 2_000L
+        )
+        dao.commitCleanupPhotoStatusDecision(
+            ids = listOf(8L),
+            status = PhotoStatus.TRASHED.name,
+            trashedAtMillis = 2_000L,
+            cleanupStreakDays = 3,
+            sessionId = "atomic-undo",
+            cardKey = "single_8",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 600L,
+            trashedPhotoIds = setOf(8L),
+            processedAtMillis = 2_000L,
+            action = action
+        )
+
+        dao.rollbackCleanupDecisionAndRestorePhotoStates(
+            restores = listOf(
+                PhotoRestoreSpec(
+                    photoId = 8L,
+                    status = PhotoStatus.UNREVIEWED.name,
+                    trashedAtMillis = null,
+                    isFavorite = false,
+                    favoritedAtMillis = null,
+                    bucketName = null,
+                    year = 2026,
+                    month = 11
+                )
+            ),
+            sessionId = "atomic-undo",
+            cardKey = "single_8",
+            keptDelta = 0,
+            favoritedDelta = 0,
+            trashedDelta = 1,
+            trashedBytesDelta = 600L,
+            trashedPhotoIds = setOf(8L),
+            snapshotId = 8L,
+            updatedAtMillis = 3_000L
+        )
+
+        assertEquals(PhotoStatus.UNREVIEWED.name, dao.getPhotosByIds(listOf(8L)).single().status)
+        assertFalse(dao.getCleanupSessionCards("atomic-undo").single { it.cardKey == "single_8" }.processed)
+        assertEquals(0, dao.getActiveCleanupSession()!!.trashedCount)
+        assertEquals(emptyList<CleanupSessionActionEntity>(), dao.getActiveCleanupSessionActions("atomic-undo"))
+    }
 
     @Test
     fun restoredQueueKeepsPersistedOrderAndAppendsNewMedia() {

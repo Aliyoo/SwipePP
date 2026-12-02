@@ -810,6 +810,35 @@ class PhotoRepository(
         affectedMonths.forEach { (y, m) -> syncMonthStamp(y, m) }
     }
 
+    suspend fun rollbackCleanerDecisionAndRestorePhotoStates(
+        restores: List<PhotoRestoreSpec>,
+        affectedMonths: Set<Pair<Int, Int>>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        snapshotId: Long,
+        updatedAtMillis: Long
+    ) {
+        if (restores.isEmpty()) return
+        dao.rollbackCleanupDecisionAndRestorePhotoStates(
+            restores = restores,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = trashedDelta,
+            trashedBytesDelta = trashedBytesDelta,
+            trashedPhotoIds = trashedPhotoIds,
+            snapshotId = snapshotId,
+            updatedAtMillis = updatedAtMillis
+        )
+        affectedMonths.forEach { (y, m) -> syncMonthStamp(y, m) }
+    }
+
     suspend fun getBurstMembers(groupId: String) = dao.getBurstMembers(groupId)
 
     suspend fun setBestInStack(groupId: String, bestPhotoId: Long) {

@@ -2904,33 +2904,35 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
         val affectedMonths = snapshot.photoStates.map { it.year to it.month }.toSet()
-        repository.restorePhotoStatesBatch(specs, affectedMonths)
         if (cleanerRollback != null) {
-            enqueueCleanerSessionMutation {
-                database.flipYearDao().rollbackCleanupSessionDecision(
-                    sessionId = cleanerRollback.sessionId,
-                    cardKey = cleanerRollback.cardKey,
-                    keptDelta = cleanerRollback.keptDelta,
-                    favoritedDelta = cleanerRollback.favoritedDelta,
-                    trashedDelta = cleanerRollback.trashedDelta,
-                    trashedBytesDelta = cleanerRollback.trashedBytesDelta,
-                    trashedPhotoIds = cleanerRollback.trashedPhotoIds,
-                    updatedAtMillis = System.currentTimeMillis()
-                )
-            }.await()
+            repository.rollbackCleanerDecisionAndRestorePhotoStates(
+                restores = specs,
+                affectedMonths = affectedMonths,
+                sessionId = cleanerRollback.sessionId,
+                cardKey = cleanerRollback.cardKey,
+                keptDelta = cleanerRollback.keptDelta,
+                favoritedDelta = cleanerRollback.favoritedDelta,
+                trashedDelta = cleanerRollback.trashedDelta,
+                trashedBytesDelta = cleanerRollback.trashedBytesDelta,
+                trashedPhotoIds = cleanerRollback.trashedPhotoIds,
+                snapshotId = snapshot.id,
+                updatedAtMillis = System.currentTimeMillis()
+            )
             cleanerSessionUndoNoticeSerial += 1L
             cleanerSessionUndoNotice.value = CleanerSessionUndoNotice(
                 sessionId = cleanerRollback.sessionId,
                 cardKey = cleanerRollback.cardKey,
                 requestId = cleanerSessionUndoNoticeSerial
             )
-        }
-        snapshot.cleanerSessionId?.let { sessionId ->
-            database.flipYearDao().markCleanupSessionActionUndone(
-                sessionId = sessionId,
-                snapshotId = snapshot.id,
-                undoneAtMillis = System.currentTimeMillis()
-            )
+        } else {
+            repository.restorePhotoStatesBatch(specs, affectedMonths)
+            snapshot.cleanerSessionId?.let { sessionId ->
+                database.flipYearDao().markCleanupSessionActionUndone(
+                    sessionId = sessionId,
+                    snapshotId = snapshot.id,
+                    undoneAtMillis = System.currentTimeMillis()
+                )
+            }
         }
         val msg = if (triggeredByShake) {
             "已摇动撤销 · ${snapshot.description}"
