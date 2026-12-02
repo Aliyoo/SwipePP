@@ -207,7 +207,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_15_16 = object : Migration(15, 16) {
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `media_operation_journal` (" +
@@ -267,10 +267,9 @@ abstract class FlipYearDatabase : RoomDatabase() {
                 val netBytes = """CASE WHEN retainedCopyBytes IS NOT NULL THEN MAX(0, fileSizeBytes - retainedCopyBytes)
                     WHEN trashSource = 'COMPRESSION_ORIGINAL' THEN 0 ELSE fileSizeBytes END"""
                 val release = "(SELECT COALESCE(SUM($netBytes), 0) $verified)"
+                // Old aggregate totals cannot prove whether unreconciled bytes came from demo or real media.
                 db.execSQL("""UPDATE cleanup_stats SET
-                    legacyUnverifiedBytes = CASE WHEN totalPurgedBytes - $release = 28600000
-                        AND totalPurgedCount - (SELECT COUNT(*) $verified) = 7 THEN 0
-                        ELSE MAX(0, totalPurgedBytes - $release) END,
+                    legacyUnverifiedBytes = MAX(0, totalPurgedBytes - $release),
                     totalPurgedBytes = $release, totalPurgedCount = (SELECT COUNT(*) $verified),
                     pendingSystemTrashBytes = (SELECT COALESCE(SUM(fileSizeBytes), 0) FROM photos
                         WHERE isSample = 0 AND status = 'PURGED' AND reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN')),
