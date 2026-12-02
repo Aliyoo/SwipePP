@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -760,11 +762,13 @@ fun ArcCleanerScreen(
                         }
                 }
 
+                @Composable
+                fun cleanerDateStrip() {
                 // Frameless Live Date Status Strip & Optional Single-Day Isolation Toggle
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
+                        .padding(horizontal = if (compactLandscape) 4.dp else 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -828,15 +832,17 @@ fun ArcCleanerScreen(
                     }
                 }
 
+                }
+
+                @Composable
+                fun cleanerMediaStage(modifier: Modifier = Modifier) {
                 // Curved Chronological Arc Stage
                 BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     // 卡宽同时受宽与高约束：卡比例 0.75（宽:高），纵向溢出会压住日期 pill 与金刻度
-                    val widthShare = if (compactLandscape) 0.48f else 0.75f
+                    val widthShare = if (compactLandscape) 0.82f else 0.75f
                     val cardWidth = minOf(
                         (maxWidth * widthShare).coerceAtMost(326.dp),
                         (maxHeight * 0.92f) * 0.75f
@@ -917,6 +923,10 @@ fun ArcCleanerScreen(
                     }
                 }
 
+                }
+
+                @Composable
+                fun cleanerScrubber() {
                 // Interactive "Arc as Time Scale" scrubber with Burst markers
                 if (!compactLandscape) {
                     ArcTimeScaleScrubber(
@@ -934,11 +944,15 @@ fun ArcCleanerScreen(
                     )
                 }
 
+                }
+
+                @Composable
+                fun cleanerMetadataRow() {
                 // 卡片下日期地点一行（干支纪年副标 + 日期 · 地点 · 视频 · 体积）
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 24.dp)
+                    modifier = Modifier.padding(horizontal = if (compactLandscape) 4.dp else 24.dp)
                 ) {
                     val ganzhi = ganzhiOfYear(activeItem.primaryPhoto.year)
                     if (ganzhi.isNotEmpty()) {
@@ -959,7 +973,7 @@ fun ArcCleanerScreen(
                         fontSize = 14.sp,
                         color = DecoInkOnGround
                     )
-                    activeItem.primaryPhoto.locationName?.let { loc ->
+                    if (!compactLandscape) activeItem.primaryPhoto.locationName?.let { loc ->
                         Text(
                             text = loc,
                             fontSize = 12.sp,
@@ -969,7 +983,7 @@ fun ArcCleanerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (activeItem.primaryPhoto.isVideo) {
+                    if (!compactLandscape && activeItem.primaryPhoto.isVideo) {
                         Text(
                             text = "视频 ${formatVideoDuration(activeItem.primaryPhoto.durationMs)}",
                             fontFamily = DecoDisplayFontFamily,
@@ -986,15 +1000,17 @@ fun ArcCleanerScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                }
 
+                @Composable
+                fun cleanerActionDeck() {
                 // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
                 // SinglePhoto and BurstStack items!
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (compactLandscape) 76.dp else 114.dp)
+                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(114.dp))
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1189,6 +1205,47 @@ fun ArcCleanerScreen(
                             }
                         }
                     }
+                }
+
+                }
+
+                if (compactLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            cleanerDateStrip()
+                            cleanerMediaStage(Modifier.weight(1f))
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                                .padding(end = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            cleanerMetadataRow()
+                            Spacer(modifier = Modifier.height(6.dp))
+                            cleanerActionDeck()
+                        }
+                    }
+                } else {
+                    cleanerDateStrip()
+                    cleanerMediaStage(Modifier.weight(1f))
+                    cleanerScrubber()
+                    cleanerMetadataRow()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    cleanerActionDeck()
                 }
 
                 // Auto-fading gesture hint: smoothly retracts after 2 decisions to give the card stage maximum room
