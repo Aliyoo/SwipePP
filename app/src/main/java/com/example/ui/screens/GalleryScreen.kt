@@ -111,6 +111,7 @@ import com.example.ui.components.DecoSealButton
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.GallerySmartFilter
+import com.example.ui.components.displayLabel
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
 import com.example.ui.components.PhotoArtwork
@@ -816,9 +817,9 @@ fun GalleryScreen(
                                     )
                                     Text(
                                         text = if (burstEntries.isNotEmpty()) {
-                                            "共 ${displayedEntries.size} 项 · 含 ${burstEntries.size} 组连拍 · 双指缩放"
+                                            stringResource(R.string.gallery_count_with_bursts, displayedEntries.size, burstEntries.size)
                                         } else {
-                                            "共 ${displayedEntries.size} 项 · 双指缩放换布局 · 长按多选"
+                                            stringResource(R.string.gallery_count_plain, displayedEntries.size)
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         fontSize = 12.sp,
@@ -854,7 +855,7 @@ fun GalleryScreen(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = "轻松回顾",
+                                                    text = stringResource(R.string.gallery_easy_review),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontSize = 12.sp,
@@ -863,6 +864,13 @@ fun GalleryScreen(
                                                 )
                                             }
                                         }
+
+                                        val cleanupAlbumTitleTemplate = stringResource(R.string.gallery_cleanup_album_title)
+                                        val cleanupFilterTitleTemplate = stringResource(R.string.gallery_cleanup_filter_title)
+                                        val cleanupSearchTitleTemplate = stringResource(R.string.gallery_cleanup_search_title)
+                                        val cleanupFilteredTitle = stringResource(R.string.gallery_cleanup_filtered_title)
+                                        val cleanupAllTitle = stringResource(R.string.gallery_cleanup_all_title)
+                                        val smartFilterLabel = smartFilter.displayLabel()
 
                                         // One-tap Gallery -> ArcCleaner bridge with clear context-aware label
                                         Surface(
@@ -876,11 +884,11 @@ fun GalleryScreen(
                                                     }
                                                 }
                                                 val sessionTitle = when {
-                                                    selectedAlbumFilter != null -> "整理「$selectedAlbumFilter」"
-                                                    smartFilter != GallerySmartFilter.ALL -> "整理 · ${smartFilter.label}"
-                                                    searchQuery.keyword.isNotBlank() -> "整理 · ${searchQuery.keyword.trim()}"
-                                                    searchQuery.isActive -> "整理筛选结果"
-                                                    else -> "整理画廊媒体"
+                                                    selectedAlbumFilter != null -> cleanupAlbumTitleTemplate.replace("%1\$s", selectedAlbumFilter.orEmpty())
+                                                    smartFilter != GallerySmartFilter.ALL -> cleanupFilterTitleTemplate.replace("%1\$s", smartFilterLabel)
+                                                    searchQuery.keyword.isNotBlank() -> cleanupSearchTitleTemplate.replace("%1\$s", searchQuery.keyword.trim())
+                                                    searchQuery.isActive -> cleanupFilteredTitle
+                                                    else -> cleanupAllTitle
                                                 }
                                                 onStartCustomCleanup(sessionTitle, ids, true)
                                             },
@@ -902,7 +910,7 @@ fun GalleryScreen(
                                                     iconSize = 14.dp
                                                 )
                                                 Text(
-                                                    text = if (isFilteredView) "整理当前结果" else "滑动整理",
+                                                    text = if (isFilteredView) stringResource(R.string.gallery_cleanup_current) else stringResource(R.string.gallery_cleanup_swipe),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontSize = 12.sp,
@@ -913,8 +921,8 @@ fun GalleryScreen(
                                         }
 
                                         DecoSealButton(
-                                            labelTop = "多",
-                                            labelBottom = "选",
+                                            labelTop = stringResource(R.string.gallery_multiselect_top),
+                                            labelBottom = stringResource(R.string.gallery_multiselect_bottom),
                                             onClick = {
                                                 hapticEngine.bookshelfDetent()
                                                 explicitSelectionMode = true
@@ -938,7 +946,7 @@ fun GalleryScreen(
                                             .testTag("gallery_memory_review_button")
                                     ) {
                                         Text(
-                                            text = "轻松回顾",
+                                            text = stringResource(R.string.gallery_easy_review),
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             color = DecoGold
@@ -977,7 +985,14 @@ fun GalleryScreen(
                                                 iconSize = 15.dp
                                             )
                                             Text(
-                                                text = "全局筛选：仅显示${uiState.mediaFilter.label}",
+                                                text = stringResource(
+                                                    R.string.gallery_global_filter_notice,
+                                                    when (uiState.mediaFilter) {
+                                                        MediaFilter.PHOTOS -> stringResource(R.string.media_filter_photos)
+                                                        MediaFilter.VIDEOS -> stringResource(R.string.media_filter_videos)
+                                                        MediaFilter.ALL -> stringResource(R.string.gallery_filter_all)
+                                                    }
+                                                ),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontFamily = DecoDisplayFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
@@ -991,7 +1006,7 @@ fun GalleryScreen(
                                                 .testTag("gallery_reset_global_filter_button")
                                         ) {
                                             Text(
-                                                text = "显示全部",
+                                                text = stringResource(R.string.gallery_show_all),
                                                 fontFamily = DecoDisplayFontFamily,
                                                 color = DecoVerm,
                                                 fontWeight = FontWeight.Bold
@@ -1065,7 +1080,7 @@ fun GalleryScreen(
 
                                 if (searchHitExplanation != null) {
                                     Text(
-                                        text = "命中：$searchHitExplanation",
+                                        text = stringResource(R.string.gallery_search_hit_prefix, searchHitExplanation),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = DecoDisplayFontFamily,
                                         color = DecoInkOnGround.copy(alpha = 0.64f),
@@ -1097,9 +1112,9 @@ fun GalleryScreen(
                                         ) {
                                             Text(
                                                 text = if (showWeakSemanticResults) {
-                                                    "收起可能相关 (${searchResultSplit.weakSemantic.size})"
+                                                    stringResource(R.string.gallery_weak_results_collapse, searchResultSplit.weakSemantic.size)
                                                 } else {
-                                                    "展开更多可能相关 (${searchResultSplit.weakSemantic.size})"
+                                                    stringResource(R.string.gallery_weak_results_expand, searchResultSplit.weakSemantic.size)
                                                 },
                                                 fontFamily = DecoDisplayFontFamily,
                                                 fontWeight = FontWeight.Bold,
@@ -1111,6 +1126,19 @@ fun GalleryScreen(
                                 }
 
                                 // One-tap Quick Smart Filter Strip right below Search Bar
+                                val allFilterLabel = GallerySmartFilter.ALL.displayLabel()
+                                val similarFilterLabel = GallerySmartFilter.SIMILAR_PHOTOS.displayLabel()
+                                val treasuredFilterLabel = GallerySmartFilter.TREASURED.displayLabel()
+                                val burstsFilterLabel = GallerySmartFilter.BURSTS.displayLabel()
+                                val largeFilterLabel = GallerySmartFilter.LARGE_PHOTOS.displayLabel()
+                                val missingLocationFilterLabel = GallerySmartFilter.MISSING_LOCATION.displayLabel()
+                                val liveFilterLabel = GallerySmartFilter.LIVE_PHOTOS.displayLabel()
+                                val animatedFilterLabel = GallerySmartFilter.ANIMATED_IMAGES.displayLabel()
+                                val screenshotsFilterLabel = GallerySmartFilter.SCREENSHOTS.displayLabel()
+                                val specialFormatsFilterLabel = GallerySmartFilter.SPECIAL_FORMATS.displayLabel()
+                                val filterCountTemplate = stringResource(R.string.gallery_filter_with_count)
+                                fun countedFilterLabel(label: String, count: Int): String =
+                                    filterCountTemplate.replace("%1\$s", label).replace("%2\$d", count.toString())
                                 val quickSmartChoices = remember(
                                     burstEntries.size,
                                     treasuredMediaCount,
@@ -1123,16 +1151,16 @@ fun GalleryScreen(
                                     visibleSimilarityGroups.size
                                 ) {
                                     buildList {
-                                        add(GallerySmartFilter.ALL to "全部")
-                                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (visibleSimilarityGroups.isNotEmpty()) "相似照片 (${visibleSimilarityGroups.size})" else "相似照片")
-                                        add(GallerySmartFilter.TREASURED to if (treasuredMediaCount > 0) "珍藏 ($treasuredMediaCount)" else "珍藏")
-                                        if (burstEntries.isNotEmpty()) add(GallerySmartFilter.BURSTS to "连拍组 (${burstEntries.size})")
-                                        if (largePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LARGE_PHOTOS to "大图 (${largePhotoEntries.size})")
-                                        if (missingLocationEntries.isNotEmpty()) add(GallerySmartFilter.MISSING_LOCATION to "缺定位 (${missingLocationEntries.size})")
-                                        if (livePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LIVE_PHOTOS to "Live (${livePhotoEntries.size})")
-                                        if (animatedImageEntries.isNotEmpty()) add(GallerySmartFilter.ANIMATED_IMAGES to "动图 (${animatedImageEntries.size})")
-                                        if (screenshotEntries.isNotEmpty()) add(GallerySmartFilter.SCREENSHOTS to "截图/录屏 (${screenshotEntries.size})")
-                                        if (specialFormatEntries.isNotEmpty()) add(GallerySmartFilter.SPECIAL_FORMATS to "HEIC/RAW (${specialFormatEntries.size})")
+                                        add(GallerySmartFilter.ALL to allFilterLabel)
+                                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (visibleSimilarityGroups.isNotEmpty()) countedFilterLabel(similarFilterLabel, visibleSimilarityGroups.size) else similarFilterLabel)
+                                        add(GallerySmartFilter.TREASURED to if (treasuredMediaCount > 0) countedFilterLabel(treasuredFilterLabel, treasuredMediaCount) else treasuredFilterLabel)
+                                        if (burstEntries.isNotEmpty()) add(GallerySmartFilter.BURSTS to countedFilterLabel(burstsFilterLabel, burstEntries.size))
+                                        if (largePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LARGE_PHOTOS to countedFilterLabel(largeFilterLabel, largePhotoEntries.size))
+                                        if (missingLocationEntries.isNotEmpty()) add(GallerySmartFilter.MISSING_LOCATION to countedFilterLabel(missingLocationFilterLabel, missingLocationEntries.size))
+                                        if (livePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LIVE_PHOTOS to countedFilterLabel(liveFilterLabel, livePhotoEntries.size))
+                                        if (animatedImageEntries.isNotEmpty()) add(GallerySmartFilter.ANIMATED_IMAGES to countedFilterLabel(animatedFilterLabel, animatedImageEntries.size))
+                                        if (screenshotEntries.isNotEmpty()) add(GallerySmartFilter.SCREENSHOTS to countedFilterLabel(screenshotsFilterLabel, screenshotEntries.size))
+                                        if (specialFormatEntries.isNotEmpty()) add(GallerySmartFilter.SPECIAL_FORMATS to countedFilterLabel(specialFormatsFilterLabel, specialFormatEntries.size))
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -1267,18 +1295,18 @@ fun GalleryScreen(
                         Text(
                             text = when {
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
-                                    "有 ${searchResultSplit.weakSemantic.size} 个可能相关结果已折叠"
+                                    stringResource(R.string.gallery_weak_results_collapsed, searchResultSplit.weakSemantic.size)
                                 searchQuery.isActive -> stringResource(R.string.gallery_search_filtered_empty)
-                                selectedAlbumFilter != null -> "「$selectedAlbumFilter」相册暂无媒体"
-                                smartFilter == GallerySmartFilter.TREASURED -> "暂无珍藏媒体"
-                                smartFilter == GallerySmartFilter.BURSTS -> "当前没有待展开的连拍组"
-                                smartFilter == GallerySmartFilter.LARGE_PHOTOS -> "暂未发现大于 3 MB 的高体积照片"
-                                smartFilter == GallerySmartFilter.MISSING_LOCATION -> "全部媒体均已拥有定位"
-                                smartFilter == GallerySmartFilter.LIVE_PHOTOS -> "暂未识别到 Live 图"
-                                smartFilter == GallerySmartFilter.ANIMATED_IMAGES -> "暂未识别到动图"
-                                smartFilter == GallerySmartFilter.SCREENSHOTS -> "暂未识别到截图或录屏"
-                                smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> "暂未识别到 HEIC/AVIF/RAW 原片"
-                                else -> "画廊暂无照片与视频"
+                                selectedAlbumFilter != null -> stringResource(R.string.gallery_empty_album, selectedAlbumFilter.orEmpty())
+                                smartFilter == GallerySmartFilter.TREASURED -> stringResource(R.string.gallery_empty_treasured)
+                                smartFilter == GallerySmartFilter.BURSTS -> stringResource(R.string.gallery_empty_bursts)
+                                smartFilter == GallerySmartFilter.LARGE_PHOTOS -> stringResource(R.string.gallery_empty_large_photos)
+                                smartFilter == GallerySmartFilter.MISSING_LOCATION -> stringResource(R.string.gallery_empty_missing_location)
+                                smartFilter == GallerySmartFilter.LIVE_PHOTOS -> stringResource(R.string.gallery_empty_live_photos)
+                                smartFilter == GallerySmartFilter.ANIMATED_IMAGES -> stringResource(R.string.gallery_empty_animated_images)
+                                smartFilter == GallerySmartFilter.SCREENSHOTS -> stringResource(R.string.gallery_empty_screenshots)
+                                smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> stringResource(R.string.gallery_empty_special_formats)
+                                else -> stringResource(R.string.gallery_empty_all)
                             },
                             style = MaterialTheme.typography.headlineMedium,
                             fontFamily = DecoDisplayFontFamily,
@@ -1290,13 +1318,13 @@ fun GalleryScreen(
                             text = when {
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
                                     stringResource(R.string.gallery_search_weak_hint)
-                                searchQuery.isActive -> "尝试调整搜索关键词、放宽日期范围，或清除部分地点与描述标签筛选。"
-                                selectedAlbumFilter != null -> "可以切换回全部媒体，或长按照片批量移动到此相册。"
-                                smartFilter == GallerySmartFilter.TREASURED -> "在清理或详情页收入珍藏后，珍藏媒体会汇聚在这里。"
-                                smartFilter == GallerySmartFilter.BURSTS -> "所有连续拍摄组已整理完成，或切换至全部媒体查看。"
-                                smartFilter == GallerySmartFilter.LARGE_PHOTOS -> "当前相册照片体积都很精巧，可切回全部媒体继续整理。"
-                                smartFilter == GallerySmartFilter.MISSING_LOCATION -> "每张回忆都已标注好足迹地点，可前往足迹地图浏览。"
-                                else -> "授权扫描本地相册或加载示例影集后，即可体验连拍叠放与批量多选整理。"
+                                searchQuery.isActive -> stringResource(R.string.gallery_empty_search_hint)
+                                selectedAlbumFilter != null -> stringResource(R.string.gallery_empty_album_hint)
+                                smartFilter == GallerySmartFilter.TREASURED -> stringResource(R.string.gallery_empty_treasured_hint)
+                                smartFilter == GallerySmartFilter.BURSTS -> stringResource(R.string.gallery_empty_bursts_hint)
+                                smartFilter == GallerySmartFilter.LARGE_PHOTOS -> stringResource(R.string.gallery_empty_large_photos_hint)
+                                smartFilter == GallerySmartFilter.MISSING_LOCATION -> stringResource(R.string.gallery_empty_missing_location_hint)
+                                else -> stringResource(R.string.gallery_empty_all_hint)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontSize = 14.sp,
@@ -1307,7 +1335,7 @@ fun GalleryScreen(
                         if (smartFilter == GallerySmartFilter.TREASURED && treasuredMediaCount == 0) {
                             treasureOrganizeTarget?.let { target ->
                                 GalleryActionButton(
-                                    text = "去整理相册",
+                                    text = stringResource(R.string.annual_treasure_organize),
                                     tone = GalleryButtonTone.IMMERSIVE,
                                     onClick = {
                                         onStartMonthCleanup(
@@ -1323,7 +1351,7 @@ fun GalleryScreen(
                         }
                         if (searchQuery.isActive || smartFilter != GallerySmartFilter.ALL || selectedAlbumFilter != null) {
                             GalleryActionButton(
-                                text = if (searchQuery.isActive) "清除搜索与筛选" else "查看全部媒体",
+                                text = if (searchQuery.isActive) stringResource(R.string.gallery_clear_search_filters) else stringResource(R.string.gallery_view_all_media),
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = {
                                     resetSearchAndFilters()
@@ -1334,7 +1362,7 @@ fun GalleryScreen(
                             )
                         } else if (uiState.mediaFilter != MediaFilter.ALL) {
                             GalleryActionButton(
-                                text = "显示全部照片与视频",
+                                text = stringResource(R.string.gallery_show_all_media_types),
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = onResetGlobalMediaFilter
                             )

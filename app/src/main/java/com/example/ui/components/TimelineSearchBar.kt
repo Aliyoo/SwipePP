@@ -83,18 +83,34 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.JetBrainsMonoFontFamily
 
-enum class GallerySmartFilter(val label: String) {
-    ALL("全部"),
-    TREASURED("珍藏"),
-    BURSTS("连拍组"),
-    LARGE_PHOTOS("大图省空间"),
-    MISSING_LOCATION("缺定位"),
-    LIVE_PHOTOS("Live 图"),
-    ANIMATED_IMAGES("动图"),
-    SCREENSHOTS("截图/录屏"),
-    SPECIAL_FORMATS("HEIC/RAW"),
-    SIMILAR_PHOTOS("相似照片")
+enum class GallerySmartFilter {
+    ALL,
+    TREASURED,
+    BURSTS,
+    LARGE_PHOTOS,
+    MISSING_LOCATION,
+    LIVE_PHOTOS,
+    ANIMATED_IMAGES,
+    SCREENSHOTS,
+    SPECIAL_FORMATS,
+    SIMILAR_PHOTOS
 }
+
+@Composable
+fun GallerySmartFilter.displayLabel(): String = stringResource(
+    when (this) {
+        GallerySmartFilter.ALL -> R.string.gallery_filter_all
+        GallerySmartFilter.TREASURED -> R.string.gallery_filter_treasured
+        GallerySmartFilter.BURSTS -> R.string.gallery_filter_bursts
+        GallerySmartFilter.LARGE_PHOTOS -> R.string.gallery_filter_large_photos
+        GallerySmartFilter.MISSING_LOCATION -> R.string.gallery_filter_missing_location
+        GallerySmartFilter.LIVE_PHOTOS -> R.string.gallery_filter_live_photos
+        GallerySmartFilter.ANIMATED_IMAGES -> R.string.gallery_filter_animated_images
+        GallerySmartFilter.SCREENSHOTS -> R.string.gallery_filter_screenshots
+        GallerySmartFilter.SPECIAL_FORMATS -> R.string.gallery_filter_special_formats
+        GallerySmartFilter.SIMILAR_PHOTOS -> R.string.gallery_filter_similar_photos
+    }
+)
 
 /* ---- 摩登画报 · 搜索与筛选装饰（design-demos/deco-app.html 金边跳签 / 金双线画框） ---- */
 private val SearchRowShape = RoundedCornerShape(3.dp)
@@ -371,7 +387,7 @@ fun TimelineGlobalSearchBar(
                                 GallerySmartFilter.ALL -> DecoIconKind.FILTER
                             },
                             iconTint = DecoGold,
-                            label = activeSmartFilter.label,
+                            label = activeSmartFilter.displayLabel(),
                             onClick = onOpenFilterSheet,
                             onRemove = onClearSmartFilter,
                             testTag = "active_filter_smart"
