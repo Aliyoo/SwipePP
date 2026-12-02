@@ -19,6 +19,16 @@ import java.util.Calendar
  * location, burst-best status and utility filtering remain the hard safeguards; the engine only
  * recommends and never mutates favorite state itself.
  */
+
+data class TreasureRecommendationCopy(
+    val sharedLabelTemplate: String = "与你珍藏的%1\$s相近",
+    val burstBest: String = "连拍优选",
+    val highQuality: String = "高画质摄影",
+    val yearHighlight: String = "年度高光候选"
+) {
+    fun sharedLabel(label: String): String = sharedLabelTemplate.replace("%1\$s", label)
+}
+
 object TreasureRecommendationEngine {
     private data class Candidate(
         val photo: PhotoItemEntity,
@@ -40,6 +50,7 @@ object TreasureRecommendationEngine {
         maxRecommendations: Int = 9,
         sortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
         recommendationFeedback: List<RecommendationFeedbackEntity> = emptyList(),
+        copy: TreasureRecommendationCopy = TreasureRecommendationCopy(),
         nowMillis: Long = System.currentTimeMillis()
     ): List<TreasureRecommendation> {
         if (allPhotos.isEmpty() || maxRecommendations <= 0) return emptyList()
@@ -149,11 +160,11 @@ object TreasureRecommendationEngine {
             val photo = candidate.photo
             val total = candidate.baseScore + candidate.semanticScore
             val reason = when {
-                candidate.sharedLabel != null -> "与你珍藏的${candidate.sharedLabel.zhLabel}相近"
-                photo.isBestInStack -> "连拍优选"
-                photo.qualityScore >= 90 -> "高画质摄影"
+                candidate.sharedLabel != null -> copy.sharedLabel(candidate.sharedLabel.zhLabel)
+                photo.isBestInStack -> copy.burstBest
+                photo.qualityScore >= 90 -> copy.highQuality
                 !photo.locationName.isNullOrBlank() -> photo.locationName.orEmpty()
-                else -> "年度高光候选"
+                else -> copy.yearHighlight
             }
             result.add(TreasureRecommendation(photo = photo, score = total, reason = reason))
         }

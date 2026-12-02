@@ -343,4 +343,8 @@
     <string name="cleaner_hint_swipe_up_trash">上滑舍弃</string>
     <string name="cleaner_hint_swipe_down_keep">下滑保留</string>
     <string name="cleaner_hint_shake_undo">摇一摇撤销</string>
+    <string name="recommendation_reason_shared_label">与你珍藏的%1$s相近</string>
+    <string name="recommendation_reason_burst_best">连拍优选</string>
+    <string name="recommendation_reason_high_quality">高画质摄影</string>
+    <string name="recommendation_reason_year_highlight">年度高光候选</string>
 </resources>

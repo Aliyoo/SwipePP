@@ -339,12 +339,19 @@ fun FlipbookScreen(
             sortOrder = timelineSortOrder
         )
     }
-    val annualTreasureRecommendations = remember(year, allPhotos, timelineSortOrder, recommendationFeedback) {
+    val recommendationCopy = com.example.ui.domain.TreasureRecommendationCopy(
+        sharedLabelTemplate = stringResource(R.string.recommendation_reason_shared_label),
+        burstBest = stringResource(R.string.recommendation_reason_burst_best),
+        highQuality = stringResource(R.string.recommendation_reason_high_quality),
+        yearHighlight = stringResource(R.string.recommendation_reason_year_highlight)
+    )
+    val annualTreasureRecommendations = remember(year, allPhotos, timelineSortOrder, recommendationFeedback, recommendationCopy) {
         com.example.ui.domain.TreasureRecommendationEngine.recommend(
             year = year,
             allPhotos = allPhotos,
             sortOrder = timelineSortOrder,
-            recommendationFeedback = recommendationFeedback
+            recommendationFeedback = recommendationFeedback,
+            copy = recommendationCopy
         )
     }
     BackHandler(enabled = showAnnualTreasure) {
