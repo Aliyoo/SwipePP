@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Warn/fail when newly added Kotlin lines introduce visible Chinese string literals.
+"""Fail when newly added Kotlin lines introduce visible Chinese string literals.
 
-Domain vocabularies and tests are excluded: this check is for user-facing UI copy.
+The checker parses full Kotlin files, so it understands triple-quoted multiline
+strings and does not treat quoted Chinese text inside comments as UI copy.
 Use `// hardcoded-string-ok` on exceptional lines that are not user-visible copy.
 """
 import re
@@ -16,31 +17,150 @@ EXCLUDED_PATH_PARTS = (
     "SmartCategory.kt",
     "SampleArchiveSeeder.kt",
 )
-STRING_RE = re.compile(r'"(?:[^"\\\n]|\\.)*"')
-CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
+HUNK_RE = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
-def added_kotlin_lines(diff_text: str):
+def added_lines_by_file(diff_text: str):
     current_file = None
+    new_line = None
+    result = {}
     for raw in diff_text.splitlines():
         if raw.startswith("+++ b/"):
             current_file = raw[6:]
+            result.setdefault(current_file, set())
+            new_line = None
             continue
-        if raw.startswith("+++ ") or raw.startswith("@@"):
+        if raw.startswith("+++ "):
+            current_file = None
             continue
-        if not raw.startswith("+") or current_file is None:
+        hunk = HUNK_RE.match(raw)
+        if hunk:
+            new_line = int(hunk.group(1))
             continue
-        if not current_file.endswith(".kt"):
+        if current_file is None or new_line is None:
             continue
-        if any(part in current_file for part in EXCLUDED_PATH_PARTS):
+        if raw.startswith("+") and not raw.startswith("+++"):
+            result[current_file].add(new_line)
+            new_line += 1
+        elif raw.startswith("-") and not raw.startswith("---"):
             continue
-        line = raw[1:]
-        stripped = line.strip()
-        if stripped.startswith(("//", "*", "/*")) or "hardcoded-string-ok" in line:
+        else:
+            new_line += 1
+    return result
+
+
+def scan_kotlin_string_lines(text: str):
+    """Yield (line_number, excerpt) for lines containing CJK inside Kotlin strings."""
+    line = 1
+    i = 0
+    n = len(text)
+    state = "code"
+    string_lines = {}
+    string_start_line = 0
+
+    def note_cjk(fragment: str, fragment_line: int):
+        if CJK_RE.search(fragment):
+            string_lines[fragment_line] = (string_lines.get(fragment_line, "") + fragment).strip()[:100]
+
+    while i < n:
+        ch = text[i]
+        nxt2 = text[i:i + 2]
+        nxt3 = text[i:i + 3]
+        if ch == chr(10):
+            if state == "line_comment":
+                state = "code"
+            elif state == "string":
+                state = "code"
+            line += 1
+            i += 1
             continue
-        for literal in STRING_RE.findall(line):
-            if CJK_RE.search(literal):
-                yield current_file, line.strip(), literal
+
+        if state == "code":
+            if nxt2 == "//":
+                state = "line_comment"
+                i += 2
+                continue
+            if nxt2 == "/*":
+                state = "block_comment"
+                i += 2
+                continue
+            if nxt3 == '"""':
+                state = "triple_string"
+                string_start_line = line
+                i += 3
+                continue
+            if ch == '"':
+                state = "string"
+                string_start_line = line
+                i += 1
+                continue
+            i += 1
+            continue
+
+        if state == "line_comment":
+            i += 1
+            continue
+
+        if state == "block_comment":
+            if nxt2 == "*/":
+                state = "code"
+                i += 2
+            else:
+                i += 1
+            continue
+
+        if state == "string":
+            if ch == chr(92):
+                i += 2
+                continue
+            if ch == '"':
+                state = "code"
+                i += 1
+                continue
+            note_cjk(ch, line)
+            i += 1
+            continue
+
+        if state == "triple_string":
+            if nxt3 == '"""':
+                state = "code"
+                i += 3
+                continue
+            note_cjk(ch, line)
+            i += 1
+            continue
+
+    for line_no in sorted(string_lines):
+        excerpt = string_lines[line_no]
+        yield line_no, excerpt[:100] if excerpt else "多行字符串中的中文文案"
+
+
+def findings_for_file(path: Path, target_lines: set[int]):
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    findings = []
+    for line_no, excerpt in scan_kotlin_string_lines(text):
+        if line_no not in target_lines:
+            continue
+        source_line = lines[line_no - 1].strip() if line_no <= len(lines) else excerpt
+        if "hardcoded-string-ok" in source_line:
+            continue
+        findings.append((str(path), line_no, source_line, excerpt))
+    return findings
+
+
+def collect_findings(diff_text: str):
+    findings = []
+    for file_name, target_lines in added_lines_by_file(diff_text).items():
+        if not file_name.endswith(".kt"):
+            continue
+        if any(part in file_name for part in EXCLUDED_PATH_PARTS):
+            continue
+        findings.extend(findings_for_file(Path(file_name), target_lines))
+    return findings
 
 
 def main() -> int:
@@ -56,9 +176,9 @@ def main() -> int:
         print(exc.output, file=sys.stderr)
         return 2
 
-    findings = list(added_kotlin_lines(diff))
-    for path, line, literal in findings:
-        message = f"{path}: newly added Chinese string literal {literal} should use strings.xml: {line}"
+    findings = collect_findings(diff)
+    for path, line_no, line, literal in findings:
+        message = f"{path}:{line_no}: newly added Chinese string literal {literal} should use strings.xml: {line}"
         if strict:
             print(message)
         else:
