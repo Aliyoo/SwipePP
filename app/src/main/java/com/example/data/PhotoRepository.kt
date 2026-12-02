@@ -671,6 +671,42 @@ class PhotoRepository(
         return syncMonthStamp(bestPhoto.year, bestPhoto.month)
     }
 
+    suspend fun markPhotosStatusWithFavoriteSubsetAndCleanerDecision(
+        ids: List<Long>,
+        favoriteIds: List<Long>,
+        favoritedAtMillis: Long?,
+        status: PhotoStatus,
+        affectedMonths: Set<Pair<Int, Int>>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        action: com.example.data.CleanupSessionActionEntity?
+    ): Boolean {
+        if (ids.isEmpty()) return false
+        val cleanupUpdate = cleanupActivityUpdateFor(status)
+        dao.commitCleanupFavoriteSubsetStatusDecision(
+            ids = ids,
+            favoriteIds = favoriteIds,
+            favoritedAtMillis = favoritedAtMillis,
+            status = status.name,
+            cleanupStreakDays = cleanupUpdate?.first,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            trashedPhotoIds = emptySet(),
+            processedAtMillis = System.currentTimeMillis(),
+            action = action
+        )
+        commitCleanupActivityDay(cleanupUpdate)
+        var newlyStamped = false
+        affectedMonths.forEach { (y, m) -> if (syncMonthStamp(y, m)) newlyStamped = true }
+        return newlyStamped
+    }
+
     suspend fun writeFavoritesToSystem(
         photos: List<PhotoItemEntity>,
         isFavorite: Boolean

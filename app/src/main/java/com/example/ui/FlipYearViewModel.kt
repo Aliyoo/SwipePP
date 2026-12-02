@@ -2116,25 +2116,45 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            suspend fun completeKeepStack() {
+            suspend fun completeKeepStack(favoritedAtMillis: Long? = null) {
                 val months = stack.photos.map { it.year to it.month }.toSet()
                 val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
                 val sessionId = sessionSnapshot.cleanerSessionId
                 val cardKey = sessionSnapshot.cardKey
                 val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
-                    repository.markPhotosStatusWithCleanerDecision(
-                        ids = stack.photos.map { it.id },
-                        status = PhotoStatus.KEPT,
-                        affectedMonths = months,
-                        sessionId = sessionId,
-                        cardKey = cardKey,
-                        keptDelta = stack.photos.size,
-                        favoritedDelta = stack.photos.count { it.isFavorite } + if (markFavorite && !stack.bestPhoto.isFavorite) 1 else 0,
-                        trashedDelta = 0,
-                        trashedBytesDelta = 0L,
-                        trashedPhotoIds = emptySet(),
-                        action = cleanerActionEntity(sessionSnapshot)
-                    )
+                    val newFavoriteIds = if (markFavorite && !stack.bestPhoto.isFavorite) {
+                        listOf(stack.bestPhoto.id)
+                    } else {
+                        emptyList()
+                    }
+                    if (newFavoriteIds.isNotEmpty()) {
+                        repository.markPhotosStatusWithFavoriteSubsetAndCleanerDecision(
+                            ids = stack.photos.map { it.id },
+                            favoriteIds = newFavoriteIds,
+                            favoritedAtMillis = favoritedAtMillis,
+                            status = PhotoStatus.KEPT,
+                            affectedMonths = months,
+                            sessionId = sessionId,
+                            cardKey = cardKey,
+                            keptDelta = stack.photos.size,
+                            favoritedDelta = stack.photos.count { it.isFavorite } + 1,
+                            action = cleanerActionEntity(sessionSnapshot)
+                        )
+                    } else {
+                        repository.markPhotosStatusWithCleanerDecision(
+                            ids = stack.photos.map { it.id },
+                            status = PhotoStatus.KEPT,
+                            affectedMonths = months,
+                            sessionId = sessionId,
+                            cardKey = cardKey,
+                            keptDelta = stack.photos.size,
+                            favoritedDelta = stack.photos.count { it.isFavorite },
+                            trashedDelta = 0,
+                            trashedBytesDelta = 0L,
+                            trashedPhotoIds = emptySet(),
+                            action = cleanerActionEntity(sessionSnapshot)
+                        )
+                    }
                 } else {
                     repository.markPhotosStatus(
                         ids = stack.photos.map { it.id },
@@ -2146,6 +2166,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(true)
             }
             if (markFavorite && !stack.bestPhoto.isFavorite) {
+                var appliedFavoriteAtMillis: Long? = null
                 runFavoriteMutation(
                     photos = listOf(stack.bestPhoto),
                     newFavorite = true,
@@ -2156,8 +2177,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     afterFavoriteRejected = { onCompleted(false) },
                     afterFavoriteApplied = {
                         val others = stack.photos.filter { it.id != stack.bestPhoto.id }
-                        if (validateSelection(others)) completeKeepStack()
+                        if (validateSelection(others)) completeKeepStack(appliedFavoriteAtMillis)
                         else onCompleted(false)
+                    },
+                    applyLocalFavorite = { ids, isFavorite, favoritedAt ->
+                        if (fromCleanerSession) {
+                            appliedFavoriteAtMillis = favoritedAt
+                        } else {
+                            repository.togglePhotosFavorite(ids, isFavorite, favoritedAt)
+                        }
                     }
                 )
             } else {

@@ -453,6 +453,35 @@ interface FlipYearDao {
     }
 
 
+    @Transaction
+    suspend fun commitCleanupFavoriteSubsetStatusDecision(
+        ids: List<Long>,
+        favoriteIds: List<Long>,
+        favoritedAtMillis: Long?,
+        status: String,
+        cleanupStreakDays: Int?,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        trashedDelta: Int,
+        trashedBytesDelta: Long,
+        trashedPhotoIds: Set<Long>,
+        processedAtMillis: Long,
+        action: CleanupSessionActionEntity?
+    ) {
+        updatePhotosStatusWithCleanupStreak(ids, status, null, cleanupStreakDays)
+        favoriteIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosFavorite(chunk, true, favoritedAtMillis)
+        }
+        recordCleanupSessionDecision(
+            sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
+            trashedBytesDelta, trashedPhotoIds, processedAtMillis
+        )
+        action?.let { upsertCleanupSessionAction(it) }
+    }
+
+
     @Query("UPDATE photos SET trashSource = 'COMPRESSION_ORIGINAL' WHERE id IN (:ids)")
     suspend fun markCompressionOriginalTrashSources(ids: List<Long>)
 
