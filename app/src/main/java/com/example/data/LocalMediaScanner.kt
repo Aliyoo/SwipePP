@@ -256,13 +256,17 @@ class LocalMediaScanner internal constructor(
     }
 
     override fun mountedVolumes(): Set<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.getExternalVolumeNames(context)
-        else setOf("external")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.getExternalVolumeNames(context).ifEmpty { setOf(MediaStore.VOLUME_EXTERNAL) }
+        } else setOf("external")
 
-    private fun volumeVersion(volume: String): String = Uri.encode(
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) MediaStore.getVersion(context, volume)
-        else MediaStore.getVersion(context)
-    ).orEmpty()
+    private fun volumeVersion(volume: String): String {
+        val version = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) MediaStore.getVersion(context, volume)
+            else MediaStore.getVersion(context)
+        }.getOrNull() ?: "unknown"
+        return Uri.encode(version).orEmpty()
+    }
 
     // Generation added survives metadata edits. Older providers have only weaker fingerprints.
     private fun identityToken(cursor: android.database.Cursor): String {

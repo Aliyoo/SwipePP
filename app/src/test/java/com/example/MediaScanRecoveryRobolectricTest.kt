@@ -69,10 +69,10 @@ class MediaScanRecoveryRobolectricTest {
         dao.insertPhotos(listOf(cached))
         var failure = 1
         val repository = repository(MediaCollectionQuery { uri, projection, _ ->
-            if (uri == MediaStore.Video.Media.EXTERNAL_CONTENT_URI && failure == 1) {
+            if (uri.toString().contains("/video/media") && failure == 1) {
                 throw SQLiteException("test provider unavailable")
             }
-            if (uri == MediaStore.Images.Media.EXTERNAL_CONTENT_URI && failure == 2) {
+            if (uri.toString().contains("/images/media") && failure == 2) {
                 null
             } else {
                 MatrixCursor(projection)
@@ -80,8 +80,9 @@ class MediaScanRecoveryRobolectricTest {
         })
         for ((mode, step) in listOf(1 to MediaCollection.VIDEOS, 2 to MediaCollection.IMAGES)) {
             failure = mode
-            val error = runCatching { repository.syncLocalDeviceMedia() }.exceptionOrNull() as MediaScanQueryException
-            assertEquals(step, error.collection)
+            val thrown = runCatching { repository.syncLocalDeviceMedia() }.exceptionOrNull()
+            assertTrue("unexpected $thrown", thrown is MediaScanQueryException)
+            assertEquals(step, (thrown as MediaScanQueryException).collection)
             assertEquals(cached, dao.getPhotosByIds(listOf(cached.id)).single())
         }
 
@@ -101,11 +102,11 @@ class MediaScanRecoveryRobolectricTest {
         dao.insertPhotos(listOf(cached))
         var current = true
         val repository = repository(MediaCollectionQuery { uri, projection, _ ->
-            if (uri == MediaStore.Video.Media.EXTERNAL_CONTENT_URI) current = false
+            if (uri.toString().contains("/video/media")) current = false
             MatrixCursor(projection)
         })
-        val failure = runCatching { repository.syncLocalDeviceMedia(isCurrentRequest = { current }) }.exceptionOrNull()
-        assertTrue(failure is MediaScanAccessException)
+        val failure = runCatching { repository.syncLocalDeviceMedia(isCurrent = { current }) }.exceptionOrNull()
+        assertTrue("unexpected $failure", failure is MediaScanAccessException)
         assertEquals(cached, dao.getPhotosByIds(listOf(cached.id)).single())
     }
 
@@ -121,7 +122,7 @@ class MediaScanRecoveryRobolectricTest {
                 invalidateMonthKeys = emptyList(),
                 deleteSamples = false,
                 temporarilyInaccessibleIds = listOf(cached.id),
-                requireCurrentAccess = { if (++checks == 2) throw MediaScanAccessException() }
+                isCurrent = { if (++checks == 2) throw MediaScanAccessException() else true }
             )
         }.exceptionOrNull()
         assertTrue(failure is MediaScanAccessException)

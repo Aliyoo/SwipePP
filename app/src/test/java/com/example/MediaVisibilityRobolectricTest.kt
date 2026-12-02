@@ -426,7 +426,7 @@ class MediaVisibilityRobolectricTest {
             device,
             sample,
             indexablePhoto(3L).copy(status = PhotoStatus.TRASHED.name, contentLabelVersion = version),
-            photo(4L).copy(contentLabelVersion = version)
+            photo(4L).copy(contentUri = "", contentLabelVersion = version)
         ))
         dao.upsertEmbeddings((1L..4L).map { PhotoEmbeddingEntity(it, indexedVector(), 1L) })
         val index = SemanticSearchIndex(
@@ -579,11 +579,11 @@ class MediaVisibilityRobolectricTest {
         var state = SystemMediaState.ACTIVE
         override fun checkMediaAccess() = access
         override fun mountedVolumes() = volumes
-        override suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> {
+        override suspend fun scanAllLocalPhotosAndVideos(includeImage: (String?, String, String?) -> Boolean): List<PhotoItemEntity> {
             if (failure) error("Provider unavailable")
             return discovered
         }
-        override fun querySystemMediaState(photo: PhotoItemEntity) = state
+        override fun querySystemMediaState(photo: PhotoItemEntity, reportQueryFailure: Boolean) = state
     }
 
     private fun repository(catalog: Catalog): PhotoRepository {
@@ -640,7 +640,7 @@ class MediaVisibilityRobolectricTest {
         assertEquals(true, failed.isFailure)
         assertEquals(hidden, dao.getPhotosByIds(listOf(1)).single())
         catalog.access = MediaAccessLevel.NONE
-        assertEquals(emptySet<String>(), repo.syncLocalDeviceMedia().visibleKeys)
+        assertEquals(true, runCatching { repo.syncLocalDeviceMedia() }.isFailure)
         catalog.access = MediaAccessLevel.FULL
         catalog.discovered = listOf(item)
         assertEquals(setOf(item.mediaStoreKey), repo.syncLocalDeviceMedia().visibleKeys)
