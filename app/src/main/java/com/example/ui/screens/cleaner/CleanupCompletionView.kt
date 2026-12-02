@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -124,48 +125,101 @@ internal fun DecoVermStripButton(
                 )
             }
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (leadingIconKind != null) {
-                DecoIcon(
-                    kind = leadingIconKind,
-                    color = DecoPaperCream,
-                    iconSize = 24.dp
-                )
-            }
-            Text(
-                text = title,
-                fontSize = titleFontSize,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = DecoPaperCream,
-                letterSpacing = titleLetterSpacing,
-                maxLines = 2,
-                overflow = TextOverflow.Clip,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f)
-            )
-            if (!badgeText.isNullOrBlank()) {
+        val stackBadgeBelowTitle = !badgeText.isNullOrBlank() && LocalConfiguration.current.fontScale >= 1.75f
+        if (stackBadgeBelowTitle) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (leadingIconKind != null) {
+                        DecoIcon(
+                            kind = leadingIconKind,
+                            color = DecoPaperCream,
+                            iconSize = 24.dp
+                        )
+                    }
+                    Text(
+                        text = title,
+                        fontSize = titleFontSize,
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoPaperCream,
+                        letterSpacing = titleLetterSpacing,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(2.dp),
                     color = DecoPaperCream.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, gold.copy(alpha = 0.7f))
                 ) {
                     Text(
-                        text = badgeText,
-                        // 徽记含汉字（「34 项」）走画报美术字；纯数字体积（「1.2 GB」）保留 mono 遥测语法
-                        fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                        text = badgeText.orEmpty(),
+                        fontFamily = if (badgeText.orEmpty().any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         color = DecoPaperCream,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (leadingIconKind != null) {
+                    DecoIcon(
+                        kind = leadingIconKind,
+                        color = DecoPaperCream,
+                        iconSize = 24.dp
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = titleFontSize,
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = DecoPaperCream,
+                    letterSpacing = titleLetterSpacing,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = DecoPaperCream.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = badgeText,
+                            // 徽记含汉字（「34 项」）走画报美术字；纯数字体积（「1.2 GB」）保留 mono 遥测语法
+                            fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = DecoPaperCream,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }

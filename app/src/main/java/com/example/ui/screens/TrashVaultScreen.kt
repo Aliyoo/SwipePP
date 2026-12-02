@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -1386,8 +1387,10 @@ private fun VaultDecoOutlineButton(
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp,
                 color = gold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f, fill = false)
             )
         }
     }
@@ -1429,44 +1432,98 @@ private fun VaultDecoVermilionButton(
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (leadingIconKind != null) {
-                DecoIcon(
-                    kind = leadingIconKind,
-                    color = cream,
-                    iconSize = 16.dp
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            Text(
-                text = title,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = cream,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!badgeText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.width(6.dp))
+        val stackBadgeBelowTitle = !badgeText.isNullOrBlank() && LocalConfiguration.current.fontScale >= 1.75f
+        if (stackBadgeBelowTitle) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (leadingIconKind != null) {
+                        DecoIcon(
+                            kind = leadingIconKind,
+                            color = cream,
+                            iconSize = 16.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = title,
+                        fontFamily = DecoDisplayFontFamily,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        color = cream,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
                 Surface(
                     shape = VaultTileShape,
                     color = Color.Transparent,
                     border = BorderStroke(1.dp, cream.copy(alpha = 0.32f))
                 ) {
                     Text(
-                        text = badgeText,
+                        text = badgeText.orEmpty(),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cream.copy(alpha = 0.92f),
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (leadingIconKind != null) {
+                    DecoIcon(
+                        kind = leadingIconKind,
+                        color = cream,
+                        iconSize = 16.dp
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = title,
+                    fontFamily = DecoDisplayFontFamily,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                    color = cream,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = VaultTileShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, cream.copy(alpha = 0.32f))
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cream.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
