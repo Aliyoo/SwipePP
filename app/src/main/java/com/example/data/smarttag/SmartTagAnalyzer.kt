@@ -51,7 +51,8 @@ class SmartTagAnalyzer(context: Context) {
                 if (analysis.isLowInfo) {
                     usedClip = true
                 } else if (analysis.embedding.size == ClipEmbedder.EMBEDDING_DIM &&
-                    analysis.embedding.all { it.isFinite() }) {
+                    analysis.embedding.all { it.isFinite() } &&
+                    analysis.embedding.any { it != 0f }) {
                     embeddingBytes = encodeEmbeddingFp16(analysis.embedding)
                     clipCategories.addAll(analysis.categories)
                     usedClip = true
@@ -72,7 +73,7 @@ class SmartTagAnalyzer(context: Context) {
         withContext(Dispatchers.Default) {
             visionMutex.withLock {
                 try {
-                    clipEmbedder.analyze(bitmap)
+                    clipEmbedder.analyze(bitmap).also { if (it == null) clipEmbedder.closeVision() }
                 } catch (t: Throwable) {
                     if (t is kotlinx.coroutines.CancellationException) throw t
                     Log.w(TAG, "CLIP inference failed", t)
@@ -89,7 +90,9 @@ class SmartTagAnalyzer(context: Context) {
         withContext(Dispatchers.Default) {
             textMutex.withLock {
                 try {
-                    clipEmbedder.encodeText(query)
+                    clipEmbedder.encodeText(query).also {
+                        if (it == null && query.isNotBlank()) clipEmbedder.closeText()
+                    }
                 } catch (t: Throwable) {
                     if (t is kotlinx.coroutines.CancellationException) throw t
                     Log.w(TAG, "CLIP text encoding failed", t)

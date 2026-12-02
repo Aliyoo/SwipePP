@@ -2,7 +2,9 @@ package com.example
 
 import com.example.data.smarttag.ClipEmbedder
 import com.example.data.smarttag.encodeEmbeddingFp16
+import com.example.data.PhotoEmbeddingEntity
 import com.example.ui.CachedEmbeddingRow
+import com.example.ui.SemanticSearchIndex
 import com.example.ui.scoreSemanticCandidates
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -101,6 +103,47 @@ class SemanticSearchBenchmarkTest {
                 )
                 assertTrue(candidateCount > size * 0.99)
             }
+        }
+    }
+
+    @Test
+    fun syntheticPagedIndexBenchmark() = runBlocking {
+        if (System.getenv("RUN_SEMANTIC_BENCHMARK") != "true") return@runBlocking
+
+        val query = normalizedVector(99L)
+        for (size in listOf(1_000, 10_000, 50_000)) {
+            val rows = syntheticRows(size).map { PhotoEmbeddingEntity(it.photoId, it.embeddingFp16, 1L) }
+            val index = SemanticSearchIndex(
+                countEligible = { size },
+                countPending = { _, _ -> 0 },
+                loadPage = { _, afterId, limit, _ ->
+                    val start = afterId.toInt()
+                    rows.subList(start, minOf(start + limit, size))
+                },
+                loadNeutralBaseline = { null }
+            )
+            val cold = ArrayList<Long>()
+            val warm = ArrayList<Long>()
+            repeat(9) { repetition ->
+                index.invalidate()
+                val scope = index.scope.value
+                val coldElapsed = measureTimeMillis {
+                    assertEquals(size, index.query(scope, 1, query).indexedCount)
+                }
+                val warmElapsed = measureTimeMillis {
+                    assertEquals(size, index.query(scope, 1, query).indexedCount)
+                }
+                if (repetition >= 2) {
+                    cold += coldElapsed
+                    warm += warmElapsed
+                }
+            }
+            val coldSorted = cold.sorted()
+            val warmSorted = warm.sorted()
+            println(
+                "SEMANTIC_PAGED_JVM size=$size coldP50=${coldSorted[3]}ms coldP95=${coldSorted.last()}ms " +
+                    "warmP50=${warmSorted[3]}ms warmP95=${warmSorted.last()}ms cacheBytes=${index.retainedBytes}"
+            )
         }
     }
 }

@@ -5,7 +5,14 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+
+private const val SEMANTIC_MEDIA_SCOPE =
+    "p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND " +
+        "((p.isSample = 1 AND length(trim(p.drawableName)) > 0) OR " +
+        "(:includeDevice AND p.isSample = 0 AND length(trim(p.contentUri)) > 0))"
 
 @Dao
 interface FlipYearDao {
@@ -51,10 +58,12 @@ interface FlipYearDao {
         groups: List<SimilarityGroupEntity>,
         edges: List<SimilarityEdgeEntity>
     ) {
+        currentCoroutineContext().ensureActive()
         clearSimilarityEdges()
         clearSimilarityGroups()
         upsertSimilarityGroups(groups)
         upsertSimilarityEdges(edges)
+        currentCoroutineContext().ensureActive()
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -192,11 +201,20 @@ interface FlipYearDao {
     suspend fun getPhotosPendingSmartTagging(version: Int, limit: Int): List<PhotoItemEntity>
 
     // Stable keyset traversal lets one damaged image remain pending without starving later rows.
-    @Query("SELECT * FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE' AND id > :afterId ORDER BY id ASC LIMIT :limit")
-    suspend fun getPendingSmartTaggingAfter(version: Int, afterId: Long, limit: Int): List<PhotoItemEntity>
+    @Query("SELECT p.* FROM photos p WHERE $SEMANTIC_MEDIA_SCOPE AND p.contentLabelVersion < :version AND p.id > :afterId ORDER BY p.id LIMIT :limit")
+    suspend fun getPendingSmartTaggingAfter(version: Int, afterId: Long, limit: Int, includeDevice: Boolean = true): List<PhotoItemEntity>
 
-    @Query("SELECT COUNT(*) FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND mediaVisibility = 'VISIBLE'")
-    suspend fun countPhotosPendingSmartTagging(version: Int): Int
+    @Query("SELECT COUNT(*) FROM photos p WHERE $SEMANTIC_MEDIA_SCOPE AND p.contentLabelVersion < :version")
+    suspend fun countPhotosPendingSmartTagging(version: Int, includeDevice: Boolean = true): Int
+
+    @Query("SELECT p.* FROM photos p WHERE $SEMANTIC_MEDIA_SCOPE AND p.contentLabelVersion < :version AND p.id IN (:ids) ORDER BY p.id")
+    suspend fun getPendingSmartTaggingForIds(version: Int, ids: List<Long>, includeDevice: Boolean): List<PhotoItemEntity>
+
+    @Query("SELECT COUNT(*) FROM photos p WHERE $SEMANTIC_MEDIA_SCOPE")
+    suspend fun countSemanticEligibleMedia(includeDevice: Boolean): Int
+
+    @Query("SELECT id FROM photos WHERE isSample = 0 AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'")
+    suspend fun getVisibleDeviceGalleryIds(): List<Long>
 
     @Query("UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version WHERE id = :id")
     suspend fun updatePhotoContentLabels(id: Long, labels: String, version: Int)
@@ -210,12 +228,8 @@ interface FlipYearDao {
     @Query("SELECT * FROM photo_embeddings WHERE photoId IN (:ids)")
     suspend fun getEmbeddingsForIds(ids: List<Long>): List<PhotoEmbeddingEntity>
 
-    // Excludes trashed/purged photos so semantic search only scores visible media
-    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE'")
-    suspend fun getAllEmbeddings(): List<PhotoEmbeddingEntity>
-
-    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.contentLabelVersion = :version AND e.photoId > :afterId ORDER BY e.photoId LIMIT :limit")
-    suspend fun getVisibleEmbeddingsPage(version: Int, afterId: Long, limit: Int): List<PhotoEmbeddingEntity>
+    @Query("SELECT e.* FROM photo_embeddings e INNER JOIN photos p ON e.photoId = p.id WHERE $SEMANTIC_MEDIA_SCOPE AND p.contentLabelVersion = :version AND e.photoId > :afterId ORDER BY e.photoId LIMIT :limit")
+    suspend fun getVisibleEmbeddingsPage(version: Int, afterId: Long, limit: Int, includeDevice: Boolean = true): List<PhotoEmbeddingEntity>
 
     @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
     suspend fun deleteOrphanedEmbeddings(): Int
@@ -231,7 +245,7 @@ interface FlipYearDao {
             .flatMap { getPhotosByIds(it) }.associateBy { it.id }
         val accepted = updates.distinctBy { it.id }.filter { update ->
             val row = current[update.id] ?: return@filter false
-            row.status != PhotoStatus.PURGED.name &&
+            row.photoStatus !in setOf(PhotoStatus.TRASHED, PhotoStatus.PURGED) &&
                 row.mediaVisibility == MediaVisibility.VISIBLE.name &&
                 row.contentLabelVersion < version &&
                 (update.expectedSource == null || row.sameIndexSource(update.expectedSource))

@@ -8,14 +8,23 @@ import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
 import com.example.data.MediaVisibility
 import com.example.data.PhotoItemEntity
+import com.example.data.PhotoEmbeddingEntity
 import com.example.data.PhotoStatus
 import com.example.data.ReclaimStage
 import com.example.data.TrashSource
 import com.example.data.PhotoRepository
+import com.example.data.smarttag.ClipEmbedder
+import com.example.data.smarttag.SmartTagAnalyzer
+import com.example.data.smarttag.SmartTagHeuristics
+import com.example.data.smarttag.SmartTaggingPipeline
+import com.example.data.smarttag.encodeEmbeddingFp16
+import com.example.ui.SemanticSearchIndex
+import com.example.ui.SemanticSearchStatus
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +64,12 @@ class MediaVisibilityRobolectricTest {
         favoritedAtMillis = 123L,
         isSample = false
     )
+
+    private fun indexablePhoto(id: Long): PhotoItemEntity =
+        photo(id).copy(contentUri = "content://media/external/images/media/$id")
+
+    private fun indexedVector(): ByteArray =
+        encodeEmbeddingFp16(FloatArray(ClipEmbedder.EMBEDDING_DIM).apply { this[0] = 1f })
 
     @Test
     fun partialAccessMarksMissingRowInaccessibleWithoutLosingDecisions() = runTest {
@@ -280,9 +295,9 @@ class MediaVisibilityRobolectricTest {
     fun keysetIndexTraversalSkipsEarlierPendingRowsAndInvisibleMedia() = runTest {
         val dao = db.flipYearDao()
         dao.insertPhotos(listOf(
-            photo(1L),
-            photo(2L).copy(mediaVisibility = com.example.data.MediaVisibility.TEMPORARILY_INACCESSIBLE.name),
-            photo(3L)
+            indexablePhoto(1L),
+            indexablePhoto(2L).copy(mediaVisibility = MediaVisibility.TEMPORARILY_INACCESSIBLE.name),
+            indexablePhoto(3L)
         ))
         assertEquals(listOf(1L), dao.getPendingSmartTaggingAfter(999, 0L, 1).map { it.id })
         assertEquals(listOf(3L), dao.getPendingSmartTaggingAfter(999, 1L, 10).map { it.id })
@@ -361,10 +376,10 @@ class MediaVisibilityRobolectricTest {
     @Test
     fun smartIndexRejectsChangedRemovedAndInvisibleSources() = runTest {
         val dao = db.flipYearDao()
-        val first = photo(1L)
-        val second = photo(2L)
-        val third = photo(3L)
-        val fourth = photo(4L)
+        val first = indexablePhoto(1L)
+        val second = indexablePhoto(2L)
+        val third = indexablePhoto(3L)
+        val fourth = indexablePhoto(4L)
         dao.insertPhotos(listOf(first, second.copy(fileSizeBytes = 900L),
             third.copy(mediaVisibility = MediaVisibility.TEMPORARILY_INACCESSIBLE.name)))
         val updates = listOf(first, second, third, fourth).map {
@@ -382,9 +397,9 @@ class MediaVisibilityRobolectricTest {
     fun embeddingPagesExcludeOldVersionsAndOrphanedRows() = runTest {
         val dao = db.flipYearDao()
         dao.insertPhotos(listOf(
-            photo(1L).copy(contentLabelVersion = 5),
-            photo(2L).copy(contentLabelVersion = 6),
-            photo(3L).copy(contentLabelVersion = 6)
+            indexablePhoto(1L).copy(contentLabelVersion = 5),
+            indexablePhoto(2L).copy(contentLabelVersion = 6),
+            indexablePhoto(3L).copy(contentLabelVersion = 6)
         ))
         dao.upsertEmbeddings((1L..4L).map {
             com.example.data.PhotoEmbeddingEntity(it, byteArrayOf(1, 2), 100L)
@@ -393,6 +408,92 @@ class MediaVisibilityRobolectricTest {
         assertEquals(listOf(3L), dao.getVisibleEmbeddingsPage(6, 2L, 10).map { it.photoId })
         assertEquals(1, dao.deleteOrphanedEmbeddings())
         assertEquals(emptyList<Long>(), dao.getEmbeddingsForIds(listOf(4L)).map { it.photoId })
+    }
+
+    @Test
+    fun semanticCoverageUsesCurrentAccessibleMediaAndModelVersion() = runTest {
+        val dao = db.flipYearDao()
+        val version = SmartTagHeuristics.CONTENT_LABEL_VERSION
+        val device = indexablePhoto(1L).copy(contentLabelVersion = version)
+        val sample = photo(2L).copy(isSample = true, drawableName = "sample", contentLabelVersion = version)
+        dao.insertPhotos(listOf(
+            device,
+            sample,
+            indexablePhoto(3L).copy(status = PhotoStatus.TRASHED.name, contentLabelVersion = version),
+            photo(4L).copy(contentLabelVersion = version)
+        ))
+        dao.upsertEmbeddings((1L..4L).map { PhotoEmbeddingEntity(it, indexedVector(), 1L) })
+        val index = SemanticSearchIndex(
+            countEligible = dao::countSemanticEligibleMedia,
+            countPending = dao::countPhotosPendingSmartTagging,
+            loadPage = dao::getVisibleEmbeddingsPage,
+            loadNeutralBaseline = { null }
+        )
+        index.setAccess(includeDevice = true, refreshingAccess = false)
+        val vector = FloatArray(ClipEmbedder.EMBEDDING_DIM).apply { this[0] = 1f }
+        val initial = index.query(index.scope.value, version, vector)
+        assertEquals(2, initial.totalCount)
+        assertEquals(2, initial.indexedCount)
+        assertEquals(listOf(1L, 2L), initial.matches.keys.toList())
+
+        dao.insertPhotos(listOf(indexablePhoto(5L)))
+        index.onRowsChanged()
+        val added = index.query(index.scope.value, version, vector)
+        assertEquals(3, added.totalCount)
+        assertEquals(2, added.indexedCount)
+        assertEquals(1, added.pendingCount)
+
+        dao.insertPhotos(listOf(device.copy(mediaVisibility = MediaVisibility.TEMPORARILY_INACCESSIBLE.name)))
+        index.setAccess(includeDevice = false, refreshingAccess = true)
+        assertEquals(1, index.query(index.scope.value, version, vector).indexedCount)
+        index.setAccess(includeDevice = true, refreshingAccess = false, partialDeviceIds = setOf(5L))
+        val partial = index.query(index.scope.value, version, vector)
+        assertEquals(2, partial.totalCount)
+        assertEquals(listOf(2L), partial.matches.keys.toList())
+
+        val newModel = index.query(index.scope.value, version + 1, vector)
+        assertEquals(2, newModel.totalCount)
+        assertEquals(0, newModel.indexedCount)
+        assertEquals(2, newModel.pendingCount)
+        assertEquals(SemanticSearchStatus.NO_INDEX, newModel.status)
+    }
+
+    @Test
+    fun visionRetryTargetsOnlyEligibleFailuresFromTheCurrentModelPass() = runTest {
+        val dao = db.flipYearDao()
+        val version = SmartTagHeuristics.CONTENT_LABEL_VERSION
+        val photos = (1L..5L).map(::indexablePhoto)
+        dao.insertPhotos(photos)
+        val attempts = mutableListOf<Long>()
+        var retry = false
+        val pipeline = SmartTaggingPipeline(dao) { media ->
+            attempts.add(media.id)
+            when {
+                retry -> SmartTagAnalyzer.SmartTagResult(emptyList(), indexedVector(), emptyList(), true)
+                media.id <= 2L -> null
+                media.id == 3L -> SmartTagAnalyzer.SmartTagResult(emptyList(), null, emptyList(), true)
+                else -> SmartTagAnalyzer.SmartTagResult(emptyList(), null, emptyList(), false)
+            }
+        }
+        var progress = SmartTaggingPipeline.Progress()
+        assertEquals(1, pipeline.runPending(includeDevice = true) { progress = it })
+        assertEquals(listOf(1L, 2L, 3L, 4L), attempts)
+        assertEquals(4, progress.attempted)
+        assertEquals(5, progress.total)
+        assertEquals(3, progress.failed)
+        assertTrue(dao.getVisibleEmbeddingsPage(version, 0L, 10).isEmpty())
+
+        dao.insertPhotos(listOf(
+            photos[0].copy(mediaVisibility = MediaVisibility.TEMPORARILY_INACCESSIBLE.name),
+            photos[1].copy(fileSizeBytes = 2000L)
+        ))
+        attempts.clear()
+        retry = true
+        assertEquals(1, pipeline.runPending(includeDevice = true, retryFailuresOnly = true) { progress = it })
+        assertEquals(listOf(4L), attempts)
+        assertEquals(0, progress.failed)
+        assertEquals(listOf(4L), dao.getVisibleEmbeddingsPage(version, 0L, 10).map { it.photoId })
+        assertEquals(listOf(2L, 5L), dao.getPendingSmartTaggingAfter(version, 0L, 10).map { it.id })
     }
 
     @Test

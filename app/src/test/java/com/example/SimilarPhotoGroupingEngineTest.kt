@@ -3,8 +3,13 @@ package com.example
 import com.example.ui.domain.SimilarPhotoGroupingEngine
 import com.example.data.smarttag.encodeEmbeddingFp16
 import com.example.ui.domain.SimilarityPhotoInput
+import com.example.ui.domain.SimilarityPhase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
@@ -65,6 +70,55 @@ class SimilarPhotoGroupingEngineTest {
         assertEquals(1, groups.size)
         assertEquals(2, groups[0].photoIds.size)
         assertEquals(1, listOf(1L, 2L).count { it in groups[0].photoIds })
+    }
+
+    @Test
+    fun groupEdgeIndexPreservesRepresentativeAndEdgeOrderingAcrossOneThousandVectors() = runBlocking {
+        val runs = (0 until 200).map { group ->
+            val repeated = embedding(group)
+            (1..5).map { offset ->
+                SimilarityPhotoInput(
+                    photoId = (group * 5 + offset).toLong(),
+                    embeddingFp16 = repeated,
+                    isFavorite = offset == 5
+                )
+            }
+        }
+        val reports = mutableListOf<Triple<SimilarityPhase, Int, Int>>()
+        val groups = SimilarPhotoGroupingEngine.buildGroups(runs.flatten()) { phase, done, total ->
+            reports.add(Triple(phase, done, total))
+        }
+        assertEquals(200, groups.size)
+        for ((inputs, group) in runs.zip(groups)) {
+            val ids = inputs.map { it.photoId }
+            assertEquals(listOf(ids.last()) + ids.dropLast(1), group.photoIds)
+            val expectedEdges = ids.flatMapIndexed { index, id -> ids.drop(index + 1).map { id to it } }
+            assertEquals(expectedEdges, group.edges.map { it.firstPhotoId to it.secondPhotoId })
+        }
+
+        assertEquals(SimilarityPhase.entries, reports.map { it.first }.distinct())
+        for (phaseReports in reports.groupBy { it.first }.values) {
+            assertEquals(0, phaseReports.first().second)
+            assertEquals(phaseReports.last().third, phaseReports.last().second)
+            assertTrue(phaseReports.zipWithNext().all { (a, b) -> a.second <= b.second && a.third == b.third })
+        }
+    }
+
+    @Test
+    fun cancellationDuringCpuProjectionDoesNotPublishGroups() = runBlocking {
+        val shared = embedding(1, 1024)
+        val inputs = (1L..1_000L).map { SimilarityPhotoInput(it, shared) }
+        var published = false
+        val job = launch {
+            val buildJob = currentCoroutineContext().job
+            SimilarPhotoGroupingEngine.buildGroups(inputs) { phase, done, _ ->
+                if (phase == SimilarityPhase.SIGNATURES && done > 0) buildJob.cancel()
+            }
+            published = true
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertFalse(published)
     }
 
     @Test

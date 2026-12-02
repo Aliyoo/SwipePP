@@ -442,13 +442,13 @@ data class FlipYearUiState(
     val batchTaskProcessed: Int = 0,
     val batchTaskTotal: Int = 0,
     val isIndexingSmartTags: Boolean = false,
-    val smartTagIndexedCount: Int = 0,
-    val smartTagTotalCount: Int = 0,
-    val smartTagRevision: Int = 0,
+    val smartTagAttemptedCount: Int = 0,
+    val smartTagRunTotalCount: Int = 0,
     val smartTagFailedCount: Int = 0,
     val smartTagLastError: String? = null,
     val backgroundWorkFailures: Map<BackgroundWorkKind, BackgroundWorkFailure> = emptyMap(),
     val isIndexingSimilarity: Boolean = false,
+    val similarityIndexMessage: String? = null,
     val similarityIndexProcessed: Int = 0,
     val similarityIndexTotal: Int = 0
 )

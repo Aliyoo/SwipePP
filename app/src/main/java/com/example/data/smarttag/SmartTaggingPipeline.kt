@@ -3,12 +3,16 @@ package com.example.data.smarttag
 import android.util.Log
 import com.example.data.FlipYearDao
 import com.example.data.PhotoEmbeddingEntity
+import com.example.data.PhotoItemEntity
 import com.example.data.SmartTagBatchUpdate
+import com.example.data.sameIndexSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -17,49 +21,73 @@ import kotlinx.coroutines.withContext
  * runs CN-CLIP analysis, and writes tags in batched Room transactions
  * (one Flow invalidation per batch instead of one per photo).
  */
-class SmartTaggingPipeline(
+class SmartTaggingPipeline internal constructor(
     private val dao: FlipYearDao,
-    private val analyzer: SmartTagAnalyzer,
-    private val drawableResolver: (String?) -> Int?
+    private val analyzePhoto: suspend (PhotoItemEntity) -> SmartTagAnalyzer.SmartTagResult?
 ) {
+    constructor(
+        dao: FlipYearDao,
+        analyzer: SmartTagAnalyzer,
+        drawableResolver: (String?) -> Int?
+    ) : this(dao, { photo ->
+        analyzer.decodeBitmapFor(photo, drawableResolver)?.let { analyzer.analyze(it) }
+    })
+
+    private val runLock = Mutex()
+    private val failures = mutableMapOf<Long, PhotoItemEntity>()
 
     data class Progress(
-        val processed: Int = 0,
+        val attempted: Int = 0,
         val total: Int = 0,
-        val tagged: Int = 0,
         val failed: Int = 0,
         val lastError: String? = null,
         val isRunning: Boolean = false
     )
 
     /**
-     * Processes up to [maxItems] pending photos in batches. Cooperative cancellation friendly:
+     * Processes pending media in batches. Cooperative cancellation friendly:
      * the caller owns the coroutine scope and may cancel at any time between items.
      *
      * @return number of photos successfully persisted (including confirmed low-information images)
      */
     suspend fun runPending(
-        maxItems: Int = Int.MAX_VALUE,
-        onProgress: (Progress) -> Unit = {}
+        includeDevice: Boolean,
+        retryFailuresOnly: Boolean = false,
+        onProgress: suspend (Progress) -> Unit = {}
     ): Int = withContext(Dispatchers.IO) {
+        runLock.withLock { runPendingLocked(includeDevice, retryFailuresOnly, onProgress) }
+    }
+
+    private suspend fun runPendingLocked(
+        includeDevice: Boolean,
+        retryFailuresOnly: Boolean,
+        onProgress: suspend (Progress) -> Unit
+    ): Int {
         val version = SmartTagHeuristics.CONTENT_LABEL_VERSION
-        val total = dao.countPhotosPendingSmartTagging(version).coerceAtMost(maxItems)
-        if (total <= 0) {
-            onProgress(Progress(0, 0, 0, isRunning = false))
-            return@withContext 0
+        suspend fun eligibleFailures(): List<PhotoItemEntity> {
+            return failures.keys.sorted().chunked(FlipYearDao.SQLITE_BIND_CHUNK).flatMap { ids ->
+                dao.getPendingSmartTaggingForIds(version, ids, includeDevice)
+                    .filter { it.sameIndexSource(failures.getValue(it.id)) }
+            }
         }
-        onProgress(Progress(0, total, 0, isRunning = true))
+
+        val retryTargets = if (retryFailuresOnly) eligibleFailures() else null
+        val total = retryTargets?.size ?: dao.countPhotosPendingSmartTagging(version, includeDevice)
+        if (total == 0) {
+            onProgress(Progress())
+            return 0
+        }
+        onProgress(Progress(total = total, isRunning = true))
 
         var processed = 0
-        var tagged = 0
-        var failed = 0
         var lastError: String? = null
         var attempted = 0
         var afterId = 0L
         while (attempted < total) {
             currentCoroutineContext().ensureActive()
             val batchLimit = minOf(total - attempted, if (attempted == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
-            val batch = dao.getPendingSmartTaggingAfter(version, afterId, batchLimit)
+            val batch = retryTargets?.subList(attempted, attempted + batchLimit)
+                ?: dao.getPendingSmartTaggingAfter(version, afterId, batchLimit, includeDevice)
             if (batch.isEmpty()) break
 
             val labelUpdates = ArrayList<SmartTagBatchUpdate>(batch.size)
@@ -71,15 +99,20 @@ class SmartTaggingPipeline(
                 currentCoroutineContext().ensureActive()
                 afterId = photo.id
                 attempted++
-                val bitmap = analyzer.decodeBitmapFor(photo, drawableResolver)
-                if (bitmap == null) {
-                    failed++
+                val result = try {
+                    analyzePhoto(photo)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "media analysis failed", e)
+                    null
+                }
+                if (result == null) {
+                    failures[photo.id] = photo
                     lastError = "图片解码失败，保留待重试状态"
                     continue
                 }
-                val result = analyzer.analyze(bitmap)
                 if (!result.usedClip) {
-                    failed++
+                    failures[photo.id] = photo
                     lastError = "智能分析暂不可用，保留待重试状态"
                     modelUnavailable = true
                     break
@@ -109,34 +142,30 @@ class SmartTaggingPipeline(
             currentCoroutineContext().ensureActive()
             try {
                 if (labelUpdates.isNotEmpty()) {
-                    val committed = dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds).toSet()
+                    val committed = dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds)
                     processed += committed.size
-                    tagged += labelUpdates.count { it.id in committed && it.labelsCsv.isNotBlank() }
-                    val rejected = labelUpdates.size - committed.size
-                    if (rejected > 0) {
-                        failed += rejected
-                        lastError = "部分媒体在索引期间已变化，保留待重试状态"
-                    }
+                    labelUpdates.forEach { failures.remove(it.id) }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "batch write failed", e)
                 lastError = e.message ?: "标签批量写入失败"
-                failed += labelUpdates.size
+                labelUpdates.forEach { update ->
+                    update.expectedSource?.let { failures[it.id] = it }
+                }
                 break
             }
-            onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = true))
+            onProgress(Progress(attempted, total, isRunning = true))
             // A bad decode remains pending for another run, but the cursor moves forward.
             // A global model failure stops this pass instead of repeatedly invoking inference.
             if (modelUnavailable) break
         }
 
-        onProgress(Progress(processed, total, tagged, failed, lastError, isRunning = false))
-        processed
+        val failed = eligibleFailures().size
+        onProgress(Progress(attempted, total, failed, lastError, isRunning = false))
+        return processed
     }
-
-    fun close() = analyzer.close()
 
     companion object {
         // NOTE: decoded bitmaps are never recycled here — resource drawables share a single
