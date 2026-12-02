@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -187,6 +189,7 @@ fun FlipbookScreen(
     locationClusters: List<LocationCluster> = emptyList(),
     allPhotos: List<PhotoItemEntity> = emptyList(),
     recommendationFeedback: List<RecommendationFeedbackEntity> = emptyList(),
+    recommendationsGenerating: Boolean = false,
     onBack: () -> Unit,
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean, focusDay: Int?) -> Unit,
     onSelectBestInBurst: (groupId: String, photoId: Long) -> Unit,
@@ -878,6 +881,7 @@ fun FlipbookScreen(
                 year = year,
                 groups = annualTreasureGroups,
                 recommendations = annualTreasureRecommendations,
+                recommendationsGenerating = recommendationsGenerating,
                 onBack = { showAnnualTreasure = false },
                 onTreasureRecommendation = { photo ->
                     haptics.swipeKeepConfirm()
@@ -1012,6 +1016,7 @@ private fun AnnualTreasureOverview(
     year: Int,
     groups: List<AnnualTreasureMonthGroup>,
     recommendations: List<TreasureRecommendation>,
+    recommendationsGenerating: Boolean = false,
     onBack: () -> Unit,
     onTreasureRecommendation: (PhotoItemEntity) -> Unit,
     onRecommendationNotInterested: (PhotoItemEntity) -> Unit,
@@ -1169,20 +1174,115 @@ private fun AnnualTreasureOverview(
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
-                                text = "智能推荐",
+                                text = stringResource(R.string.recommendations_title),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = DecoInkOnGround
                             )
                             Text(
-                                text = "只建议 · 不自动珍藏",
+                                text = stringResource(R.string.recommendations_subtitle),
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 10.5.sp,
                                 color = DecoGold,
                                 maxLines = 1
                             )
                         }
+                        if (recommendations.size == 1) {
+                            val recommendation = recommendations.first()
+                            val photo = recommendation.photo
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = DecoMat.copy(alpha = 0.82f),
+                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.58f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("single_treasure_recommendation_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(104.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                            .clickable { onPhotoClick(photo, listOf(photo)) }
+                                            .testTag("treasure_recommendation_${photo.id}")
+                                    ) {
+                                        PhotoArtwork(
+                                            photo = photo,
+                                            contentDescription = recommendation.reason,
+                                            showVideoBadge = true,
+                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        Text(
+                                            text = recommendation.reason,
+                                            fontFamily = DecoDisplayFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            color = DecoInkOnGround,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .background(DecoGold.copy(alpha = 0.22f))
+                                                    .border(1.dp, DecoGold, RoundedCornerShape(2.dp))
+                                                    .clickable { onTreasureRecommendation(photo) }
+                                                    .testTag("treasure_recommendation_accept_${photo.id}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.action_add_treasure),
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = DecoInkOnGround,
+                                                    maxLines = 2,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                                    .clickable {
+                                                        onRecommendationNotInterested(photo)
+                                                        recentlyDismissedRecommendation = photo
+                                                    }
+                                                    .testTag("treasure_recommendation_not_interested_${photo.id}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.action_not_interested),
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontSize = 11.sp,
+                                                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                                                    maxLines = 2,
+                                                    textAlign = TextAlign.Center
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1225,7 +1325,7 @@ private fun AnnualTreasureOverview(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "收入珍藏",
+                                            text = stringResource(R.string.action_add_treasure),
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
@@ -1246,7 +1346,7 @@ private fun AnnualTreasureOverview(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "不感兴趣",
+                                            text = stringResource(R.string.action_not_interested),
                                             fontFamily = DecoDisplayFontFamily,
                                             fontWeight = FontWeight.Normal,
                                             fontSize = 11.sp,
@@ -1265,6 +1365,7 @@ private fun AnnualTreasureOverview(
                                 }
                             }
                         }
+                        }
                     }
                 }
                 }
@@ -1278,7 +1379,13 @@ private fun AnnualTreasureOverview(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = if (recommendations.isNotEmpty()) "今年还没有已珍藏媒体" else "本年度暂无可推荐媒体",
+                                text = stringResource(
+                                when {
+                                    recommendationsGenerating && recommendations.isEmpty() -> R.string.recommendations_generating
+                                    recommendations.isNotEmpty() -> R.string.recommendations_empty_available
+                                    else -> R.string.recommendations_empty_unavailable
+                                }
+                            ),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
@@ -1287,11 +1394,13 @@ private fun AnnualTreasureOverview(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (recommendations.isNotEmpty()) {
-                                    "可先从上方智能推荐收入珍藏，或去整理时点击“珍藏”。"
-                                } else {
-                                    "整理时点击“珍藏”后，年度高光会汇聚在这里。"
-                                },
+                                text = stringResource(
+                                    when {
+                                        recommendationsGenerating && recommendations.isEmpty() -> R.string.recommendations_generating
+                                        recommendations.isNotEmpty() -> R.string.recommendations_empty_hint_available
+                                        else -> R.string.recommendations_empty_hint_unavailable
+                                    }
+                                ),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontSize = 13.sp,
                                 color = DecoInkOnGround.copy(alpha = 0.68f),
@@ -1405,7 +1514,7 @@ private fun AnnualTreasureOverview(
                     .testTag("treasure_recommendation_feedback_undo")
             ) {
                 Text(
-                    text = "已标记不感兴趣",
+                    text = stringResource(R.string.recommendations_dismissed),
                     fontFamily = DecoDisplayFontFamily,
                     fontSize = 11.sp,
                     color = DecoInkOnGround.copy(alpha = 0.72f),

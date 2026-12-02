@@ -133,7 +133,7 @@ class TreasureRecommendationEngineTest {
     }
 
     @Test
-    fun recommendationsCapSameSmartCategoryAndLocation() {
+    fun sparseRecommendationsPreferDiversityThenRelaxCategoryAndLocation() {
         val categorized = (1..4).map {
             photo(
                 it.toLong(),
@@ -143,7 +143,8 @@ class TreasureRecommendationEngineTest {
             )
         }
         val categoryResult = TreasureRecommendationEngine.recommend(2026, categorized, maxRecommendations = 4)
-        assertEquals(2, categoryResult.size)
+        assertEquals(4, categoryResult.size)
+        assertEquals(listOf(1L, 2L), categoryResult.take(2).map { it.photo.id })
 
         val located = (1..4).map {
             photo(
@@ -154,7 +155,8 @@ class TreasureRecommendationEngineTest {
             )
         }
         val locationResult = TreasureRecommendationEngine.recommend(2026, located, maxRecommendations = 4)
-        assertEquals(2, locationResult.size)
+        assertEquals(4, locationResult.size)
+        assertEquals(listOf(11L, 12L), locationResult.take(2).map { it.photo.id })
     }
 
     @Test
