@@ -585,4 +585,23 @@
     <string name="media_recovery_none">暂无待确认记录</string>
     <string name="media_recovery_original">原图</string>
     <string name="media_recovery_copy">副本</string>
+    <string name="gallery_status_kept">已保留</string>
+    <string name="gallery_selected_cd">已选中</string>
+    <string name="burst_group_collapsed_cd">连拍组，共 %1$d 张，点击展开或长按多选</string>
+    <string name="burst_favorite_representative">珍藏代表帧</string>
+    <string name="burst_best_stack">最佳连拍</string>
+    <string name="burst_count_short">连拍 %1$d</string>
+    <string name="burst_selected_group">已选整组</string>
+    <string name="burst_select_group">点击选整组</string>
+    <string name="burst_tray_subtitle">%1$s · %2$d秒内连拍 · %3$s</string>
+    <string name="burst_keep_best_label">仅保留最佳 · 舍弃其余 %1$d 张 (%2$s)</string>
+    <string name="burst_quick_group_title">快速连拍组 · %1$d 张</string>
+    <string name="action_collapse_text">收起</string>
+    <string name="burst_best_label">最佳</string>
+    <string name="burst_best_selected">已选最佳</string>
+    <string name="burst_set_best">设为最佳</string>
+    <string name="gallery_year_ganzhi">%1$s年</string>
+    <string name="month_selected_all">已选本月</string>
+    <string name="month_select_all">选本月</string>
+    <string name="month_revisit_short">重温</string>
 </resources>

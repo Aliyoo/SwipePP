@@ -674,7 +674,7 @@ private fun SingleGalleryTile(
                     iconSize = 11.dp
                 )
                 Text(
-                    text = "视频",
+                    text = stringResource(R.string.media_filter_videos),
                     fontSize = 12.sp,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -714,7 +714,7 @@ private fun SingleGalleryTile(
                     kind = DecoIconKind.CHECK_CIRCLE,
                     color = LocalFlipYearPalette.current.decoMat,
                     iconSize = 13.dp,
-                    contentDescription = "已保留"
+                    contentDescription = stringResource(R.string.gallery_status_kept)
                 )
             }
         }
@@ -735,7 +735,7 @@ private fun SingleGalleryTile(
                     color = DecoPaperCream,
                     selected = true,
                     iconSize = 12.dp,
-                    contentDescription = "珍藏"
+                    contentDescription = stringResource(R.string.action_favorite)
                 )
             }
         }
@@ -762,7 +762,7 @@ internal fun SelectionCheckIndicator(
                     kind = DecoIconKind.CHECK,
                     color = DecoPaperCream,
                     iconSize = 14.dp,
-                    contentDescription = "已选中"
+                    contentDescription = stringResource(R.string.gallery_selected_cd)
                 )
             }
         }
@@ -1003,7 +1003,7 @@ private fun CollapsedBurstStackTile(
             val representativePhoto = burst.representativePhoto
             PhotoArtwork(
                 photo = representativePhoto,
-                contentDescription = "连拍组，共 ${burst.photos.size} 张，点击展开或长按多选",
+                contentDescription = stringResource(R.string.burst_group_collapsed_cd, burst.photos.size),
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.GRID_THUMB,
                 targetSizePx = thumbSizePx,
@@ -1051,7 +1051,7 @@ private fun CollapsedBurstStackTile(
                         color = if (representativePhoto.isFavorite) DecoPaperCream else deco.decoMat,
                         selected = true,
                         iconSize = 12.dp,
-                        contentDescription = if (representativePhoto.isFavorite) "珍藏代表帧" else "最佳连拍"
+                        contentDescription = stringResource(if (representativePhoto.isFavorite) R.string.burst_favorite_representative else R.string.burst_best_stack)
                     )
                 }
             }
@@ -1080,7 +1080,7 @@ private fun CollapsedBurstStackTile(
                         iconSize = 11.dp
                     )
                     Text(
-                        text = "连拍 ${burst.photos.size}",
+                        text = stringResource(R.string.burst_count_short, burst.photos.size),
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1090,7 +1090,7 @@ private fun CollapsedBurstStackTile(
                 }
                 if (isSelectionMode) {
                     Text(
-                        text = if (allSelected) "已选整组" else "点击选整组",
+                        text = stringResource(if (allSelected) R.string.burst_selected_group else R.string.burst_select_group),
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1128,12 +1128,17 @@ internal fun ExpandedBurstStackTray(
     modifier: Modifier = Modifier
 ) {
     val firstTimestamp = remember(burst.photos) { burst.photos.minOf { it.takenAtMillis } }
-    val headerSubtitle = remember(firstTimestamp, burst.spanSeconds, burst.totalBytes) {
-        "${formatPhotoDateTime(firstTimestamp)} · ${burst.spanSeconds}秒内连拍 · ${formatStorageSize(burst.totalBytes)}"
-    }
-    val keepBestLabel = remember(burst.photos.size, burst.nonBestBytes) {
-        "仅保留最佳 · 舍弃其余 ${burst.photos.size - 1} 张 (${formatStorageSize(burst.nonBestBytes)})"
-    }
+    val headerSubtitle = stringResource(
+        R.string.burst_tray_subtitle,
+        formatPhotoDateTime(firstTimestamp),
+        burst.spanSeconds,
+        formatStorageSize(burst.totalBytes)
+    )
+    val keepBestLabel = stringResource(
+        R.string.burst_keep_best_label,
+        burst.photos.size - 1,
+        formatStorageSize(burst.nonBestBytes)
+    )
 
     // 画片纸托盘：mat 纸面 + 1dp 金细线（替代旧玻璃拟态 FrostedGlassCard 的冷白霜面与高光描边，
     // 与灯箱底栏/选择 Sheet 同语法）；滚动列表项内保持零模糊、低阴影
@@ -1178,7 +1183,7 @@ internal fun ExpandedBurstStackTray(
                     }
                     Column {
                         Text(
-                            text = "快速连拍组 · ${burst.photos.size} 张",
+                            text = stringResource(R.string.burst_quick_group_title, burst.photos.size),
                             style = MaterialTheme.typography.titleSmall,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -1218,7 +1223,7 @@ internal fun ExpandedBurstStackTray(
                             contentDescription = stringResource(R.string.burst_collapse)
                         )
                         Text(
-                            text = "收起",
+                            text = stringResource(R.string.action_collapse_text),
                             style = MaterialTheme.typography.labelLarge,
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 12.sp,
@@ -1390,7 +1395,7 @@ private fun BurstFrameCard(
                         iconSize = 11.dp
                     )
                     Text(
-                        text = "最佳",
+                        text = stringResource(R.string.burst_best_label),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = DecoDisplayFontFamily,
                         fontSize = 12.sp,
@@ -1410,7 +1415,7 @@ private fun BurstFrameCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "画质 ${photo.qualityScore}",
+                text = stringResource(R.string.comparison_quality_label, photo.qualityScore),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -1458,7 +1463,7 @@ private fun BurstFrameCard(
                     .clickable(onClick = onSelectBest)
             ) {
                 Text(
-                    text = if (isBest) "已选最佳" else "设为最佳",
+                    text = stringResource(if (isBest) R.string.burst_best_selected else R.string.burst_set_best),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = DecoDisplayFontFamily,
                     fontSize = 12.sp,
@@ -1481,7 +1486,7 @@ private fun BurstFrameCard(
                             kind = DecoIconKind.DELETE,
                             color = deco.decoVerm,
                             iconSize = 18.dp,
-                            contentDescription = "移入回收站"
+                            contentDescription = stringResource(R.string.action_trash)
                         )
                     }
                 }
@@ -1527,7 +1532,7 @@ private fun DecoMonthClusterHeader(
                 color = deco.decoInkOnGround
             )
             Text(
-                text = "${decoGanZhi(cluster.year)}年",
+                text = stringResource(R.string.gallery_year_ganzhi, decoGanZhi(cluster.year)),
                 fontSize = 12.sp,
                 fontFamily = DecoDisplayFontFamily,
                 letterSpacing = 1.2.sp,
@@ -1567,7 +1572,7 @@ private fun DecoMonthClusterHeader(
                     modifier = Modifier.testTag("timeline_select_month_${cluster.yearMonthKey}")
                 ) {
                     Text(
-                        text = if (isMonthAllSelected) "已选本月" else "选本月",
+                        text = stringResource(if (isMonthAllSelected) R.string.month_selected_all else R.string.month_select_all),
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -1587,7 +1592,7 @@ private fun DecoMonthClusterHeader(
                         .testTag("timeline_clean_month_${cluster.yearMonthKey}")
                 ) {
                     Text(
-                        text = if (cluster.isCleaned) "重温" else "整理",
+                        text = stringResource(if (cluster.isCleaned) R.string.month_revisit_short else R.string.similarity_organize),
                         fontSize = 12.sp,
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
