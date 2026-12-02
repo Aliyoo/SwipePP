@@ -14,6 +14,10 @@ import com.example.data.CleanupStatsEntity
 import com.example.data.CompressionPreset
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
+import com.example.data.MediaCollection
+import com.example.data.MediaScanAccess
+import com.example.data.MediaScanAccessException
+import com.example.data.MediaScanQueryException
 import com.example.data.LocationBatchUpdate
 import com.example.data.MediaAccessSnapshot
 import com.example.data.MediaAccessLevel
@@ -237,8 +241,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun acknowledgeRecoveryOperation(operationId: String) {
         viewModelScope.launch {
             try {
-                val changed = database.flipYearDao().acknowledgeRecoveryOperation(operationId, System.currentTimeMillis())
-                if (changed > 0) showSnackbar("已关闭恢复记录，原图与副本均未被修改")
+                val changed = repository.acknowledgeRecoveryOperation(operationId)
+                if (changed > 0) showSnackbar(getApplication<Application>().getString(R.string.recovery_record_closed))
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -259,8 +263,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     )
     private val access = MutableStateFlow(MediaAccessSnapshot())
     val mediaAccessSnapshot: StateFlow<MediaAccessSnapshot> = access
-    private var scanJob: Job? = null
     private val mediaAccessLevel = MutableStateFlow(repository.checkMediaAccess())
+    private val scanAccess = MediaScanAccess(mediaAccessLevel.value)
+    private var scanJob: Job? = null
+    private var scanRunId = 0L
     private val hasMediaLocationPermission = MutableStateFlow(repository.hasMediaLocationAccess())
     private val isScanningDevice = MutableStateFlow(false)
     private val scanErrorState = MutableStateFlow<ScanErrorState?>(null)
@@ -421,8 +427,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val hasDeviceMedia: Boolean,
         val hasSamplePhotos: Boolean,
         val pendingTrashBytes: Long,
-        val inaccessibleMediaCount: Int,
-        val incompleteBurstGroups: Set<String>
+        val inaccessibleMediaIds: Set<Long>,
+        val inaccessibleBurstGroupIds: Set<String>
     )
 
     private val cleanerSessionEventsFlow = combine(
@@ -506,8 +512,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         var totalVideoCount = 0
         var hasDeviceMedia = false
         var hasSamplePhotos = false
-        val incompleteBurstGroups = mutableSetOf<String>()
-        var inaccessibleMediaCount = 0
+        val inaccessibleMediaIds = HashSet<Long>()
+        val inaccessibleBurstGroupIds = HashSet<String>()
         val accessibleActivePhotos = ArrayList<PhotoItemEntity>(activePhotos.size)
         for (p in activePhotos) {
             if (p.isSample) {
@@ -518,8 +524,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 if (scope.allows(p)) {
                     accessibleActivePhotos.add(p)
                 } else {
-                    p.burstGroupId?.let(incompleteBurstGroups::add)
-                    inaccessibleMediaCount++
+                    inaccessibleMediaIds.add(p.id)
+                    p.burstGroupId?.let(inaccessibleBurstGroupIds::add)
                     continue
                 }
             }
@@ -602,8 +608,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             hasDeviceMedia = hasDeviceMedia,
             hasSamplePhotos = hasSamplePhotos,
             pendingTrashBytes = pendingBytes,
-            inaccessibleMediaCount = inaccessibleMediaCount,
-            incompleteBurstGroups = incompleteBurstGroups
+            inaccessibleMediaIds = inaccessibleMediaIds,
+            inaccessibleBurstGroupIds = inaccessibleBurstGroupIds
         )
     }
         .conflate()
@@ -644,8 +650,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             hasDeviceMedia = data.hasDeviceMedia,
             hasSamplePhotos = data.hasSamplePhotos,
             pendingTrashBytes = data.pendingTrashBytes,
-            inaccessibleMediaCount = data.inaccessibleMediaCount,
-            incompleteBurstGroups = data.incompleteBurstGroups,
+            inaccessibleMediaCount = data.inaccessibleMediaIds.size,
+            inaccessibleMediaIds = data.inaccessibleMediaIds,
+            inaccessibleBurstGroupIds = data.inaccessibleBurstGroupIds,
             undoStackDepth = meta.undoDepth,
             cleanerSessionUndoDepth = meta.cleanerSessionUndoDepth,
             snackbarMessage = meta.snackbar,
@@ -710,13 +717,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        // Any write to photos/photo_embeddings (scan, trash, undo, demo removal, purge,
-        // backfill upserts — including paths added in the future) invalidates the
-        // semantic embedding cache, instead of hooking every mutation site by hand.
+        // Any write to photos/photo_embeddings invalidates the bounded semantic cache.
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             database.invalidationTracker.addObserver(semanticInvalidationObserver)
         }
+        startSmartTagBackfill()
+        startMediaProbeBackfill()
         refreshPermissionAndScan(silent = true)
+
         // Only recorded decisions finish a queue. Filtered or inaccessible cards retain their ordinal.
         viewModelScope.launch {
             activeCleanerSessionFlow.collect { session ->
@@ -724,6 +732,40 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     database.flipYearDao().completeCleanupSession(session.sessionId, System.currentTimeMillis())
                 }
             }
+        }
+
+        // Include cached inaccessible rows so permission changes cannot skip their cards.
+        viewModelScope.launch(Dispatchers.IO) {
+            combine(
+                activeCleanerSessionFlow,
+                repository.allActivePhotos,
+                timelineSortOrder
+            ) { session, photos, order -> Triple(session, photos, order) }
+                .collect { (session, photos, order) ->
+                    if (cleanerSessionUndoRestoreInProgress.value > 0) return@collect
+                    session ?: return@collect
+                    val spec = session.spec
+                    val currentKeys = LibraryDerivationEngine.buildArcQueue(
+                        allPhotos = photos,
+                        year = spec.year,
+                        month = spec.month,
+                        locationName = spec.locationKey,
+                        includeReviewed = spec.includeReviewed,
+                        customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom },
+                        sortOrder = order
+                    ).mapTo(HashSet()) { it.stableKey }
+                    val missingKeys = session.cards
+                        .filter { !it.processed && it.cardKey !in currentKeys }
+                        .map { it.cardKey }
+                    val now = System.currentTimeMillis()
+                    if (missingKeys.isNotEmpty()) {
+                        database.flipYearDao().skipCleanupSessionCards(session.sessionId, missingKeys, now)
+                    }
+                    val remainingCount = session.cards.count { !it.processed && it.cardKey !in missingKeys }
+                    if (session.cards.isEmpty() || remainingCount == 0) {
+                        database.flipYearDao().completeCleanupSession(session.sessionId, now)
+                    }
+                }
         }
     }
 
@@ -762,22 +804,25 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun requiredMediaPermissions(): Array<String> = repository.requiredMediaPermissions()
 
     private fun classifyScanError(t: Throwable): ScanErrorKind = when (t) {
-        is SecurityException -> ScanErrorKind.PERMISSION_NONE
+        is SecurityException -> if (repository.checkMediaAccess() == MediaAccessLevel.PARTIAL) {
+            ScanErrorKind.PERMISSION_PARTIAL
+        } else {
+            ScanErrorKind.PERMISSION_NONE
+        }
+        is MediaScanQueryException -> when (t.collection) {
+            MediaCollection.IMAGES -> ScanErrorKind.IMAGE_QUERY_FAILED
+            MediaCollection.VIDEOS -> ScanErrorKind.VIDEO_QUERY_FAILED
+        }
         is java.io.IOException -> ScanErrorKind.IO_FAILED
         is android.database.sqlite.SQLiteException -> ScanErrorKind.QUERY_FAILED
-        is IllegalStateException -> {
-            val message = t.message.orEmpty()
-            when {
-                message.contains("query", ignoreCase = true) || message.contains("cursor", ignoreCase = true) -> ScanErrorKind.QUERY_FAILED
-                message.contains("media access", ignoreCase = true) || message.contains("permission", ignoreCase = true) -> ScanErrorKind.PERMISSION_NONE
-                else -> ScanErrorKind.UNKNOWN
-            }
-        }
         else -> ScanErrorKind.UNKNOWN
     }
 
     fun retryScanDeviceMedia() {
-        scanDeviceMedia(silent = false)
+        val kind = scanErrorState.value?.kind
+        scanDeviceMedia(retryStep = kind?.takeIf {
+            it == ScanErrorKind.COMPRESSION_RECOVERY_FAILED || it == ScanErrorKind.TRASH_RECONCILIATION_FAILED
+        })
     }
 
     fun retryFailedBackgroundWork() {
@@ -808,6 +853,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val prevLocationAccess = hasMediaLocationPermission.value
         val level = repository.checkMediaAccess()
         val nowLocationAccess = repository.hasMediaLocationAccess()
+        scanAccess.refresh(level, recheckPartialSelection = true)
         if (level != MediaAccessLevel.FULL || access.value.level != level || !silent) {
             access.value = access.value.refreshing(level)
             semanticIndex.setAccess(includeDevice = false, refreshingAccess = level != MediaAccessLevel.NONE)
@@ -829,60 +875,69 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val newlyGrantedLocation = !prevLocationAccess && nowLocationAccess
         if (level != MediaAccessLevel.NONE) {
             scanDeviceMedia(silent = silent, forceRescanGps = newlyGrantedLocation)
+        } else {
+            scanErrorState.value = ScanErrorState(ScanErrorKind.PERMISSION_NONE)
         }
     }
 
-    fun scanDeviceMedia(silent: Boolean = false, forceRescanGps: Boolean = false) {
+    private fun scanDeviceMedia(
+        silent: Boolean = false,
+        forceRescanGps: Boolean = false,
+        retryStep: ScanErrorKind? = null
+    ) {
         if (scanJob?.isActive == true) return
-        val epoch = access.value.epoch
+        val level = repository.checkMediaAccess()
+        scanAccess.refresh(level)
+        mediaAccessLevel.value = level
+        if (level == MediaAccessLevel.NONE && retryStep != ScanErrorKind.COMPRESSION_RECOVERY_FAILED) {
+            scanErrorState.value = ScanErrorState(ScanErrorKind.PERMISSION_NONE)
+            return
+        }
+        val request = scanAccess.scope
+        val runId = ++scanRunId
         scanJob = viewModelScope.launch {
             isScanningDevice.value = true
             try {
-                val accessBeforeScan = repository.checkMediaAccess()
-                if (accessBeforeScan == MediaAccessLevel.NONE) {
-                    scanErrorState.value = ScanErrorState(
-                        kind = ScanErrorKind.PERMISSION_NONE,
-                        detail = "尚未授予照片与视频访问权限",
-                        occurredAtMillis = System.currentTimeMillis()
-                    )
+                scanErrorState.value = null
+                if (retryStep != null) {
+                    val outcome = runScanRecoveryStep(retryStep)
+                    val remaining = if (outcome == null && retryStep == ScanErrorKind.COMPRESSION_RECOVERY_FAILED &&
+                        level == MediaAccessLevel.FULL && scanAccess.isCurrent(request)
+                    ) runScanRecoveryStep(ScanErrorKind.TRASH_RECONCILIATION_FAILED) else null
+                    if (scanAccess.isCurrent(request)) scanErrorState.value = outcome ?: remaining
                     return@launch
                 }
-                scanErrorState.value = null
+
+                val compressionError = runScanRecoveryStep(ScanErrorKind.COMPRESSION_RECOVERY_FAILED)
+                if (level == MediaAccessLevel.NONE) throw MediaScanAccessException()
                 val hadDeviceMediaBeforeScan = uiState.value.hasDeviceMedia
                 hasMediaLocationPermission.value = repository.hasMediaLocationAccess()
                 val systemFavoritesSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 val migrationPending = systemFavoritesSupported && !isSystemFavoriteMigrationComplete()
                 val result = repository.syncLocalDeviceMedia(
                     preserveLocalFavorites = migrationPending || !systemFavoritesSupported,
-                    isCurrent = { access.value.epoch == epoch }
+                    isCurrent = { scanAccess.isCurrent(request) }
                 )
-                if (access.value.epoch != epoch || repository.checkMediaAccess() != accessBeforeScan) return@launch
+                if (!scanAccess.isCurrent(request) || repository.checkMediaAccess() != level) throw MediaScanAccessException()
+                scanAccess.verify(request, result.visibleKeys)
                 access.value = access.value.copy(keys = result.visibleKeys)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     database.flipYearDao().grantedVaultOperations().forEach { repository.confirmSystemTrash(it) }
                 }
-                val partialIds = if (accessBeforeScan == MediaAccessLevel.PARTIAL) {
+                val partialIds = if (level == MediaAccessLevel.PARTIAL) {
                     database.flipYearDao().getVisibleDeviceGalleryIds().toSet()
                 } else null
                 if (!semanticIndexScope.value.includeDevice || partialIds != semanticIndexScope.value.partialDeviceIds) {
                     semanticIndex.setAccess(includeDevice = true, refreshingAccess = false, partialDeviceIds = partialIds)
                 }
-                repository.reconcileSystemTrashReleases()
-                val interruptedOperations = repository.reconcileInterruptedCompressionOperations()
-                if (interruptedOperations > 0 && !interruptedCompressionNoticeShown) {
-                    interruptedCompressionNoticeShown = true
-                    showSnackbar("检测到 $interruptedOperations 项未完成媒体操作，已保留恢复记录，不自动清理原图；请检查相册中的另存副本", durationMs = 6000L)
-                }
-                if (migrationPending) {
+                val trashError = runScanRecoveryStep(ScanErrorKind.TRASH_RECONCILIATION_FAILED)
+                if (!scanAccess.isCurrent(request) || repository.checkMediaAccess() != level) throw MediaScanAccessException()
+                if (migrationPending && level == MediaAccessLevel.FULL) {
                     migrateLegacyFavoritesIfNeeded(result.favoriteExportCandidates)
                 }
-                if (result.totalFound == 0 && hadDeviceMediaBeforeScan) {
-                    scanErrorState.value = ScanErrorState(
-                        kind = ScanErrorKind.EMPTY_SCAN_SUSPECT,
-                        detail = "本次扫描返回空结果，但本地已有媒体索引",
-                        occurredAtMillis = System.currentTimeMillis()
-                    )
-                }
+                scanErrorState.value = compressionError ?: trashError ?: if (result.totalFound == 0 && level == MediaAccessLevel.PARTIAL) {
+                    ScanErrorState(ScanErrorKind.PERMISSION_PARTIAL)
+                } else null
                 if (!silent) {
                     if (result.totalFound > 0) {
                         showBanner("已扫描本地 ${result.imageCount} 张照片与 ${result.videoCount} 个视频")
@@ -901,24 +956,69 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "device media scan failed", t)
-                val kind = classifyScanError(t)
-                scanErrorState.value = ScanErrorState(
-                    kind = kind,
-                    detail = when (kind) {
-                        ScanErrorKind.QUERY_FAILED -> "系统相册索引查询暂时失败"
-                        ScanErrorKind.IO_FAILED -> "读取媒体文件时发生错误"
-                        ScanErrorKind.PERMISSION_NONE -> "相册访问权限已变化或被撤销"
-                        else -> t.message
-                    },
-                    occurredAtMillis = System.currentTimeMillis()
-                )
-                if (!silent) {
-                    showBanner("本地媒体扫描失败，已保留现有整理数据；请稍后重试")
+                val currentLevel = repository.checkMediaAccess()
+                if (currentLevel != level || !scanAccess.isCurrent(request)) {
+                    scanAccess.invalidate(currentLevel)
+                    scanErrorState.value = if (currentLevel == MediaAccessLevel.NONE) {
+                        ScanErrorState(ScanErrorKind.PERMISSION_NONE)
+                    } else null
+                } else {
+                    scanErrorState.value = ScanErrorState(classifyScanError(t), t.message)
+                    if (!silent) showBanner("本地媒体扫描失败，已保留现有整理数据；请稍后重试")
                 }
             } finally {
-                if (epoch == access.value.epoch) isScanningDevice.value = false
+                if (runId == scanRunId) isScanningDevice.value = false
             }
         }
+    }
+
+    private suspend fun runScanRecoveryStep(kind: ScanErrorKind): ScanErrorState? = try {
+        if (kind == ScanErrorKind.COMPRESSION_RECOVERY_FAILED) {
+            val report = repository.reconcileInterruptedCompressionOperations()
+            if (report.unresolvedCount > 0 && !interruptedCompressionNoticeShown) {
+                interruptedCompressionNoticeShown = true
+                showSnackbar(getApplication<Application>().getString(R.string.scan_compression_recovery_notice), durationMs = 6000L)
+            }
+            if (report.failedChecks > 0) ScanErrorState(kind) else null
+        } else {
+            repository.reconcileSystemTrashReleases()
+            null
+        }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        android.util.Log.w("FlipYearViewModel", "scan recovery failed for $kind", error)
+        ScanErrorState(kind)
+    }
+
+    fun canActOnMedia(photos: List<PhotoItemEntity>): Boolean {
+        if (photos.all { it.isSample }) return true
+        val access = repository.checkMediaAccess()
+        return photos.all { scanAccess.allows(it, access) }.also { allowed ->
+            if (!allowed) showMediaActionPaused()
+        }
+    }
+
+    fun canActOnSelection(photos: List<PhotoItemEntity>, selectedCount: Int): Boolean {
+        if (photos.size == selectedCount) return canActOnMedia(photos)
+        showMediaActionPaused()
+        return false
+    }
+
+    private fun showMediaActionPaused() {
+        showSnackbar(getApplication<Application>().getString(R.string.scan_media_action_paused))
+    }
+
+    private fun canUndoMediaAction(snapshot: UndoSnapshot): Boolean {
+        val ids = snapshot.photoStates.mapTo(HashSet()) { it.photoId }
+        val state = uiState.value
+        val available = (state.allAccessiblePhotos + state.trashedPhotos)
+            .filter { it.id in ids }.distinctBy { it.id }
+        if (available.size != ids.size) {
+            showMediaActionPaused()
+            return false
+        }
+        return canActOnMedia(available)
     }
 
     private fun isSystemFavoriteMigrationComplete(): Boolean {
@@ -952,10 +1052,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         onApplied: suspend () -> Unit,
         onRejected: () -> Unit
     ) {
+        if (!canActOnMedia(photos)) {
+            onRejected()
+            return
+        }
         val outcome = repository.writeFavoritesToSystem(photos, newFavorite)
         when (outcome.status) {
             SystemFavoriteWriteStatus.APPLIED,
-            SystemFavoriteWriteStatus.LOCAL_ONLY -> onApplied()
+            SystemFavoriteWriteStatus.LOCAL_ONLY -> if (canActOnMedia(photos)) onApplied() else onRejected()
             SystemFavoriteWriteStatus.NEEDS_CONSENT -> {
                 val units = favoriteConsentUnits(photos, newFavorite)
                 if (units.isEmpty()) {
@@ -984,10 +1088,18 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     ) {
         fun enqueue(index: Int) {
             if (index >= units.size) {
-                viewModelScope.launch { onApproved() }
+                if (canActOnMedia(units.flatMap { it.photos })) {
+                    viewModelScope.launch { onApproved() }
+                } else {
+                    onCancelled()
+                }
                 return
             }
             val unit = units[index]
+            if (!canActOnMedia(unit.photos)) {
+                onCancelled()
+                return
+            }
             val pendingIntent = repository.buildSystemFavoriteIntent(unit.photos, unit.favorite)
             if (pendingIntent == null) {
                 onCancelled()
@@ -1626,7 +1738,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun completeCleanerSession(sessionId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            database.flipYearDao().completeCleanupSession(sessionId, System.currentTimeMillis())
+            val dao = database.flipYearDao()
+            if (dao.getCleanupSessionCards(sessionId).all { it.processed }) {
+                dao.completeCleanupSession(sessionId, System.currentTimeMillis())
+            }
         }
     }
 
@@ -1682,8 +1797,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         customPhotoIds: Set<Long>? = null
     ): List<CleanupCardItem> {
         return LibraryDerivationEngine.buildArcQueue(
-            allPhotos = if (state.incompleteBurstGroups.isEmpty()) state.allAccessiblePhotos
-                else state.allAccessiblePhotos.filterNot { it.burstGroupId in state.incompleteBurstGroups },
+            allPhotos = state.allAccessiblePhotos.filter { it.burstGroupId !in state.inaccessibleBurstGroupIds },
             year = year,
             month = month,
             locationName = locationName,
@@ -1702,6 +1816,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun undoLastMemoryReviewAction(): Boolean {
         val current = undoStack.value
         val snapshot = current.lastOrNull { it.undoScope == memoryReviewUndoScope } ?: return false
+        if (!canUndoMediaAction(snapshot)) return false
         undoStack.value = current.filterNot { it.id == snapshot.id }
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
         launchUndoSnapshot(snapshot, triggeredByShake = false)
@@ -1739,6 +1854,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromMemoryReview: Boolean = false,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        if (!canActOnMedia(listOf(photo))) return
         val mediaNoun = if (photo.isVideo) "视频" else "照片"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
@@ -1784,6 +1900,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromMemoryReview: Boolean = false,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        if (!canActOnMedia(listOf(photo))) {
+            onCompleted(false)
+            return
+        }
         val actionText = if (markFavorite) "珍藏并保留" else "保留"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
@@ -1853,6 +1973,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         newFavorite: Boolean,
         afterFavoriteAppliedExtra: suspend () -> Unit = {}
     ) {
+        if (!canActOnMedia(listOf(photo))) return
         val actionText = if (newFavorite) "珍藏" else "取消珍藏"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
@@ -1896,6 +2017,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromCleanerSession: Boolean = true,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        if (!canActOnMedia(stack.photos)) return
         val actionText = if (markFavorite) "珍藏最佳帧并保留整组" else "保留整组"
         val snapshot = UndoSnapshot(
             photoStates = stack.photos.map {
@@ -1963,6 +2085,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromCleanerSession: Boolean = false,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        if (!canActOnMedia(stack.photos)) return
         val others = stack.photos.filter { it.id != chosenBest.id }
         val snapshot = UndoSnapshot(
             photoStates = stack.photos.map {
@@ -1998,6 +2121,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun keepOnlySimilarPhoto(photos: List<PhotoItemEntity>, chosenPhoto: PhotoItemEntity) {
+        if (!canActOnMedia(photos)) return
         val distinctPhotos = photos.distinctBy { it.id }
         val others = distinctPhotos.filter { it.id != chosenPhoto.id }
         if (distinctPhotos.isEmpty() || distinctPhotos.none { it.id == chosenPhoto.id }) return
@@ -2031,7 +2155,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun selectBestInStack(groupId: String, photoId: Long) {
         viewModelScope.launch {
             val members = repository.getBurstMembers(groupId)
-            if (members.any { it.id == photoId } && validateSelection(members)) repository.setBestInStack(groupId, photoId)
+            if (members.any { it.id == photoId } && canActOnMedia(members) && validateSelection(members)) repository.setBestInStack(groupId, photoId)
         }
     }
 
@@ -2055,6 +2179,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         fromCleanerSession: Boolean = true,
         onCompleted: (Boolean) -> Unit = {}
     ) {
+        if (!canActOnMedia(stack.photos)) {
+            onCompleted(false)
+            return
+        }
         val snapshot = UndoSnapshot(
             photoStates = stack.photos.map {
                 PhotoStateBackup(
@@ -2095,7 +2223,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun bulkTrashPhotos(photos: List<PhotoItemEntity>) {
-        if (photos.isEmpty()) return
+        if (photos.isEmpty() || !canActOnMedia(photos)) return
         val snapshot = UndoSnapshot(
             photoStates = photos.map {
                 PhotoStateBackup(
@@ -2133,7 +2261,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun bulkKeepPhotos(photos: List<PhotoItemEntity>, markFavorite: Boolean = false) {
-        if (photos.isEmpty()) return
+        if (photos.isEmpty() || !canActOnMedia(photos)) return
         val snapshot = UndoSnapshot(
             photoStates = photos.map {
                 PhotoStateBackup(
@@ -2192,7 +2320,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         targetYear: Int? = null,
         targetMonth: Int? = null
     ) {
-        if (photos.isEmpty()) return
+        if (photos.isEmpty() || !canActOnMedia(photos)) return
         val snapshot = UndoSnapshot(
             photoStates = photos.map {
                 PhotoStateBackup(
@@ -2241,6 +2369,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         preset: CompressionPreset
     ): PendingIntent? {
         val imageTargets = photos.filter { !it.isVideo }
+        if (!canActOnMedia(imageTargets)) return null
         if (imageTargets.isEmpty()) {
             showSnackbar("所选项目中暂无可压缩的照片")
             return null
@@ -2257,7 +2386,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         writeExif: Boolean
     ): PendingIntent? {
         val cleanName = locationName.trim()
-        if (photos.isEmpty() || cleanName.isEmpty()) return null
+        if (photos.isEmpty() || cleanName.isEmpty() || !canActOnMedia(photos)) return null
         val updates = photos.map { photo ->
             photo to LocationBatchUpdate(
                 id = photo.id,
@@ -2298,6 +2427,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             )
         }
         val targetPhotos = matches.map { it.photo }
+        if (!canActOnMedia(targetPhotos)) return null
         val writeIntent = if (writeExif) repository.buildSystemWriteIntent(targetPhotos) else null
         return if (writeIntent != null) {
             pendingBatchWriteTask = PendingBatchWriteTask.TagLocations(
@@ -2321,6 +2451,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         pendingBatchWriteTask = null
         when (task) {
             is PendingBatchWriteTask.TagLocations -> {
+                if (!canActOnMedia(task.updates.map { it.first })) return
                 executeBatchLocationUpdates(
                     updates = task.updates,
                     writeExif = granted,
@@ -2352,11 +2483,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 total = imageCount
             )
             try {
-                val epoch = access.value.epoch
+                val request = scanAccess.scope
+                val hasDevicePhotos = photos.any { !it.isSample && !it.isVideo }
                 val result = repository.compressPhotosNearLossless(
                     photos = photos,
                     preset = preset,
-                    isCurrent = { access.value.epoch == epoch }
+                    isCurrent = {
+                        !hasDevicePhotos || (scanAccess.isCurrent(request) && repository.checkMediaAccess() == request.level)
+                    }
                 ) { processed, total, _ ->
                     batchTaskProgress.value = BatchTaskProgress(
                         message = "正在批量压缩 ($processed/$total)",
@@ -2364,6 +2498,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         total = total
                     )
                 }
+                scanAccess.addVerifiedKeys(request, result.compressedUpdates.mapNotNull { it.newCompressedPhoto?.mediaStoreKey })
                 val compressedCount = result.compressedUpdates.size
                 if (compressedCount > 0) scanDeviceMedia(silent = true)
                 val savedMb = result.totalSavedBytes / (1024.0 * 1024.0)
@@ -2385,15 +2520,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         "未能压缩所选照片，请确认存储空间充足"
                 }
                 showSnackbar(summary, durationMs = 4500L)
+                if (result.failedCount > 0) recoverFailedCompression()
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 android.util.Log.w("FlipYearViewModel", "compression commit failed", e)
-                showSnackbar("压缩未完成登记，原图未因本次失败而清理；请重扫媒体库检查另存副本", durationMs = 4500L)
+                showSnackbar(getApplication<Application>().getString(R.string.scan_compression_recovery_notice), durationMs = 4500L)
+                recoverFailedCompression()
             } finally {
                 batchTaskProgress.value = BatchTaskProgress()
             }
         }
+    }
+
+    private suspend fun recoverFailedCompression() {
+        val error = runScanRecoveryStep(ScanErrorKind.COMPRESSION_RECOVERY_FAILED)
+        if (error != null && scanErrorState.value == null) scanErrorState.value = error
     }
 
     private fun executeBatchLocationUpdates(
@@ -2488,6 +2630,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun undoBySnapshot(snapshot: UndoSnapshot) {
+        if (!canUndoMediaAction(snapshot)) return
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
         dismissBanner()
@@ -2503,6 +2646,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val current = cleanerSessionUndoStack.value
         if (current.isEmpty()) return null
         val snapshot = current.last()
+        if (!canUndoMediaAction(snapshot)) return null
         cleanerSessionUndoStack.value = current.dropLast(1)
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
         launchUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
@@ -2513,6 +2657,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val current = undoStack.value
         if (current.isEmpty()) return false
         val snapshot = current.last()
+        if (!canUndoMediaAction(snapshot)) return false
         undoStack.value = current.dropLast(1)
         cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
         launchUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
@@ -2635,6 +2780,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restoreFromVault(photo: PhotoItemEntity) {
+        if (!canActOnMedia(listOf(photo))) return
         val snapshot = UndoSnapshot(
             photoStates = listOf(
                 PhotoStateBackup(
@@ -2662,7 +2808,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restoreAllFromVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos) {
-        if (targets.isEmpty()) return
+        if (targets.isEmpty() || !canActOnMedia(targets)) return
         val snapshot = UndoSnapshot(
             photoStates = targets.map { photo ->
                 PhotoStateBackup(
@@ -2694,6 +2840,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun buildSystemTrashIntentForVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos): PendingIntent? {
+        if (!canActOnMedia(targets)) return null
         return repository.buildSystemTrashIntent(targets)
     }
 

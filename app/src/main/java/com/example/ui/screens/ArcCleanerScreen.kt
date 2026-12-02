@@ -231,6 +231,8 @@ fun ArcCleanerScreen(
     lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
     restoredSession: ActiveCleanerSession? = null,
     canPersistCompletion: Boolean = true,
+    waitingForMedia: Boolean = false,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onSessionDecision: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
@@ -380,7 +382,8 @@ fun ArcCleanerScreen(
             if (success) recordDecision(record)
         }
     }
-    val handleTrashSingle: (PhotoItemEntity) -> Unit = { photo ->
+    val handleTrashSingle: (PhotoItemEntity) -> Unit = trashSingle@{ photo ->
+        if (!canActOnMedia(listOf(photo))) return@trashSingle
         commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
@@ -389,7 +392,8 @@ fun ArcCleanerScreen(
             )
         ) { done -> onTrashPhoto(photo, done) }
     }
-    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = { photo, favorite ->
+    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = keepSingle@{ photo, favorite ->
+        if (!canActOnMedia(listOf(photo))) return@keepSingle
         commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
@@ -398,7 +402,8 @@ fun ArcCleanerScreen(
             )
         ) { done -> onKeepPhoto(photo, favorite, done) }
     }
-    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = { stack, favorite ->
+    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = keepStack@{ stack, favorite ->
+        if (!canActOnMedia(stack.photos)) return@keepStack
         commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
@@ -408,7 +413,8 @@ fun ArcCleanerScreen(
             )
         ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
-    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = { stack, chosen ->
+    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = keepBest@{ stack, chosen ->
+        if (!canActOnMedia(stack.photos)) return@keepBest
         val others = stack.photos.filter { it.id != chosen.id }
         commitDecision(
             SessionDecisionRecord(
@@ -420,7 +426,8 @@ fun ArcCleanerScreen(
             )
         ) { done -> onKeepBestInStack(stack, chosen, done) }
     }
-    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = { stack ->
+    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
+        if (!canActOnMedia(stack.photos)) return@trashStack
         commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
@@ -646,8 +653,9 @@ fun ArcCleanerScreen(
             val waitingForAccess = restoredSession?.cards.orEmpty().any {
                 !it.processed && it.cardKey !in processedCardKeys && it.cardKey !in queueKeys
             }
-            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion, waitingForAccess) {
-                if (!waitingForAccess && !completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
+            val completionBlocked = waitingForAccess || waitingForMedia
+            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion, completionBlocked) {
+                if (!completionBlocked && !completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
                     (processedCardKeys.isNotEmpty() || restoredTotalCount > 0)
                 ) {
                     completionPersisted = true
@@ -655,7 +663,11 @@ fun ArcCleanerScreen(
                 }
             }
 
-            if (displayedQueue.isEmpty() && waitingForAccess) {
+            if (displayedQueue.isEmpty() && activeSessionQueue.isEmpty() && waitingForMedia) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.scan_cleaner_waiting_for_media), color = DecoInkOnGround)
+                }
+            } else if (displayedQueue.isEmpty() && waitingForAccess) {
                 Text(stringResource(R.string.cleaner_access_paused), color = DecoInkOnGround, modifier = Modifier.padding(20.dp))
             } else if (displayedQueue.isEmpty()) {
                 CleanupCompletedCelebration(

@@ -116,6 +116,7 @@ import com.example.ui.components.FootprintScrubStop
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.InteractiveSlippyMap
+import com.example.ui.components.MapTileStatus
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.computeChinaFocusTarget
@@ -182,22 +183,18 @@ fun FootprintMapScreen(
     val context = LocalContext.current
     val networkAvailable = rememberMapNetworkAvailable(context)
     var tileRetryTrigger by remember { mutableIntStateOf(0) }
-    var tileLoadedCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
-    var tileFailedCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
+    var tileStatus by remember(mapStyle) { mutableStateOf(MapTileStatus()) }
 
     val showingUnlocated = selectedLocationName == UNLOCATED_LOCATION_KEY && unlocatedPhotos.isNotEmpty()
     // 详情卡展开态（默认展开；显式按钮已移除，由竖拖/卡头点按驱动）
     var isCardExpanded by rememberSaveable { mutableStateOf(true) }
-    val selectedCluster = remember(clusters, selectedLocationName, showingUnlocated, mapStyle) {
+    val selectedCluster = remember(clusters, selectedLocationName, showingUnlocated) {
         if (showingUnlocated) {
             null
         } else {
             clusters.firstOrNull { it.locationName == selectedLocationName }
-                ?: if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                    clusters.firstOrNull { isInsideChinaMainland(it.latitude, it.longitude) } ?: clusters.firstOrNull()
-                } else {
-                    clusters.firstOrNull()
-                }
+                ?: clusters.firstOrNull { isInsideChinaMainland(it.latitude, it.longitude) }
+                ?: clusters.firstOrNull()
         }
     }
 
@@ -269,7 +266,7 @@ fun FootprintMapScreen(
     )
 
     var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(clusters.size, mapStyle) {
+    LaunchedEffect(clusters.size) {
         if (clusters.isNotEmpty() && !hasAutoFitted) {
             hasAutoFitted = true
             if (mapStyle == FootprintMapStyle.AMAP_ZH) {
@@ -328,10 +325,7 @@ fun FootprintMapScreen(
                 selectedLocationName = cluster.locationName
             },
             tileRetryTrigger = tileRetryTrigger,
-            onTileStatusChanged = { loaded, failed ->
-                tileLoadedCount = loaded
-                tileFailedCount = failed
-            },
+            onTileStatusChanged = { tileStatus = it },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -587,9 +581,6 @@ fun FootprintMapScreen(
                         val entries = FootprintMapStyle.entries
                         val next = entries[(entries.indexOf(mapStyle) + 1) % entries.size]
                         mapStyleName = next.name
-                        if (next == FootprintMapStyle.AMAP_ZH && !cameraState.isFramingChinaOverview()) {
-                            cameraState.focusChinaRegion(scope, clusters, durationMs = 480)
-                        }
                     },
                     shadowElevation = 5.dp,
                     modifier = Modifier
@@ -718,8 +709,11 @@ fun FootprintMapScreen(
 
             val tileIssue = when {
                 mapStyle == FootprintMapStyle.VECTOR -> null
-                !networkAvailable -> stringResource(R.string.map_tile_network_unavailable)
-                tileFailedCount > 0 && tileLoadedCount == 0 -> stringResource(R.string.action_retry_map_tiles)
+                !networkAvailable && (tileStatus.loaded == 0 || tileStatus.failed + tileStatus.pending > 0) ->
+                    stringResource(R.string.map_tile_network_unavailable)
+                tileStatus.failed > 0 && tileStatus.loaded == 0 && tileStatus.pending == 0 ->
+                    stringResource(R.string.map_tile_all_failed)
+                tileStatus.failed > 0 -> stringResource(R.string.map_tile_partial_failure, tileStatus.failed)
                 else -> null
             }
             if (tileIssue != null) {
@@ -754,20 +748,16 @@ fun FootprintMapScreen(
                         }
                         TextButton(
                             onClick = { tileRetryTrigger++ },
+                            enabled = tileStatus.failed > 0 && networkAvailable,
                             modifier = Modifier.testTag("map_tile_reload_button")
                         ) {
-                            Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                            Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold)
                         }
                         TextButton(
-                            onClick = {
-                                val entries = FootprintMapStyle.entries
-                                val next = entries[(entries.indexOf(mapStyle) + 1) % entries.size]
-                                mapStyleName = next.name
-                                tileRetryTrigger++
-                            },
+                            onClick = { mapStyleName = FootprintMapStyle.VECTOR.name },
                             modifier = Modifier.testTag("map_tile_switch_layer_button")
                         ) {
-                            Text(stringResource(R.string.action_switch_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
+                            Text(stringResource(R.string.action_offline_vector), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
                         }
                     }
                 }

@@ -480,6 +480,9 @@ interface FlipYearDao {
     @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED') ORDER BY createdAtMillis")
     suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM photos WHERE contentUri = :targetUri OR mediaStoreKey = :targetKey)")
+    suspend fun isCompressionArtifactIndexed(targetUri: String, targetKey: String): Boolean
+
     @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
     suspend fun transitionMediaOperation(
         operationId: String, expectedStage: String, nextStage: String,
@@ -886,6 +889,7 @@ interface FlipYearDao {
         qualifiedLegacyRows: Map<DeviceMediaSyncRow, PhotoItemEntity> = emptyMap(),
         detachedLegacyIds: List<Long> = emptyList()
     ) {
+        check(isCurrent()) { "Authorization changed before scan transaction" }
         for ((old, item) in qualifiedLegacyRows) {
             qualifyLegacyIdentity(old.id, requireNotNull(old.mediaStoreKey), requireNotNull(item.mediaStoreKey), requireNotNull(item.contentUri))
         }

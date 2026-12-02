@@ -1,6 +1,8 @@
 package com.example.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -11,9 +13,11 @@ import kotlinx.coroutines.withContext
  */
 internal class MediaMutationCoordinator(
     private val dao: FlipYearDao,
-    private val batchEditor: BatchMediaEditor
+    private val batchEditor: BatchMediaEditor,
+    artifacts: CompressionArtifactStore = batchEditor.compressionArtifacts
 ) {
     private val operationJournal = MediaOperationJournal(dao)
+    private val compressionRecovery = CompressionRecovery(dao, artifacts)
     private val mutationMutex = Mutex()
 
     suspend fun <T> withLibraryMutation(block: suspend () -> T): T =
@@ -37,9 +41,11 @@ internal class MediaMutationCoordinator(
                         it.mediaVisibility == MediaVisibility.VISIBLE.name
                 }
             }
-            check(isCurrent() && validate(eligible)) { "Compression selection changed" }
+            if (!isCurrent()) throw MediaScanAccessException()
+            check(validate(eligible)) { "Compression selection changed" }
             val result = batchEditor.compressPhotosWithJournal(eligible, preset, operationJournal, onProgress)
             if (result.compressedUpdates.isNotEmpty()) {
+                if (!isCurrent()) throw MediaScanAccessException()
                 val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
                 val originalIds = result.compressedUpdates.map { it.id }
                 val journalIds = result.compressedUpdates.mapNotNull { it.journalOperationId }
@@ -60,23 +66,35 @@ internal class MediaMutationCoordinator(
         }
     }
 
-    /**
-     * Detect interrupted operations without guessing whether a missing/hidden file was deleted.
-     * Recovery is deliberately non-destructive: unresolved entries are retained for inspection.
-     */
-    suspend fun reconcileInterruptedCompressionOperations(): Int = withContext(Dispatchers.IO) {
-        if (!mutationMutex.tryLock()) return@withContext 0
-        try {
+    suspend fun reconcileInterruptedCompressionOperations(): CompressionRecoveryReport = withContext(Dispatchers.IO) {
+        mutationMutex.withLock {
             val entries = dao.getUnresolvedMediaOperations()
+            var failedChecks = 0
             for (entry in entries) {
-                if (entry.stage != MediaOperationStage.NEEDS_RECONCILIATION.name) {
-                    operationJournal.needsReconciliation(entry.operationId, "Interrupted before atomic database commit")
+                if (entry.lastError == CompressionRecoveryOutcome.REMOVED.name) continue
+                val outcome = try {
+                    compressionRecovery.inspect(entry)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    android.util.Log.w("MediaMutationCoordinator", "Could not check compression artifact", error)
+                    CompressionRecoveryOutcome.CHECK_FAILED
+                }
+                if (outcome == CompressionRecoveryOutcome.CHECK_FAILED) failedChecks++
+                if (entry.stage != MediaOperationStage.NEEDS_RECONCILIATION.name || entry.lastError != outcome.name) {
+                    // Persist the result even if a permission refresh has cancelled this scan.
+                    withContext(NonCancellable) {
+                        operationJournal.needsReconciliation(entry.operationId, outcome.name)
+                    }
                 }
             }
-            entries.size
-        } finally {
-            mutationMutex.unlock()
+            CompressionRecoveryReport(entries.size, failedChecks)
         }
     }
 
+    suspend fun acknowledgeRecoveryOperation(operationId: String): Int = withContext(Dispatchers.IO) {
+        mutationMutex.withLock {
+            dao.acknowledgeRecoveryOperation(operationId, System.currentTimeMillis())
+        }
+    }
 }

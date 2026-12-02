@@ -369,10 +369,12 @@ data class CleanerSessionUndoNotice(
 enum class ScanErrorKind {
     PERMISSION_NONE,
     PERMISSION_PARTIAL,
+    IMAGE_QUERY_FAILED,
+    VIDEO_QUERY_FAILED,
     QUERY_FAILED,
     IO_FAILED,
-    EMPTY_SCAN_SUSPECT,
-    CANCELLED,
+    COMPRESSION_RECOVERY_FAILED,
+    TRASH_RECONCILIATION_FAILED,
     UNKNOWN
 }
 
@@ -428,7 +430,8 @@ data class FlipYearUiState(
     val hasSamplePhotos: Boolean = false,
     val pendingTrashBytes: Long = 0L,
     val inaccessibleMediaCount: Int = 0,
-    val incompleteBurstGroups: Set<String> = emptySet(),
+    val inaccessibleMediaIds: Set<Long> = emptySet(),
+    val inaccessibleBurstGroupIds: Set<String> = emptySet(),
     val undoStackDepth: Int = 0,
     val cleanerSessionUndoDepth: Int = 0,
     val snackbarMessage: SnackbarMessage? = null,

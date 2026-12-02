@@ -149,12 +149,22 @@ class PhotoRepository(
     private suspend fun syncLocalDeviceMediaLocked(preserveLocalFavorites: Boolean, isCurrent: () -> Boolean): MediaSyncResult = withContext(Dispatchers.IO) {
         val scannedAtMillis = System.currentTimeMillis()
         val accessLevel = catalog.checkMediaAccess()
-        if (accessLevel == MediaAccessLevel.NONE) {
-            return@withContext MediaSyncResult(0, 0, 0, 0, emptyList())
+        fun requireCurrentAccess() {
+            if (!isCurrent() || catalog.checkMediaAccess() != accessLevel || accessLevel == MediaAccessLevel.NONE) {
+                throw MediaScanAccessException()
+            }
         }
-        val discovered = catalog.scanAllLocalPhotosAndVideos()
-        check(isCurrent() && catalog.checkMediaAccess() == accessLevel) { "Media access changed before reconciliation" }
+        requireCurrentAccess()
         val priorRows = dao.getAllDeviceMediaSyncRowsSync()
+        val priorKeys = priorRows.mapTo(hashSetOf()) { it.mediaStoreKey }
+        // A scan must not publish a copy whose compression transaction has not committed.
+        val interruptedCompressionNames = dao.getUnresolvedMediaOperations()
+            .filter { it.operationType == "COMPRESSION" }
+            .mapTo(HashSet()) { it.targetDisplayName }
+        val discovered = catalog.scanAllLocalPhotosAndVideos { key, displayName, mimeType ->
+            key in priorKeys || mimeType != "image/jpeg" || displayName !in interruptedCompressionNames
+        }
+        requireCurrentAccess()
         val legacy = priorRows.filter { it.mediaStoreKey?.matches(LEGACY_KEY) == true }
         val byLegacyKey = discovered.groupBy { it.mediaStoreKey?.substringAfter('|')?.substringBefore('|') }
         val qualified = mutableMapOf<DeviceMediaSyncRow, PhotoItemEntity>()
@@ -197,18 +207,16 @@ class PhotoRepository(
         existingRows.forEach { row ->
             row.mediaStoreKey?.let { existingByKey[it] = row }
         }
-
         val scannedKeys = HashSet<String>(scanned.size * 2)
         var imageCount = 0
         var videoCount = 0
         val newItems = ArrayList<PhotoItemEntity>()
         val metadataUpdates = ArrayList<PhotoItemEntity>()
         for (item in scanned) {
-            if (item.isVideo) videoCount++ else imageCount++
             val key = item.mediaStoreKey
             if (key != null) {
-                scannedKeys.add(key)
                 val existing = existingByKey[key]
+                scannedKeys.add(key)
                 if (existing == null) {
                     newItems.add(
                         item.copy(
@@ -223,6 +231,7 @@ class PhotoRepository(
                     metadataUpdates.add(item)
                 }
             }
+            if (item.isVideo) videoCount++ else imageCount++
         }
 
         // A paired video is physically present even when omitted from the logical gallery.
@@ -275,7 +284,7 @@ class PhotoRepository(
             val rowsById = existingRows.associateBy { it.id }
             for (photo in candidates) {
                 if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
-                when (catalog.querySystemMediaState(photo)) {
+                when (catalog.querySystemMediaState(photo, reportQueryFailure = true)) {
                     SystemMediaState.TRASHED -> confirmedSystemTrashIds.add(photo.id)
                     SystemMediaState.ABSENT -> rowsById[photo.id]?.let { externallyDeletedTrashedRows.add(it) }
                     else -> Unit
@@ -304,7 +313,8 @@ class PhotoRepository(
             existingByKey = existingByKey,
             preserveLocalFavorites = preserveLocalFavorites
         )
-        val shouldDeleteSamples = scanned.isNotEmpty() && dao.getSamplePhotoCount() > 0
+        val totalFound = imageCount + videoCount
+        val shouldDeleteSamples = totalFound > 0 && dao.getSamplePhotoCount() > 0
         val restoredVisibleKeys = existingRows.mapNotNull { row ->
             val key = row.mediaStoreKey
             if (key != null && key in scannedKeys && row.mediaVisibility != MediaVisibility.VISIBLE.name) key else null
@@ -313,10 +323,10 @@ class PhotoRepository(
         // Only write to SQLite if there is an actual diff -> zero wasted Room Flow invalidations on warm start!
         if (qualified.isNotEmpty() || detachedIds.isNotEmpty() || vanishedIds.isNotEmpty() || newItems.isNotEmpty() || shouldDeleteSamples || metadataUpdates.isNotEmpty() ||
             favoritePlan.favoriteTrueIds.isNotEmpty() || favoritePlan.favoriteFalseIds.isNotEmpty() || restoredVisibleKeys.isNotEmpty() ||
-            restoredSystemTrashRows.isNotEmpty()
+            restoredSystemTrashRows.isNotEmpty() || confirmedSystemTrashIds.isNotEmpty()
         ) {
             val invalidateKeys = (newItems + metadataUpdates).map { yearMonthKey(it.year, it.month) }.distinct()
-            check(isCurrent() && catalog.checkMediaAccess() == accessLevel) { "Media access changed before sync commit" }
+            requireCurrentAccess()
             dao.syncDeviceMediaBatch(
                 vanishedIds = vanishedIds,
                 isCurrent = { isCurrent() && catalog.checkMediaAccess() == accessLevel },
@@ -341,6 +351,7 @@ class PhotoRepository(
             )
         }
 
+        requireCurrentAccess()
         MediaSyncResult(
             totalFound = scanned.size,
             imageCount = imageCount,
@@ -721,8 +732,11 @@ class PhotoRepository(
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = mutationCoordinator.compressPhotosNearLossless(photos, preset, isCurrent, ::selectionStillAvailable, onProgress)
 
-    suspend fun reconcileInterruptedCompressionOperations(): Int =
+    internal suspend fun reconcileInterruptedCompressionOperations(): CompressionRecoveryReport =
         mutationCoordinator.reconcileInterruptedCompressionOperations()
+
+    internal suspend fun acknowledgeRecoveryOperation(operationId: String): Int =
+        mutationCoordinator.acknowledgeRecoveryOperation(operationId)
 
     suspend fun removeSamplePhotos(): Int {
         return dao.removeSampleArchive()
@@ -776,7 +790,7 @@ class PhotoRepository(
         for (photo in pending) {
             if (photo.contentUri.isNullOrBlank()) continue
             if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
-            when (catalog.querySystemMediaState(photo)) {
+            when (catalog.querySystemMediaState(photo, reportQueryFailure = true)) {
                 SystemMediaState.ABSENT -> confirmed.add(photo.id)
                 SystemMediaState.ACTIVE -> unknown.add(photo.id)
                 else -> Unit

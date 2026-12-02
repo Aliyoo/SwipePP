@@ -436,7 +436,6 @@ fun BookshelfScreen(
                     scanError = scanError,
                     onRetry = onRescanDeviceMedia,
                     onRequestPermission = onRequestMediaPermission,
-                    onLoadDemoArchive = onLoadDemoArchive,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -570,7 +569,7 @@ fun BookshelfScreen(
                 )
             }
 
-            if (books.isEmpty()) {
+            if (books.isEmpty() && uiState.scanError == null) {
                 EmptyLibraryPermissionCard(
                     accessLevel = uiState.mediaAccessLevel,
                     isScanning = uiState.isScanningDevice,
@@ -581,7 +580,7 @@ fun BookshelfScreen(
                     onLoadDemo = onLoadDemoArchive,
                     modifier = Modifier.weight(1f)
                 )
-            } else {
+            } else if (books.isNotEmpty()) {
                 // Scope PagerState cleanly per MediaFilter and global TimelineSortOrder so switching
                 // filters or reversing chronology cleanly anchors to index 0 without stale offsets.
                 key(uiState.mediaFilter, uiState.timelineSortOrder) {
@@ -764,7 +763,6 @@ private fun ScanRecoveryCard(
     scanError: ScanErrorState,
     onRetry: () -> Unit,
     onRequestPermission: () -> Unit,
-    onLoadDemoArchive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFlipYearPalette.current
@@ -774,15 +772,23 @@ private fun ScanRecoveryCard(
     val title = when (scanError.kind) {
         ScanErrorKind.PERMISSION_NONE -> stringResource(R.string.scan_error_permission_none)
         ScanErrorKind.PERMISSION_PARTIAL -> stringResource(R.string.scan_error_permission_partial)
+        ScanErrorKind.IMAGE_QUERY_FAILED -> stringResource(R.string.scan_error_images)
+        ScanErrorKind.VIDEO_QUERY_FAILED -> stringResource(R.string.scan_error_videos)
         ScanErrorKind.QUERY_FAILED -> stringResource(R.string.scan_error_query_failed)
         ScanErrorKind.IO_FAILED -> stringResource(R.string.scan_error_io_failed)
-        ScanErrorKind.EMPTY_SCAN_SUSPECT -> stringResource(R.string.scan_error_empty_suspect)
-        ScanErrorKind.CANCELLED -> stringResource(R.string.scan_error_cancelled)
+        ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> stringResource(R.string.scan_error_compression_recovery)
+        ScanErrorKind.TRASH_RECONCILIATION_FAILED -> stringResource(R.string.scan_error_trash_reconciliation)
         ScanErrorKind.UNKNOWN -> stringResource(R.string.scan_error_unknown)
     }
     val detail = scanError.detail ?: when (scanError.kind) {
-        ScanErrorKind.EMPTY_SCAN_SUSPECT -> stringResource(R.string.scan_recovery_detail_empty)
+        ScanErrorKind.PERMISSION_PARTIAL, ScanErrorKind.PERMISSION_NONE ->
+            stringResource(R.string.scan_recovery_detail_permission)
         else -> stringResource(R.string.scan_recovery_detail_generic)
+    }
+    val retryLabel = when (scanError.kind) {
+        ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> R.string.action_retry_compression_recovery
+        ScanErrorKind.TRASH_RECONCILIATION_FAILED -> R.string.action_retry_trash_reconciliation
+        else -> R.string.action_retry_scan
     }
     Surface(
         shape = RoundedCornerShape(3.dp),
@@ -808,14 +814,14 @@ private fun ScanRecoveryCard(
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GalleryActionButton(
-                    text = stringResource(R.string.action_retry_scan),
+                    text = stringResource(retryLabel),
                     onClick = onRetry,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 34.dp,
                     shape = RoundedCornerShape(3.dp),
                     modifier = Modifier.testTag("scan_retry_button")
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (scanError.kind == ScanErrorKind.PERMISSION_NONE || scanError.kind == ScanErrorKind.PERMISSION_PARTIAL) {
                     GalleryActionButton(
                         text = stringResource(R.string.action_reauthorize_media),
                         onClick = onRequestPermission,
@@ -823,14 +829,6 @@ private fun ScanRecoveryCard(
                         height = 34.dp,
                         shape = RoundedCornerShape(3.dp),
                         modifier = Modifier.testTag("scan_repermission_button")
-                    )
-                    GalleryActionButton(
-                        text = stringResource(R.string.action_load_sample_short),
-                        onClick = onLoadDemoArchive,
-                        tone = GalleryButtonTone.GLASS,
-                        height = 34.dp,
-                        shape = RoundedCornerShape(3.dp),
-                        modifier = Modifier.testTag("scan_load_demo_button")
                     )
                 }
             }
