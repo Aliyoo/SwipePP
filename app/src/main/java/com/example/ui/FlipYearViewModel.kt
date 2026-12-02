@@ -2767,6 +2767,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
      * Stage 1.4: Message-bound undo restores ONLY the exact snapshot attached to a Snackbar,
      * leaving any other unrelated undo entries intact.
      */
+    private fun requeueUndoSnapshot(snapshot: UndoSnapshot) {
+        if (undoStack.value.none { it.id == snapshot.id }) {
+            undoStack.value = (undoStack.value + snapshot).takeLast(25)
+        }
+        if (snapshot.cleanerSessionId != null && cleanerSessionUndoStack.value.none { it.id == snapshot.id }) {
+            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + snapshot).takeLast(25)
+        }
+    }
+
     private fun launchUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
         val guardCleanerSession = snapshot.cleanerSessionId != null
         if (guardCleanerSession) {
@@ -2775,6 +2784,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                requeueUndoSnapshot(snapshot)
+                showBanner("撤销未完成，可稍后重试")
             } finally {
                 if (guardCleanerSession) {
                     cleanerSessionUndoRestoreInProgress.value -= 1
@@ -2820,7 +2833,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun applyUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
         val rows = repository.getPhotosByIds(snapshot.photoStates.map { it.photoId })
-        if (rows.size != snapshot.photoStates.distinctBy { it.photoId }.size || !validateSelection(rows)) return
+        if (rows.size != snapshot.photoStates.distinctBy { it.photoId }.size || !validateSelection(rows)) {
+            requeueUndoSnapshot(snapshot)
+            return
+        }
         val favoriteBackups = snapshot.photoStates.filter { it.favoriteTouched }
         if (favoriteBackups.isEmpty()) {
             applyUndoSnapshotRestore(snapshot, triggeredByShake)
@@ -2836,12 +2852,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
             .groupBy({ it.second }, { it.first })
             .map { (favorite, targets) -> FavoriteConsentUnit(targets, favorite) }
-        applyUndoFavoriteBatchesThen(favoriteBatches, 0) {
+        applyUndoFavoriteBatchesThen(snapshot, favoriteBatches, 0) {
             applyUndoSnapshotRestore(snapshot, triggeredByShake)
         }
     }
 
     private suspend fun applyUndoFavoriteBatchesThen(
+        snapshot: UndoSnapshot,
         batches: List<FavoriteConsentUnit>,
         index: Int,
         onComplete: suspend () -> Unit
@@ -2855,9 +2872,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             photos = batch.photos,
             newFavorite = batch.favorite,
             onApplied = {
-                applyUndoFavoriteBatchesThen(batches, index + 1, onComplete)
+                applyUndoFavoriteBatchesThen(snapshot, batches, index + 1, onComplete)
             },
             onRejected = {
+                requeueUndoSnapshot(snapshot)
                 showBanner("未获得系统授权，撤销未执行")
             }
         )
@@ -2866,7 +2884,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
         val ids = snapshot.photoStates.map { it.photoId }.distinct()
         val rows = repository.getPhotosByIds(ids)
-        if (rows.size != ids.size || !validateSelection(rows)) return
+        if (rows.size != ids.size || !validateSelection(rows)) {
+            requeueUndoSnapshot(snapshot)
+            return
+        }
         val specs = snapshot.photoStates.map { backup ->
             val targetStatus = runCatching { PhotoStatus.valueOf(backup.previousStatus) }
                 .getOrDefault(PhotoStatus.UNREVIEWED)
