@@ -183,6 +183,7 @@ internal fun CleanupCompletedCelebration(
     onContinueFullMonth: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenMonthlyTreasures: (() -> Unit)? = null,
+    onUndoLast: (() -> Unit)? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -294,6 +295,22 @@ internal fun CleanupCompletedCelebration(
         )
 
         Spacer(modifier = Modifier.height(22.dp))
+
+        if (onUndoLast != null) {
+            GalleryActionButton(
+                text = stringResource(R.string.action_undo),
+                leadingIconKind = DecoIconKind.UNDO,
+                iconTint = decoGold,
+                onClick = onUndoLast,
+                tone = GalleryButtonTone.IMMERSIVE,
+                height = 48.dp,
+                shape = RoundedCornerShape(3.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("completion_undo_last_button")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
 
         if (sessionFavoritedCount > 0 && onOpenMonthlyTreasures != null) {
             GalleryActionButton(
