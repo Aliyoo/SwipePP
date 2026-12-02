@@ -480,7 +480,8 @@ class PhotoRepository(
             .takeIf { it != MISSING_CLEANUP_ACTIVITY_DAY }
         val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
         val nextStreak = nextCleanupStreak(stats.cleanedStreakDays, lastDay, today)
-        dao.upsertCleanupStats(stats.copy(cleanedStreakDays = nextStreak))
+        dao.ensureCleanupStatsRow()
+        dao.updateCleanupStreakDays(nextStreak)
         prefs.edit().putLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, today).apply()
     }
 
