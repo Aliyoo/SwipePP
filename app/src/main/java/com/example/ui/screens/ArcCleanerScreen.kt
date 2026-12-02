@@ -687,6 +687,13 @@ fun ArcCleanerScreen(
                     } else {
                         null
                     },
+                    onUndoLast = if (undoStackDepth > 0) {
+                        {
+                            if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                        }
+                    } else {
+                        null
+                    },
                     onDone = onBack,
                     modifier = Modifier.weight(1f)
                 )

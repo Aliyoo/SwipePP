@@ -59,6 +59,7 @@ import com.example.ui.MemoryReviewExclusions
 import com.example.ui.MemoryReviewMode
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.selectMemoryReviewCandidates
@@ -69,6 +70,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import java.util.UUID
 import kotlin.math.abs
 
 private const val PREFS_NAME = "memory_review"
@@ -80,6 +82,7 @@ private const val KEY_KEPT = "kept"
 private const val KEY_TREASURED = "treasured"
 private const val KEY_TRASHED = "trashed"
 private const val KEY_ACTIONS = "actions"
+private const val KEY_ROUND_ID = "round_id"
 private const val KEY_BLOCK_START = "block_start"
 private const val KEY_BLOCK_END = "block_end"
 private const val KEY_EXCLUDE_VIDEOS = "exclude_videos"
@@ -96,7 +99,8 @@ private data class StoredMemorySession(
     val treasured: Int,
     val trashed: Int,
     val currentPhotoId: Long?,
-    val actions: List<MemoryAction>
+    val actions: List<MemoryAction>,
+    val roundId: String
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -118,7 +122,8 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
         actions = prefs.getString(KEY_ACTIONS, null)
             ?.split(',')
             ?.mapNotNull { name -> MemoryAction.entries.firstOrNull { it.name == name } }
-            .orEmpty()
+            .orEmpty(),
+        roundId = prefs.getString(KEY_ROUND_ID, null).orEmpty()
     )
 }
 
@@ -132,6 +137,7 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .putInt(KEY_TRASHED, session.trashed)
         .putLong(KEY_CURRENT_ID, session.currentPhotoId ?: -1L)
         .putString(KEY_ACTIONS, session.actions.joinToString(",") { it.name })
+        .putString(KEY_ROUND_ID, session.roundId)
         .apply()
 }
 
@@ -145,6 +151,7 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_TRASHED)
         .remove(KEY_CURRENT_ID)
         .remove(KEY_ACTIONS)
+        .remove(KEY_ROUND_ID)
         .apply()
 }
 
@@ -178,9 +185,9 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
 @Composable
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
-    onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
-    onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
-    onUndoLastAction: () -> Boolean,
+    onKeepPhoto: (PhotoItemEntity, Boolean, String, (Boolean) -> Unit) -> Unit,
+    onTrashPhoto: (PhotoItemEntity, String, (Boolean) -> Unit) -> Unit,
+    onUndoLastAction: (String) -> Boolean,
     canUndoLastAction: Boolean,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
@@ -196,6 +203,7 @@ fun MemoryReviewScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
+    var playbackPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
 
     fun persist(session: StoredMemorySession?) {
         storedSession = session
@@ -222,7 +230,8 @@ fun MemoryReviewScreen(
                     treasured = 0,
                     trashed = 0,
                     currentPhotoId = selected.firstOrNull()?.id,
-                    actions = emptyList()
+                    actions = emptyList(),
+                    roundId = UUID.randomUUID().toString()
                 )
             )
         }
@@ -239,6 +248,23 @@ fun MemoryReviewScreen(
     }
 
     val session = storedSession
+    LaunchedEffect(session?.ids, session?.index, byId, uiState.inaccessibleMediaIds) {
+        val active = session ?: return@LaunchedEffect
+        if (active.index >= active.ids.size) return@LaunchedEffect
+        val currentId = active.ids[active.index]
+        if (byId[currentId] != null || currentId in uiState.inaccessibleMediaIds) return@LaunchedEffect
+        val nextIndex = (active.index until active.ids.size).firstOrNull { index ->
+            val id = active.ids[index]
+            byId[id] != null || id in uiState.inaccessibleMediaIds
+        }
+        persist(
+            if (nextIndex == null) {
+                active.copy(index = active.ids.size, currentPhotoId = null)
+            } else {
+                active.copy(index = nextIndex, currentPhotoId = active.ids.getOrNull(nextIndex))
+            }
+        )
+    }
     val finished = session != null && session.index >= session.ids.size
 
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
@@ -269,7 +295,7 @@ fun MemoryReviewScreen(
                         onClick = {
                             val current = storedSession ?: return@TextButton
                             val action = current.actions.lastOrNull() ?: return@TextButton
-                            if (current.index > 0 && onUndoLastAction()) {
+                            if (current.index > 0 && onUndoLastAction(current.roundId)) {
                                 val previousIndex = current.index - 1
                                 val previousId = current.ids.getOrNull(previousIndex)
                                 persist(
@@ -324,11 +350,18 @@ fun MemoryReviewScreen(
                 else -> {
                     val current = byId[session.ids.getOrNull(session.index)]
                     if (current == null) {
-                        MemoryReviewEmptySession(onRestart = { persist(null) })
+                        if (session.ids.getOrNull(session.index) in uiState.inaccessibleMediaIds) {
+                            MemoryReviewWaitingForMedia()
+                        } else {
+                            MemoryReviewEmptySession(onRestart = { persist(null) })
+                        }
                     } else {
                         val displayedPhoto = current
                         MemoryReviewCard(
                             photo = displayedPhoto,
+                            onPlayback = if (displayedPhoto.isVideo || displayedPhoto.isLivePhoto) {
+                                { playbackPhoto = displayedPhoto }
+                            } else null,
                             onAction = { action ->
                                 if (!actionInProgress && canActOnMedia(listOf(displayedPhoto))) {
                                     actionInProgress = true
@@ -348,10 +381,10 @@ fun MemoryReviewScreen(
                                         )
                                     }
                                     when (action) {
-                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false) { success -> completeAction(success) }
-                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true) { success -> completeAction(success) }
+                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId) { success -> completeAction(success) }
+                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId) { success -> completeAction(success) }
                                         MemoryAction.TRASH -> {
-                                            onTrashPhoto(displayedPhoto, ::completeAction)
+                                            onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
                                         }
                                     }
                                 }
@@ -361,6 +394,14 @@ fun MemoryReviewScreen(
                 }
             }
         }
+    }
+
+    playbackPhoto?.let { requested ->
+        PhotoDetailLightbox(
+            photo = byId[requested.id] ?: requested,
+            photos = listOf(byId[requested.id] ?: requested),
+            onDismiss = { playbackPhoto = null }
+        )
     }
 
     if (showSettings) {
@@ -497,6 +538,7 @@ private fun MemoryReviewModeButton(
 @Composable
 private fun MemoryReviewCard(
     photo: PhotoItemEntity,
+    onPlayback: (() -> Unit)? = null,
     onAction: (MemoryAction) -> Unit
 ) {
     var visualDragY by remember(photo.id) { mutableFloatStateOf(0f) }
@@ -579,6 +621,28 @@ private fun MemoryReviewCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(12.dp))
+        if (onPlayback != null) {
+            Surface(
+                onClick = onPlayback,
+                shape = RoundedCornerShape(3.dp),
+                color = DecoGold.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.68f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("memory_review_playback_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = if (photo.isVideo) "播放视频" else "播放动态照片",
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoInkOnGround
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -663,6 +727,30 @@ private fun MemoryReviewCompletion(
         TextButton(onClick = onBack, modifier = Modifier.testTag("memory_review_done_back_button")) {
             Text("返回", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+@Composable
+private fun MemoryReviewWaitingForMedia() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "当前照片暂时不可访问",
+            fontFamily = DecoDisplayFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            color = DecoInkOnGround,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "回顾进度已保留；恢复媒体授权后会回到这一项。",
+            color = DecoInkOnGround.copy(alpha = 0.66f),
+            textAlign = TextAlign.Center
+        )
     }
 }
 

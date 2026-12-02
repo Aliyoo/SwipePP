@@ -1,6 +1,9 @@
 package com.example
 
+import com.example.data.SimilarityEdgeEntity
 import com.example.ui.domain.SimilarPhotoGroupingEngine
+import com.example.ui.domain.defaultSimilarityCleanupTargets
+import com.example.ui.domain.isDirectSimilarityEdge
 import com.example.data.smarttag.encodeEmbeddingFp16
 import com.example.ui.domain.SimilarityPhotoInput
 import com.example.ui.domain.SimilarityPhase
@@ -102,6 +105,31 @@ class SimilarPhotoGroupingEngineTest {
             assertEquals(phaseReports.last().third, phaseReports.last().second)
             assertTrue(phaseReports.zipWithNext().all { (a, b) -> a.second <= b.second && a.third == b.third })
         }
+    }
+
+
+    @Test
+    fun directAndIndirectRelationsDetermineDefaultCleanupTargets() {
+        val edges = listOf(
+            SimilarityEdgeEntity("g", 1L, 2L, 0.97f),
+            SimilarityEdgeEntity("g", 2L, 3L, 0.96f)
+        )
+        assertTrue(isDirectSimilarityEdge(1L, 2L, edges))
+        assertTrue(isDirectSimilarityEdge(3L, 2L, edges))
+        assertFalse(isDirectSimilarityEdge(1L, 3L, edges))
+
+        assertEquals(
+            setOf(1L, 3L),
+            defaultSimilarityCleanupTargets(setOf(1L, 2L, 3L), baselinePhotoId = 2L, edges = edges, protectedPhotoIds = emptySet())
+        )
+        assertEquals(
+            setOf(2L),
+            defaultSimilarityCleanupTargets(setOf(1L, 2L, 3L), baselinePhotoId = 1L, edges = edges, protectedPhotoIds = emptySet())
+        )
+        assertEquals(
+            emptySet<Long>(),
+            defaultSimilarityCleanupTargets(setOf(1L, 2L, 3L), baselinePhotoId = 1L, edges = edges, protectedPhotoIds = setOf(2L))
+        )
     }
 
     @Test

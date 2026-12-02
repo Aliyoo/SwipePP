@@ -1,5 +1,6 @@
 package com.example.ui.domain
 
+import com.example.data.SimilarityEdgeEntity
 import com.example.data.smarttag.decodeEmbeddingFp16Into
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,6 +26,23 @@ internal data class SimilarityEdge(val firstPhotoId: Long, val secondPhotoId: Lo
 
 internal data class SimilarityGroup(val photoIds: List<Long>, val edges: List<SimilarityEdge>) {
     val representativePhotoId: Long get() = photoIds.first()
+}
+
+
+internal fun isDirectSimilarityEdge(photoId: Long, baselinePhotoId: Long, edges: List<SimilarityEdgeEntity>): Boolean =
+    edges.any { edge ->
+        (edge.firstPhotoId == photoId && edge.secondPhotoId == baselinePhotoId) ||
+            (edge.firstPhotoId == baselinePhotoId && edge.secondPhotoId == photoId)
+    }
+
+internal fun defaultSimilarityCleanupTargets(
+    photoIds: Collection<Long>,
+    baselinePhotoId: Long,
+    edges: List<SimilarityEdgeEntity>,
+    protectedPhotoIds: Set<Long>
+): Set<Long> = photoIds.filterTo(HashSet()) { photoId ->
+    photoId != baselinePhotoId && photoId !in protectedPhotoIds &&
+        isDirectSimilarityEdge(photoId, baselinePhotoId, edges)
 }
 
 internal enum class SimilarityPhase { SIGNATURES, CANDIDATES, SCORING, GROUPING }

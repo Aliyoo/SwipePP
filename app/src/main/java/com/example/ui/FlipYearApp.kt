@@ -792,20 +792,21 @@ fun FlipYearApp(
                         composable(FlipYearRoutes.MEMORY_REVIEW) {
                             MemoryReviewScreen(
                                 uiState = uiState,
-                                onKeepPhoto = { photo, favorite, onCompleted ->
+                                onKeepPhoto = { photo, favorite, roundId, onCompleted ->
                                     viewModel.keepPhoto(
                                         photo = photo,
                                         markFavorite = favorite,
                                         fromCleanerSession = false,
                                         showFeedback = false,
                                         fromMemoryReview = true,
-                                        onCompleted = onCompleted
+                                        onCompleted = onCompleted,
+                                        memoryReviewRoundId = roundId
                                     )
                                 },
-                                onTrashPhoto = { photo, onCompleted ->
-                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true, onCompleted = onCompleted)
+                                onTrashPhoto = { photo, roundId, onCompleted ->
+                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true, onCompleted = onCompleted, memoryReviewRoundId = roundId)
                                 },
-                                onUndoLastAction = { viewModel.undoLastMemoryReviewAction() },
+                                onUndoLastAction = { roundId -> viewModel.undoLastMemoryReviewAction(roundId) },
                                 canActOnMedia = viewModel::canActOnMedia,
                                 canUndoLastAction = memoryReviewUndoAvailable,
                                 onOpenVault = {

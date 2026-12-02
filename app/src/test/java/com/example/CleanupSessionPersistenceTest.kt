@@ -7,6 +7,7 @@ import com.example.data.CleanupSessionState
 import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.CleanupSessionActionEntity
 import com.example.data.CleanupSessionCardEntity
 import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
@@ -236,6 +237,30 @@ class CleanupSessionPersistenceTest {
             assertEquals(setOf(1L), active.trashedPhotoIds)
         }
     }
+
+    @Test
+    fun persistedUndoActionSurvivesRebindAndMarksUndoneIdempotently() = runTest {
+        val dao = db.flipYearDao()
+        dao.createCleanupSession(session("undo"), listOf("single_1"))
+        val action = CleanupSessionActionEntity(
+            sessionId = "undo",
+            actionId = "action-1",
+            snapshotId = 42L,
+            cardKey = "single_1",
+            operationId = "operation-1",
+            photoStatesJson = "[]",
+            description = "已撤回移入回收站",
+            actionLabel = "撤销：移入回收站 1 项",
+            createdAtMillis = 2_000L
+        )
+        dao.upsertCleanupSessionAction(action)
+
+        assertEquals(listOf(action), dao.getActiveCleanupSessionActions("undo"))
+        assertEquals(1, dao.markCleanupSessionActionUndone("undo", 42L, 3_000L))
+        assertEquals(0, dao.markCleanupSessionActionUndone("undo", 42L, 3_100L))
+        assertEquals(emptyList<CleanupSessionActionEntity>(), dao.getActiveCleanupSessionActions("undo"))
+    }
+
 
     @Test
     fun creatingSecondSessionAbandonsFirstAndSyncAppendsOnlyMissingCards() = runTest {

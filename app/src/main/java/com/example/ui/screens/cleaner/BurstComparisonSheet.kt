@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,6 +98,13 @@ internal fun PhotoComparisonSheet(
     onConfirmKeepPhoto: (PhotoItemEntity) -> Unit,
     onInspectPhoto: (PhotoItemEntity) -> Unit = {},
     onPhotoSelected: (PhotoItemEntity) -> Unit = {},
+    protectedPhotoIds: Set<Long> = emptySet(),
+    initiallyUntargetedPhotoIds: Set<Long> = emptySet(),
+    isDefaultTarget: (photo: PhotoItemEntity, selected: PhotoItemEntity) -> Boolean = { photo, selected ->
+        photo.id != selected.id && photo.id !in protectedPhotoIds && photo.id !in initiallyUntargetedPhotoIds
+    },
+    relationLabel: (photo: PhotoItemEntity, selected: PhotoItemEntity) -> String? = { _, _ -> null },
+    onConfirmSelection: ((PhotoItemEntity, Set<Long>) -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalFlipYearPalette.current
@@ -105,6 +113,10 @@ internal fun PhotoComparisonSheet(
     val decoVerm = palette.decoVerm
     val inkOnGround = palette.decoInkOnGround
     var selectedPhoto by remember(photos, initialSelectedPhoto) { mutableStateOf(initialSelectedPhoto) }
+    var targetOverrides by remember(photos) { mutableStateOf(emptyMap<Long, Boolean>()) }
+    fun isTargeted(photo: PhotoItemEntity): Boolean =
+        photo.id != selectedPhoto.id && photo.id !in protectedPhotoIds &&
+            (targetOverrides[photo.id] ?: isDefaultTarget(photo, selectedPhoto))
 
     Column(
         modifier = Modifier
@@ -317,19 +329,58 @@ internal fun PhotoComparisonSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val protectionText = if (photo.id in protectedPhotoIds) "受保护 · 保留原处" else null
+                        val relationText = if (!isSelected && protectionText == null) relationLabel(photo, selectedPhoto) else null
+                        if (protectionText != null || relationText != null) {
+                            Text(
+                                text = protectionText ?: relationText.orEmpty(),
+                                fontSize = 11.sp,
+                                color = inkOnGround.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!isSelected && photo.id !in protectedPhotoIds &&
+                            (protectedPhotoIds.isNotEmpty() || initiallyUntargetedPhotoIds.isNotEmpty() || onConfirmSelection != null)
+                        ) {
+                            val targeted = isTargeted(photo)
+                            Text(
+                                text = if (targeted) "将移入回收站 · 点按保留" else "保留原处 · 点按移入",
+                                fontSize = 11.sp,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = if (targeted) decoVerm else decoGold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 36.dp)
+                                    .clickable {
+                                        targetOverrides = targetOverrides + (photo.id to !targeted)
+                                    }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("${testTagPrefix}_toggle_target_${idx}")
+                            )
+                        }
                     }
                 }
             }
         }
 
-        val remainingPhotos = photos.filter { it.id != selectedPhoto.id }
+        val targetIds = if (onConfirmSelection == null) {
+            photos.filter { it.id != selectedPhoto.id }.mapTo(HashSet()) { it.id }
+        } else {
+            photos.filter(::isTargeted).mapTo(HashSet()) { it.id }
+        }
+        val remainingPhotos = photos.filter { it.id in targetIds }
         val freedIfConfirmed = remainingPhotos.sumOf { it.fileSizeBytes }
         // 朱红通栏确认条（主 20sp 纸黄字，画片圆角 3dp）
         DecoVermStripButton(
             title = "确认仅保留此张",
             badgeText = confirmBadgeText(remainingPhotos.size, freedIfConfirmed),
             leadingIconKind = DecoIconKind.CHECK_CIRCLE,
-            onClick = { onConfirmKeepPhoto(selectedPhoto) },
+            onClick = {
+                if (onConfirmSelection != null) onConfirmSelection(selectedPhoto, targetIds)
+                else onConfirmKeepPhoto(selectedPhoto)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("confirm_${testTagPrefix}_selection_button")

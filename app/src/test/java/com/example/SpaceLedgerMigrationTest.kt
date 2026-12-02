@@ -60,7 +60,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_16_17).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
