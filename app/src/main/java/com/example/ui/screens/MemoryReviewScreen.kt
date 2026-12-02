@@ -279,11 +279,11 @@ fun MemoryReviewScreen(
                     onClick = onBack,
                     modifier = Modifier.testTag("memory_review_back_button")
                 ) {
-                    Text("返回", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.cd_back), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = session?.mode?.label ?: "轻量回顾",
+                    text = session?.mode?.label ?: stringResource(R.string.memory_review_title),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
@@ -313,13 +313,13 @@ fun MemoryReviewScreen(
                         enabled = (storedSession?.index ?: 0) > 0 && storedSession?.actions?.isNotEmpty() == true && canUndoLastAction,
                         modifier = Modifier.testTag("memory_review_undo_button")
                     ) {
-                        Text("撤销", fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0 && storedSession?.actions?.isNotEmpty() == true && canUndoLastAction) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_undo), fontFamily = DecoDisplayFontFamily, color = if ((storedSession?.index ?: 0) > 0 && storedSession?.actions?.isNotEmpty() == true && canUndoLastAction) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
                     }
                     TextButton(
                         onClick = { showSettings = !showSettings },
                         modifier = Modifier.testTag("memory_review_settings_button")
                     ) {
-                        Text("屏蔽规则", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.memory_review_block_rules), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -435,7 +435,7 @@ fun MemoryReviewScreen(
                 showDatePicker = false
             },
             onDismiss = { showDatePicker = false },
-            titleText = "屏蔽这段时间的回忆"
+            titleText = stringResource(R.string.memory_review_block_dialog_title)
         )
     }
 }
@@ -455,7 +455,7 @@ private fun MemoryReviewModeSelection(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "轻轻翻几张旧照片",
+            text = stringResource(R.string.memory_review_intro_title),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 30.sp,
@@ -464,23 +464,23 @@ private fun MemoryReviewModeSelection(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "每轮只取少量照片，不显示剩余总量。看到哪里停下都可以。",
+            text = stringResource(R.string.memory_review_intro_body),
             style = MaterialTheme.typography.bodyMedium,
             color = DecoInkOnGround.copy(alpha = 0.70f),
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(24.dp))
         MemoryReviewModeButton(
-            title = "随机回顾",
-            subtitle = "从整个相册随机挑约 24 张",
+            title = stringResource(R.string.memory_review_random_title),
+            subtitle = stringResource(R.string.memory_review_random_subtitle),
             enabled = hasPhotos,
             testTag = "memory_review_random_button",
             onClick = { onStart(MemoryReviewMode.RANDOM) }
         )
         Spacer(modifier = Modifier.height(12.dp))
         MemoryReviewModeButton(
-            title = "往年今日",
-            subtitle = "只看过去年份同一月日的照片",
+            title = stringResource(R.string.memory_review_on_this_day_title),
+            subtitle = stringResource(R.string.memory_review_on_this_day_subtitle),
             enabled = hasPhotos,
             testTag = "memory_review_on_this_day_button",
             onClick = { onStart(MemoryReviewMode.ON_THIS_DAY) }
@@ -488,14 +488,14 @@ private fun MemoryReviewModeSelection(
         if (!hasPhotos) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "当前没有可回顾的媒体",
+                text = stringResource(R.string.memory_review_empty),
                 color = DecoInkOnGround.copy(alpha = 0.62f),
                 fontFamily = DecoDisplayFontFamily
             )
         } else if (showEmptyStartNotice) {
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "这个模式当前没有符合屏蔽规则的照片",
+                text = stringResource(R.string.memory_review_empty_filtered),
                 color = DecoInkOnGround.copy(alpha = 0.62f),
                 fontFamily = DecoDisplayFontFamily,
                 modifier = Modifier.testTag("memory_review_no_candidates_notice")
@@ -600,20 +600,24 @@ private fun MemoryReviewCard(
                     modifier = Modifier.fillMaxSize().background(DecoVerm.copy(alpha = 0.20f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("移入回收站", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
+                    Text(stringResource(R.string.action_trash), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
                 }
             } else if (visualDragY > 28f) {
                 Box(
                     modifier = Modifier.fillMaxSize().background(DecoGold.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("保留", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
+                    Text(stringResource(R.string.action_keep), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
                 }
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "${photo.year}年${photo.month}月${photo.day}日" + (photo.locationName?.let { " · $it" } ?: ""),
+            text = if (photo.locationName.isNullOrBlank()) {
+                            stringResource(R.string.memory_review_photo_date, photo.year, photo.month, photo.day)
+                        } else {
+                            stringResource(R.string.memory_review_photo_date_location, photo.year, photo.month, photo.day, photo.locationName)
+                        },
             fontFamily = DecoDisplayFontFamily,
             color = DecoInkOnGround.copy(alpha = 0.68f),
             fontSize = 13.sp,
@@ -634,7 +638,7 @@ private fun MemoryReviewCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (photo.isVideo) "播放视频" else "播放动态照片",
+                        text = if (photo.isVideo) stringResource(R.string.cd_play_video) else stringResource(R.string.memory_review_play_motion_photo),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = DecoInkOnGround
@@ -647,18 +651,18 @@ private fun MemoryReviewCard(
             modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MemoryActionButton("移入回收站", DecoVerm, "memory_review_trash_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1f)) {
                 onAction(MemoryAction.TRASH)
             }
-            MemoryActionButton("保留", DecoGold, "memory_review_keep_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f)) {
                 onAction(MemoryAction.KEEP)
             }
-            MemoryActionButton("珍藏", DecoGold, "memory_review_treasure_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_add_treasure), DecoGold, "memory_review_treasure_button", Modifier.weight(1f)) {
                 onAction(MemoryAction.TREASURE)
             }
         }
         Text(
-            text = "手势：上滑移入回收站 · 下滑保留 · 点按珍藏",
+            text = stringResource(R.string.memory_review_gesture_hint),
             fontSize = 11.sp,
             color = DecoInkOnGround.copy(alpha = 0.52f),
             modifier = Modifier.padding(bottom = 10.dp)
@@ -706,7 +710,7 @@ private fun MemoryReviewCompletion(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            "这一轮翻完了",
+            stringResource(R.string.memory_review_round_finished),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 30.sp,
@@ -714,18 +718,18 @@ private fun MemoryReviewCompletion(
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            "本次保留 $kept · 珍藏 $treasured · 移入回收站 $trashed",
+            stringResource(R.string.memory_review_round_summary, kept, treasured, trashed),
             fontFamily = DecoDisplayFontFamily,
             color = DecoInkOnGround.copy(alpha = 0.72f),
             modifier = Modifier.testTag("memory_review_summary")
         )
         Spacer(modifier = Modifier.height(24.dp))
-        MemoryReviewModeButton("再来一轮", "重新选择模式与照片", true, "memory_review_next_round_button", onNextRound)
+        MemoryReviewModeButton(stringResource(R.string.memory_review_next_round), stringResource(R.string.memory_review_next_round_subtitle), true, "memory_review_next_round_button", onNextRound)
         Spacer(modifier = Modifier.height(10.dp))
-        MemoryReviewModeButton("查看回收站", "核对已移入回收站的项目", true, "memory_review_open_vault_button", onOpenVault)
+        MemoryReviewModeButton(stringResource(R.string.memory_review_open_vault), stringResource(R.string.memory_review_open_vault_subtitle), true, "memory_review_open_vault_button", onOpenVault)
         Spacer(modifier = Modifier.height(10.dp))
         TextButton(onClick = onBack, modifier = Modifier.testTag("memory_review_done_back_button")) {
-            Text("返回", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.cd_back), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -738,7 +742,7 @@ private fun MemoryReviewWaitingForMedia() {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "当前照片暂时不可访问",
+            text = stringResource(R.string.memory_review_photo_unavailable),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 24.sp,
@@ -747,7 +751,7 @@ private fun MemoryReviewWaitingForMedia() {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "回顾进度已保留；恢复媒体授权后会回到这一项。",
+            text = stringResource(R.string.memory_review_progress_kept),
             color = DecoInkOnGround.copy(alpha = 0.66f),
             textAlign = TextAlign.Center
         )
@@ -771,13 +775,13 @@ private fun MemoryReviewEmptySession(onRestart: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            "媒体可能已被移动、删除或暂时不可访问。",
+            stringResource(R.string.memory_review_media_missing),
             color = DecoInkOnGround.copy(alpha = 0.66f),
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(18.dp))
         TextButton(onClick = onRestart, modifier = Modifier.testTag("memory_review_restart_button")) {
-            Text("重新开始", fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.memory_review_restart), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -799,16 +803,16 @@ private fun MemoryReviewExclusionPanel(
             .padding(12.dp)
             .testTag("memory_review_exclusion_panel")
     ) {
-        Text("屏蔽规则", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround)
+        Text(stringResource(R.string.memory_review_block_rules), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround)
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MemoryReviewToggle("视频", exclusions.excludeVideos, Modifier.weight(1f), "memory_review_exclude_videos") {
+            MemoryReviewToggle(stringResource(R.string.memory_review_media_video), exclusions.excludeVideos, Modifier.weight(1f), "memory_review_exclude_videos") {
                 onChange(exclusions.copy(excludeVideos = !exclusions.excludeVideos))
             }
-            MemoryReviewToggle("截图/录屏", exclusions.excludeScreenshots, Modifier.weight(1f), "memory_review_exclude_screenshots") {
+            MemoryReviewToggle(stringResource(R.string.memory_review_media_screenshots), exclusions.excludeScreenshots, Modifier.weight(1f), "memory_review_exclude_screenshots") {
                 onChange(exclusions.copy(excludeScreenshots = !exclusions.excludeScreenshots))
             }
-            MemoryReviewToggle("文档", exclusions.excludeDocuments, Modifier.weight(1f), "memory_review_exclude_documents") {
+            MemoryReviewToggle(stringResource(R.string.memory_review_media_documents), exclusions.excludeDocuments, Modifier.weight(1f), "memory_review_exclude_documents") {
                 onChange(exclusions.copy(excludeDocuments = !exclusions.excludeDocuments))
             }
         }
@@ -822,7 +826,7 @@ private fun MemoryReviewExclusionPanel(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (exclusions.hasBlockedDateRange) "已设置屏蔽日期区间（点击修改）" else "设置屏蔽日期区间",
+                    text = if (exclusions.hasBlockedDateRange) stringResource(R.string.memory_review_blocked_dates_set) else stringResource(R.string.memory_review_set_blocked_dates),
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     color = DecoInkOnGround,

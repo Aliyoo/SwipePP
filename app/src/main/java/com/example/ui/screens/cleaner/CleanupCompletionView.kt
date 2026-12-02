@@ -216,10 +216,10 @@ internal fun CleanupCompletedCelebration(
         Text(
             text = when {
                 isSingleDayFinishedWithMoreInMonth && monthNumber != null ->
-                    "${monthChineseName(monthNumber)} ${completedDay}日已整理完成"
+                    stringResource(R.string.completion_single_day_finished, monthChineseName(monthNumber), completedDay)
                 monthNumber != null ->
-                    "${monthChineseName(monthNumber)}整理完成"
-                else -> "$title 完成"
+                    stringResource(R.string.completion_month_finished, monthChineseName(monthNumber))
+                else -> stringResource(R.string.completion_generic_finished, title)
             },
             fontSize = 22.sp,
             fontFamily = DecoDisplayFontFamily,
@@ -247,9 +247,9 @@ internal fun CleanupCompletedCelebration(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CompletionMetricSlot(
-                    label = "普通保留",
+                    label = stringResource(R.string.completion_metric_keep),
                     value = "$ordinaryKeptCount",
-                    subLabel = "已入册",
+                    subLabel = stringResource(R.string.completion_metric_keep_sub),
                     accent = decoGold,
                     modifier = Modifier.weight(1f)
                 )
@@ -259,9 +259,9 @@ internal fun CleanupCompletedCelebration(
                     color = decoGold.copy(alpha = 0.4f)
                 )
                 CompletionMetricSlot(
-                    label = "珍藏",
+                    label = stringResource(R.string.completion_metric_treasure),
                     value = "$sessionFavoritedCount",
-                    subLabel = "精选资产",
+                    subLabel = stringResource(R.string.completion_metric_treasure_sub),
                     accent = decoGold,
                     modifier = Modifier.weight(1f)
                 )
@@ -273,7 +273,7 @@ internal fun CleanupCompletedCelebration(
                 CompletionMetricSlot(
                     label = stringResource(R.string.cleaner_app_staged),
                     value = formatStorageSize(sessionTrashedBytes),
-                    subLabel = "$sessionTrashedCount 项待清",
+                    subLabel = stringResource(R.string.completion_metric_staged_sub, sessionTrashedCount),
                     accent = vermInk,
                     modifier = Modifier.weight(1f)
                 )
@@ -284,11 +284,11 @@ internal fun CleanupCompletedCelebration(
 
         Text(
             text = if (isSingleDayFinishedWithMoreInMonth) {
-                "当天媒体已全部处理完毕，本月其余日期还有 $remainingInFullQueue 项待整理。"
+                stringResource(R.string.completion_single_day_more, remainingInFullQueue)
             } else if (sessionTrashedCount > 0) {
                 stringResource(R.string.cleaner_staged_explanation)
             } else {
-                "本次整理的照片和视频均已妥善保留在影集中。"
+                stringResource(R.string.completion_all_kept)
             },
             fontSize = 14.sp,
             color = inkOnGround.copy(alpha = 0.72f),
@@ -315,7 +315,7 @@ internal fun CleanupCompletedCelebration(
 
         if (sessionFavoritedCount > 0 && onOpenMonthlyTreasures != null) {
             GalleryActionButton(
-                text = "查看本月珍藏",
+                text = stringResource(R.string.completion_open_month_treasures),
                 leadingIconKind = DecoIconKind.FAVORITE,
                 iconTint = decoGold,
                 onClick = onOpenMonthlyTreasures,
@@ -331,8 +331,8 @@ internal fun CleanupCompletedCelebration(
 
         if (isSingleDayFinishedWithMoreInMonth) {
             DecoVermStripButton(
-                title = "继续整理本月剩余",
-                badgeText = "$remainingInFullQueue 项",
+                title = stringResource(R.string.completion_continue_month_remaining),
+                badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
                 leadingIconKind = DecoIconKind.CLEAN,
                 onClick = onContinueFullMonth,
                 modifier = Modifier

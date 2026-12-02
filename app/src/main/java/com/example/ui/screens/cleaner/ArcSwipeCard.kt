@@ -465,7 +465,7 @@ internal fun ModernArcSwipeCard(
                                     iconSize = 12.dp
                                 )
                                 Text(
-                                    text = "连拍组 · ${item.photos.size} 张",
+                                    text = stringResource(R.string.cleaner_burst_chip, item.photos.size),
                                     fontSize = 12.sp,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
@@ -492,7 +492,7 @@ internal fun ModernArcSwipeCard(
                                     iconSize = 12.dp
                                 )
                                 Text(
-                                    text = "最佳 · 画质 ${item.bestPhoto.qualityScore}",
+                                    text = stringResource(R.string.cleaner_best_chip, item.bestPhoto.qualityScore),
                                     fontSize = 12.sp,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
@@ -504,9 +504,9 @@ internal fun ModernArcSwipeCard(
                         DecoPhotoChip {
                             Text(
                                 text = if (item.primaryPhoto.widthPx > 0 && item.primaryPhoto.heightPx > 0) {
-                                    "单张 · ${item.primaryPhoto.widthPx}×${item.primaryPhoto.heightPx}"
+                                    stringResource(R.string.cleaner_single_dimensions, item.primaryPhoto.widthPx, item.primaryPhoto.heightPx)
                                 } else {
-                                    "单张"
+                                    stringResource(R.string.cleaner_single_label)
                                 },
                                 fontSize = 12.sp,
                                 color = DecoPaperCream,
@@ -535,7 +535,7 @@ internal fun ModernArcSwipeCard(
                                 color = DecoPaperCream,
                                 selected = true,
                                 iconSize = 38.dp,
-                                contentDescription = "珍藏保留"
+                                contentDescription = stringResource(R.string.action_add_treasure)
                             )
                         }
                     }
@@ -568,7 +568,7 @@ internal fun ModernArcSwipeCard(
                                     iconSize = 24.dp
                                 )
                                 Text(
-                                    text = "松手移入回收站 (+${formatStorageSize(item.totalBytes)})",
+                                    text = stringResource(R.string.cleaner_release_trash, formatStorageSize(item.totalBytes)),
                                     fontSize = 14.sp,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.SemiBold,
@@ -607,9 +607,9 @@ internal fun ModernArcSwipeCard(
                                 )
                                 Text(
                                     text = if (item is CleanupCardItem.BurstStack) {
-                                        "松手保留全部 ${item.photos.size} 张连拍"
+                                        stringResource(R.string.cleaner_release_keep_burst, item.photos.size)
                                     } else {
-                                        "松手保留入册"
+                                        stringResource(R.string.cleaner_release_keep)
                                     },
                                     fontSize = 14.sp,
                                     fontFamily = DecoDisplayFontFamily,
@@ -645,7 +645,7 @@ internal fun ModernArcSwipeCard(
                     )
                     if (item is CleanupCardItem.BurstStack) {
                         Text(
-                            text = "点此展开",
+                            text = stringResource(R.string.cleaner_expand_burst),
                             fontSize = 12.sp,
                             fontFamily = DecoDisplayFontFamily,
                             color = decoGold,
@@ -653,7 +653,7 @@ internal fun ModernArcSwipeCard(
                         )
                     } else if (item.primaryPhoto.isVideo) {
                         Text(
-                            text = "播放中 · 点按全屏",
+                            text = stringResource(R.string.cleaner_playing_tap_fullscreen),
                             fontSize = 12.sp,
                             fontFamily = DecoDisplayFontFamily,
                             color = decoGold,
