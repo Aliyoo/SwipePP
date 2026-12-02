@@ -970,7 +970,7 @@ interface FlipYearDao {
         )
     }
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun upsertCleanupSessionAction(action: CleanupSessionActionEntity)
 
     @Query("SELECT * FROM cleanup_session_actions WHERE sessionId = :sessionId AND undoneAtMillis IS NULL ORDER BY createdAtMillis ASC, actionId ASC")
