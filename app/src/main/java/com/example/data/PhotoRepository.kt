@@ -3,11 +3,14 @@ package com.example.data
 import android.app.PendingIntent
 import android.net.Uri
 import android.os.Build
+import android.content.SharedPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 
 
@@ -56,15 +59,27 @@ data class SystemFavoriteWriteOutcome(
 class PhotoRepository(
     private val dao: FlipYearDao,
     private val scanner: LocalMediaScanner,
-    private val batchEditor: BatchMediaEditor
+    private val batchEditor: BatchMediaEditor,
+    private val cleanupStreakPrefs: SharedPreferences? = null
 ) {
     private val mutationCoordinator = MediaMutationCoordinator(dao, batchEditor)
 
     val allActivePhotos: Flow<List<PhotoItemEntity>> = dao.observeAllActivePhotos()
     val trashedPhotos: Flow<List<PhotoItemEntity>> = dao.observeTrashedPhotos()
     val monthStamps: Flow<List<MonthStampEntity>> = dao.observeMonthStamps()
-    val cleanupStats: Flow<CleanupStatsEntity> = dao.observeCleanupStats().map {
-        it ?: CleanupStatsEntity()
+    private val cleanupStreakMidnightTicker = flow {
+        while (true) {
+            emit(Unit)
+            delay(millisUntilNextLocalDay(System.currentTimeMillis()) + 1_000L)
+        }
+    }
+
+    val cleanupStats: Flow<CleanupStatsEntity> = combine(
+        dao.observeCleanupStats(),
+        cleanupStreakMidnightTicker
+    ) { stats, _ ->
+        val entity = stats ?: CleanupStatsEntity()
+        entity.copy(cleanedStreakDays = effectiveCleanupStreak(entity.cleanedStreakDays))
     }
     val yearbookCovers: Flow<List<YearbookCoverConfigEntity>> = dao.observeYearbookCovers()
     val recommendationFeedback: Flow<List<RecommendationFeedbackEntity>> = dao.observeRecommendationFeedback()
@@ -447,9 +462,35 @@ class PhotoRepository(
         }
     }
 
+    private fun effectiveCleanupStreak(storedStreak: Int, nowMillis: Long = System.currentTimeMillis()): Int {
+        val lastDay = cleanupStreakPrefs
+            ?.getLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, MISSING_CLEANUP_ACTIVITY_DAY)
+            ?.takeIf { it != MISSING_CLEANUP_ACTIVITY_DAY }
+        return visibleCleanupStreak(
+            storedStreak = storedStreak,
+            lastActivityEpochDay = lastDay,
+            todayEpochDay = localEpochDayAtMillis(nowMillis)
+        )
+    }
+
+    suspend fun recordCleanupActivity(nowMillis: Long = System.currentTimeMillis()) {
+        val prefs = cleanupStreakPrefs ?: return
+        val today = localEpochDayAtMillis(nowMillis)
+        val lastDay = prefs.getLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, MISSING_CLEANUP_ACTIVITY_DAY)
+            .takeIf { it != MISSING_CLEANUP_ACTIVITY_DAY }
+        val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
+        val nextStreak = nextCleanupStreak(stats.cleanedStreakDays, lastDay, today)
+        dao.ensureCleanupStatsRow()
+        dao.updateCleanupStreakDays(nextStreak)
+        prefs.edit().putLong(KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY, today).apply()
+    }
+
     suspend fun markPhotoStatus(photoId: Long, status: PhotoStatus, year: Int, month: Int): Boolean {
         val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
         dao.updatePhotoStatus(photoId, status.name, trashedAt)
+        if (status == PhotoStatus.KEPT || status == PhotoStatus.TRASHED) {
+            recordCleanupActivity()
+        }
         return syncMonthStamp(year, month)
     }
 
@@ -458,6 +499,9 @@ class PhotoRepository(
         val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
         ids.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
             dao.updatePhotosStatus(chunk, status.name, trashedAt)
+        }
+        if (status == PhotoStatus.KEPT || status == PhotoStatus.TRASHED) {
+            recordCleanupActivity()
         }
         var newlyStamped = false
         affectedMonths.forEach { (y, m) ->
@@ -517,6 +561,9 @@ class PhotoRepository(
         val trashedAt = if (status == PhotoStatus.TRASHED) System.currentTimeMillis() else null
         ids.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
             dao.updatePhotosFavoriteAndStatus(chunk, isFavorite, favoritedAtMillis, status.name, trashedAt)
+        }
+        if (status == PhotoStatus.KEPT || status == PhotoStatus.TRASHED) {
+            recordCleanupActivity()
         }
         var newlyStamped = false
         affectedMonths.forEach { (y, m) ->
@@ -585,6 +632,7 @@ class PhotoRepository(
                 )
             }
         }
+        recordCleanupActivity()
         return syncMonthStamp(bestPhoto.year, bestPhoto.month)
     }
 
@@ -813,3 +861,6 @@ internal fun buildFavoriteReconcilePlan(
         legacyFavoriteExportCandidates = exportCandidates
     )
 }
+
+private const val KEY_LAST_CLEANUP_ACTIVITY_EPOCH_DAY = "cleanup_streak_last_activity_epoch_day"
+private const val MISSING_CLEANUP_ACTIVITY_DAY = Long.MIN_VALUE

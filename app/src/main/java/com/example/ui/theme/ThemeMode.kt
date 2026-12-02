@@ -134,7 +134,8 @@ data class UserPreferences(
     val showEmptyMonths: Boolean = false,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
     val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
-    val shakeUndoEnabled: Boolean = true
+    val shakeUndoEnabled: Boolean = true,
+    val showCleanupStreak: Boolean = true
 )
 
 fun resolveIsDarkTheme(mode: AppThemeMode, isSystemInDarkTheme: Boolean): Boolean =
@@ -192,7 +193,8 @@ class ThemePreferences(context: Context) {
             yearbookCoverStyle = YearbookCoverStyle.fromStorageKey(
                 prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
             ),
-            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, true)
+            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, true),
+            showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true)
         )
     )
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
@@ -251,6 +253,12 @@ class ThemePreferences(context: Context) {
         prefs.edit().putBoolean(KEY_SHAKE_UNDO_ENABLED, enabled).apply()
     }
 
+    fun setShowCleanupStreak(enabled: Boolean) {
+        if (_userPreferences.value.showCleanupStreak == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(showCleanupStreak = enabled)
+        prefs.edit().putBoolean(KEY_SHOW_CLEANUP_STREAK, enabled).apply()
+    }
+
     fun markOnboardingGuideSeen() {
         if (_hasSeenOnboardingGuide.value) return
         _hasSeenOnboardingGuide.value = true
@@ -267,6 +275,7 @@ class ThemePreferences(context: Context) {
         private const val KEY_GALLERY_GRID_DENSITY = "gallery_grid_density"
         private const val KEY_YEARBOOK_COVER_STYLE = "yearbook_cover_style"
         private const val KEY_SHAKE_UNDO_ENABLED = "shake_undo_enabled"
+        private const val KEY_SHOW_CLEANUP_STREAK = "show_cleanup_streak"
         private const val KEY_ONBOARDING_SEEN = "has_seen_onboarding_guide_v1"
     }
 }

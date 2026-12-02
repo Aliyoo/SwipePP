@@ -642,20 +642,20 @@ fun FootprintMapScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "未开启媒体位置权限，系统已隐藏照片定位坐标",
+                                text = stringResource(R.string.map_location_permission_title),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ink
                             )
                             Text(
-                                text = "授权后将自动回溯全部照片与视频的真实拍摄地点",
+                                text = stringResource(R.string.map_location_permission_subtitle),
                                 fontSize = 12.sp,
                                 color = ink.copy(alpha = 0.72f)
                             )
                         }
                         GalleryActionButton(
-                            text = "授权",
+                            text = stringResource(R.string.action_authorize),
                             onClick = onRequestMediaLocationPermission,
                             tone = GalleryButtonTone.IMMERSIVE,
                             height = 38.dp,
@@ -718,7 +718,7 @@ fun FootprintMapScreen(
 
             val tileIssue = when {
                 mapStyle == FootprintMapStyle.VECTOR -> null
-                !networkAvailable -> "网络不可用，在线地图瓦片暂时无法加载"
+                !networkAvailable -> stringResource(R.string.map_tile_network_unavailable)
                 tileFailedCount > 0 && tileLoadedCount == 0 -> stringResource(R.string.action_retry_map_tiles)
                 else -> null
             }
@@ -747,7 +747,7 @@ fun FootprintMapScreen(
                                 color = ink
                             )
                             Text(
-                                text = if (!networkAvailable) "恢复网络后点击重载；也可以先切换到离线矢量图层" else "若持续失败，请切换图层或稍后再试",
+                                text = stringResource(if (!networkAvailable) R.string.map_tile_network_hint else R.string.map_tile_source_hint),
                                 fontSize = 11.5.sp,
                                 color = ink.copy(alpha = 0.68f)
                             )
@@ -756,7 +756,7 @@ fun FootprintMapScreen(
                             onClick = { tileRetryTrigger++ },
                             modifier = Modifier.testTag("map_tile_reload_button")
                         ) {
-                            Text("重载", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                            Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
                         }
                         TextButton(
                             onClick = {
@@ -767,7 +767,7 @@ fun FootprintMapScreen(
                             },
                             modifier = Modifier.testTag("map_tile_switch_layer_button")
                         ) {
-                            Text("切换", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
+                            Text(stringResource(R.string.action_switch_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
                         }
                     }
                 }
@@ -789,7 +789,7 @@ fun FootprintMapScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "已找到媒体，但暂无可展示的定位数据",
+                            text = stringResource(R.string.map_no_location_data),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -800,7 +800,7 @@ fun FootprintMapScreen(
                             onClick = { onTriggerGpsBackfill(true) },
                             modifier = Modifier.testTag("map_reparse_location_button")
                         ) {
-                            Text("重新解析", fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                            Text(stringResource(R.string.action_reparse_location), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
                         }
                     }
                 }

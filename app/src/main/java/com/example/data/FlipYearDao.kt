@@ -431,6 +431,12 @@ interface FlipYearDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCleanupStats(stats: CleanupStatsEntity)
 
+    @Query("INSERT OR IGNORE INTO cleanup_stats (id, totalPurgedBytes, totalPurgedCount, cleanedStreakDays, totalCompressedSavedBytes, totalCompressedCount, pendingSystemTrashBytes, pendingSystemTrashCount) VALUES (1, 0, 0, 1, 0, 0, 0, 0)")
+    suspend fun ensureCleanupStatsRow()
+
+    @Query("UPDATE cleanup_stats SET cleanedStreakDays = :streakDays WHERE id = 1")
+    suspend fun updateCleanupStreakDays(streakDays: Int)
+
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     suspend fun getCleanupStatsSync(): CleanupStatsEntity?
 
