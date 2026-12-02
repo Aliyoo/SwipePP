@@ -198,6 +198,8 @@ fun FlipbookScreen(
     onRecommendationNotInterested: (PhotoItemEntity) -> Unit = {},
     onUndoRecommendationNotInterested: (Long) -> Unit = {},
     onBulkTrashPhotos: (List<PhotoItemEntity>) -> Unit = {},
+    canActOnSelection: (List<PhotoItemEntity>, Int) -> Boolean = { _, _ -> true },
+    inaccessibleMediaIds: Set<Long> = emptySet(),
     onBulkKeepPhotos: (List<PhotoItemEntity>, Boolean) -> Unit = { _, _ -> },
     onBulkMovePhotos: (List<PhotoItemEntity>, String?, Int?, Int?) -> Unit = { _, _, _, _ -> },
     onBatchCompress: (List<PhotoItemEntity>, CompressionPreset) -> Unit = { _, _ -> },
@@ -280,9 +282,11 @@ fun FlipbookScreen(
         }
     }
 
-    LaunchedEffect(allYearVisiblePhotoMap, isSelectionMode) {
+    LaunchedEffect(allYearVisiblePhotoMap, isSelectionMode, inaccessibleMediaIds) {
         if (isSelectionMode && selectedPhotoIds.isNotEmpty()) {
-            val valid = selectedPhotoIds.filterTo(mutableSetOf()) { it in allYearVisiblePhotoMap }
+            val valid = selectedPhotoIds.filterTo(mutableSetOf()) {
+                it in allYearVisiblePhotoMap || it in inaccessibleMediaIds
+            }
             if (valid.size != selectedPhotoIds.size) {
                 selectedPhotoIds = valid
             }
@@ -830,30 +834,30 @@ fun FlipbookScreen(
                     .pointerInput(Unit) {}
             ) {
                 FloatingBulkActionBar(
-                    selectedCount = selectedPhotos.size,
+                    selectedCount = selectedPhotoIds.size,
                     onKeep = {
-                        if (selectedPhotos.isNotEmpty()) {
+                        if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                             haptics.swipeKeepConfirm()
                             onBulkKeepPhotos(selectedPhotos, false)
                             exitSelectionMode()
                         }
                     },
                     onFavorite = {
-                        if (selectedPhotos.isNotEmpty()) {
+                        if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                             haptics.swipeKeepConfirm()
                             onBulkKeepPhotos(selectedPhotos, true)
                             exitSelectionMode()
                         }
                     },
                     onTrash = {
-                        if (selectedPhotos.isNotEmpty()) {
+                        if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                             haptics.swipeDeleteConfirm()
                             onBulkTrashPhotos(selectedPhotos)
                             exitSelectionMode()
                         }
                     },
                     onMore = {
-                        if (selectedPhotos.isNotEmpty()) {
+                        if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                             haptics.pageFlipLift()
                             showMoreActionsSheet = true
                         }
@@ -934,6 +938,7 @@ fun FlipbookScreen(
             defaultMonth = selectedPhotos.firstOrNull()?.month ?: activeMonthPage?.month ?: 1,
             onDismiss = { showMoveSheet = false },
             onConfirmMove = { albumName, targetYear, targetMonth ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BulkMoveDestinationSheet
                 haptics.swipeKeepConfirm()
                 onBulkMovePhotos(selectedPhotos, albumName, targetYear, targetMonth)
                 showMoveSheet = false
@@ -947,6 +952,7 @@ fun FlipbookScreen(
             selectedPhotos = selectedPhotos,
             onDismiss = { showCompressSheet = false },
             onConfirmCompress = { preset ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchCompressBottomSheet
                 haptics.swipeKeepConfirm()
                 onBatchCompress(selectedPhotos, preset)
                 showCompressSheet = false
@@ -968,12 +974,14 @@ fun FlipbookScreen(
             sameDayMatches = sameDayMatches,
             onResolveQuery = onGeocodeLocation,
             onApplySameDayInference = { matches, writeExif ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchLocationEditorSheet
                 haptics.swipeKeepConfirm()
                 onBatchSameDayLocation(matches, writeExif)
                 showLocationSheet = false
                 exitSelectionMode()
             },
             onConfirmManualLocation = { locName, lat, lon, writeExif ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchLocationEditorSheet
                 haptics.swipeKeepConfirm()
                 onBatchManualLocation(selectedPhotos, locName, lat, lon, writeExif)
                 showLocationSheet = false

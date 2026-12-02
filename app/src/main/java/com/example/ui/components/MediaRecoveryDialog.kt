@@ -22,14 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.MediaOperationJournalEntity
+import com.example.data.CompressionRecoveryOutcome
+import com.example.R
 
-/**
- * Recovery is deliberately manual and non-destructive. Closing a record never
- * deletes either file, never stages the original, and never credits savings.
- */
 @Composable
 fun MediaRecoveryDialog(
     operations: List<MediaOperationJournalEntity>,
@@ -59,7 +58,7 @@ fun MediaRecoveryDialog(
         title = { Text("媒体恢复记录") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("这些压缩操作曾中断。请检查原图与另存副本；关闭记录只代表已阅，不会删除、移动或压缩任何文件。")
+                Text(stringResource(R.string.recovery_compression_detail))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (operations.isEmpty()) Text("暂无待确认记录")
                 LazyColumn(
@@ -67,21 +66,29 @@ fun MediaRecoveryDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(operations, key = { it.operationId }) { entry ->
+                        val copyRemoved = entry.lastError == CompressionRecoveryOutcome.REMOVED.name
+                        val recoveryLabel = when (entry.lastError) {
+                            CompressionRecoveryOutcome.REMOVED.name -> R.string.recovery_copy_removed
+                            CompressionRecoveryOutcome.MISSING.name -> R.string.recovery_copy_missing
+                            CompressionRecoveryOutcome.INDEXED.name -> R.string.recovery_copy_indexed
+                            CompressionRecoveryOutcome.CHECK_FAILED.name -> R.string.recovery_copy_check_failed
+                            else -> R.string.recovery_copy_unverified
+                        }
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Text(entry.targetDisplayName, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleSmall)
-                            Text("待人工检查 · 原图编号 ${entry.sourcePhotoId}",
+                            Text(stringResource(recoveryLabel),
                                 style = MaterialTheme.typography.bodySmall)
                             Row {
                                 TextButton(onClick = { openMedia(entry.sourceContentUri) }) { Text("原图") }
-                                if (entry.targetContentUri != null) {
+                                if (!copyRemoved && entry.targetContentUri != null) {
                                     TextButton(onClick = { openMedia(entry.targetContentUri) }) { Text("副本") }
                                 }
                             }
                             TextButton(
                                 onClick = { onAcknowledge(entry.operationId) },
                                 modifier = Modifier.testTag("recovery_acknowledge")
-                            ) { Text("保留文件，关闭记录") }
+                            ) { Text(stringResource(R.string.recovery_close_record)) }
                         }
                     }
                 }

@@ -182,6 +182,7 @@ fun MemoryReviewScreen(
     canUndoLastAction: Boolean,
     onOpenVault: () -> Unit,
     onBack: () -> Unit,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -359,7 +360,7 @@ fun MemoryReviewScreen(
                         MemoryReviewCard(
                             photo = displayedPhoto,
                             onAction = { action ->
-                                if (!actionInProgress) {
+                                if (!actionInProgress && canActOnMedia(listOf(displayedPhoto))) {
                                     actionInProgress = true
                                     fun completeAction(success: Boolean) {
                                         actionInProgress = false

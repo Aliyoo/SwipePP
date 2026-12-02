@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,11 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,9 +67,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
-import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import coil.size.Size
 import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
@@ -443,7 +448,15 @@ fun rememberSlippyMapCameraState(
     initialLon: Double = CHINA_DEFAULT_LON,
     initialZoom: Float = CHINA_DEFAULT_ZOOM
 ): SlippyMapCameraState {
-    return remember {
+    return rememberSaveable(saver = listSaver(
+        save = { listOf(it.centerX, it.centerY, it.zoom.toDouble()) },
+        restore = { saved ->
+            SlippyMapCameraState(initialZoom = saved[2].toFloat()).apply {
+                centerX = saved[0]
+                centerY = saved[1]
+            }
+        }
+    )) {
         SlippyMapCameraState(
             initialLat = initialLat,
             initialLon = initialLon,
@@ -538,14 +551,14 @@ private fun buildTileCandidates(style: FootprintMapStyle, z: Int, x: Int, y: Int
 }
 
 @Composable
-fun InteractiveSlippyMap(
+internal fun InteractiveSlippyMap(
     clusters: List<LocationCluster>,
     selectedCluster: LocationCluster?,
     cameraState: SlippyMapCameraState,
     mapStyle: FootprintMapStyle,
     onSelectCluster: (LocationCluster) -> Unit,
     tileRetryTrigger: Int = 0,
-    onTileStatusChanged: (loadedCount: Int, failedCount: Int) -> Unit = { _, _ -> },
+    onTileStatusChanged: (MapTileStatus) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -553,39 +566,8 @@ fun InteractiveSlippyMap(
     val scope = rememberCoroutineScope()
     val tileImageLoader = remember(context) { FlipYearImageLoaders.getMapTileImageLoader(context) }
 
-    // Per-style adaptive CDN state: if primary host fails repeatedly, newly visible tiles skip straight to working fallback
-    var preferredCandidateIndex by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
-    var activeLayerIsGcj02 by remember(mapStyle, tileRetryTrigger) {
-        mutableStateOf(mapStyle == FootprintMapStyle.AMAP_ZH)
-    }
-    var loadedTileCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
-    var failedTileCount by remember(mapStyle, tileRetryTrigger) { mutableIntStateOf(0) }
-    val primaryFailureCounts = remember(mapStyle, tileRetryTrigger) { mutableStateMapOf<Int, Int>() }
-
-    LaunchedEffect(mapStyle, tileRetryTrigger, loadedTileCount, failedTileCount) {
-        onTileStatusChanged(loadedTileCount, failedTileCount)
-    }
-
-    val useGcj02Alignment = mapStyle == FootprintMapStyle.AMAP_ZH && activeLayerIsGcj02
-
-    // Precompute normalized Web Mercator coordinates once per cluster list / projection change (zero per-frame trig)
-    val projectedMeta = remember(clusters, useGcj02Alignment) {
-        clusters.map { cluster ->
-            val (projLat, projLon) = if (useGcj02Alignment) {
-                wgs84ToGcj02(cluster.latitude, cluster.longitude)
-            } else {
-                cluster.latitude to cluster.longitude
-            }
-            ProjectedClusterMeta(
-                cluster = cluster,
-                normX = lonToNormX(projLon),
-                normY = latToNormY(projLat)
-            )
-        }
-    }
-    val topArcMeta = remember(projectedMeta) {
-        if (projectedMeta.size <= MAX_TRAVEL_ARCS) projectedMeta else projectedMeta.take(MAX_TRAVEL_ARCS)
-    }
+    val tileCache = remember { MapTileCache<ImageBitmap>(MAX_RENDERED_TILES) }
+    val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
 
     val isDark = LocalIsDarkTheme.current
     val palette = LocalFlipYearPalette.current
@@ -626,6 +608,44 @@ fun InteractiveSlippyMap(
         val centerX = cameraState.centerX
         val centerY = cameraState.centerY
         val worldPx = baseTilePx * 2.0.pow(zoom.toDouble())
+
+        val minTileZoom = if (mapStyle == FootprintMapStyle.AMAP_ZH) 3 else 2
+        val tileZoom = floor(zoom).toInt().coerceIn(minTileZoom, 15)
+        val tileCount = 1 shl tileZoom
+        val renderedTilePx = (baseTilePx * 2.0.pow((zoom - tileZoom).toDouble())).toFloat().coerceAtLeast(64f)
+        val centerTileX = centerX * tileCount
+        val centerTileY = centerY * tileCount
+        val halfCols = viewportWidthPx / (2f * renderedTilePx)
+        val halfRows = viewportHeightPx / (2f * renderedTilePx)
+        val visibleTiles = remember(mapStyle, tileZoom, centerTileX, centerTileY, halfCols, halfRows) {
+            val columns = floor(centerTileX - halfCols).toInt() until ceil(centerTileX + halfCols).toInt()
+            val rows = max(0, floor(centerTileY - halfRows).toInt()) until
+                min(tileCount, ceil(centerTileY + halfRows).toInt())
+            if (mapStyle == FootprintMapStyle.VECTOR || columns.count() * rows.count() > MAX_RENDERED_TILES) {
+                emptyList()
+            } else {
+                rows.flatMap { y ->
+                    columns.map { x -> x to MapTileCoordinate(tileZoom, Math.floorMod(x, tileCount), y) }
+                }
+            }
+        }
+        val coordinates = remember(visibleTiles) { visibleTiles.mapTo(mutableSetOf()) { it.second } }
+        val viewport = remember(mapStyle, coordinates) { MapTileViewport(mapStyle, coordinates, tileCache) }
+        val tileStatus = viewport.status()
+        LaunchedEffect(viewport, tileStatus) { reportTileStatus(tileStatus) }
+        LaunchedEffect(viewport, tileRetryTrigger) { viewport.retryFailures() }
+
+        val projectedMeta = remember(clusters, tileStatus.useGcj02) {
+            clusters.map { cluster ->
+                val (lat, lon) = if (tileStatus.useGcj02) {
+                    wgs84ToGcj02(cluster.latitude, cluster.longitude)
+                } else {
+                    cluster.latitude to cluster.longitude
+                }
+                ProjectedClusterMeta(cluster, lonToNormX(lon), latToNormY(lat))
+            }
+        }
+        val topArcMeta = remember(projectedMeta) { projectedMeta.take(MAX_TRAVEL_ARCS) }
 
         fun projectToScreen(normX: Double, normY: Double): Offset {
             var dxNorm = normX - centerX
@@ -755,94 +775,48 @@ fun InteractiveSlippyMap(
                 }
             }
 
-            // Layer 2: Live Web Mercator Slippy Map Tiles with Multi-CDN Automatic Fallback
-            if (mapStyle != FootprintMapStyle.VECTOR) {
-                // AMap tile servers reliably start at z=3; clamping ensures zoom 2.0..2.99 still renders crisp Chinese tiles
-                val minTileZoom = if (mapStyle == FootprintMapStyle.AMAP_ZH) 3 else 2
-                val tileZoom = floor(zoom).toInt().coerceIn(minTileZoom, 15)
-                val tileCount = 1 shl tileZoom
-                val scaleFactor = 2.0.pow((zoom - tileZoom).toDouble())
-                val renderedTilePx = (baseTilePx * scaleFactor).toFloat().coerceAtLeast(64f)
-
-                val centerTileX = centerX * tileCount
-                val centerTileY = centerY * tileCount
-                val halfCols = (viewportWidthPx / (2f * renderedTilePx)).toInt() + 1
-                val halfRows = (viewportHeightPx / (2f * renderedTilePx)).toInt() + 1
-
-                val minTx = floor(centerTileX).toInt() - halfCols
-                val maxTx = floor(centerTileX).toInt() + halfCols
-                val minTy = max(0, floor(centerTileY).toInt() - halfRows)
-                val maxTy = min(tileCount - 1, floor(centerTileY).toInt() + halfRows)
-
-                if ((maxTx - minTx + 1) * (maxTy - minTy + 1) <= MAX_RENDERED_TILES) {
-                    for (ty in minTy..maxTy) {
-                        for (tx in minTx..maxTx) {
-                            val wrappedX = ((tx % tileCount) + tileCount) % tileCount
-                            val tileLeftPx = viewportWidthPx / 2f + ((tx - centerTileX) * renderedTilePx).toFloat()
-                            val tileTopPx = viewportHeightPx / 2f + ((ty - centerTileY) * renderedTilePx).toFloat()
-                            val candidates = buildTileCandidates(mapStyle, tileZoom, wrappedX, ty)
-
-                            if (candidates.isNotEmpty() && tileLeftPx.isFinite() && tileTopPx.isFinite()) {
-                                key(tileZoom, tx, ty, mapStyle, tileRetryTrigger) {
-                                    var candidateIdx by remember {
-                                        mutableIntStateOf(
-                                            preferredCandidateIndex.coerceIn(0, candidates.lastIndex)
-                                        )
-                                    }
-                                    val candidate = candidates[candidateIdx.coerceIn(0, candidates.lastIndex)]
-                                    val tileRequest = remember(candidate.url, tileRetryTrigger) {
-                                        ImageRequest.Builder(context)
-                                            .data(candidate.url)
-                                            .size(Size.ORIGINAL)
-                                            .allowHardware(false)
-                                            .addHeader("User-Agent", candidate.userAgent)
-                                            .addHeader("Accept", "image/webp,image/png,image/*;q=0.8")
-                                            .apply {
-                                                candidate.referer?.let { addHeader("Referer", it) }
-                                            }
-                                            .memoryCachePolicy(CachePolicy.ENABLED)
-                                            .diskCachePolicy(CachePolicy.ENABLED)
-                                            .networkCachePolicy(CachePolicy.ENABLED)
-                                            .build()
-                                    }
-
-                                    AsyncImage(
-                                        model = tileRequest,
-                                        imageLoader = tileImageLoader,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.FillBounds,
-                                        colorFilter = tileColorFilter,
-                                        onSuccess = {
-                                            loadedTileCount++
-                                            if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                                                activeLayerIsGcj02 = candidate.isGcj02
-                                            }
-                                        },
-                                        onError = {
-                                            val nextIdx = candidateIdx + 1
-                                            if (nextIdx < candidates.size) {
-                                                val failures = (primaryFailureCounts[candidateIdx] ?: 0) + 1
-                                                primaryFailureCounts[candidateIdx] = failures
-                                                // If 3+ tiles fail on this CDN before anything succeeds, auto-promote fallback for new tiles
-                                                if (failures >= 3 && loadedTileCount == 0 && preferredCandidateIndex <= candidateIdx) {
-                                                    preferredCandidateIndex = nextIdx
-                                                }
-                                                candidateIdx = nextIdx
-                                            } else {
-                                                failedTileCount++
-                                            }
-                                        },
-                                        modifier = Modifier.layout { measurable, _ ->
-                                            val tileDim = ceil(renderedTilePx + 1.5f).toInt().coerceAtLeast(1)
-                                            val placeable = measurable.measure(Constraints.fixed(tileDim, tileDim))
-                                            layout(0, 0) {
-                                                placeable.place(tileLeftPx.roundToInt(), tileTopPx.roundToInt())
-                                            }
-                                        }
-                                    )
+            // The vector atlas remains visible under any pending or failed tiles.
+            coordinates.forEach { coordinate ->
+                val batch = viewport.pendingBatch(coordinate)
+                if (batch != null) {
+                    key(coordinate) {
+                        LaunchedEffect(viewport, batch) {
+                            viewport.load(coordinate, batch) { style, tile ->
+                                val candidates = buildTileCandidates(style, tile.zoom, tile.x, tile.y)
+                                candidates.firstNotNullOfOrNull { candidate ->
+                                    val request = ImageRequest.Builder(context)
+                                        .data(candidate.url)
+                                        .size(Size.ORIGINAL)
+                                        .allowHardware(false)
+                                        .addHeader("User-Agent", candidate.userAgent)
+                                        .addHeader("Accept", "image/webp,image/png,image/*;q=0.8")
+                                        .apply { candidate.referer?.let { addHeader("Referer", it) } }
+                                        .build()
+                                    val result = tileImageLoader.execute(request) as? SuccessResult
+                                    result?.let { LoadedMapTile(it.drawable.toBitmap().asImageBitmap(), candidate.isGcj02) }
                                 }
                             }
                         }
+                    }
+                }
+            }
+            visibleTiles.forEach { (rawX, coordinate) ->
+                val image = viewport.image(coordinate)
+                if (image != null) {
+                    key(rawX, coordinate) {
+                        Image(
+                            bitmap = image,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            colorFilter = tileColorFilter,
+                            modifier = Modifier.layout { measurable, _ ->
+                                val left = viewportWidthPx / 2f + ((rawX - centerTileX) * renderedTilePx).toFloat()
+                                val top = viewportHeightPx / 2f + ((coordinate.y - centerTileY) * renderedTilePx).toFloat()
+                                val dim = ceil(renderedTilePx + 1.5f).toInt().coerceAtLeast(1)
+                                val placeable = measurable.measure(Constraints.fixed(dim, dim))
+                                layout(0, 0) { placeable.place(left.roundToInt(), top.roundToInt()) }
+                            }
+                        )
                     }
                 }
             }

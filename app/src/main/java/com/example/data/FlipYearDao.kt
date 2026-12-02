@@ -452,6 +452,9 @@ interface FlipYearDao {
     @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED') ORDER BY createdAtMillis")
     suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM photos WHERE contentUri = :targetUri OR mediaStoreKey = :targetKey)")
+    suspend fun isCompressionArtifactIndexed(targetUri: String, targetKey: String): Boolean
+
     @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
     suspend fun transitionMediaOperation(
         operationId: String, expectedStage: String, nextStage: String,
@@ -795,8 +798,11 @@ interface FlipYearDao {
         restoredSystemTrashIds: List<Long> = emptyList(),
         scannedAtMillis: Long = 0L,
         externallyDeletedBytes: Long = 0L,
-        restoredSystemTrashBytes: Long = 0L
+        restoredSystemTrashBytes: Long = 0L,
+        confirmedSystemTrashIds: List<Long> = emptyList(),
+        requireCurrentAccess: () -> Unit = {}
     ) {
+        requireCurrentAccess()
         if (favoriteTimestampTombstones.isNotEmpty()) {
             upsertFavoriteTimestampTombstones(favoriteTimestampTombstones)
         }
@@ -869,6 +875,8 @@ interface FlipYearDao {
             deleteSamplePhotos()
         }
         if (deleteSamples || confirmedRemovedIds.isNotEmpty()) deleteOrphanedEmbeddings()
+        if (confirmedSystemTrashIds.isNotEmpty()) commitVaultPurge(confirmedSystemTrashIds, false, scannedAtMillis)
+        requireCurrentAccess()
     }
 
     /**

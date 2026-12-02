@@ -723,6 +723,7 @@ fun FlipYearApp(
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
                                 onLoadDemoArchive = viewModel::loadDemoArchive,
                                 onBulkTrashPhotos = viewModel::bulkTrashPhotos,
+                                canActOnSelection = viewModel::canActOnSelection,
                                 onBulkKeepPhotos = viewModel::bulkKeepPhotos,
                                 onBulkMovePhotos = viewModel::bulkMovePhotos,
                                 onBatchCompress = { photos, preset ->
@@ -794,6 +795,7 @@ fun FlipYearApp(
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true)
                                 },
                                 onUndoLastAction = { viewModel.undoLastMemoryReviewAction() },
+                                canActOnMedia = viewModel::canActOnMedia,
                                 canUndoLastAction = memoryReviewUndoAvailable,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
@@ -845,6 +847,7 @@ fun FlipYearApp(
                             TrashVaultScreen(
                                 uiState = uiState,
                                 onRestorePhoto = viewModel::restoreFromVault,
+                                canActOnMedia = viewModel::canActOnMedia,
                                 onRestoreAll = { targets -> viewModel.restoreAllFromVault(targets) },
                                 onConfirmPurgeTargets = confirmVaultPurgeTargets,
                                 onClearSessionFilter = { viewModel.setVaultSessionFilter(null) },
@@ -913,6 +916,8 @@ fun FlipYearApp(
                                 onUndoRecommendationNotInterested = viewModel::undoRecommendationNotInterested,
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
                                 onBulkTrashPhotos = viewModel::bulkTrashPhotos,
+                                canActOnSelection = viewModel::canActOnSelection,
+                                inaccessibleMediaIds = uiState.inaccessibleMediaIds,
                                 onBulkKeepPhotos = viewModel::bulkKeepPhotos,
                                 onBulkMovePhotos = viewModel::bulkMovePhotos,
                                 onBatchCompress = { photos, preset ->
@@ -984,6 +989,7 @@ fun FlipYearApp(
                                 includeReviewed,
                                 customSession,
                                 uiState.allAccessiblePhotos,
+                                uiState.inaccessibleBurstGroupIds,
                                 uiState.timelineSortOrder
                             ) {
                                 if (isCustomSession && customSession == null) {
@@ -1001,6 +1007,11 @@ fun FlipYearApp(
                             }
                             val queue = remember(rawQueue, activeCleanerSession?.cards) {
                                 activeCleanerSession?.let { restoreCleanerQueueOrder(it, rawQueue) } ?: rawQueue
+                            }
+                            val waitingForMedia = remember(queue, activeCleanerSession?.cards, uiState.inaccessibleMediaCount) {
+                                val availableKeys = queue.mapTo(HashSet()) { it.stableKey }
+                                uiState.inaccessibleMediaCount > 0 &&
+                                    activeCleanerSession?.cards.orEmpty().any { !it.processed && it.cardKey !in availableKeys }
                             }
                             val missingSessionCardKeys = remember(rawQueue, activeCleanerSession?.cards) {
                                 val session = activeCleanerSession ?: return@remember emptyList()
@@ -1066,7 +1077,9 @@ fun FlipYearApp(
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
                                 lightboxPhotoStateSource = uiState.allPhotos,
                                 restoredSession = activeCleanerSession,
-                                canPersistCompletion = !uiState.isLoading && cleanerSessionId.isNotEmpty(),
+                                canPersistCompletion = !uiState.isLoading && cleanerSessionId.isNotEmpty() && !waitingForMedia,
+                                waitingForMedia = waitingForMedia,
+                                canActOnMedia = viewModel::canActOnMedia,
                                 onSessionDecision = { record ->
                                     if (cleanerSessionId.isNotEmpty()) {
                                         viewModel.recordCleanerSessionDecision(

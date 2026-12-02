@@ -7,6 +7,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.IntentSender
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.location.Geocoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -16,9 +17,11 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -57,7 +60,24 @@ data class LegacyDeleteResult(
         get() = deletedPhotos.sumOf { it.fileSizeBytes }
 }
 
-class LocalMediaScanner(private val context: Context) {
+internal fun interface MediaCollectionQuery {
+    fun query(uri: Uri, projection: Array<String>, sortOrder: String): Cursor?
+}
+
+internal enum class MediaCollection { IMAGES, VIDEOS }
+
+internal class MediaScanQueryException(val collection: MediaCollection, cause: Exception) :
+    IllegalStateException("MediaStore ${collection.name} query failed", cause)
+
+internal class MediaScanAccessException : SecurityException("Media access changed during scan")
+
+class LocalMediaScanner internal constructor(
+    private val context: Context,
+    private val collectionQuery: MediaCollectionQuery
+) {
+    constructor(context: Context) : this(context, MediaCollectionQuery { uri, projection, sortOrder ->
+        context.contentResolver.query(uri, projection, null, null, sortOrder)
+    })
 
     // Thread-safe ~13km grid cache so Geocoder is queried at most once per city/district
     private val geocodeCache = ConcurrentHashMap<String, String>()
@@ -119,19 +139,17 @@ class LocalMediaScanner(private val context: Context) {
         }
     }
 
-    suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
+    suspend fun scanAllLocalPhotosAndVideos(
+        includeImage: (mediaStoreKey: String?, displayName: String, mimeType: String?) -> Boolean = { _, _, _ -> true }
+    ): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
         val accessAtStart = checkMediaAccess()
-        check(accessAtStart != MediaAccessLevel.NONE) { "Media access revoked before scan" }
+        if (accessAtStart == MediaAccessLevel.NONE) throw MediaScanAccessException()
 
-        val rawImages = queryImages()
-        val rawVideos = queryVideos()
-        checkMediaAccess().let { accessAfterScan ->
-            check(accessAfterScan == accessAtStart) { "Media access changed during scan" }
-        }
+        val rawImages = queryCollection(MediaCollection.IMAGES) { queryImages() }
+            .filter { includeImage(it.photo.mediaStoreKey, it.displayName, it.photo.mimeType) }
+        val rawVideos = queryCollection(MediaCollection.VIDEOS) { queryVideos() }
+        if (checkMediaAccess() != accessAtStart) throw MediaScanAccessException()
         val pairing = pairLivePhotoItems(rawImages, rawVideos)
-        val imageDisplayNames = rawImages.mapNotNull { item ->
-            item.photo.mediaStoreKey?.let { it to item.displayName }
-        }.toMap()
         // Embedded-motion detection is file-IO heavy (2-4 opens per photo) and moved to the
         // background media probe so first-scan rows reach the gallery in seconds.
         val groupedImages = assignBurstGroups(pairing.images)
@@ -139,6 +157,16 @@ class LocalMediaScanner(private val context: Context) {
             video.mediaStoreKey !in pairing.consumedVideoKeys
         }
         (groupedImages + visibleVideos).sortedByDescending { it.takenAtMillis }
+    }
+
+    private inline fun <T> queryCollection(collection: MediaCollection, block: () -> T): T = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (denied: SecurityException) {
+        throw denied
+    } catch (failed: Exception) {
+        throw MediaScanQueryException(collection, failed)
     }
 
     suspend fun resolveLocationForItem(item: PhotoItemEntity): ResolvedGeoLocation? = withContext(Dispatchers.IO) {
@@ -242,11 +270,9 @@ class LocalMediaScanner(private val context: Context) {
 
         // A failed or incomplete query is not an empty media collection.
         run {
-            val cursor = context.contentResolver.query(
+            val cursor = collectionQuery.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                null,
-                null,
                 sortOrder
             ) ?: error("MediaStore images query returned null")
             cursor.use { cursor ->
@@ -391,11 +417,9 @@ class LocalMediaScanner(private val context: Context) {
 
         // A failed or incomplete query is not an empty media collection.
         run {
-            val cursor = context.contentResolver.query(
+            val cursor = collectionQuery.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                null,
-                null,
                 sortOrder
             ) ?: error("MediaStore videos query returned null")
             cursor.use { cursor ->
@@ -718,7 +742,7 @@ class LocalMediaScanner(private val context: Context) {
      * The default MediaStore query hides trashed entries. Explicitly include them
      * and distinguish a real trash flag from missing/permission-filtered results.
      */
-    fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState {
+    fun querySystemMediaState(photo: PhotoItemEntity, reportQueryFailure: Boolean = false): SystemMediaState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return SystemMediaState.UNKNOWN
         val uri = photo.contentUri?.let(Uri::parse) ?: return SystemMediaState.UNKNOWN
         if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return SystemMediaState.UNKNOWN
@@ -732,7 +756,7 @@ class LocalMediaScanner(private val context: Context) {
                 arrayOf(MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.SIZE),
                 args,
                 null
-            ) ?: return@runCatching SystemMediaState.UNKNOWN
+            ) ?: throw IOException("System trash query returned no cursor")
             cursor.use {
                 if (!it.moveToFirst()) {
                     if (checkMediaAccess() == MediaAccessLevel.FULL) SystemMediaState.ABSENT
@@ -746,7 +770,10 @@ class LocalMediaScanner(private val context: Context) {
                     SystemMediaState.ACTIVE
                 }
             }
-        }.getOrDefault(SystemMediaState.UNKNOWN)
+        }.getOrElse {
+            if (reportQueryFailure || it is CancellationException) throw it
+            SystemMediaState.UNKNOWN
+        }
     }
 
     fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {

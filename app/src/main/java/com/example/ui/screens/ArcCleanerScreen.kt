@@ -231,6 +231,8 @@ fun ArcCleanerScreen(
     lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
     restoredSession: ActiveCleanerSession? = null,
     canPersistCompletion: Boolean = true,
+    waitingForMedia: Boolean = false,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onSessionDecision: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
@@ -372,7 +374,8 @@ fun ArcCleanerScreen(
         return true
     }
 
-    val handleTrashSingle: (PhotoItemEntity) -> Unit = { photo ->
+    val handleTrashSingle: (PhotoItemEntity) -> Unit = trashSingle@{ photo ->
+        if (!canActOnMedia(listOf(photo))) return@trashSingle
         recordDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
@@ -382,7 +385,8 @@ fun ArcCleanerScreen(
         )
         onTrashPhoto(photo)
     }
-    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = { photo, favorite ->
+    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = keepSingle@{ photo, favorite ->
+        if (!canActOnMedia(listOf(photo))) return@keepSingle
         recordDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
@@ -392,7 +396,8 @@ fun ArcCleanerScreen(
         )
         onKeepPhoto(photo, favorite)
     }
-    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = { stack, favorite ->
+    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = keepStack@{ stack, favorite ->
+        if (!canActOnMedia(stack.photos)) return@keepStack
         recordDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
@@ -403,7 +408,8 @@ fun ArcCleanerScreen(
         )
         onKeepEntireStack(stack, favorite)
     }
-    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = { stack, chosen ->
+    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = keepBest@{ stack, chosen ->
+        if (!canActOnMedia(stack.photos)) return@keepBest
         val others = stack.photos.filter { it.id != chosen.id }
         recordDecision(
             SessionDecisionRecord(
@@ -416,7 +422,8 @@ fun ArcCleanerScreen(
         )
         onKeepBestInStack(stack, chosen)
     }
-    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = { stack ->
+    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
+        if (!canActOnMedia(stack.photos)) return@trashStack
         recordDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
@@ -639,8 +646,8 @@ fun ArcCleanerScreen(
             }
 
             var completionPersisted by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion) {
-                if (!completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
+            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion, waitingForMedia) {
+                if (!completionPersisted && canPersistCompletion && !waitingForMedia && activeSessionQueue.isEmpty() &&
                     (processedCardKeys.isNotEmpty() || restoredTotalCount > 0)
                 ) {
                     completionPersisted = true
@@ -648,7 +655,11 @@ fun ArcCleanerScreen(
                 }
             }
 
-            if (displayedQueue.isEmpty()) {
+            if (displayedQueue.isEmpty() && activeSessionQueue.isEmpty() && waitingForMedia) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.scan_cleaner_waiting_for_media), color = DecoInkOnGround)
+                }
+            } else if (displayedQueue.isEmpty()) {
                 CleanupCompletedCelebration(
                     title = title,
                     monthNumber = monthNumber,

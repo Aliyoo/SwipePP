@@ -156,6 +156,7 @@ fun TrashVaultScreen(
     onRestorePhoto: (PhotoItemEntity) -> Unit,
     onRestoreAll: (List<PhotoItemEntity>) -> Unit,
     onConfirmPurgeTargets: (List<PhotoItemEntity>) -> Unit,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onClearSessionFilter: () -> Unit = {},
     onBrowseToOrganize: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -547,6 +548,7 @@ fun TrashVaultScreen(
                             text = if (isPartialSelection) "还原 (${targets.size})" else stringResource(R.string.action_restore_all),
                             leadingIconKind = DecoIconKind.RESTORE,
                             onClick = {
+                                if (!canActOnMedia(targets)) return@VaultDecoOutlineButton
                                 haptics.undoPulse()
                                 onRestoreAll(targets)
                                 selectedIds = emptySet()
@@ -613,6 +615,7 @@ fun TrashVaultScreen(
                 lightboxPhoto = photo
             },
             onConfirm = { confirmedTargets ->
+                if (!canActOnMedia(confirmedTargets)) return@VaultPurgeConfirmationSheet
                 haptics.swipeDeleteConfirm()
                 savedPurgeSelectionIds = null
                 savedPurgeTargetIds = null

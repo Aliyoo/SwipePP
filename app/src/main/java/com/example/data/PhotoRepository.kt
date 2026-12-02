@@ -37,7 +37,8 @@ data class MediaSyncResult(
     val imageCount: Int,
     val videoCount: Int,
     val newlyAddedCount: Int,
-    val favoriteExportCandidates: List<PhotoItemEntity> = emptyList()
+    val favoriteExportCandidates: List<PhotoItemEntity> = emptyList(),
+    val verifiedMediaKeys: Set<String> = emptySet()
 )
 
 data class VaultConfirmation(
@@ -140,23 +141,39 @@ class PhotoRepository(
         dao.getDeviceMediaCount() > 0
     }
 
-    suspend fun syncLocalDeviceMedia(preserveLocalFavorites: Boolean = false): MediaSyncResult =
-        mutationCoordinator.withLibraryMutation { syncLocalDeviceMediaLocked(preserveLocalFavorites) }
+    suspend fun syncLocalDeviceMedia(
+        preserveLocalFavorites: Boolean = false,
+        isCurrentRequest: () -> Boolean = { true }
+    ): MediaSyncResult = mutationCoordinator.withLibraryMutation {
+        syncLocalDeviceMediaLocked(preserveLocalFavorites, isCurrentRequest)
+    }
 
-    private suspend fun syncLocalDeviceMediaLocked(preserveLocalFavorites: Boolean): MediaSyncResult = withContext(Dispatchers.IO) {
+    private suspend fun syncLocalDeviceMediaLocked(
+        preserveLocalFavorites: Boolean,
+        isCurrentRequest: () -> Boolean
+    ): MediaSyncResult = withContext(Dispatchers.IO) {
         val scannedAtMillis = System.currentTimeMillis()
         val accessLevel = scanner.checkMediaAccess()
-        if (accessLevel == MediaAccessLevel.NONE) {
-            return@withContext MediaSyncResult(0, 0, 0, 0, emptyList())
+        fun requireCurrentAccess() {
+            if (!isCurrentRequest() || scanner.checkMediaAccess() != accessLevel || accessLevel == MediaAccessLevel.NONE) {
+                throw MediaScanAccessException()
+            }
         }
-        val scanned = scanner.scanAllLocalPhotosAndVideos()
-        check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before reconciliation" }
+        requireCurrentAccess()
         val existingRows = dao.getAllDeviceMediaSyncRowsSync()
-        val favoriteTombstones = dao.getFavoriteTimestampTombstones().associateBy { it.mediaStoreKey }
         val existingByKey = HashMap<String, DeviceMediaSyncRow>(existingRows.size * 2)
         existingRows.forEach { row ->
             row.mediaStoreKey?.let { existingByKey[it] = row }
         }
+        // A scan must not publish a copy whose compression transaction has not committed.
+        val interruptedCompressionNames = dao.getUnresolvedMediaOperations()
+            .filter { it.operationType == "COMPRESSION" }
+            .mapTo(HashSet()) { it.targetDisplayName }
+        val scanned = scanner.scanAllLocalPhotosAndVideos { key, displayName, mimeType ->
+            key in existingByKey || mimeType != "image/jpeg" || displayName !in interruptedCompressionNames
+        }
+        requireCurrentAccess()
+        val favoriteTombstones = dao.getFavoriteTimestampTombstones().associateBy { it.mediaStoreKey }
 
         val scannedKeys = HashSet<String>(scanned.size * 2)
         var imageCount = 0
@@ -164,11 +181,10 @@ class PhotoRepository(
         val newItems = ArrayList<PhotoItemEntity>()
         val metadataUpdates = ArrayList<PhotoItemEntity>()
         for (item in scanned) {
-            if (item.isVideo) videoCount++ else imageCount++
             val key = item.mediaStoreKey
             if (key != null) {
-                scannedKeys.add(key)
                 val existing = existingByKey[key]
+                scannedKeys.add(key)
                 if (existing == null) {
                     newItems.add(
                         item.copy(
@@ -183,6 +199,7 @@ class PhotoRepository(
                     metadataUpdates.add(item)
                 }
             }
+            if (item.isVideo) videoCount++ else imageCount++
         }
 
         // A paired video is physically present even when omitted from the logical gallery.
@@ -268,7 +285,8 @@ class PhotoRepository(
             existingByKey = existingByKey,
             preserveLocalFavorites = preserveLocalFavorites
         )
-        val shouldDeleteSamples = scanned.isNotEmpty() && dao.getSamplePhotoCount() > 0
+        val totalFound = imageCount + videoCount
+        val shouldDeleteSamples = totalFound > 0 && dao.getSamplePhotoCount() > 0
         val restoredVisibleKeys = existingRows.mapNotNull { row ->
             val key = row.mediaStoreKey
             if (key != null && key in scannedKeys && row.mediaVisibility != MediaVisibility.VISIBLE.name) key else null
@@ -277,10 +295,10 @@ class PhotoRepository(
         // Only write to SQLite if there is an actual diff -> zero wasted Room Flow invalidations on warm start!
         if (vanishedIds.isNotEmpty() || newItems.isNotEmpty() || shouldDeleteSamples || metadataUpdates.isNotEmpty() ||
             favoritePlan.favoriteTrueIds.isNotEmpty() || favoritePlan.favoriteFalseIds.isNotEmpty() || restoredVisibleKeys.isNotEmpty() ||
-            restoredSystemTrashRows.isNotEmpty()
+            restoredSystemTrashRows.isNotEmpty() || confirmedSystemTrashIds.isNotEmpty()
         ) {
             val invalidateKeys = (newItems + metadataUpdates).map { yearMonthKey(it.year, it.month) }.distinct()
-            check(scanner.checkMediaAccess() == accessLevel) { "Media access changed before sync commit" }
+            requireCurrentAccess()
             dao.syncDeviceMediaBatch(
                 vanishedIds = vanishedIds,
                 newItems = newItems,
@@ -299,20 +317,20 @@ class PhotoRepository(
                 restoredSystemTrashIds = restoredSystemTrashRows.map { it.id },
                 scannedAtMillis = scannedAtMillis,
                 externallyDeletedBytes = externallyDeletedTrashedRows.sumOf { it.fileSizeBytes },
-                restoredSystemTrashBytes = restoredSystemTrashRows.sumOf { it.fileSizeBytes }
+                restoredSystemTrashBytes = restoredSystemTrashRows.sumOf { it.fileSizeBytes },
+                confirmedSystemTrashIds = confirmedSystemTrashIds,
+                requireCurrentAccess = ::requireCurrentAccess
             )
         }
 
-        if (confirmedSystemTrashIds.isNotEmpty()) {
-            dao.commitVaultPurge(confirmedSystemTrashIds, false, scannedAtMillis)
-        }
-
+        requireCurrentAccess()
         MediaSyncResult(
-            totalFound = scanned.size,
+            totalFound = totalFound,
             imageCount = imageCount,
             videoCount = videoCount,
             newlyAddedCount = newItems.size,
-            favoriteExportCandidates = favoritePlan.legacyFavoriteExportCandidates
+            favoriteExportCandidates = favoritePlan.legacyFavoriteExportCandidates,
+            verifiedMediaKeys = scannedKeys
         )
     }
 
@@ -670,11 +688,15 @@ class PhotoRepository(
     suspend fun compressPhotosNearLossless(
         photos: List<PhotoItemEntity>,
         preset: CompressionPreset,
+        isAccessCurrent: () -> Boolean = { true },
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
-    ): BatchCompressionResult = mutationCoordinator.compressPhotosNearLossless(photos, preset, onProgress)
+    ): BatchCompressionResult = mutationCoordinator.compressPhotosNearLossless(photos, preset, isAccessCurrent, onProgress)
 
-    suspend fun reconcileInterruptedCompressionOperations(): Int =
+    internal suspend fun reconcileInterruptedCompressionOperations(): CompressionRecoveryReport =
         mutationCoordinator.reconcileInterruptedCompressionOperations()
+
+    internal suspend fun acknowledgeRecoveryOperation(operationId: String): Int =
+        mutationCoordinator.acknowledgeRecoveryOperation(operationId)
 
     suspend fun removeSamplePhotos(): Int {
         val removed = dao.deleteSamplePhotos()
@@ -743,7 +765,7 @@ class PhotoRepository(
         for (photo in expired) {
             if (photo.contentUri.isNullOrBlank()) continue
             if (photo.motionPhotoKind == MotionPhotoType.PAIRED) continue
-            when (scanner.querySystemMediaState(photo)) {
+            when (scanner.querySystemMediaState(photo, reportQueryFailure = true)) {
                 SystemMediaState.ABSENT -> confirmed.add(photo.id)
                 SystemMediaState.ACTIVE -> unknown.add(photo.id)
                 else -> Unit

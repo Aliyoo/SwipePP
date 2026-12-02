@@ -188,6 +188,7 @@ fun isDirectExifWritableImage(photo: PhotoItemEntity): Boolean {
  * batch EXIF GPS writing, and forward geocoding for manual location tagging.
  */
 class BatchMediaEditor(private val context: Context) {
+    internal val compressionArtifacts = MediaStoreCompressionArtifacts(context)
 
     private fun isPotentiallyExifWritableJpeg(photo: PhotoItemEntity): Boolean {
         if (photo.isVideo || photo.isSample || photo.isLivePhoto || photo.isAnimated) return false
@@ -631,10 +632,17 @@ class BatchMediaEditor(private val context: Context) {
                     journal?.needsReconciliation(operationId, "MediaStore insert did not return a URI")
                     return SingleCompressOutcome.Failed
                 }
+                val originalRef = MediaStoreImageRef.parse(uri.toString())
+                val targetRef = MediaStoreImageRef.parse(newUri.toString())
+                if (originalRef == null || targetRef == null || originalRef.mayBeSameImage(targetRef)) {
+                    journal?.needsReconciliation(operationId, "MediaStore did not return a distinct image URI")
+                    return SingleCompressOutcome.Failed
+                }
                 journal?.targetCreated(operationId, newUri.toString())
 
                 suspend fun failCopy(reason: String): SingleCompressOutcome {
-                    val removed = runCatching { resolver.delete(newUri, null, null) > 0 }.getOrDefault(false)
+                    val removed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        runCatching { compressionArtifacts.deleteOwned(newUri.toString(), displayName) }.getOrDefault(false)
                     if (removed) {
                         journal?.targetRemoved(operationId, newUri.toString(), reason)
                     } else {

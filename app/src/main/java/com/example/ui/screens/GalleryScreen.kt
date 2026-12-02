@@ -324,6 +324,7 @@ fun GalleryScreen(
     onTrashPhoto: (PhotoItemEntity) -> Unit,
     onLoadDemoArchive: () -> Unit,
     onBulkTrashPhotos: (List<PhotoItemEntity>) -> Unit = {},
+    canActOnSelection: (List<PhotoItemEntity>, Int) -> Boolean = { _, _ -> true },
     onBulkKeepPhotos: (List<PhotoItemEntity>, Boolean) -> Unit = { _, _ -> },
     onBulkMovePhotos: (List<PhotoItemEntity>, String?, Int?, Int?) -> Unit = { _, _, _, _ -> },
     onBatchCompress: (List<PhotoItemEntity>, CompressionPreset) -> Unit = { _, _ -> },
@@ -650,9 +651,11 @@ fun GalleryScreen(
         if (displayedPhotos.isEmpty()) emptyMap() else displayedPhotos.associateBy { it.id }
     }
 
-    LaunchedEffect(displayedPhotoMap, isSelectionMode) {
+    LaunchedEffect(displayedPhotoMap, isSelectionMode, uiState.inaccessibleMediaIds) {
         if (isSelectionMode && selectedPhotoIds.isNotEmpty()) {
-            val valid = selectedPhotoIds.filterTo(mutableSetOf()) { it in displayedPhotoMap }
+            val valid = selectedPhotoIds.filterTo(mutableSetOf()) {
+                it in displayedPhotoMap || it in uiState.inaccessibleMediaIds
+            }
             if (valid.size != selectedPhotoIds.size) {
                 selectedPhotoIds = valid
             }
@@ -746,7 +749,7 @@ fun GalleryScreen(
                 ) { selecting ->
                     if (selecting) {
                         GallerySelectionTopBar(
-                            selectedCount = selectedPhotos.size,
+                    selectedCount = selectedPhotoIds.size,
                             selectedBytes = selectedBytes,
                             allSelected = allDisplayedSelected,
                             onCancel = {
@@ -1439,30 +1442,30 @@ fun GalleryScreen(
                         .pointerInput(Unit) {}
                 ) {
                     FloatingBulkActionBar(
-                        selectedCount = selectedPhotos.size,
+                        selectedCount = selectedPhotoIds.size,
                         onKeep = {
-                            if (selectedPhotos.isNotEmpty()) {
+                            if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                                 hapticEngine.swipeKeepConfirm()
                                 onBulkKeepPhotos(selectedPhotos, false)
                                 exitSelectionMode()
                             }
                         },
                         onFavorite = {
-                            if (selectedPhotos.isNotEmpty()) {
+                            if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                                 hapticEngine.swipeKeepConfirm()
                                 onBulkKeepPhotos(selectedPhotos, true)
                                 exitSelectionMode()
                             }
                         },
                         onTrash = {
-                            if (selectedPhotos.isNotEmpty()) {
+                            if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                                 hapticEngine.swipeDeleteConfirm()
                                 onBulkTrashPhotos(selectedPhotos)
                                 exitSelectionMode()
                             }
                         },
                         onMore = {
-                            if (selectedPhotos.isNotEmpty()) {
+                            if (canActOnSelection(selectedPhotos, selectedPhotoIds.size) && selectedPhotos.isNotEmpty()) {
                                 hapticEngine.pageFlipLift()
                                 showMoreActionsSheet = true
                             }
@@ -1511,6 +1514,7 @@ fun GalleryScreen(
             defaultMonth = selectedPhotos.firstOrNull()?.month ?: 1,
             onDismiss = { showMoveSheet = false },
             onConfirmMove = { albumName, targetYear, targetMonth ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BulkMoveDestinationSheet
                 hapticEngine.swipeKeepConfirm()
                 onBulkMovePhotos(selectedPhotos, albumName, targetYear, targetMonth)
                 showMoveSheet = false
@@ -1524,6 +1528,7 @@ fun GalleryScreen(
             selectedPhotos = selectedPhotos,
             onDismiss = { showCompressSheet = false },
             onConfirmCompress = { preset ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchCompressBottomSheet
                 hapticEngine.swipeKeepConfirm()
                 onBatchCompress(selectedPhotos, preset)
                 showCompressSheet = false
@@ -1542,12 +1547,14 @@ fun GalleryScreen(
             sameDayMatches = sameDayMatches,
             onResolveQuery = onGeocodeLocation,
             onApplySameDayInference = { matches, writeExif ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchLocationEditorSheet
                 hapticEngine.swipeKeepConfirm()
                 onBatchSameDayLocation(matches, writeExif)
                 showLocationSheet = false
                 exitSelectionMode()
             },
             onConfirmManualLocation = { locName, lat, lon, writeExif ->
+                if (!canActOnSelection(selectedPhotos, selectedPhotoIds.size)) return@BatchLocationEditorSheet
                 hapticEngine.swipeKeepConfirm()
                 onBatchManualLocation(selectedPhotos, locName, lat, lon, writeExif)
                 showLocationSheet = false
