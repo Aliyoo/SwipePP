@@ -214,7 +214,7 @@ fun TrashVaultScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     VaultArtText(
-                        text = "废弃回收站",
+                        text = stringResource(R.string.vault_title),
                         fontSize = 28.sp,
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
@@ -257,7 +257,7 @@ fun TrashVaultScreen(
                     modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
                         .testTag("vault_open_recovery")
                 ) {
-                    Text("媒体恢复记录 · $recoveryCount 项待确认", color = DecoVerm)
+                    Text(stringResource(R.string.vault_recovery_pending, recoveryCount), color = DecoVerm)
                 }
             }
 
@@ -279,7 +279,7 @@ fun TrashVaultScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "仅看本次舍弃（${displayedTrashed.size} 项）",
+                            text = stringResource(R.string.vault_session_filter_only, displayedTrashed.size),
                             fontSize = 13.sp,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -293,7 +293,7 @@ fun TrashVaultScreen(
                                 .testTag("vault_clear_session_filter")
                         ) {
                             Text(
-                                text = "查看全部 (${uiState.trashedPhotos.size})",
+                                text = stringResource(R.string.vault_view_all_count, uiState.trashedPhotos.size),
                                 fontFamily = DecoDisplayFontFamily,
                                 color = DecoGold,
                                 fontWeight = FontWeight.Bold
@@ -363,9 +363,9 @@ fun TrashVaultScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     VaultArtText(
                         text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            "本次舍弃项已全部处理"
+                            stringResource(R.string.vault_session_filter_empty_title)
                         } else {
-                            "回收站很干净"
+                            stringResource(R.string.vault_empty_title)
                         },
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
@@ -374,9 +374,9 @@ fun TrashVaultScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            "回收站中还有 ${uiState.trashedPhotos.size} 项历史暂存项目，可点击上方查看全部。"
+                            stringResource(R.string.vault_session_filter_empty_body, uiState.trashedPhotos.size)
                         } else {
-                            "整理时上滑舍弃的照片和视频会先暂存于此，你可随时还原或确认清理。"
+                            stringResource(R.string.vault_empty_body)
                         },
                         fontSize = 13.sp,
                         color = DecoInkOnGround.copy(alpha = 0.66f),
@@ -398,7 +398,7 @@ fun TrashVaultScreen(
                                     .testTag("vault_empty_organize_button")
                             ) {
                                 Text(
-                                    text = "去整理相册",
+                                    text = stringResource(R.string.vault_empty_organize_cta),
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp,
@@ -451,9 +451,9 @@ fun TrashVaultScreen(
                         ) {
                             Text(
                                 text = if (isPartialSelection) {
-                                    "已勾选 ${selectedIds.size} / ${displayedTrashed.size} 项"
+                                    stringResource(R.string.vault_selection_count, selectedIds.size, displayedTrashed.size)
                                 } else {
-                                    "长按或勾选卡片可批量还原或清理"
+                                    stringResource(R.string.vault_selection_hint)
                                 },
                                 fontSize = 12.sp,
                                 color = DecoInkOnGround.copy(alpha = 0.62f),
@@ -474,7 +474,7 @@ fun TrashVaultScreen(
                                     .testTag("vault_toggle_select_all")
                             ) {
                                 Text(
-                                    text = if (allSelected) "取消全选" else "全选",
+                                    text = stringResource(if (allSelected) R.string.vault_unselect_all else R.string.vault_select_all),
                                     fontFamily = DecoDisplayFontFamily,
                                     color = DecoGold,
                                     fontSize = 13.sp,
@@ -560,7 +560,7 @@ fun TrashVaultScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         VaultDecoOutlineButton(
-                            text = if (isPartialSelection) "还原 (${targets.size})" else stringResource(R.string.action_restore_all),
+                            text = if (isPartialSelection) stringResource(R.string.vault_restore_selected_count, targets.size) else stringResource(R.string.action_restore_all),
                             leadingIconKind = DecoIconKind.RESTORE,
                             onClick = {
                                 if (!canActOnMedia(targets)) return@VaultDecoOutlineButton
@@ -574,8 +574,8 @@ fun TrashVaultScreen(
                         )
 
                         VaultDecoVermilionButton(
-                            title = if (isPartialSelection) "清理已选" else "确认清理",
-                            badgeText = "${targets.size} 项 · ${formatStorageSize(targetBytes)}",
+                            title = stringResource(if (isPartialSelection) R.string.vault_purge_selected else R.string.vault_confirm_purge),
+                            badgeText = stringResource(R.string.vault_items_size_badge, targets.size, formatStorageSize(targetBytes)),
                             leadingIconKind = DecoIconKind.DELETE_FOREVER,
                             onClick = {
                                 savedPurgeSelectionIds = null
@@ -642,13 +642,24 @@ fun TrashVaultScreen(
     }
 }
 
-private enum class VaultPurgeGroup(val label: String) {
-    SAMPLE("示例媒体"),
-    COMPRESSION_ORIGINAL("压缩原图"),
-    LIVE_PHOTO("Live 图成对文件"),
-    VIDEO("真实视频"),
-    PHOTO("真实照片")
+private enum class VaultPurgeGroup {
+    SAMPLE,
+    COMPRESSION_ORIGINAL,
+    LIVE_PHOTO,
+    VIDEO,
+    PHOTO
 }
+
+@Composable
+private fun VaultPurgeGroup.displayLabel(): String = stringResource(
+    when (this) {
+        VaultPurgeGroup.SAMPLE -> R.string.vault_group_sample
+        VaultPurgeGroup.COMPRESSION_ORIGINAL -> R.string.vault_group_compression_original
+        VaultPurgeGroup.LIVE_PHOTO -> R.string.vault_group_live_photo
+        VaultPurgeGroup.VIDEO -> R.string.vault_group_video
+        VaultPurgeGroup.PHOTO -> R.string.vault_group_photo
+    }
+)
 
 private fun PhotoItemEntity.vaultPurgeGroup(): VaultPurgeGroup = when {
     isSample -> VaultPurgeGroup.SAMPLE
@@ -725,7 +736,7 @@ private fun VaultPurgeConfirmationSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isLegacyPermanentDelete) "确认永久删除" else "确认清理",
+                        text = stringResource(if (isLegacyPermanentDelete) R.string.vault_confirm_permanent_delete else R.string.vault_confirm_purge),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp,
@@ -733,23 +744,21 @@ private fun VaultPurgeConfirmationSheet(
                     )
                 }
                 Text(
-                    text = buildString {
-                        append("已选择 ${selectedTargets.size} 项 · ${formatStorageSize(selectedBytes)}")
-                        if (realPhotoCount > 0) append(" · 照片 $realPhotoCount")
-                        if (realVideoCount > 0) append(" · 视频 $realVideoCount")
-                        if (sampleTargetCount > 0) append(" · 示例 $sampleTargetCount")
-                    },
+                    text = stringResource(R.string.vault_purge_selection_summary, selectedTargets.size, formatStorageSize(selectedBytes)) +
+                        (if (realPhotoCount > 0) stringResource(R.string.vault_purge_photo_count_fragment, realPhotoCount) else "") +
+                        (if (realVideoCount > 0) stringResource(R.string.vault_purge_video_count_fragment, realVideoCount) else "") +
+                        (if (sampleTargetCount > 0) stringResource(R.string.vault_purge_sample_count_fragment, sampleTargetCount) else ""),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
                     color = DecoInkOnGround.copy(alpha = 0.68f)
                 )
                 Text(
                     text = when {
-                        selectedTargets.isEmpty() -> "取消勾选后不会处理任何项目；可重新勾选或关闭此确认页。"
-                        isLegacyPermanentDelete -> "当前系统版本不支持移入系统回收站。确认后所选真实本地文件将被永久删除，无法恢复；示例媒体只会从应用中移除。"
-                        isSampleOnly -> "所选内容都是应用内置示例媒体，不包含真实本地文件；确认后只会从示例影集移除，不会进入 Android 系统回收站，也不会计入已释放空间。"
-                        isMixedSelection -> "其中 $deviceTargetCount 项真实本地文件将请求移入 Android 系统回收站，通常约 30 天后由系统删除，具体以系统为准；另外 $sampleTargetCount 项示例媒体只会从应用中移除，不计入释放空间。"
-                        else -> "所选真实本地文件将请求移入 Android 系统回收站，通常约 30 天后由系统删除，具体以系统为准；在此之前仍可在系统相册恢复。"
+                        selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected_explanation)
+                        isLegacyPermanentDelete -> stringResource(R.string.vault_purge_legacy_explanation)
+                        isSampleOnly -> stringResource(R.string.vault_purge_sample_only_explanation)
+                        isMixedSelection -> stringResource(R.string.vault_purge_mixed_explanation, deviceTargetCount, sampleTargetCount)
+                        else -> stringResource(R.string.vault_purge_system_trash_explanation)
                     },
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -768,7 +777,7 @@ private fun VaultPurgeConfirmationSheet(
                 orderedGroups.forEach { (group, groupItems) ->
                     item(key = "purge_group_${group.name}") {
                         Text(
-                            text = "${group.label} · ${groupItems.size} 项",
+                            text = stringResource(R.string.vault_purge_group_count, group.displayLabel(), groupItems.size),
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -780,7 +789,7 @@ private fun VaultPurgeConfirmationSheet(
                         val isSelected = photo.canPurge && photo.id in sheetSelectedIds
                         VaultPurgeConfirmationRow(
                             photo = photo,
-                            groupLabel = group.label,
+                            groupLabel = group.displayLabel(),
                             isSelected = isSelected,
                             onToggle = {
                                 sheetSelectedIds = if (isSelected) {
@@ -807,7 +816,7 @@ private fun VaultPurgeConfirmationSheet(
                         .testTag("vault_purge_sheet_cancel")
                 ) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         color = DecoInkOnGround.copy(alpha = 0.72f)
@@ -815,13 +824,13 @@ private fun VaultPurgeConfirmationSheet(
                 }
                 VaultDecoVermilionButton(
                     title = when {
-                        selectedTargets.isEmpty() -> "未选择项目"
-                        isLegacyPermanentDelete -> "永久删除，无法恢复"
-                        isSampleOnly -> "移除示例媒体"
-                        isMixedSelection -> "确认清理"
-                        else -> "移入系统回收站"
+                        selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected)
+                        isLegacyPermanentDelete -> stringResource(R.string.vault_purge_permanent_delete_action)
+                        isSampleOnly -> stringResource(R.string.vault_purge_remove_samples)
+                        isMixedSelection -> stringResource(R.string.vault_confirm_purge)
+                        else -> stringResource(R.string.vault_purge_move_to_system_trash)
                     },
-                    badgeText = if (selectedTargets.isEmpty()) null else "${selectedTargets.size} 项 · ${formatStorageSize(selectedBytes)}",
+                    badgeText = if (selectedTargets.isEmpty()) null else stringResource(R.string.vault_items_size_badge, selectedTargets.size, formatStorageSize(selectedBytes)),
                     leadingIconKind = DecoIconKind.DELETE_FOREVER,
                     enabled = selectedTargets.isNotEmpty(),
                     onClick = { onConfirm(selectedTargets) },
@@ -842,8 +851,10 @@ private fun VaultPurgeConfirmationRow(
     onToggle: () -> Unit,
     onPreview: () -> Unit
 ) {
+    val videoTitle = stringResource(R.string.vault_media_video_title, photo.year, photo.month, photo.day)
+    val photoTitle = stringResource(R.string.vault_media_photo_title, photo.year, photo.month, photo.day)
     val title = photo.caption.ifBlank {
-        if (photo.isVideo) "视频 ${photo.year}/${photo.month}/${photo.day}" else "照片 ${photo.year}/${photo.month}/${photo.day}"
+        if (photo.isVideo) videoTitle else photoTitle
     }
     val disabledReason = if (photo.motionPhotoKind == com.example.data.MotionPhotoType.PAIRED)
         stringResource(R.string.vault_pair_protected) else stringResource(R.string.vault_invalid_target)
@@ -897,7 +908,7 @@ private fun VaultPurgeConfirmationRow(
                 .testTag("vault_purge_preview_${photo.id}")
         ) {
             Text(
-                text = "预览",
+                text = stringResource(R.string.action_preview),
                 fontFamily = DecoDisplayFontFamily,
                 color = DecoGold,
                 fontWeight = FontWeight.Bold,
@@ -972,7 +983,7 @@ private fun VaultCompactSummaryContent(
                     border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.25f))
                 ) {
                     Text(
-                        text = "$targetsCount 项待确认",
+                        text = stringResource(R.string.vault_pending_confirm_count, targetsCount),
                         fontFamily = DecoDisplayFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -992,12 +1003,12 @@ private fun VaultCompactSummaryContent(
         )
 
         Text(
-            text = buildString {
-                append(stringResource(R.string.vault_released_and_estimate, formatStorageSize(totalPurgedBytes), formatStorageSize(totalCompressedSavedBytes)))
+            text = stringResource(R.string.vault_released_and_estimate, formatStorageSize(totalPurgedBytes), formatStorageSize(totalCompressedSavedBytes)) +
                 if (pendingSystemTrashCount > 0) {
-                    append(" · 系统回收站待释放 ${formatStorageSize(pendingSystemTrashBytes)}")
-                }
-            },
+                    stringResource(R.string.vault_system_trash_pending_fragment, formatStorageSize(pendingSystemTrashBytes))
+                } else {
+                    ""
+                },
             fontFamily = DecoDisplayFontFamily,
             fontSize = 12.sp,
             color = DecoInkOnGround.copy(alpha = 0.66f)
@@ -1020,7 +1031,9 @@ private fun VaultDecoMediaCard(
     val mat = DecoMat
     val isUrgent = daysStagedInVault(photo.trashedAtMillis) >= VaultUrgentStagedDays
     val restoreLabel = stringResource(R.string.action_restore)
-    val metaLabel = photo.caption.ifBlank { if (photo.isVideo) "待清理视频" else "待清理照片" }
+    val selectionContentDescription = stringResource(if (isSelected) R.string.vault_media_selected_cd else R.string.vault_media_unselected_cd)
+    val pendingMediaLabel = stringResource(if (photo.isVideo) R.string.vault_pending_video else R.string.vault_pending_photo)
+    val metaLabel = photo.caption.ifBlank { pendingMediaLabel }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -1046,7 +1059,7 @@ private fun VaultDecoMediaCard(
             ) {
                 PhotoArtwork(
                     photo = photo,
-                    contentDescription = photo.caption.ifBlank { if (photo.isVideo) "待清理视频" else "待清理照片" },
+                    contentDescription = photo.caption.ifBlank { pendingMediaLabel },
                     downsampleTier = ImageDownsampleTier.GRID_THUMB,
                     targetSizePx = 288,
                     modifier = Modifier.fillMaxSize()
@@ -1072,7 +1085,7 @@ private fun VaultDecoMediaCard(
                         .size(48.dp)
                         .clickable(role = Role.Checkbox, onClick = onToggleSelect)
                         .semantics {
-                            contentDescription = if (isSelected) "已勾选此项，点击取消勾选" else "未勾选，点击勾选此项"
+                            contentDescription = selectionContentDescription
                         }
                         .padding(8.dp)
                         .testTag("vault_select_${photo.id}")
@@ -1119,7 +1132,7 @@ private fun VaultDecoMediaCard(
                             .border(1.5.dp, gold, VaultTileShape)
                     ) {
                         Text(
-                            text = "还\n原",
+                            text = stringResource(R.string.vault_restore_glyph),
                             fontSize = 12.sp,
                             lineHeight = 14.sp,
                             fontFamily = DecoDisplayFontFamily,
