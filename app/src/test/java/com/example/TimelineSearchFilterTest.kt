@@ -330,8 +330,8 @@ class TimelineSearchFilterTest {
         )
 
         assertTrue(explanation!!.contains("包含地点“东京”"))
-        assertTrue(explanation.contains("画面语义相近（高）"))
-        assertTrue(explanation.contains("画面语义相近（可能）"))
+        assertTrue(explanation.contains("画面线索较接近“雪山”"))
+        assertTrue(explanation.contains("画面线索可能与“雪山”相关"))
     }
 
     @Test

@@ -714,7 +714,9 @@ fun FlipYearApp(
                             )
                         }
 
-                        composable(FlipYearRoutes.GALLERY) {
+                        composable(FlipYearRoutes.GALLERY) { galleryEntry ->
+                            val activeEntry by navController.currentBackStackEntryAsState()
+                            val semanticIndexScope by viewModel.semanticIndexScope.collectAsStateWithLifecycle()
                             GalleryScreen(
                                 uiState = uiState,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
@@ -741,7 +743,13 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                semanticIndexScope = semanticIndexScope,
+                                semanticIndexRowsRevision = viewModel.semanticIndexRowsRevision,
+                                isGalleryActive = activeEntry == galleryEntry,
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
+                                onRetryPictureIndex = viewModel::retryFailedSmartTags,
+                                onContinuePictureIndex = viewModel::startSmartTagBackfill,
+                                onGalleryExit = viewModel::onGalleryExit,
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
                                 onStartCustomCleanup = { sessionTitle, photoIds, includeRev ->
                                     if (photoIds.isNotEmpty()) {
@@ -774,6 +782,7 @@ fun FlipYearApp(
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
                                 onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) },
                                 onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
+                                onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
                                 onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto
                             )

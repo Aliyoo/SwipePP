@@ -56,7 +56,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -98,6 +97,7 @@ import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
+import com.example.ui.SemanticIndexScope
 import com.example.ui.SemanticSearchStatus
 import com.example.ui.TimelineSearchQuery
 import com.example.ui.components.BatchCompressBottomSheet
@@ -140,6 +140,8 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.util.Calendar
 
 private const val LARGE_PHOTO_THRESHOLD_BYTES = 3_000_000L
@@ -330,12 +332,19 @@ fun GalleryScreen(
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
-    onComputeSemanticSearchResult: suspend (String) -> SemanticSearchResult = { SemanticSearchResult() },
+    semanticIndexScope: SemanticIndexScope = SemanticIndexScope(includeDevice = true),
+    semanticIndexRowsRevision: Flow<Long> = flowOf(0L),
+    isGalleryActive: Boolean = true,
+    onComputeSemanticSearchResult: suspend (String, SemanticIndexScope) -> SemanticSearchResult = { _, _ -> SemanticSearchResult() },
+    onRetryPictureIndex: () -> Unit = {},
+    onContinuePictureIndex: () -> Unit = {},
+    onGalleryExit: () -> Unit = {},
     onSelectionModeChanged: (Boolean) -> Unit = {},
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onStartMemoryReview: () -> Unit = {},
     onStartSimilarityIndex: () -> Unit = {},
+    onCancelSimilarityIndex: () -> Unit = {},
     onClearSimilarityIndex: () -> Unit = {},
     onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
@@ -442,7 +451,30 @@ fun GalleryScreen(
         onDispose { onSelectionModeChanged(false) }
     }
 
-    val allEntries = uiState.galleryEntries
+    DisposableEffect(isGalleryActive) {
+        onDispose { if (isGalleryActive) onGalleryExit() }
+    }
+    val includeDevice = semanticIndexScope.includeDevice
+    val partialIds = semanticIndexScope.partialDeviceIds
+    val allEntries = remember(uiState.galleryEntries, includeDevice, partialIds) {
+        if (includeDevice && partialIds == null) {
+            uiState.galleryEntries
+        } else {
+            uiState.galleryEntries.mapNotNull { entry ->
+                when (entry) {
+                    is GalleryEntry.Single -> entry.takeIf { semanticIndexScope.canShowPhoto(it.photo) }
+                    is GalleryEntry.Burst -> {
+                        val visible = entry.photos.filter(semanticIndexScope::canShowPhoto)
+                        when (visible.size) {
+                            0 -> null
+                            1 -> GalleryEntry.Single(visible.first())
+                            else -> entry.copy(photos = visible, bestPhoto = entry.bestPhoto.takeIf { it in visible } ?: visible.first())
+                        }
+                    }
+                }
+            }
+        }
+    }
     val precomputed = uiState.galleryIndex.takeIf { it.matches(allEntries) }
 
     val existingAlbums = precomputed?.existingAlbums ?: remember(allEntries) {
@@ -565,30 +597,32 @@ fun GalleryScreen(
     }
 
     var semanticRetryNonce by remember { mutableIntStateOf(0) }
-    val semanticSearchResult by produceState<SemanticSearchResult>(
-        SemanticSearchResult(),
-        parsedSearchKeyword.semanticQuery,
-        uiState.smartTagRevision,
-        semanticRetryNonce
-    ) {
-        val visualQuery = parsedSearchKeyword.semanticQuery
-        if (visualQuery.isBlank()) {
-            value = SemanticSearchResult()
-        } else {
-            value = SemanticSearchResult(
-                status = SemanticSearchStatus.SEARCHING,
-                indexedCount = uiState.smartTagIndexedCount,
-                totalCount = uiState.smartTagTotalCount
+    val visualQuery = parsedSearchKeyword.semanticQuery.takeIf { isGalleryActive }.orEmpty()
+    val semanticResultState = remember(visualQuery, semanticIndexScope, semanticRetryNonce) {
+        mutableStateOf(
+            SemanticSearchResult(
+                status = when {
+                    visualQuery.isBlank() -> SemanticSearchStatus.INACTIVE
+                    semanticIndexScope.refreshingAccess -> SemanticSearchStatus.CHECKING_ACCESS
+                    else -> SemanticSearchStatus.SEARCHING
+                }
             )
-            // Debounce past keystroke settling; only the clean visual residual (stripped of
-            // dates, tag qualifiers, and known locations) is sent to the Chinese-CLIP text tower.
-            delay(280L)
-            value = onComputeSemanticSearchResult(visualQuery)
+        )
+    }
+    LaunchedEffect(semanticResultState) {
+        if (visualQuery.isNotBlank()) {
+            delay(200L)
+            // StateFlow coalesces writes while a query is running. Changes to the keyword
+            // or access scope replace this effect immediately.
+            semanticIndexRowsRevision.collect {
+                semanticResultState.value = onComputeSemanticSearchResult(visualQuery, semanticIndexScope)
+            }
         }
     }
+    val semanticSearchResult by semanticResultState
     val semanticScores = semanticSearchResult.matches
-    val similarityPhotosById = remember(uiState.allAccessiblePhotos) {
-        uiState.allAccessiblePhotos.associateBy { it.id }
+    val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds) {
+        uiState.allAccessiblePhotos.filter(semanticIndexScope::canShowPhoto).associateBy { it.id }
     }
     val visibleSimilarityGroups = remember(
         uiState.similarityGroups,
@@ -1009,76 +1043,20 @@ fun GalleryScreen(
                                     onClearSmartFilter = { smartFilter = GallerySmartFilter.ALL },
                                     onClearAlbum = { selectedAlbumFilter = null },
                                     isIndexingSmartTags = uiState.isIndexingSmartTags,
-                                    smartTagIndexedCount = uiState.smartTagIndexedCount,
-                                    smartTagTotalCount = uiState.smartTagTotalCount
+                                    smartTagAttemptedCount = uiState.smartTagAttemptedCount,
+                                    smartTagRunTotalCount = uiState.smartTagRunTotalCount
                                 )
 
-                                if (parsedSearchKeyword.semanticQuery.isNotBlank()) {
-                                    val semanticStatusText = when (semanticSearchResult.status) {
-                                        SemanticSearchStatus.SEARCHING -> "语义搜索中…"
-                                        SemanticSearchStatus.INDEXING -> "已识别 ${semanticSearchResult.indexedCount}/${semanticSearchResult.totalCount}，正在先搜索已索引部分"
-                                        SemanticSearchStatus.NO_INDEX -> "尚无可用语义索引；当前保留文字与筛选结果"
-                                        SemanticSearchStatus.MODEL_UNAVAILABLE -> "语义模型暂不可用；当前保留文字与筛选结果"
-                                        SemanticSearchStatus.EMPTY_NO_MATCH -> "语义索引已就绪，未找到画面语义匹配；已保留文字与筛选结果"
-                                        SemanticSearchStatus.READY,
-                                        SemanticSearchStatus.INACTIVE -> null
-                                    }
-                                    if (semanticStatusText != null) {
-                                        Surface(
-                                            shape = GalleryTileOutline,
-                                            color = if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
-                                                DecoVerm.copy(alpha = 0.10f)
-                                            } else {
-                                                DecoGold.copy(alpha = 0.08f)
-                                            },
-                                            border = BorderStroke(
-                                                1.dp,
-                                                if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
-                                                    DecoVerm.copy(alpha = 0.42f)
-                                                } else {
-                                                    DecoGold.copy(alpha = 0.30f)
-                                                }
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 20.dp)
-                                                .padding(bottom = 8.dp)
-                                                .testTag("semantic_search_state_banner")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = 11.dp, end = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = semanticStatusText,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    color = DecoInkOnGround.copy(alpha = 0.72f),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                if (semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE) {
-                                                    TextButton(
-                                                        onClick = { semanticRetryNonce++ },
-                                                        modifier = Modifier
-                                                            .heightIn(min = 40.dp)
-                                                            .testTag("semantic_search_retry_button")
-                                                    ) {
-                                                        Text(
-                                                            text = "重试",
-                                                            fontFamily = DecoDisplayFontFamily,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = DecoVerm
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                                if (visualQuery.isNotBlank()) {
+                                    SemanticSearchFeedback(
+                                        result = semanticSearchResult,
+                                        isIndexing = uiState.isIndexingSmartTags,
+                                        failedPictureCount = uiState.smartTagFailedCount,
+                                        pictureIndexError = uiState.smartTagLastError,
+                                        onRetryQuery = { semanticRetryNonce++ },
+                                        onRetryPictureIndex = onRetryPictureIndex,
+                                        onContinuePictureIndex = onContinuePictureIndex
+                                    )
                                 }
 
                                 if (searchHitExplanation != null) {
@@ -1230,11 +1208,13 @@ fun GalleryScreen(
                     SimilarityGalleryIndex(
                         uiState = uiState,
                         groups = visibleSimilarityGroups,
+                        photosById = similarityPhotosById,
                         onOpenGroup = { group ->
                             similaritySelectedPhotoId = null
                             selectedSimilarityGroup = group
                         },
                         onRebuildIndex = onStartSimilarityIndex,
+                        onCancelIndex = onCancelSimilarityIndex,
                         onClearIndex = onClearSimilarityIndex,
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     )
@@ -1284,13 +1264,7 @@ fun GalleryScreen(
                             text = when {
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
                                     "有 ${searchResultSplit.weakSemantic.size} 个可能相关结果已折叠"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.EMPTY_NO_MATCH ->
-                                    "索引已完成，确实没有找到匹配"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE ->
-                                    "暂时无法完成语义搜索"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.INDEXING ->
-                                    "语义索引仍在建立"
-                                searchQuery.isActive -> "未找到匹配的照片与视频"
+                                searchQuery.isActive -> stringResource(R.string.gallery_search_filtered_empty)
                                 selectedAlbumFilter != null -> "「$selectedAlbumFilter」相册暂无媒体"
                                 smartFilter == GallerySmartFilter.TREASURED -> "暂无珍藏媒体"
                                 smartFilter == GallerySmartFilter.BURSTS -> "当前没有待展开的连拍组"
@@ -1311,13 +1285,7 @@ fun GalleryScreen(
                         Text(
                             text = when {
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
-                                    "可点击上方“展开更多可能相关”查看低置信度结果。"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.EMPTY_NO_MATCH ->
-                                    "不是索引缺失：当前索引已完成。可尝试更短关键词，或清除日期、地点与描述标签筛选。"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.MODEL_UNAVAILABLE ->
-                                    "可点击上方“重试”；文字命中与结构化筛选结果仍会继续显示。"
-                                searchQuery.isActive && semanticSearchResult.status == SemanticSearchStatus.INDEXING ->
-                                    "当前先搜索已索引部分；索引完成后会自动扩大语义覆盖范围。"
+                                    stringResource(R.string.gallery_search_weak_hint)
                                 searchQuery.isActive -> "尝试调整搜索关键词、放宽日期范围，或清除部分地点与描述标签筛选。"
                                 selectedAlbumFilter != null -> "可以切换回全部媒体，或长按照片批量移动到此相册。"
                                 smartFilter == GallerySmartFilter.TREASURED -> "在清理或详情页收入珍藏后，珍藏媒体会汇聚在这里。"
@@ -1559,8 +1527,7 @@ fun GalleryScreen(
 
     selectedSimilarityGroup?.let { group ->
         val groupPhotoIds = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
-        val photosById = uiState.allAccessiblePhotos.associateBy { it.id }
-        val groupPhotos = groupPhotoIds.mapNotNull { photosById[it] }
+        val groupPhotos = groupPhotoIds.mapNotNull { similarityPhotosById[it] }
             .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
         if (groupPhotos.size < 2) {
             LaunchedEffect(group.groupId, groupPhotos.size) {
@@ -1720,9 +1687,17 @@ fun GalleryScreen(
         )
     }
 
-    lightboxPhoto?.let { photo ->
-        val flatPhotos = remember(displayedEntries, similarityLightboxPhotos) {
-            similarityLightboxPhotos ?: displayedEntries.flatMap { entry ->
+    val visibleLightboxPhoto = lightboxPhoto?.let { similarityPhotosById[it.id] }
+    LaunchedEffect(lightboxPhoto, visibleLightboxPhoto) {
+        if (lightboxPhoto != null && visibleLightboxPhoto == null) {
+            lightboxPhoto = null
+            similarityLightboxPhotos = null
+            similarityGroupToReopen = null
+        }
+    }
+    visibleLightboxPhoto?.let { photo ->
+        val flatPhotos = remember(displayedEntries, similarityLightboxPhotos, similarityPhotosById) {
+            similarityLightboxPhotos?.mapNotNull { similarityPhotosById[it.id] } ?: displayedEntries.flatMap { entry ->
                 when (entry) {
                     is GalleryEntry.Single -> listOf(entry.photo)
                     is GalleryEntry.Burst -> entry.photos
@@ -1782,16 +1757,96 @@ private fun filterSimilarityGroupsForGallery(
     }
 }
 
+private fun SemanticIndexScope.canShowPhoto(photo: PhotoItemEntity): Boolean =
+    photo.isSample || (includeDevice && (partialDeviceIds == null || photo.id in partialDeviceIds))
+
+@Composable
+private fun SemanticSearchFeedback(
+    result: SemanticSearchResult,
+    isIndexing: Boolean,
+    failedPictureCount: Int,
+    pictureIndexError: String?,
+    onRetryQuery: () -> Unit,
+    onRetryPictureIndex: () -> Unit,
+    onContinuePictureIndex: () -> Unit
+) {
+    val lookupFailed = result.status == SemanticSearchStatus.INDEX_FAILED
+    val pictureFailed = !isIndexing && (failedPictureCount > 0 || pictureIndexError != null)
+    val error = lookupFailed || result.textModelUnavailable || pictureFailed
+    val accent = if (error) DecoVerm else DecoGold
+    Surface(
+        shape = GalleryTileOutline,
+        color = accent.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp)
+            .testTag("semantic_search_state_banner")
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val statusText = when (result.status) {
+                SemanticSearchStatus.SEARCHING -> stringResource(R.string.gallery_semantic_searching)
+                SemanticSearchStatus.CHECKING_ACCESS -> stringResource(R.string.gallery_semantic_checking_access)
+                SemanticSearchStatus.INDEX_FAILED -> stringResource(R.string.gallery_semantic_index_read_failed)
+                SemanticSearchStatus.NO_INDEX -> stringResource(R.string.gallery_semantic_no_index)
+                SemanticSearchStatus.READY, SemanticSearchStatus.EMPTY_NO_MATCH ->
+                    if (result.indexedCount < result.totalCount) {
+                        stringResource(R.string.gallery_semantic_partial)
+                    } else null
+                SemanticSearchStatus.INACTIVE -> null
+            }
+            if (statusText != null) SemanticSearchFeedbackText(statusText)
+            if (result.totalCount > 0) {
+                SemanticSearchFeedbackText(
+                    stringResource(R.string.gallery_semantic_coverage, result.indexedCount, result.totalCount)
+                )
+            }
+            if (result.textModelUnavailable) {
+                SemanticSearchFeedbackText(stringResource(R.string.gallery_semantic_text_unavailable))
+            }
+            if (pictureFailed) {
+                SemanticSearchFeedbackText(
+                    if (failedPictureCount > 0) stringResource(R.string.gallery_semantic_picture_failures, failedPictureCount)
+                    else stringResource(R.string.gallery_semantic_picture_failure)
+                )
+            }
+            if (result.textModelUnavailable || lookupFailed) {
+                TextButton(onClick = onRetryQuery, modifier = Modifier.testTag("semantic_search_retry_button")) {
+                    Text(stringResource(R.string.gallery_semantic_retry_query), color = DecoVerm)
+                }
+            }
+            if (pictureFailed && failedPictureCount > 0) {
+                TextButton(onClick = onRetryPictureIndex, modifier = Modifier.testTag("semantic_index_retry_button")) {
+                    Text(stringResource(R.string.gallery_semantic_retry_pictures), color = DecoVerm)
+                }
+            } else if (!isIndexing && result.pendingCount > 0 && result.status != SemanticSearchStatus.CHECKING_ACCESS) {
+                TextButton(onClick = onContinuePictureIndex) {
+                    Text(stringResource(R.string.gallery_semantic_continue_index), color = DecoInkOnGround)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemanticSearchFeedbackText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = DecoDisplayFontFamily,
+        color = DecoInkOnGround.copy(alpha = 0.72f)
+    )
+}
+
 @Composable
 private fun SimilarityGalleryIndex(
     uiState: FlipYearUiState,
     groups: List<SimilarityGroupEntity>,
+    photosById: Map<Long, PhotoItemEntity>,
     onOpenGroup: (SimilarityGroupEntity) -> Unit,
     onRebuildIndex: () -> Unit,
+    onCancelIndex: () -> Unit,
     onClearIndex: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val photosById = remember(uiState.allAccessiblePhotos) { uiState.allAccessiblePhotos.associateBy { it.id } }
     val visibleGroups = groups
     LazyColumn(
         modifier = modifier.testTag("similarity_gallery_index"),
@@ -1802,7 +1857,15 @@ private fun SimilarityGalleryIndex(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = when {
-                        uiState.isIndexingSimilarity -> "正在建立相似索引 ${uiState.similarityIndexProcessed}/${uiState.similarityIndexTotal}"
+                        uiState.isIndexingSimilarity -> {
+                            val message = uiState.similarityIndexMessage.orEmpty()
+                            if (uiState.similarityIndexTotal > 0) {
+                                stringResource(
+                                    R.string.gallery_similarity_progress,
+                                    message, uiState.similarityIndexProcessed, uiState.similarityIndexTotal
+                                )
+                            } else message
+                        }
                         visibleGroups.isEmpty() -> "按需扫描语义向量，找出非连拍的相似照片"
                         else -> "发现 ${visibleGroups.size} 组相似照片 · 不自动删除"
                     },
@@ -1810,27 +1873,29 @@ private fun SimilarityGalleryIndex(
                     fontWeight = FontWeight.Bold,
                     color = DecoInkOnGround
                 )
-                if (!uiState.isIndexingSimilarity && uiState.smartTagTotalCount > uiState.smartTagIndexedCount) {
-                    Text(
-                        text = "语义向量已识别 ${uiState.smartTagIndexedCount}/${uiState.smartTagTotalCount}；本次扫描只覆盖已识别照片",
-                        fontSize = 12.sp,
-                        color = DecoInkOnGround.copy(alpha = 0.64f)
-                    )
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GalleryActionButton(
-                        text = if (visibleGroups.isEmpty()) "开始索引" else "重建索引",
-                        tone = GalleryButtonTone.IMMERSIVE,
-                        onClick = onRebuildIndex,
-                        modifier = Modifier.testTag("similarity_rebuild_button")
-                    )
-                    if (visibleGroups.isNotEmpty()) {
+                    if (uiState.isIndexingSimilarity) {
                         GalleryActionButton(
-                            text = "清除索引",
+                            text = stringResource(R.string.gallery_similarity_cancel),
                             tone = GalleryButtonTone.IMMERSIVE,
-                            onClick = onClearIndex,
-                            modifier = Modifier.testTag("similarity_clear_button")
+                            onClick = onCancelIndex,
+                            modifier = Modifier.testTag("similarity_cancel_button")
                         )
+                    } else {
+                        GalleryActionButton(
+                            text = if (visibleGroups.isEmpty()) "开始索引" else "重建索引",
+                            tone = GalleryButtonTone.IMMERSIVE,
+                            onClick = onRebuildIndex,
+                            modifier = Modifier.testTag("similarity_rebuild_button")
+                        )
+                        if (visibleGroups.isNotEmpty()) {
+                            GalleryActionButton(
+                                text = "清除索引",
+                                tone = GalleryButtonTone.IMMERSIVE,
+                                onClick = onClearIndex,
+                                modifier = Modifier.testTag("similarity_clear_button")
+                            )
+                        }
                     }
                 }
             }

@@ -161,8 +161,8 @@ fun TimelineGlobalSearchBar(
     onClearSmartFilter: () -> Unit = {},
     onClearAlbum: () -> Unit = {},
     isIndexingSmartTags: Boolean = false,
-    smartTagIndexedCount: Int = 0,
-    smartTagTotalCount: Int = 0,
+    smartTagAttemptedCount: Int = 0,
+    smartTagRunTotalCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -296,7 +296,7 @@ fun TimelineGlobalSearchBar(
 
         // Subtle Smart-Tag Indexing Progress Notice (informs user why older photos are still indexing)
         AnimatedVisibility(
-            visible = isIndexingSmartTags && smartTagTotalCount > 0,
+            visible = isIndexingSmartTags && smartTagRunTotalCount > 0,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
@@ -314,7 +314,7 @@ fun TimelineGlobalSearchBar(
                     iconSize = 13.dp
                 )
                 Text(
-                    text = "智能标签索引中 ($smartTagIndexedCount/$smartTagTotalCount)，完成后语义搜索覆盖全库",
+                    text = stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = DecoDisplayFontFamily,
                     color = DecoInkOnGround.copy(alpha = 0.68f),

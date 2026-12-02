@@ -38,16 +38,20 @@ import com.example.data.YearbookCoverMode
 import com.example.data.isSafelyCompressibleImage
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
+import com.example.data.smarttag.SmartTagHeuristics
+import com.example.data.smarttag.ClipEmbedder
 import com.example.ui.components.resolveSampleDrawable
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
 import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.domain.SimilarPhotoGroupingEngine
 import com.example.ui.domain.SimilarityPhotoInput
+import com.example.ui.domain.SimilarityPhase
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
@@ -65,6 +69,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -143,10 +148,12 @@ internal suspend fun scoreSemanticCandidates(
 ): List<ScoredSemanticCandidate> = kotlinx.coroutines.coroutineScope {
     if (rows.isEmpty()) return@coroutineScope emptyList()
 
-    fun scoreRange(start: Int, end: Int): List<ScoredSemanticCandidate> {
+    suspend fun scoreRange(start: Int, end: Int): List<ScoredSemanticCandidate> {
+        val context = kotlinx.coroutines.currentCoroutineContext()
         val out = ArrayList<ScoredSemanticCandidate>(end - start)
         val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
         for (index in start until end) {
+            context.ensureActive()
             val row = rows[index]
             if (row.embeddingFp16.size != expectedBytes) continue
             com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
@@ -284,6 +291,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
     private var similarityIndexJob: Job? = null
+    private var similarityRunId = 0L
     @Volatile private var smartTagRerunRequested = false
     private val smartTagAnalyzerLazy = lazy { SmartTagAnalyzer(application) }
     private val smartTagAnalyzer by smartTagAnalyzerLazy
@@ -297,37 +305,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var smartTagIndexedOnce = false
     private var interruptedCompressionNoticeShown = false
 
-    // Semantic-search caches. Invalidated automatically by Room's InvalidationTracker whenever
-    // photos or photo_embeddings change.
     private var smartTagWarmupDone = false
-    private val semanticCacheLock = Any()
-    private var semanticCacheRevision = 0L
-    private var semanticEmbeddingCache: List<CachedEmbeddingRow>? = null
-    private var lastSemanticQuery: Pair<String, FloatArray>? = null
-
-    private fun invalidateSemanticEmbeddingCache() {
-        synchronized(semanticCacheLock) {
-            semanticCacheRevision++
-            semanticEmbeddingCache = null
-        }
-    }
-
-    private suspend fun semanticRows(expectedBytes: Int): List<CachedEmbeddingRow> {
-        val (revision, cached) = synchronized(semanticCacheLock) {
-            semanticCacheRevision to semanticEmbeddingCache
-        }
-        if (cached != null) return cached
-        val loaded = loadDebiasedEmbeddingCache(expectedBytes)
-        // A database invalidation during a suspend/load must not repopulate a stale cache.
-        return synchronized(semanticCacheLock) {
-            if (semanticCacheRevision == revision) {
-                semanticEmbeddingCache = loaded
-                loaded
-            } else {
-                semanticEmbeddingCache
-            }
-        } ?: loadDebiasedEmbeddingCache(expectedBytes)
-    }
+    private val semanticIndex = SemanticSearchIndex(
+        countEligible = database.flipYearDao()::countSemanticEligibleMedia,
+        countPending = database.flipYearDao()::countPhotosPendingSmartTagging,
+        loadPage = database.flipYearDao()::getVisibleEmbeddingsPage,
+        loadNeutralBaseline = { smartTagAnalyzer.neutralConceptBaseline() }
+    )
+    val semanticIndexScope = semanticIndex.scope
+    val semanticIndexRowsRevision = semanticIndex.rowsRevision
+    private var smartTagRunGeneration = 0L
 
     private var snackbarDismissJob: Job? = null
     private val systemSyncPrefs = application.getSharedPreferences("flipyear_system_sync", Context.MODE_PRIVATE)
@@ -359,16 +346,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val isIndexing: Boolean = false,
         val processed: Int = 0,
         val total: Int = 0,
-        val tagged: Int = 0,
         val failed: Int = 0,
-        val lastError: String? = null,
-        val revision: Int = 0
+        val lastError: String? = null
     )
 
     private data class BatchTaskProgress(
         val message: String? = null,
         val processed: Int = 0,
-        val total: Int = 0
+        val total: Int = 0,
+        val runId: Long = 0
     )
 
     private data class RecoveryMeta(
@@ -675,13 +661,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             batchTaskProcessed = meta.batchProgress.processed,
             batchTaskTotal = meta.batchProgress.total,
             isIndexingSmartTags = meta.smartTagProgress.isIndexing,
-            smartTagIndexedCount = meta.smartTagProgress.processed,
-            smartTagTotalCount = meta.smartTagProgress.total,
-            smartTagRevision = meta.smartTagProgress.revision,
+            smartTagAttemptedCount = meta.smartTagProgress.processed,
+            smartTagRunTotalCount = meta.smartTagProgress.total,
             smartTagFailedCount = meta.smartTagProgress.failed,
             smartTagLastError = meta.smartTagProgress.lastError,
             backgroundWorkFailures = meta.backgroundFailures,
             isIndexingSimilarity = meta.similarityProgress.message != null,
+            similarityIndexMessage = meta.similarityProgress.message,
             similarityIndexProcessed = meta.similarityProgress.processed,
             similarityIndexTotal = meta.similarityProgress.total
         )
@@ -699,7 +685,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val semanticInvalidationObserver =
         object : androidx.room.InvalidationTracker.Observer(arrayOf("photos", "photo_embeddings")) {
             override fun onInvalidated(tables: Set<String>) {
-                invalidateSemanticEmbeddingCache()
+                semanticIndex.onRowsChanged()
             }
         }
 
@@ -796,7 +782,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun retryFailedBackgroundWork() {
         startFullGpsBackfill()
-        startSmartTagBackfill()
+        retryFailedSmartTags()
         startMediaProbeBackfill()
     }
 
@@ -822,14 +808,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val prevLocationAccess = hasMediaLocationPermission.value
         val level = repository.checkMediaAccess()
         val nowLocationAccess = repository.hasMediaLocationAccess()
-        if (level != MediaAccessLevel.FULL || access.value.level != level) {
+        if (level != MediaAccessLevel.FULL || access.value.level != level || !silent) {
             access.value = access.value.refreshing(level)
+            semanticIndex.setAccess(includeDevice = false, refreshingAccess = level != MediaAccessLevel.NONE)
             scanJob?.cancel()
+            scanJob = null
             gpsBackfillJob?.cancel()
+            gpsBackfillJob = null
             mediaProbeJob?.cancel()
+            mediaProbeJob = null
+            smartTagRunGeneration++
             smartTagJob?.cancel()
-            similarityIndexJob?.cancel()
-            invalidateSemanticEmbeddingCache()
+            smartTagJob = null
+            smartTagProgress.value = SmartTagIndexProgress()
+            cancelSimilarityIndex()
             isScanningDevice.value = false
         }
         mediaAccessLevel.value = level
@@ -868,6 +860,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 access.value = access.value.copy(keys = result.visibleKeys)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     database.flipYearDao().grantedVaultOperations().forEach { repository.confirmSystemTrash(it) }
+                }
+                val partialIds = if (accessBeforeScan == MediaAccessLevel.PARTIAL) {
+                    database.flipYearDao().getVisibleDeviceGalleryIds().toSet()
+                } else null
+                if (!semanticIndexScope.value.includeDevice || partialIds != semanticIndexScope.value.partialDeviceIds) {
+                    semanticIndex.setAccess(includeDevice = true, refreshingAccess = false, partialDeviceIds = partialIds)
                 }
                 repository.reconcileSystemTrashReleases()
                 val interruptedOperations = repository.reconcileInterruptedCompressionOperations()
@@ -1151,309 +1149,208 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun startSmartTagBackfill() {
-        // Warm up the text tower independently of vision indexing (they hold separate mutexes),
-        // so semantic search stays snappy even while a large library is still indexing.
+    fun startSmartTagBackfill() = runSmartTagBackfill(retryFailuresOnly = false)
+
+    fun retryFailedSmartTags() = runSmartTagBackfill(retryFailuresOnly = true)
+
+    private fun runSmartTagBackfill(retryFailuresOnly: Boolean) {
+        // Warm up independently of vision inference, which uses a different mutex.
         if (!smartTagWarmupDone) {
             smartTagWarmupDone = true
             viewModelScope.launch {
-                try {
-                    smartTagAnalyzer.neutralConceptBaseline()
-                    smartTagAnalyzer.encodeText("照片")
-                } catch (t: Throwable) {
-                    if (t !is kotlinx.coroutines.CancellationException) {
-                        android.util.Log.w("FlipYearViewModel", "semantic warmup failed", t)
-                    }
-                }
+                smartTagAnalyzer.neutralConceptBaseline()
+                smartTagAnalyzer.encodeText("照片")
             }
         }
         if (smartTagJob?.isActive == true) {
-            // The pipeline caps a run at the pending count sampled when it started; media scanned
-            // mid-run would otherwise wait for the next launch. Remember the follow-up request
-            // and re-run when the active job finishes.
-            smartTagRerunRequested = true
+            if (!retryFailuresOnly) smartTagRerunRequested = true
             return
         }
+        val generation = ++smartTagRunGeneration
         smartTagJob = viewModelScope.launch {
+            var retryOnly = retryFailuresOnly
             try {
                 do {
                     smartTagRerunRequested = false
-                    var lastReportedProcessed = 0
-                    val processed = smartTagPipeline.runPending { progress ->
-                        val prev = smartTagProgress.value
-                        val bumpedRev = if (progress.processed > lastReportedProcessed &&
-                            (progress.processed % 12 == 0 || !progress.isRunning)
-                        ) {
-                            lastReportedProcessed = progress.processed
-                            prev.revision + 1
-                        } else {
-                            prev.revision
+                    val processed = smartTagPipeline.runPending(
+                        includeDevice = semanticIndexScope.value.includeDevice,
+                        retryFailuresOnly = retryOnly
+                    ) { progress ->
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                            if (generation == smartTagRunGeneration) {
+                                smartTagProgress.value = SmartTagIndexProgress(
+                                    isIndexing = progress.isRunning,
+                                    processed = progress.attempted,
+                                    total = progress.total,
+                                    failed = progress.failed,
+                                    lastError = progress.lastError
+                                )
+                            }
                         }
-                        smartTagProgress.value = SmartTagIndexProgress(
-                            isIndexing = progress.isRunning && progress.total > 0,
-                            processed = progress.processed,
-                            total = progress.total,
-                            tagged = progress.tagged,
-                            failed = progress.failed,
-                            lastError = progress.lastError,
-                            revision = bumpedRev
-                        )
                     }
                     val finalProgress = smartTagProgress.value
-                    val completed = processed > 0 &&
-                        finalProgress.processed >= finalProgress.total &&
-                        finalProgress.failed == 0 &&
-                        finalProgress.lastError == null
+                    val completed = !retryOnly && processed > 0 &&
+                        finalProgress.processed == finalProgress.total &&
+                        finalProgress.failed == 0 && finalProgress.lastError == null
                     if (completed && !smartTagIndexedOnce) {
                         showBanner("智能标签索引完成，可在筛选中按内容标签查找")
+                        smartTagIndexedOnce = true
                     }
-                    if (completed) smartTagIndexedOnce = true
+                    retryOnly = false
                 } while (smartTagRerunRequested)
-                if (smartTagProgress.value.failed == 0 && smartTagProgress.value.lastError == null) {
+                if (smartTagProgress.value.lastError == null) {
                     clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
                 }
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (t is CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "smart tag backfill failed", t)
                 val message = t.message ?: "智能标签索引失败"
                 recordBackgroundFailure(BackgroundWorkKind.SMART_TAGS, message)
-                val prev = smartTagProgress.value
-                smartTagProgress.value = prev.copy(lastError = message)
+                smartTagProgress.value = smartTagProgress.value.copy(lastError = message)
             } finally {
-                val prev = smartTagProgress.value
-                smartTagProgress.value = prev.copy(isIndexing = false)
+                if (generation == smartTagRunGeneration) {
+                    smartTagProgress.value = smartTagProgress.value.copy(isIndexing = false)
+                }
             }
         }
     }
 
-    /**
-     * Encodes [keyword] with the cn-clip text tower and computes Hubness-debiased zero-centered
-     * lift (`dot(imgVec, queryVec) - dot(imgVec, neutralMean)`) against every visible stored
-     * embedding. The structured result lets search UI distinguish indexing, unavailable models,
-     * missing embeddings, true empty matches, and runtime failures instead of conflating them all
-     * with an empty score map.
-     */
-    suspend fun computeSemanticSearchResult(keyword: String): SemanticSearchResult {
-        val snapshot = access.value
-        val trimmed = keyword.trim()
-        val progress = smartTagProgress.value
-        if (trimmed.isBlank()) return SemanticSearchResult()
+    /** Computes semantic matches through the bounded, cancellable embedding index. */
+    suspend fun computeSemanticSearchResult(keyword: String, scope: SemanticIndexScope): SemanticSearchResult {
         return try {
-            val cached = lastSemanticQuery
-            val queryVec = if (cached != null && cached.first == trimmed) {
-                cached.second
-            } else {
-                smartTagAnalyzer.encodeText(trimmed)?.also {
-                    lastSemanticQuery = trimmed to it
-                } ?: return SemanticSearchResult(
-                    status = SemanticSearchStatus.MODEL_UNAVAILABLE,
-                    indexedCount = progress.processed,
-                    totalCount = progress.total,
-                    taggedCount = progress.tagged,
-                    failedCount = progress.failed,
-                    indexError = progress.lastError,
-                    errorMessage = "文本语义模型暂不可用"
-                )
-            }
-            val expectedBytes = queryVec.size * 2
-            val rows = semanticRows(expectedBytes)
-            if (rows.isEmpty()) {
-                return SemanticSearchResult(
-                    status = if (progress.isIndexing) SemanticSearchStatus.INDEXING else SemanticSearchStatus.NO_INDEX,
-                    indexedCount = progress.processed,
-                    totalCount = progress.total,
-                    taggedCount = progress.tagged,
-                    failedCount = progress.failed,
-                    indexError = progress.lastError
-                )
-            }
-
-            val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                scoreSemanticCandidates(rows, queryVec, expectedBytes)
-            }
-            if (access.value !== snapshot || uiState.value.accessEpoch != snapshot.epoch) return SemanticSearchResult()
-            val allowed = uiState.value.allAccessiblePhotos.filter(snapshot::allows).mapTo(HashSet()) { it.id }
-            val matches = selectSemanticMatchesByLift(candidates.filter { it.photoId in allowed })
-            SemanticSearchResult(
-                status = when {
-                    progress.isIndexing -> SemanticSearchStatus.INDEXING
-                    matches.isEmpty() -> SemanticSearchStatus.EMPTY_NO_MATCH
-                    else -> SemanticSearchStatus.READY
-                },
-                matches = matches,
-                indexedCount = progress.processed.coerceAtLeast(rows.size),
-                totalCount = progress.total,
-                taggedCount = progress.tagged,
-                failedCount = progress.failed,
-                indexError = progress.lastError
-            )
-        } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException) throw t
-            android.util.Log.w("FlipYearViewModel", "semantic search failed", t)
-            SemanticSearchResult(
-                status = SemanticSearchStatus.MODEL_UNAVAILABLE,
-                indexedCount = progress.processed,
-                totalCount = progress.total,
-                taggedCount = progress.tagged,
-                failedCount = progress.failed,
-                indexError = progress.lastError,
-                errorMessage = t.message ?: "语义搜索失败"
-            )
+            semanticIndex.search(scope, SmartTagHeuristics.CONTENT_LABEL_VERSION, keyword, smartTagAnalyzer::encodeText)
+        } catch (t: Exception) {
+            if (t is CancellationException) throw t
+            android.util.Log.w("FlipYearViewModel", "semantic index lookup failed", t)
+            SemanticSearchResult(status = SemanticSearchStatus.INDEX_FAILED)
         }
+    }
+
+    fun onGalleryExit() {
+        semanticIndex.invalidate()
+        cancelSimilarityIndex()
     }
 
     fun startSimilarityIndexRebuild() {
-        if (similarityIndexJob?.isActive == true) return
+        if (similarityIndexJob?.isActive == true || semanticIndexScope.value.refreshingAccess) return
+        val access = semanticIndexScope.value
+        val runId = ++similarityRunId
+        similarityIndexProgress.value = BatchTaskProgress(
+            message = getApplication<Application>().getString(R.string.gallery_similarity_reading),
+            runId = runId
+        )
         similarityIndexJob = viewModelScope.launch {
-            val totalHint = uiState.value.allAccessiblePhotos.count {
-                it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name
-            }
-            similarityIndexProgress.value = BatchTaskProgress(
-                message = "正在读取语义向量",
-                processed = 0,
-                total = totalHint
-            )
+            val dao = database.flipYearDao()
             try {
-                val embeddingRows = database.flipYearDao().getAllEmbeddings()
-                if (embeddingRows.isEmpty()) {
-                    similarityIndexProgress.value = BatchTaskProgress()
-                    showSnackbar("暂无可用语义向量，请先完成智能识别")
-                    return@launch
-                }
-                val photos = repository.getPhotosByIds(embeddingRows.map { it.photoId })
-                val photoById = photos.associateBy { it.id }
-                val inputs = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    val out = ArrayList<SimilarityPhotoInput>(embeddingRows.size)
-                    embeddingRows.forEachIndexed { index, row ->
-                        val photo = photoById[row.photoId] ?: return@forEachIndexed
-                        if (photo.isVideo) return@forEachIndexed
-                        out += SimilarityPhotoInput(
-                            photoId = photo.id,
-                            embeddingFp16 = row.embeddingFp16,
-                            burstGroupId = photo.burstGroupId,
-                            pairedMediaKeys = setOfNotNull(
-                                photo.mediaStoreKey,
-                                photo.contentUri,
-                                photo.pairedMediaStoreKey,
-                                photo.motionVideoUri
-                            ).filter { it.isNotBlank() }.toSet(),
-                            qualityScore = photo.qualityScore,
-                            isBestInStack = photo.isBestInStack,
-                            isFavorite = photo.isFavorite
+                val (inputs, photoBytes) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    val inputs = ArrayList<SimilarityPhotoInput>()
+                    val photoBytes = HashMap<Long, Long>()
+                    var afterId = 0L
+                    while (true) {
+                        ensureActive()
+                        val page = dao.getVisibleEmbeddingsPage(
+                            SmartTagHeuristics.CONTENT_LABEL_VERSION, afterId, 512, access.includeDevice
                         )
-                        if ((index + 1) % 256 == 0 || index + 1 == embeddingRows.size) {
-                            similarityIndexProgress.value = BatchTaskProgress(
-                                message = "正在比较相似照片",
-                                processed = index + 1,
-                                total = embeddingRows.size
+                        if (page.isEmpty()) break
+                        afterId = page.last().photoId
+                        val photos = repository.getPhotosByIds(page.map { it.photoId }).associateBy { it.id }
+                        for (row in page) {
+                            ensureActive()
+                            val photo = photos[row.photoId] ?: continue
+                            if (photo.isVideo || row.embeddingFp16.size != ClipEmbedder.EMBEDDING_DIM * 2) continue
+                            photoBytes[photo.id] = photo.fileSizeBytes
+                            inputs.add(
+                                SimilarityPhotoInput(
+                                    photoId = photo.id,
+                                    embeddingFp16 = row.embeddingFp16,
+                                    burstGroupId = photo.burstGroupId,
+                                    pairedMediaKeys = setOfNotNull(
+                                        photo.mediaStoreKey, photo.contentUri, photo.pairedMediaStoreKey, photo.motionVideoUri
+                                    ).filter { it.isNotBlank() }.toSet(),
+                                    qualityScore = photo.qualityScore,
+                                    isBestInStack = photo.isBestInStack,
+                                    isFavorite = photo.isFavorite
+                                )
                             )
                         }
                     }
-                    out
+                    inputs to photoBytes
                 }
-                val groups = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    SimilarPhotoGroupingEngine.buildGroups(inputs)
+                if (inputs.isEmpty()) {
+                    showSnackbar(getApplication<Application>().getString(R.string.gallery_similarity_no_vectors))
+                    return@launch
                 }
-                val now = System.currentTimeMillis()
-                val groupEntities = ArrayList<SimilarityGroupEntity>(groups.size)
-                val edgeEntities = ArrayList<SimilarityEdgeEntity>()
-                for (group in groups) {
-                    val groupPhotos = group.photoIds.mapNotNull { photoById[it] }
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(group.photoIds.sorted().joinToString(",").toByteArray())
-                        .joinToString("") { "%02x".format(it) }
-                        .take(24)
-                    val groupId = "sim_v${SimilarPhotoGroupingEngine.ALGORITHM_VERSION}_$digest"
-                    groupEntities += SimilarityGroupEntity(
-                        groupId = groupId,
-                        algorithmVersion = SimilarPhotoGroupingEngine.ALGORITHM_VERSION,
-                        representativePhotoId = group.representativePhotoId,
-                        photoIdsCsv = group.photoIds.joinToString(","),
-                        photoCount = group.photoIds.size,
-                        totalBytes = groupPhotos.sumOf { it.fileSizeBytes },
-                        updatedAtMillis = now
-                    )
-                    group.edges.forEach { edge ->
-                        edgeEntities += SimilarityEdgeEntity(groupId, edge.firstPhotoId, edge.secondPhotoId, edge.score)
+                val (groups, edges) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    val groups = SimilarPhotoGroupingEngine.buildGroups(inputs) { phase, processed, total ->
+                        val label = when (phase) {
+                            SimilarityPhase.SIGNATURES -> R.string.gallery_similarity_signatures
+                            SimilarityPhase.CANDIDATES -> R.string.gallery_similarity_candidates
+                            SimilarityPhase.SCORING -> R.string.gallery_similarity_scoring
+                            SimilarityPhase.GROUPING -> R.string.gallery_similarity_grouping
+                        }
+                        val message = getApplication<Application>().getString(label)
+                        similarityIndexProgress.update { progress ->
+                            if (progress.runId == runId) BatchTaskProgress(message, processed, total, runId) else progress
+                        }
                     }
+                    val now = System.currentTimeMillis()
+                    val groupEntities = ArrayList<SimilarityGroupEntity>(groups.size)
+                    val edgeEntities = ArrayList<SimilarityEdgeEntity>()
+                    for (group in groups) {
+                        ensureActive()
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(group.photoIds.sorted().joinToString(",").toByteArray())
+                            .joinToString("") { "%02x".format(it) }
+                            .take(24)
+                        val version = SimilarPhotoGroupingEngine.ALGORITHM_VERSION
+                        val groupId = "sim_v${version}_$digest"
+                        groupEntities.add(
+                            SimilarityGroupEntity(
+                                groupId = groupId,
+                                algorithmVersion = version,
+                                representativePhotoId = group.representativePhotoId,
+                                photoIdsCsv = group.photoIds.joinToString(","),
+                                photoCount = group.photoIds.size,
+                                totalBytes = group.photoIds.sumOf { photoBytes.getValue(it) },
+                                updatedAtMillis = now
+                            )
+                        )
+                        for (edge in group.edges) {
+                            ensureActive()
+                            edgeEntities.add(SimilarityEdgeEntity(groupId, edge.firstPhotoId, edge.secondPhotoId, edge.score))
+                        }
+                    }
+                    groupEntities to edgeEntities
                 }
+                ensureActive()
                 similarityIndexProgress.value = BatchTaskProgress(
-                    message = "正在写入相似索引",
-                    processed = embeddingRows.size,
-                    total = embeddingRows.size
+                    message = getApplication<Application>().getString(R.string.gallery_similarity_writing),
+                    runId = runId
                 )
-                database.flipYearDao().replaceSimilarityIndex(groupEntities, edgeEntities)
-                similarityIndexProgress.value = BatchTaskProgress()
-                val coverageSuffix = if (embeddingRows.size < totalHint) {
-                    "；语义向量覆盖 ${embeddingRows.size}/$totalHint 张"
-                } else {
-                    ""
-                }
-                showSnackbar("已发现 ${groupEntities.size} 组相似照片$coverageSuffix")
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
+                dao.replaceSimilarityIndex(groups, edges)
+                ensureActive()
+                showSnackbar("已发现 ${groups.size} 组相似照片")
+            } catch (t: Exception) {
+                if (t is CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
-                similarityIndexProgress.value = BatchTaskProgress()
                 showSnackbar("相似照片索引失败，请稍后重试")
+            } finally {
+                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress() else it }
             }
         }
+    }
+
+    fun cancelSimilarityIndex() {
+        similarityIndexProgress.value = BatchTaskProgress()
+        similarityIndexJob?.cancel()
+        similarityIndexJob = null
     }
 
     fun clearSimilarityIndex() {
-        similarityIndexJob?.cancel()
+        cancelSimilarityIndex()
         viewModelScope.launch {
             database.flipYearDao().replaceSimilarityIndex(emptyList(), emptyList())
-            similarityIndexProgress.value = BatchTaskProgress()
             showSnackbar("已清除相似照片索引")
-        }
-    }
-
-    suspend fun computeSemanticMatches(keyword: String): Map<Long, Float> =
-        computeSemanticSearchResult(keyword).matches
-
-    private suspend fun loadDebiasedEmbeddingCache(expectedBytes: Int): List<CachedEmbeddingRow> {
-        val dao = database.flipYearDao()
-        val version = com.example.data.smarttag.SmartTagHeuristics.CONTENT_LABEL_VERSION
-        val neutralBaseline = smartTagAnalyzer.neutralConceptBaseline()
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val out = ArrayList<CachedEmbeddingRow>()
-            val v = FloatArray(com.example.data.smarttag.ClipEmbedder.EMBEDDING_DIM)
-            var afterId = 0L
-            while (true) {
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val page = dao.getVisibleEmbeddingsPage(version, afterId, 512)
-                if (page.isEmpty()) break
-                for (row in page) {
-                    afterId = row.photoId
-                    if (row.embeddingFp16.size != expectedBytes) continue
-                val base = if (neutralBaseline != null && neutralBaseline.size == v.size) {
-                    com.example.data.smarttag.decodeEmbeddingFp16Into(row.embeddingFp16, v)
-                    var dot = 0f
-                    var normSq = 0f
-                    for (i in v.indices) {
-                        dot += v[i] * neutralBaseline[i]
-                        normSq += v[i] * v[i]
-                    }
-                    if (normSq in 0.99f..1.01f) {
-                        dot
-                    } else if (normSq > 0f) {
-                        dot / kotlin.math.sqrt(normSq)
-                    } else {
-                        0f
-                    }
-                } else {
-                    0.43f
-                }
-                out.add(
-                    CachedEmbeddingRow(
-                        photoId = row.photoId,
-                        embeddingFp16 = row.embeddingFp16,
-                        imageBaseline = base
-                    )
-                )
-                }
-            }
-            out
         }
     }
 
@@ -2994,4 +2891,3 @@ internal fun buildPrecomputedGalleryIndex(
         defaultClusterLayout = defaultClusterLayout
     )
 }
-

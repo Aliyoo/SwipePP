@@ -272,9 +272,9 @@ const val SEARCH_UNLOCATED_TOKEN = "__UNLOCATED__"
 
 enum class SemanticSearchStatus {
     INACTIVE,
-    INDEXING,
-    MODEL_UNAVAILABLE,
+    CHECKING_ACCESS,
     NO_INDEX,
+    INDEX_FAILED,
     SEARCHING,
     READY,
     EMPTY_NO_MATCH
@@ -286,10 +286,8 @@ data class SemanticSearchResult(
     val matches: Map<Long, Float> = emptyMap(),
     val indexedCount: Int = 0,
     val totalCount: Int = 0,
-    val taggedCount: Int = 0,
-    val failedCount: Int = 0,
-    val indexError: String? = null,
-    val errorMessage: String? = null
+    val pendingCount: Int = 0,
+    val textModelUnavailable: Boolean = false
 )
 
 private val CURATED_SCENE_DESCRIPTORS = listOf(
@@ -972,8 +970,9 @@ fun buildSearchHitExplanation(
             val lift = semanticScores[photo.id] ?: continue
             if (lift >= SEMANTIC_STRONG_LIFT) highCount++ else possibleCount++
         }
-        if (highCount > 0) parts.add("画面语义相近（高）$highCount 项")
-        if (possibleCount > 0) parts.add("画面语义相近（可能）$possibleCount 项")
+        val clue = parsed.visualTokens.take(3).joinToString("、")
+        if (highCount > 0) parts.add("画面线索较接近“$clue” $highCount 项")
+        if (possibleCount > 0) parts.add("画面线索可能与“$clue”相关 $possibleCount 项")
     }
 
     return parts.take(4).joinToString(" · ").ifBlank { null }
