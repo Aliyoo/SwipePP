@@ -1,5 +1,7 @@
 package com.example.ui.screens.cleaner
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -267,7 +269,7 @@ internal fun CleanupCompletedCelebration(
                     color = decoGold.copy(alpha = 0.4f)
                 )
                 CompletionMetricSlot(
-                    label = "舍弃",
+                    label = stringResource(R.string.cleaner_app_staged),
                     value = formatStorageSize(sessionTrashedBytes),
                     subLabel = "$sessionTrashedCount 项待清",
                     accent = vermInk,
@@ -282,7 +284,7 @@ internal fun CleanupCompletedCelebration(
             text = if (isSingleDayFinishedWithMoreInMonth) {
                 "当天媒体已全部处理完毕，本月其余日期还有 $remainingInFullQueue 项待整理。"
             } else if (sessionTrashedCount > 0) {
-                "移入回收站的项目尚未从设备删除，前往回收站确认后即可释放空间。"
+                stringResource(R.string.cleaner_staged_explanation)
             } else {
                 "本次整理的照片和视频均已妥善保留在影集中。"
             },
@@ -322,7 +324,7 @@ internal fun CleanupCompletedCelebration(
             Spacer(modifier = Modifier.height(10.dp))
             if (sessionTrashedCount > 0) {
                 GalleryActionButton(
-                    text = "去回收站释放空间 (${formatStorageSize(sessionTrashedBytes)})",
+                    text = stringResource(R.string.ledger_open_vault_with_size, formatStorageSize(sessionTrashedBytes)),
                     leadingIconKind = DecoIconKind.DELETE,
                     iconTint = vermInk,
                     onClick = onOpenVault,
@@ -357,7 +359,7 @@ internal fun CleanupCompletedCelebration(
         } else {
             if (sessionTrashedCount > 0) {
                 DecoVermStripButton(
-                    title = "去回收站释放空间",
+                    title = stringResource(R.string.cleaner_open_vault),
                     badgeText = formatStorageSize(sessionTrashedBytes),
                     leadingIconKind = DecoIconKind.DELETE,
                     onClick = onOpenVault,

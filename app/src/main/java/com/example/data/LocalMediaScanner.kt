@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.R
 import android.Manifest
 import android.app.PendingIntent
 import android.app.RecoverableSecurityException
@@ -11,7 +12,6 @@ import android.location.Geocoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.provider.BaseColumns
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
@@ -28,12 +28,6 @@ enum class MediaAccessLevel {
     NONE,
     PARTIAL,
     FULL
-}
-
-enum class MediaStoreVisibilityCheck {
-    VISIBLE,
-    MISSING,
-    ERROR
 }
 
 enum class SystemMediaState {
@@ -54,10 +48,17 @@ data class LegacyDeleteResult(
     val remainingUnprocessedPhotos: List<PhotoItemEntity> = emptyList()
 ) {
     val freedBytes: Long
-        get() = deletedPhotos.sumOf { it.fileSizeBytes }
+        get() = deletedPhotos.sumOf { it.netReleaseBytes }
 }
 
-class LocalMediaScanner(private val context: Context) {
+interface DeviceMediaCatalog {
+    fun checkMediaAccess(): MediaAccessLevel
+    fun mountedVolumes(): Set<String>
+    suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity>
+    fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState
+}
+
+class LocalMediaScanner(private val context: Context) : DeviceMediaCatalog {
 
     // Thread-safe ~13km grid cache so Geocoder is queried at most once per city/district
     private val geocodeCache = ConcurrentHashMap<String, String>()
@@ -83,7 +84,7 @@ class LocalMediaScanner(private val context: Context) {
         }
     }
 
-    fun checkMediaAccess(): MediaAccessLevel {
+    override fun checkMediaAccess(): MediaAccessLevel {
         val hasImages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
         } else {
@@ -119,19 +120,21 @@ class LocalMediaScanner(private val context: Context) {
         }
     }
 
-    suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
+    override suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> = withContext(Dispatchers.IO) {
         val accessAtStart = checkMediaAccess()
         check(accessAtStart != MediaAccessLevel.NONE) { "Media access revoked before scan" }
 
-        val rawImages = queryImages()
-        val rawVideos = queryVideos()
+        val volumes = mountedVolumes()
+        val versions = volumes.associateWith(::volumeVersion)
+        val rawImages = volumes.flatMap { queryImages(it, versions.getValue(it)) }
+        val rawVideos = volumes.flatMap { queryVideos(it, versions.getValue(it)) }
+        check(mountedVolumes() == volumes && versions.all { (volume, version) -> volumeVersion(volume) == version }) {
+            "MediaStore volumes changed during scan"
+        }
         checkMediaAccess().let { accessAfterScan ->
             check(accessAfterScan == accessAtStart) { "Media access changed during scan" }
         }
         val pairing = pairLivePhotoItems(rawImages, rawVideos)
-        val imageDisplayNames = rawImages.mapNotNull { item ->
-            item.photo.mediaStoreKey?.let { it to item.displayName }
-        }.toMap()
         // Embedded-motion detection is file-IO heavy (2-4 opens per photo) and moved to the
         // background media probe so first-scan rows reach the gallery in seconds.
         val groupedImages = assignBurstGroups(pairing.images)
@@ -216,7 +219,41 @@ class LocalMediaScanner(private val context: Context) {
         )
     }
 
-    private fun queryImages(): List<ScannedMediaItem> {
+    override fun mountedVolumes(): Set<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.getExternalVolumeNames(context)
+        else setOf("external")
+
+    private fun volumeVersion(volume: String): String = Uri.encode(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) MediaStore.getVersion(context, volume)
+        else MediaStore.getVersion(context)
+    ).orEmpty()
+
+    // Generation added survives metadata edits. Older providers have only weaker fingerprints.
+    private fun identityToken(cursor: android.database.Cursor): String {
+        val gen = cursor.getColumnIndex(MediaStore.MediaColumns.GENERATION_ADDED)
+        if (gen >= 0 && !cursor.isNull(gen) && cursor.getLong(gen) > 0) return "g" + cursor.getLong(gen)
+        fun number(column: String) = cursor.getLong(cursor.getColumnIndexOrThrow(column))
+        return "d${number(MediaStore.MediaColumns.DATE_ADDED)}-${number(MediaStore.MediaColumns.DATE_TAKEN)}-${number(MediaStore.MediaColumns.SIZE)}"
+    }
+
+    internal fun publishedImageKey(uri: Uri): String? = runCatching {
+        val volume = requireNotNull(uri.pathSegments.firstOrNull())
+        val version = volumeVersion(volume)
+        val columns = buildList {
+            add(MediaStore.MediaColumns.SIZE)
+            add(MediaStore.MediaColumns.DATE_TAKEN)
+            add(MediaStore.MediaColumns.DATE_ADDED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.MediaColumns.GENERATION_ADDED)
+        }.toTypedArray()
+        context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && version == volumeVersion(volume)) {
+                "$volume|img_${ContentUris.parseId(uri)}|$version|${identityToken(cursor)}"
+            } else null
+        }
+    }.getOrNull()
+
+    private fun queryImages(volume: String, version: String): List<ScannedMediaItem> {
+        val collection = MediaStore.Images.Media.getContentUri(volume)
         val results = mutableListOf<ScannedMediaItem>()
         val projection = buildList {
             add(MediaStore.Images.Media._ID)
@@ -230,6 +267,7 @@ class LocalMediaScanner(private val context: Context) {
             add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.MediaColumns.IS_FAVORITE)
+                add(MediaStore.MediaColumns.GENERATION_ADDED)
             }
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -243,7 +281,7 @@ class LocalMediaScanner(private val context: Context) {
         // A failed or incomplete query is not an empty media collection.
         run {
             val cursor = context.contentResolver.query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                collection,
                 projection,
                 null,
                 null,
@@ -272,7 +310,7 @@ class LocalMediaScanner(private val context: Context) {
                 val cal = Calendar.getInstance()
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    val contentUri = ContentUris.withAppendedId(collection, id)
                     val displayName = cursor.getString(nameCol).orEmpty()
                     val mimeType = cursor.getString(mimeCol)
                     val imageFormat = resolveImageFormat(mimeType, displayName)
@@ -326,7 +364,7 @@ class LocalMediaScanner(private val context: Context) {
 
                     results += ScannedMediaItem(
                         photo = PhotoItemEntity(
-                            mediaStoreKey = "img_$id",
+                            mediaStoreKey = "$volume|img_$id|$version|${identityToken(cursor)}",
                             mediaType = MediaType.IMAGE.name,
                             durationMs = 0L,
                             mimeType = mimeType,
@@ -364,7 +402,8 @@ class LocalMediaScanner(private val context: Context) {
         return results
     }
 
-    private fun queryVideos(): List<ScannedMediaItem> {
+    private fun queryVideos(volume: String, version: String): List<ScannedMediaItem> {
+        val collection = MediaStore.Video.Media.getContentUri(volume)
         val results = mutableListOf<ScannedMediaItem>()
         val projection = buildList {
             add(MediaStore.Video.Media._ID)
@@ -379,6 +418,7 @@ class LocalMediaScanner(private val context: Context) {
             add(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.MediaColumns.IS_FAVORITE)
+                add(MediaStore.MediaColumns.GENERATION_ADDED)
             }
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -392,7 +432,7 @@ class LocalMediaScanner(private val context: Context) {
         // A failed or incomplete query is not an empty media collection.
         run {
             val cursor = context.contentResolver.query(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                collection,
                 projection,
                 null,
                 null,
@@ -422,7 +462,7 @@ class LocalMediaScanner(private val context: Context) {
                 val cal = Calendar.getInstance()
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                    val contentUri = ContentUris.withAppendedId(collection, id)
                     val displayName = cursor.getString(nameCol).orEmpty()
                     val mimeType = cursor.getString(mimeCol)
                     val name = displayName.substringBeforeLast('.')
@@ -468,7 +508,7 @@ class LocalMediaScanner(private val context: Context) {
 
                     results += ScannedMediaItem(
                         photo = PhotoItemEntity(
-                            mediaStoreKey = "vid_$id",
+                            mediaStoreKey = "$volume|vid_$id|$version|${identityToken(cursor)}",
                             mediaType = MediaType.VIDEO.name,
                             durationMs = duration,
                             mimeType = mimeType,
@@ -666,6 +706,11 @@ class LocalMediaScanner(private val context: Context) {
                     lastReason = "媒体路径无效或动态照片配对未经确认，已保留原始文件"
                     continue
                 }
+                if (querySystemMediaState(photo) != SystemMediaState.ACTIVE) {
+                    failed += photo
+                    lastReason = context.getString(R.string.media_identity_unverified)
+                    continue
+                }
                 val uris = physicalUris.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
                 if (uris.size != physicalUris.size) {
                     failed += photo
@@ -718,50 +763,56 @@ class LocalMediaScanner(private val context: Context) {
      * The default MediaStore query hides trashed entries. Explicitly include them
      * and distinguish a real trash flag from missing/permission-filtered results.
      */
-    fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return SystemMediaState.UNKNOWN
+    override fun querySystemMediaState(photo: PhotoItemEntity): SystemMediaState {
         val uri = photo.contentUri?.let(Uri::parse) ?: return SystemMediaState.UNKNOWN
-        if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return SystemMediaState.UNKNOWN
+        val key = photo.mediaStoreKey?.split('|') ?: return SystemMediaState.UNKNOWN
+        if (key.size != 4 || uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY ||
+            key[0] != uri.pathSegments.firstOrNull() || uri.pathSegments.size != 4 ||
+            uri.pathSegments[2] != "media" || uri.pathSegments[1] != (if (photo.isVideo) "video" else "images") ||
+            key[1] != (if (photo.isVideo) "vid_" else "img_") + uri.lastPathSegment) return SystemMediaState.UNKNOWN
         return runCatching {
-            val args = android.os.Bundle().apply {
-                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-            }
-            val cursor = context.contentResolver.query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.IS_TRASHED, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.SIZE),
-                args,
-                null
-            ) ?: return@runCatching SystemMediaState.UNKNOWN
+            if (checkMediaAccess() == MediaAccessLevel.NONE || key[0] !in mountedVolumes() ||
+                key[2] != volumeVersion(key[0])) return@runCatching SystemMediaState.UNKNOWN
+            val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            val projection = buildList {
+                add(MediaStore.MediaColumns.SIZE)
+                add(MediaStore.MediaColumns.DATE_ADDED)
+                add(MediaStore.MediaColumns.DATE_TAKEN)
+                if (modern) {
+                    add(MediaStore.MediaColumns.GENERATION_ADDED)
+                    add(MediaStore.MediaColumns.IS_TRASHED)
+                    add(MediaStore.MediaColumns.IS_PENDING)
+                }
+            }.toTypedArray()
+            val cursor = if (modern) {
+                val args = android.os.Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+                    putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+                }
+                context.contentResolver.query(uri, projection, args, null)
+            } else context.contentResolver.query(uri, projection, null, null, null)
+            cursor ?: return@runCatching SystemMediaState.UNKNOWN
             cursor.use {
                 if (!it.moveToFirst()) {
-                    if (checkMediaAccess() == MediaAccessLevel.FULL) SystemMediaState.ABSENT
-                    else SystemMediaState.UNKNOWN
-                } else if (it.getInt(1) != 0 ||
-                    (photo.fileSizeBytes > 0L && (it.isNull(2) || it.getLong(2) != photo.fileSizeBytes))) {
+                    // An OEM provider which ignores trash/pending visibility cannot prove absence.
+                    val honored = it.extras.getStringArray(android.content.ContentResolver.EXTRA_HONORED_ARGS).orEmpty()
+                    val includesHidden = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || (modern &&
+                        MediaStore.QUERY_ARG_MATCH_TRASHED in honored &&
+                        MediaStore.QUERY_ARG_MATCH_PENDING in honored)
+                    if (includesHidden && key[2].isNotEmpty() && checkMediaAccess() == MediaAccessLevel.FULL &&
+                        key[0] in mountedVolumes() && key[2] == volumeVersion(key[0])) {
+                        SystemMediaState.ABSENT
+                    } else SystemMediaState.UNKNOWN
+                } else if (identityToken(it) != key[3] || it.getLong(0) != photo.fileSizeBytes ||
+                    (modern && it.getInt(5) != 0)) {
                     SystemMediaState.UNKNOWN
-                } else if (it.getInt(0) == 1) {
+                } else if (modern && it.getInt(4) == 1) {
                     SystemMediaState.TRASHED
                 } else {
                     SystemMediaState.ACTIVE
                 }
             }
         }.getOrDefault(SystemMediaState.UNKNOWN)
-    }
-
-    fun checkMediaStoreEntryVisibility(contentUri: String): MediaStoreVisibilityCheck {
-        return runCatching {
-            val cursor = context.contentResolver.query(
-                Uri.parse(contentUri),
-                arrayOf(BaseColumns._ID),
-                null,
-                null,
-                null
-            ) ?: return@runCatching MediaStoreVisibilityCheck.ERROR
-            cursor.use {
-                if (it.moveToFirst()) MediaStoreVisibilityCheck.VISIBLE else MediaStoreVisibilityCheck.MISSING
-            }
-        }.getOrDefault(MediaStoreVisibilityCheck.ERROR)
     }
 
     companion object {
@@ -808,6 +859,7 @@ class LocalMediaScanner(private val context: Context) {
                     val withinSpan = abs(cand.takenAtMillis - anchor.takenAtMillis) <= BURST_MAX_SPAN_MS
                     if (isBurstEligible(cand) &&
                         cand.bucketName == anchor.bucketName &&
+                        cand.mediaStoreKey?.substringBefore('|', "") == anchor.mediaStoreKey?.substringBefore('|', "") &&
                         withinStep &&
                         withinSpan &&
                         aspectRatiosCompatible(anchor, cand)

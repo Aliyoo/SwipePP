@@ -118,11 +118,11 @@ class OverhaulVerificationTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null },
                     onOpenVaultForSession = { openedVaultIds = it },
@@ -143,7 +143,7 @@ class OverhaulVerificationTest {
         // Completion screen displays 3-column session-scoped telemetry dashboard and Footprint-specific back label
         composeRule.onNodeWithTag("completion_session_stats")
             .assertTextContains("普通保留", substring = true)
-            .assertTextContains("舍弃", substring = true)
+            .assertTextContains("应用内暂存", substring = true)
             .assertTextContains("1 项待清", substring = true)
         composeRule.onNodeWithText("返回足迹", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
@@ -168,11 +168,11 @@ class OverhaulVerificationTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null },
                     onOpenTreasureGallery = { year, month -> treasureTarget = year to month }
@@ -205,11 +205,11 @@ class OverhaulVerificationTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null },
                     cleanerMutationRejection = rejection,
@@ -246,11 +246,17 @@ class OverhaulVerificationTest {
                     queue = listOf(burst),
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> keptEntireStack = true },
-                    onKeepBestInStack = { _, _ -> keptBestOnly = true },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done ->
+                        keptEntireStack = true
+                        done(true)
+                    },
+                    onKeepBestInStack = { _, _, done ->
+                        keptBestOnly = true
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null }
                 )

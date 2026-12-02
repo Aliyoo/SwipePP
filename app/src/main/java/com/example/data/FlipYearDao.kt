@@ -19,6 +19,11 @@ interface FlipYearDao {
     @Query("SELECT * FROM month_stamps ORDER BY year DESC, month DESC")
     fun observeMonthStamps(): Flow<List<MonthStampEntity>>
 
+    @Query("""SELECT COALESCE(SUM(MAX(0, fileSizeBytes - retainedCopyBytes)), 0) AS bytes, COUNT(*) AS count
+        FROM photos WHERE isSample = 0 AND retainedCopyBytes IS NOT NULL AND
+        (status = 'TRASHED' OR reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN'))""")
+    fun observeCompressionEstimate(): Flow<CompressionEstimate>
+
     @Query("SELECT * FROM cleanup_stats WHERE id = 1")
     fun observeCleanupStats(): Flow<CleanupStatsEntity?>
 
@@ -113,7 +118,7 @@ interface FlipYearDao {
         heightPx: Int,
     )
 
-    @Query("SELECT * FROM photos WHERE isSample = 0 AND gpsScanned = 0 AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '') ORDER BY takenAtMillis DESC")
+    @Query("SELECT * FROM photos WHERE isSample = 0 AND gpsScanned = 0 AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '') ORDER BY takenAtMillis DESC")
     suspend fun getDeviceMediaMissingLocationSync(): List<PhotoItemEntity>
 
     @Query("UPDATE photos SET gpsScanned = 0 WHERE isSample = 0 AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '')")
@@ -125,7 +130,7 @@ interface FlipYearDao {
     // ---- Media probe (embedded motion photo / animated WebP detection) ----
 
     @Query(
-        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND status != 'PURGED' " +
+        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' " +
             "ORDER BY takenAtMillis DESC LIMIT :limit"
     )
     suspend fun getPhotosPendingMediaProbe(version: Int, limit: Int): List<PhotoItemEntity>
@@ -133,7 +138,7 @@ interface FlipYearDao {
     // Excludes rows that already failed in this pass, so permanently unreadable files at
     // the head of the queue cannot starve every photo behind them.
     @Query(
-        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND status != 'PURGED' " +
+        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' " +
             "AND id NOT IN (:excludeIds) ORDER BY takenAtMillis DESC LIMIT :limit"
     )
     suspend fun getPhotosPendingMediaProbeExcluding(
@@ -142,7 +147,7 @@ interface FlipYearDao {
         excludeIds: List<Long>
     ): List<PhotoItemEntity>
 
-    @Query("SELECT COUNT(*) FROM photos WHERE mediaProbeVersion < :version AND status != 'PURGED'")
+    @Query("SELECT COUNT(*) FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED'")
     suspend fun countPendingMediaProbe(version: Int): Int
 
     @Query(
@@ -261,11 +266,17 @@ interface FlipYearDao {
     @Query("DELETE FROM photos WHERE id IN (:ids)")
     suspend fun deletePhotosByIds(ids: List<Long>)
 
+    @Query("UPDATE photos SET mediaStoreKey = :newKey, contentUri = :uri WHERE id = :id AND mediaStoreKey = :oldKey")
+    suspend fun qualifyLegacyIdentity(id: Long, oldKey: String, newKey: String, uri: String)
+
     @Query(
         "UPDATE photos SET mediaVisibility = 'VISIBLE', lastSeenAtMillis = :seenAtMillis, " +
             "missingSinceMillis = NULL, missingScanCount = 0 WHERE mediaStoreKey IN (:keys)"
     )
     suspend fun markDeviceMediaVisible(keys: List<String>, seenAtMillis: Long)
+
+    @Query("UPDATE photos SET mediaStoreKey = NULL, mediaVisibility = 'TEMPORARILY_INACCESSIBLE' WHERE id IN (:ids)")
+    suspend fun detachAmbiguousRows(ids: List<Long>)
 
     @Query("UPDATE photos SET mediaVisibility = 'TEMPORARILY_INACCESSIBLE' WHERE id IN (:ids)")
     suspend fun markDeviceMediaTemporarilyInaccessible(ids: List<Long>)
@@ -419,6 +430,9 @@ interface FlipYearDao {
     @Query("UPDATE photos SET gpsScanned = 1 WHERE id IN (:ids)")
     suspend fun markPhotosGpsScanned(ids: List<Long>)
 
+    @Query("SELECT * FROM photos WHERE burstGroupId = :groupId AND status != 'PURGED'")
+    suspend fun getBurstMembers(groupId: String): List<PhotoItemEntity>
+
     @Query("UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END WHERE burstGroupId = :groupId")
     suspend fun setBestInStack(groupId: String, bestPhotoId: Long)
 
@@ -468,13 +482,63 @@ interface FlipYearDao {
     @Query("UPDATE media_operation_journal SET stage = 'ACKNOWLEDGED', updatedAtMillis = :now WHERE operationId = :operationId AND stage = 'NEEDS_RECONCILIATION'")
     suspend fun acknowledgeRecoveryOperation(operationId: String, now: Long): Int
 
+    @Insert
+    suspend fun insertVaultSelection(items: List<VaultSelectionEntity>)
+
+    @Query("""SELECT s.* FROM vault_selection s JOIN photos p ON p.id = s.photoId
+        WHERE s.resolved = 0 AND p.status = 'TRASHED' AND p.trashedAtMillis IS s.stagedAtMillis
+        AND p.mediaStoreKey IS s.mediaStoreKey ORDER BY s.rowid""")
+    fun observeOpenVaultSelection(): Flow<List<VaultSelectionEntity>>
+
+    @Query("SELECT * FROM vault_selection WHERE operationId = :operationId AND resolved = 0 ORDER BY rowid")
+    suspend fun openVaultSelection(operationId: String): List<VaultSelectionEntity>
+
+    @Query("SELECT DISTINCT operationId FROM vault_selection WHERE resolved = 0 AND consent = 'GRANTED'")
+    suspend fun grantedVaultOperations(): List<String>
+
+    @Query("UPDATE vault_selection SET consent = :result WHERE operationId = :operationId AND consent = 'AWAITING' AND resolved = 0")
+    suspend fun recordVaultResult(operationId: String, result: String): Int
+
+    @Query("""UPDATE vault_selection SET consent = :result WHERE operationId = :operationId AND
+        photoId = :photoId AND consent = :expected AND resolved = 0""")
+    suspend fun transitionLegacyConsent(operationId: String, photoId: Long, expected: String, result: String): Int
+
+    @Query("UPDATE vault_selection SET resolved = 1 WHERE photoId IN (:ids) AND resolved = 0")
+    suspend fun retireVaultSelection(ids: List<Long>)
+
+    @Transaction
+    suspend fun beginVaultSelection(operationId: String, expected: List<PhotoItemEntity>): Boolean {
+        val selection = expected.distinctBy { it.id }.map {
+            VaultSelectionEntity(operationId, it.id, it.mediaStoreKey, it.trashedAtMillis)
+        }
+        val rows = selection.map { it.photoId }.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        if (selection.isEmpty() || selection.any { item -> rows[item.photoId]?.let(item::matches) != true }) return false
+        selection.map { it.photoId }.chunked(SQLITE_BIND_CHUNK).forEach { retireVaultSelection(it) }
+        insertVaultSelection(selection)
+        return true
+    }
+
+    /** Re-read staged identity, consent and timestamps after the provider round trip. */
+    @Transaction
+    suspend fun commitVaultEvidence(operationId: String, proven: Set<Long>, legacyDelete: Boolean, now: Long): VaultConfirmation {
+        val selection = openVaultSelection(operationId)
+        val rows = proven.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        val confirmed = selection.filter { item ->
+            item.photoId in proven && (item.consent == "GRANTED" || (legacyDelete && item.consent == "AWAITING")) &&
+                rows[item.photoId]?.let(item::matches) == true
+        }.map { it.photoId }.toSet()
+        val bytes = commitVaultPurge(confirmed.toList(), legacyDelete, now)
+        return VaultConfirmation(confirmed, bytes, selection.size - confirmed.size)
+    }
+
     /** Idempotent local accounting after a successful system trash/delete operation. */
     @Transaction
     suspend fun commitVaultPurge(ids: List<Long>, immediateRelease: Boolean, now: Long): Long {
         val currentRows = ids.distinct().chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
         val eligible = currentRows.filter {
-            it.status == PhotoStatus.TRASHED.name || (it.isSample && it.status != PhotoStatus.PURGED.name)
+            it.status == PhotoStatus.TRASHED.name && it.canPurge
         }
+        eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach { retireVaultSelection(it) }
         val samples = eligible.filter { it.isSample }
         val devices = eligible.filter { !it.isSample }
         samples.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
@@ -489,14 +553,14 @@ interface FlipYearDao {
         val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
         upsertCleanupStats(
             if (immediateRelease) stats.copy(
-                totalPurgedBytes = stats.totalPurgedBytes + bytes,
+                totalPurgedBytes = stats.totalPurgedBytes + devices.sumOf { it.netReleaseBytes },
                 totalPurgedCount = stats.totalPurgedCount + devices.size
             ) else stats.copy(
                 pendingSystemTrashBytes = stats.pendingSystemTrashBytes + bytes,
                 pendingSystemTrashCount = stats.pendingSystemTrashCount + devices.size
             )
         )
-        return bytes
+        return if (immediateRelease) devices.sumOf { it.netReleaseBytes } else bytes
     }
 
     /** Recheck the state inside the transaction; repeated reconciliation cannot double count. */
@@ -515,7 +579,7 @@ interface FlipYearDao {
         val bytes = confirmed.sumOf { it.fileSizeBytes.coerceAtLeast(0L) }
         val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
         upsertCleanupStats(stats.copy(
-            totalPurgedBytes = stats.totalPurgedBytes + bytes,
+            totalPurgedBytes = stats.totalPurgedBytes + confirmed.sumOf { it.netReleaseBytes },
             totalPurgedCount = stats.totalPurgedCount + confirmed.size,
             pendingSystemTrashBytes = (stats.pendingSystemTrashBytes - bytes).coerceAtLeast(0L),
             pendingSystemTrashCount = (stats.pendingSystemTrashCount - confirmed.size).coerceAtLeast(0)
@@ -523,15 +587,8 @@ interface FlipYearDao {
         return confirmed.size
     }
 
-    @Transaction
-    suspend fun recordCompressionSavings(bytes: Long, count: Int) {
-        if (bytes <= 0 || count <= 0) return
-        val stats = getCleanupStatsSync() ?: CleanupStatsEntity()
-        upsertCleanupStats(stats.copy(
-            totalCompressedSavedBytes = stats.totalCompressedSavedBytes + bytes,
-            totalCompressedCount = stats.totalCompressedCount + count
-        ))
-    }
+    @Query("UPDATE photos SET retainedCopyBytes = COALESCE(retainedCopyBytes, 0) + :copyBytes WHERE id = :id AND isSample = 0")
+    suspend fun addRetainedCompressionCopy(id: Long, copyBytes: Long)
 
     // ---- Resumable cleanup sessions ----
 
@@ -565,7 +622,7 @@ interface FlipYearDao {
     @Query("UPDATE cleanup_sessions SET state = 'ABANDONED', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
     suspend fun abandonCleanupSession(sessionId: String, updatedAtMillis: Long)
 
-    @Query("UPDATE cleanup_sessions SET state = 'COMPLETED', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId")
+    @Query("UPDATE cleanup_sessions SET state = 'COMPLETED', updatedAtMillis = :updatedAtMillis WHERE sessionId = :sessionId AND NOT EXISTS (SELECT 1 FROM cleanup_session_cards WHERE sessionId = :sessionId AND processed = 0)")
     suspend fun completeCleanupSession(sessionId: String, updatedAtMillis: Long)
 
     @Query(
@@ -739,8 +796,24 @@ interface FlipYearDao {
     @Query("DELETE FROM photos WHERE isSample = 1")
     suspend fun deleteSamplePhotos(): Int
 
-    @Query("DELETE FROM month_stamps")
-    suspend fun clearAllMonthStamps()
+    @Query("""DELETE FROM month_stamps WHERE NOT EXISTS (
+        SELECT 1 FROM photos WHERE isSample = 0 AND photos.year = month_stamps.year AND photos.month = month_stamps.month)""")
+    suspend fun removeSampleOnlyStamps()
+
+    @Transaction
+    suspend fun removeSampleArchive(): Int {
+        removeSampleOnlyStamps()
+        return deleteSamplePhotos()
+    }
+
+    @Transaction
+    suspend fun replaceSampleArchive(photos: List<PhotoItemEntity>, stamps: List<MonthStampEntity>) {
+        removeSampleArchive()
+        insertPhotos(photos)
+        for (stamp in stamps) {
+            if (getPhotosForMonth(stamp.year, stamp.month).all { it.isSample }) upsertMonthStamp(stamp)
+        }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertYearbookCover(config: YearbookCoverConfigEntity)
@@ -794,9 +867,15 @@ interface FlipYearDao {
         externallyDeletedTrashedIds: List<Long> = emptyList(),
         restoredSystemTrashIds: List<Long> = emptyList(),
         scannedAtMillis: Long = 0L,
-        externallyDeletedBytes: Long = 0L,
-        restoredSystemTrashBytes: Long = 0L
+        confirmedSystemTrashIds: List<Long> = emptyList(),
+        isCurrent: () -> Boolean = { true },
+        qualifiedLegacyRows: Map<DeviceMediaSyncRow, PhotoItemEntity> = emptyMap(),
+        detachedLegacyIds: List<Long> = emptyList()
     ) {
+        for ((old, item) in qualifiedLegacyRows) {
+            qualifyLegacyIdentity(old.id, requireNotNull(old.mediaStoreKey), requireNotNull(item.mediaStoreKey), requireNotNull(item.contentUri))
+        }
+        for (ids in detachedLegacyIds.chunked(SQLITE_BIND_CHUNK)) detachAmbiguousRows(ids)
         if (favoriteTimestampTombstones.isNotEmpty()) {
             upsertFavoriteTimestampTombstones(favoriteTimestampTombstones)
         }
@@ -833,14 +912,16 @@ interface FlipYearDao {
             if (eligible.isNotEmpty()) {
                 eligible.map { it.id }.chunked(SQLITE_BIND_CHUNK).forEach {
                     markExternallyDeletedPhotosFreed(it, scannedAtMillis)
+                    retireVaultSelection(it)
                 }
                 val current = getCleanupStatsSync() ?: CleanupStatsEntity()
                 upsertCleanupStats(current.copy(
-                    totalPurgedBytes = current.totalPurgedBytes + eligible.sumOf { it.fileSizeBytes.coerceAtLeast(0L) },
+                    totalPurgedBytes = current.totalPurgedBytes + eligible.sumOf { it.netReleaseBytes },
                     totalPurgedCount = current.totalPurgedCount + eligible.size
                 ))
             }
         }
+        if (confirmedSystemTrashIds.isNotEmpty()) commitVaultPurge(confirmedSystemTrashIds, false, scannedAtMillis)
         if (restoredSystemTrashIds.isNotEmpty()) {
             val eligible = restoredSystemTrashIds.distinct().chunked(SQLITE_BIND_CHUNK)
                 .flatMap { getPhotosByIds(it) }
@@ -866,9 +947,10 @@ interface FlipYearDao {
             }
         }
         if (deleteSamples) {
-            deleteSamplePhotos()
+            removeSampleArchive()
         }
         if (deleteSamples || confirmedRemovedIds.isNotEmpty()) deleteOrphanedEmbeddings()
+        check(isCurrent()) { "Authorization changed during scan transaction" }
     }
 
     /**
@@ -958,9 +1040,9 @@ interface FlipYearDao {
         newCompressedPhotos: List<PhotoItemEntity>,
         originalPhotoIdsToTrash: List<Long>,
         trashedAtMillis: Long,
-        savedBytes: Long = 0L,
         journalOperationIds: List<String> = emptyList(),
-        expectedSources: List<PhotoItemEntity> = emptyList()
+        expectedSources: List<PhotoItemEntity> = emptyList(),
+        isCurrent: () -> Boolean = { true }
     ) {
         require(newCompressedPhotos.size == originalPhotoIdsToTrash.size)
         require(journalOperationIds.distinct().size == journalOperationIds.size)
@@ -1001,13 +1083,16 @@ interface FlipYearDao {
             )
             markCompressionOriginalTrashSources(chunk)
         }
-        recordCompressionSavings(savedBytes, newCompressedPhotos.size)
+        for ((index, id) in originalPhotoIdsToTrash.withIndex()) {
+            addRetainedCompressionCopy(id, newCompressedPhotos[index].fileSizeBytes)
+        }
         for (op in operations) {
             check(transitionMediaOperation(
                 op.operationId, MediaOperationStage.FILE_VERIFIED.name, MediaOperationStage.COMPLETED.name,
                 op.targetContentUri, trashedAtMillis, null
             ) == 1) { "Compression journal completion failed" }
         }
+        check(isCurrent()) { "Compression access changed before commit" }
     }
 
     @Transaction

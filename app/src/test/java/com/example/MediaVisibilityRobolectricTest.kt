@@ -3,6 +3,10 @@ package com.example
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BatchMediaEditor
+import com.example.data.DeviceMediaCatalog
+import com.example.data.MediaAccessLevel
+import com.example.data.MediaAccessSnapshot
+import com.example.data.SystemMediaState
 import com.example.data.CleanupStatsEntity
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
@@ -12,6 +16,7 @@ import com.example.data.PhotoStatus
 import com.example.data.ReclaimStage
 import com.example.data.TrashSource
 import com.example.data.PhotoRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +48,7 @@ class MediaVisibilityRobolectricTest {
     private fun photo(id: Long): PhotoItemEntity = PhotoItemEntity(
         id = id,
         mediaStoreKey = "img_$id",
+        contentUri = "content://media/external/images/media/$id",
         year = 2026,
         month = 11,
         day = 30,
@@ -138,8 +144,7 @@ class MediaVisibilityRobolectricTest {
             deleteSamples = false,
             confirmedRemovedIds = listOf(1L),
             externallyDeletedTrashedIds = listOf(1L),
-            scannedAtMillis = 10_000L,
-            externallyDeletedBytes = 1_000L
+            scannedAtMillis = 10_000L
         )
 
         dao.getPhotosByIds(listOf(1L)).single().let {
@@ -165,8 +170,7 @@ class MediaVisibilityRobolectricTest {
             deleteSamples = false,
             scannedMediaKeys = listOf("img_1"),
             restoredSystemTrashIds = listOf(1L),
-            scannedAtMillis = 10_000L,
-            restoredSystemTrashBytes = 1_000L
+            scannedAtMillis = 10_000L
         )
 
         dao.getPhotosByIds(listOf(1L)).single().let {
@@ -181,14 +185,12 @@ class MediaVisibilityRobolectricTest {
 
     @Test
     fun systemTrashPurgeCountsPendingRatherThanReleasedSpace() = runTest {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val dao = db.flipYearDao()
-        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
         val target = photo(1L)
         dao.insertPhotos(listOf(target))
         dao.updatePhotosStatus(listOf(1L), PhotoStatus.TRASHED.name, 5_000L)
 
-        val expectedBytes = repository.purgeTrashedPhotos(listOf(target))
+        val expectedBytes = dao.commitVaultPurge(listOf(target.id), false, 6_000L)
 
         assertEquals(1_000L, expectedBytes)
         val stats = dao.getCleanupStatsSync()!!
@@ -230,13 +232,11 @@ class MediaVisibilityRobolectricTest {
 
     @Test
     fun sampleMediaPurgeDoesNotEnterSystemTrashLedger() = runTest {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val dao = db.flipYearDao()
-        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
-        val sample = photo(1L).copy(isSample = true, mediaStoreKey = null, contentUri = null)
+        val sample = photo(1L).copy(status = "TRASHED", isSample = true, mediaStoreKey = null, contentUri = null)
         dao.insertPhotos(listOf(sample))
 
-        val countedBytes = repository.purgeTrashedPhotos(listOf(sample))
+        val countedBytes = dao.commitVaultPurge(listOf(sample.id), false, 6_000L)
 
         assertEquals(0L, countedBytes)
         val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
@@ -295,7 +295,7 @@ class MediaVisibilityRobolectricTest {
         val conflictingCopy = photo(2L).copy(fileSizeBytes = 500L)
         val error = runCatching {
             dao.applySafeCompressedPhotosBatch(
-                listOf(conflictingCopy), listOf(1L), 5_000L, savedBytes = 500L
+                listOf(conflictingCopy), listOf(1L), 5_000L
             )
         }.exceptionOrNull()
         org.junit.Assert.assertNotNull(error)
@@ -308,10 +308,16 @@ class MediaVisibilityRobolectricTest {
         val dao = db.flipYearDao()
         dao.insertPhotos(listOf(photo(1L)))
         val copy = photo(2L).copy(fileSizeBytes = 500L)
-        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(1L), 5_000L, savedBytes = 500L)
+        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(1L), 5_000L)
         assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(1L)).single().photoStatus)
-        assertEquals(500L, dao.getCleanupStatsSync()!!.totalCompressedSavedBytes)
-        assertEquals(1, dao.getCleanupStatsSync()!!.totalCompressedCount)
+        assertEquals(500L, dao.observeCompressionEstimate().first().bytes)
+        assertEquals(0L, dao.getCleanupStatsSync()?.totalPurgedBytes ?: 0L)
+        dao.commitVaultPurge(listOf(1L), false, 6_000L)
+        assertEquals(1_000L, dao.getCleanupStatsSync()!!.pendingSystemTrashBytes)
+        dao.commitConfirmedSystemReleases(listOf(1L), emptyList(), 7_000L)
+        dao.commitConfirmedSystemReleases(listOf(1L), emptyList(), 8_000L)
+        assertEquals(500L, dao.getCleanupStatsSync()!!.totalPurgedBytes)
+        assertEquals(0L, dao.observeCompressionEstimate().first().bytes)
     }
     @Test
     fun compressionJournalCompletesAtomicallyWithSourceStaging() = runTest {
@@ -323,7 +329,7 @@ class MediaVisibilityRobolectricTest {
         journal.beginCompression("op-1", source, "copy.jpg")
         journal.targetCreated("op-1", copy.contentUri!!)
         journal.fileVerified("op-1", copy.contentUri!!)
-        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(source.id), 5_000L, 500L, listOf("op-1"))
+        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(source.id), 5_000L, listOf("op-1"))
         assertEquals("COMPLETED", dao.getMediaOperation("op-1")!!.stage)
         assertEquals(0, journal.pendingCount())
         assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
@@ -400,12 +406,212 @@ class MediaVisibilityRobolectricTest {
         val dao = db.flipYearDao()
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
-        val source = photo(1L).copy(status = PhotoStatus.TRASHED.name, contentUri = null)
+        val source = photo(1L).copy(status = PhotoStatus.TRASHED.name)
         dao.insertPhotos(listOf(source))
-        val outcome = repository.confirmSystemTrash(listOf(source.id))
+        dao.beginVaultSelection("op", listOf(source))
+        dao.recordVaultResult("op", "GRANTED")
+        val outcome = repository.confirmSystemTrash("op")
         assertEquals(0, outcome.confirmedIds.size)
         assertEquals(1, outcome.unconfirmedCount)
         assertEquals(0L, outcome.pendingBytes)
         assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
+    }
+    @Test
+    fun declinedThenRetriedBatchOnlyCommitsProvenStagedIdentities() = runTest {
+        val dao = db.flipYearDao()
+        val rows = listOf(photo(1), photo(2)).map { it.copy(status = "TRASHED", trashedAtMillis = 1) }
+        dao.insertPhotos(rows)
+        assertEquals(true, dao.beginVaultSelection("cancelled", rows))
+        dao.recordVaultResult("cancelled", "DENIED")
+        assertEquals(0, dao.recordVaultResult("cancelled", "GRANTED"))
+        assertEquals(emptySet<Long>(), dao.commitVaultEvidence("cancelled", setOf(1, 2), false, 2).confirmedIds)
+        assertEquals(listOf(1L, 2L), dao.openVaultSelection("cancelled").map { it.photoId })
+        dao.beginVaultSelection("retry", rows)
+        dao.recordVaultResult("retry", "GRANTED")
+        // Reload by persisted operation ID as after process death.
+        assertEquals(listOf("retry"), dao.grantedVaultOperations())
+        assertEquals(setOf(1L), dao.commitVaultEvidence("retry", setOf(1), false, 3).confirmedIds)
+        assertEquals(listOf(2L), dao.openVaultSelection("retry").map { it.photoId })
+        dao.updatePhotoStatus(2, "KEPT", null)
+        dao.updatePhotoStatus(2, "TRASHED", 5)
+        assertEquals(emptySet<Long>(), dao.commitVaultEvidence("retry", setOf(1, 2), false, 6).confirmedIds)
+        assertEquals(1_000L, dao.getCleanupStatsSync()!!.pendingSystemTrashBytes)
+    }
+
+    @Test
+    fun demoDoesNotSeedOrChangeRealLedger() = runTest {
+        val dao = db.flipYearDao()
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repo = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+        repo.loadDemoArchive()
+        assertEquals(0, repo.cleanupStats.first().totalPurgedBytes)
+        dao.upsertCleanupStats(CleanupStatsEntity(totalPurgedBytes = 37))
+        repo.removeSamplePhotos()
+        assertEquals(37, repo.cleanupStats.first().totalPurgedBytes)
+    }
+
+    @Test
+    fun accessEpochFreezesFullPartialNarrowerNoneAndRegrant() {
+        val photo = photo(1).copy(mediaStoreKey = "external_primary|img_1|version|g1")
+        val sample = photo.copy(isSample = true)
+        val full = MediaAccessSnapshot().refreshing(MediaAccessLevel.FULL)
+            .copy(keys = setOf(photo.mediaStoreKey!!))
+        val partial = full.refreshing(MediaAccessLevel.PARTIAL)
+        val narrowed = partial.copy(keys = full.keys).refreshing(MediaAccessLevel.PARTIAL)
+        val revoked = narrowed.refreshing(MediaAccessLevel.NONE)
+        assertEquals(true, full.allows(photo))
+        for (snapshot in listOf(partial, narrowed, revoked)) {
+            assertEquals(false, snapshot.allows(photo))
+            assertEquals(true, snapshot.allows(sample))
+        }
+        val granted = revoked.refreshing(MediaAccessLevel.FULL).copy(keys = full.keys)
+        assertEquals(true, granted.allows(photo))
+        assertEquals(false, granted.allows(photo.copy(mediaStoreKey = "sdcard|img_1|version|g1")))
+        assertEquals(false, granted.allows(photo.copy(mediaStoreKey = "external_primary|img_1|version|g2")))
+    }
+
+    private class Catalog : DeviceMediaCatalog {
+        var access = MediaAccessLevel.FULL
+        var volumes = setOf("primary")
+        var discovered = emptyList<PhotoItemEntity>()
+        var failure = false
+        var state = SystemMediaState.ACTIVE
+        override fun checkMediaAccess() = access
+        override fun mountedVolumes() = volumes
+        override suspend fun scanAllLocalPhotosAndVideos(): List<PhotoItemEntity> {
+            if (failure) error("Provider unavailable")
+            return discovered
+        }
+        override fun querySystemMediaState(photo: PhotoItemEntity) = state
+    }
+
+    private fun repository(catalog: Catalog): PhotoRepository {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        return PhotoRepository(db.flipYearDao(), LocalMediaScanner(context), BatchMediaEditor(context), catalog = catalog)
+    }
+
+    @Test
+    fun scanKeepsAmbiguousLegacyDecisionSeparateFromBothVolumesAndReusedId() = runTest {
+        val dao = db.flipYearDao()
+        val old = photo(1).copy(status = "TRASHED", trashedAtMillis = 100)
+        dao.insertPhotos(listOf(old))
+        val catalog = Catalog()
+        val repo = repository(catalog)
+        catalog.volumes = setOf("primary", "sdcard")
+        val discovered = catalog.volumes.map { volume ->
+            old.copy(id = 0, mediaStoreKey = "$volume|img_1|v1|g1", status = "UNREVIEWED", isFavorite = false,
+                contentUri = "content://media/$volume/images/media/1", trashedAtMillis = null)
+        }
+        catalog.discovered = discovered
+        assertEquals(2, repo.syncLocalDeviceMedia().visibleKeys.size)
+        val saved = dao.getPhotosByIds(listOf(old.id)).single()
+        assertEquals("TRASHED", saved.status)
+        assertEquals(true, saved.isFavorite)
+        assertEquals(MediaVisibility.TEMPORARILY_INACCESSIBLE, saved.mediaVisibilityKind)
+        assertEquals(2, dao.getAllDeviceMediaSyncRowsSync().count { !it.isFavorite && it.status == "UNREVIEWED" })
+
+        val primary = dao.getAllDeviceMediaSyncRowsSync().single { it.mediaStoreKey == discovered.first().mediaStoreKey }
+        dao.updatePhotoStatus(primary.id, "TRASHED", 200)
+        catalog.discovered = listOf(discovered.first().copy(mediaStoreKey = "primary|img_1|v1|g2"))
+        assertEquals(setOf("primary|img_1|v1|g2"), repo.syncLocalDeviceMedia().visibleKeys)
+        assertEquals("TRASHED", dao.getPhotosByIds(listOf(primary.id)).single().status)
+        assertEquals("UNREVIEWED", dao.getAllDeviceMediaSyncRowsSync().single { it.mediaStoreKey == "primary|img_1|v1|g2" }.status)
+    }
+
+    @Test
+    fun narrowedScanProviderFailureAndLateTransactionPreserveDecision() = runTest {
+        val catalog = Catalog()
+        val repo = repository(catalog)
+        val dao = db.flipYearDao()
+        val item = photo(1).copy(mediaStoreKey = "primary|img_1|v1|g1")
+        dao.insertPhotos(listOf(item))
+        catalog.access = MediaAccessLevel.PARTIAL
+        assertEquals(emptySet<String>(), repo.syncLocalDeviceMedia().visibleKeys)
+        val hidden = dao.getPhotosByIds(listOf(1)).single()
+        assertEquals(MediaVisibility.TEMPORARILY_INACCESSIBLE, hidden.mediaVisibilityKind)
+        catalog.failure = true
+        assertEquals(true, runCatching { repo.syncLocalDeviceMedia() }.isFailure)
+        catalog.failure = false
+        val failed = runCatching {
+            dao.syncDeviceMediaBatch(emptyList(), emptyList(), emptyList(), false,
+                scannedMediaKeys = listOf(item.mediaStoreKey!!), isCurrent = { false })
+        }
+        assertEquals(true, failed.isFailure)
+        assertEquals(hidden, dao.getPhotosByIds(listOf(1)).single())
+        catalog.access = MediaAccessLevel.NONE
+        assertEquals(emptySet<String>(), repo.syncLocalDeviceMedia().visibleKeys)
+        catalog.access = MediaAccessLevel.FULL
+        catalog.discovered = listOf(item)
+        assertEquals(setOf(item.mediaStoreKey), repo.syncLocalDeviceMedia().visibleKeys)
+        val restored = dao.getPhotosByIds(listOf(1)).single()
+        assertEquals(MediaVisibility.VISIBLE, restored.mediaVisibilityKind)
+        assertEquals(item.status, restored.status)
+        assertEquals(item.favoritedAtMillis, restored.favoritedAtMillis)
+    }
+
+    @Test
+    fun releaseRequiresPositiveFullAccessEvidenceEvenPastRetention() = runTest {
+        val catalog = Catalog()
+        val repo = repository(catalog)
+        val dao = db.flipYearDao()
+        val target = photo(1).copy(status = "TRASHED")
+        dao.insertPhotos(listOf(target))
+        dao.commitVaultPurge(listOf(1L), false, 1)
+        catalog.state = SystemMediaState.ABSENT
+        catalog.access = MediaAccessLevel.PARTIAL
+        assertEquals(0, repo.reconcileSystemTrashReleases(Long.MAX_VALUE))
+        catalog.access = MediaAccessLevel.FULL
+        catalog.state = SystemMediaState.UNKNOWN
+        assertEquals(0, repo.reconcileSystemTrashReleases(Long.MAX_VALUE))
+        catalog.state = SystemMediaState.TRASHED
+        assertEquals(0, repo.reconcileSystemTrashReleases(Long.MAX_VALUE))
+        catalog.state = SystemMediaState.ABSENT
+        assertEquals(1, repo.reconcileSystemTrashReleases(2))
+        assertEquals(0, repo.reconcileSystemTrashReleases(3))
+    }
+
+    @Test
+    fun partialScanOfOneSideOfKnownPairCannotExposeEitherForPurge() = runTest {
+        val dao = db.flipYearDao()
+        val image = photo(1).copy(mediaStoreKey = "primary|img_1|v1|g1", status = "TRASHED",
+            pairedMediaStoreKey = "primary|vid_2|v1|g2", motionPhotoType = "PAIRED")
+        dao.insertPhotos(listOf(image))
+        val catalog = Catalog().apply { access = MediaAccessLevel.PARTIAL }
+        val repo = repository(catalog)
+        catalog.discovered = listOf(image.copy(motionPhotoType = "NONE", pairedMediaStoreKey = null))
+        assertEquals(emptySet<String>(), repo.syncLocalDeviceMedia().visibleKeys)
+        catalog.discovered = listOf(photo(2).copy(mediaStoreKey = image.pairedMediaStoreKey, mediaType = "VIDEO"))
+        assertEquals(emptySet<String>(), repo.syncLocalDeviceMedia().visibleKeys)
+        assertEquals("PAIRED", dao.getPhotosByIds(listOf(1)).single().motionPhotoType)
+        catalog.discovered = listOf(image)
+        assertEquals(setOf(image.mediaStoreKey), repo.syncLocalDeviceMedia().visibleKeys)
+    }
+
+    @Test
+    fun legacyConsentOnlyRetriesThePromptedItemOnce() = runTest {
+        val dao = db.flipYearDao()
+        val rows = listOf(photo(1), photo(2)).map { it.copy(status = "TRASHED", trashedAtMillis = 10) }
+        dao.insertPhotos(rows)
+        dao.beginVaultSelection("legacy", rows)
+        assertEquals(1, dao.transitionLegacyConsent("legacy", 2, "AWAITING", "PROMPT"))
+        assertEquals(setOf(1L), dao.commitVaultEvidence("legacy", setOf(1, 2), true, 20).confirmedIds)
+        assertEquals(1, dao.transitionLegacyConsent("legacy", 2, "PROMPT", "GRANTED"))
+        assertEquals(0, dao.transitionLegacyConsent("legacy", 2, "PROMPT", "DENIED"))
+        assertEquals(setOf(2L), dao.commitVaultEvidence("legacy", setOf(2), true, 30).confirmedIds)
+        assertEquals(emptySet<Long>(), dao.commitVaultEvidence("legacy", setOf(2), true, 40).confirmedIds)
+        assertEquals(2000L, dao.getCleanupStatsSync()!!.totalPurgedBytes)
+    }
+
+    @Test
+    fun protectedPairCannotEnterAnOperationOrBePurged() = runTest {
+        val dao = db.flipYearDao()
+        val protected = photo(1).copy(status = "TRASHED", motionPhotoType = "PAIRED")
+        val ordinary = photo(2).copy(status = "TRASHED")
+        dao.insertPhotos(listOf(protected, ordinary))
+        assertEquals(false, dao.beginVaultSelection("bad", listOf(protected)))
+        assertEquals(true, dao.beginVaultSelection("valid", listOf(ordinary)))
+        dao.recordVaultResult("valid", "GRANTED")
+        assertEquals(setOf(2L), dao.commitVaultEvidence("valid", setOf(1, 2), false, 22).confirmedIds)
+        assertEquals("TRASHED", dao.getPhotosByIds(listOf(1)).single().status)
     }
 }

@@ -399,6 +399,7 @@ data class BackgroundWorkFailure(
 
 @Immutable
 data class FlipYearUiState(
+    val accessEpoch: Long = -1,
     val isLoading: Boolean = true,
     val isScanningDevice: Boolean = false,
     val scanError: ScanErrorState? = null,
@@ -427,6 +428,7 @@ data class FlipYearUiState(
     val hasSamplePhotos: Boolean = false,
     val pendingTrashBytes: Long = 0L,
     val inaccessibleMediaCount: Int = 0,
+    val incompleteBurstGroups: Set<String> = emptySet(),
     val undoStackDepth: Int = 0,
     val cleanerSessionUndoDepth: Int = 0,
     val snackbarMessage: SnackbarMessage? = null,

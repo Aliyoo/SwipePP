@@ -67,6 +67,9 @@ internal fun BookshelfStorageLedgerSheet(
     compressedCount: Int,
     pendingTrashBytes: Long,
     pendingTrashCount: Int,
+    systemPendingBytes: Long = 0,
+    legacyUnverifiedBytes: Long = 0,
+    hasSamples: Boolean = false,
     cleanupStreakDays: Int = 0,
     showCleanupStreak: Boolean = true,
     onOpenVault: () -> Unit,
@@ -154,6 +157,12 @@ internal fun BookshelfStorageLedgerSheet(
                     )
                 }
             }
+
+            Text(stringResource(R.string.ledger_system_pending, formatStorageSize(systemPendingBytes)), color = DecoGold)
+            if (legacyUnverifiedBytes > 0) {
+                Text(stringResource(R.string.ledger_legacy_unverified, formatStorageSize(legacyUnverifiedBytes)), color = DecoGold)
+            }
+            if (hasSamples) Text(stringResource(R.string.ledger_samples_excluded), color = DecoGold)
 
             if (showCleanupStreak) {
                 Box(

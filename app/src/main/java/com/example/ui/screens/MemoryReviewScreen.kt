@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -177,7 +179,7 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
     onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
-    onTrashPhoto: (PhotoItemEntity) -> Unit,
+    onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
     onUndoLastAction: () -> Boolean,
     canUndoLastAction: Boolean,
     onOpenVault: () -> Unit,
@@ -188,27 +190,11 @@ fun MemoryReviewScreen(
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var storedSession by remember { mutableStateOf(loadStoredSession(prefs)) }
     var exclusions by remember { mutableStateOf(loadExclusions(prefs)) }
-    var sessionPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
+    val byId = remember(uiState.allAccessiblePhotos) { uiState.allAccessiblePhotos.associateBy { it.id } }
     var showSettings by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember { mutableStateOf(false) }
-
-    LaunchedEffect(storedSession?.ids, uiState.allAccessiblePhotos, uiState.trashedPhotos) {
-        val stored = storedSession
-        if (stored != null && sessionPhotos.isEmpty() && !uiState.isLoading) {
-            val byId = (uiState.allAccessiblePhotos + uiState.trashedPhotos).associateBy { it.id }
-            val resolved = stored.ids.mapNotNull { byId[it] }
-            sessionPhotos = resolved
-            val targetId = stored.currentPhotoId ?: stored.ids.getOrNull(stored.index)
-            val restoredIndex = resolved.indexOfFirst { it.id == targetId }
-                .takeIf { it >= 0 }
-                ?: stored.index.coerceAtMost(resolved.size)
-            if (restoredIndex != stored.index) {
-                storedSession = stored.copy(index = restoredIndex)
-            }
-        }
-    }
 
     fun persist(session: StoredMemorySession?) {
         storedSession = session
@@ -222,7 +208,6 @@ fun MemoryReviewScreen(
             exclusions = exclusions,
             targetCount = 24
         )
-        sessionPhotos = selected
         showEmptyStartNotice = selected.isEmpty()
         if (selected.isEmpty()) {
             persist(null)
@@ -246,25 +231,14 @@ fun MemoryReviewScreen(
         exclusions = next
         storeExclusions(prefs, next)
         val active = storedSession
-        if (active != null && sessionPhotos.isNotEmpty()) {
-            val processedCount = active.index.coerceIn(0, sessionPhotos.size)
-            val processed = sessionPhotos.take(processedCount)
-            val remaining = sessionPhotos.drop(processedCount)
-            val filteredRemaining = remaining.filterNot { it.isMemoryReviewBlocked(next) }
-            if (filteredRemaining.size != remaining.size) {
-                sessionPhotos = processed + filteredRemaining
-                persist(
-                    active.copy(
-                        ids = (processed + filteredRemaining).map { it.id },
-                        currentPhotoId = filteredRemaining.firstOrNull()?.id
-                    )
-                )
-            }
+        if (active != null) {
+            val remaining = active.ids.drop(active.index).filterNot { id -> byId[id]?.isMemoryReviewBlocked(next) == true }
+            persist(active.copy(ids = active.ids.take(active.index) + remaining, currentPhotoId = remaining.firstOrNull()))
         }
     }
 
     val session = storedSession
-    val finished = session != null && (session.index >= sessionPhotos.size || sessionPhotos.isEmpty() && session.ids.isNotEmpty() && uiState.allAccessiblePhotos.isNotEmpty())
+    val finished = session != null && session.index >= session.ids.size
 
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -296,14 +270,14 @@ fun MemoryReviewScreen(
                             val action = current.actions.lastOrNull() ?: return@TextButton
                             if (current.index > 0 && onUndoLastAction()) {
                                 val previousIndex = current.index - 1
-                                val previousPhoto = sessionPhotos.getOrNull(previousIndex)
+                                val previousId = current.ids.getOrNull(previousIndex)
                                 persist(
                                     current.copy(
                                         index = previousIndex,
                                         kept = current.kept - if (action == MemoryAction.KEEP) 1 else 0,
                                         treasured = current.treasured - if (action == MemoryAction.TREASURE) 1 else 0,
                                         trashed = current.trashed - if (action == MemoryAction.TRASH) 1 else 0,
-                                        currentPhotoId = previousPhoto?.id,
+                                        currentPhotoId = previousId,
                                         actions = current.actions.dropLast(1)
                                     )
                                 )
@@ -336,7 +310,6 @@ fun MemoryReviewScreen(
                     trashed = session.trashed,
                     onNextRound = {
                         persist(null)
-                        sessionPhotos = emptyList()
                     },
                     onOpenVault = {
                         persist(null)
@@ -348,14 +321,11 @@ fun MemoryReviewScreen(
                     }
                 )
                 else -> {
-                    val current = sessionPhotos.getOrNull(session.index)
+                    val current = byId[session.ids.getOrNull(session.index)]
                     if (current == null) {
-                        MemoryReviewEmptySession(onRestart = {
-                            persist(null)
-                            sessionPhotos = emptyList()
-                        })
+                        MemoryReviewEmptySession(onRestart = { persist(null) })
                     } else {
-                        val displayedPhoto = (uiState.allAccessiblePhotos + uiState.trashedPhotos).firstOrNull { it.id == current.id } ?: current
+                        val displayedPhoto = current
                         MemoryReviewCard(
                             photo = displayedPhoto,
                             onAction = { action ->
@@ -380,8 +350,7 @@ fun MemoryReviewScreen(
                                         MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false) { success -> completeAction(success) }
                                         MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true) { success -> completeAction(success) }
                                         MemoryAction.TRASH -> {
-                                            onTrashPhoto(displayedPhoto)
-                                            completeAction(true)
+                                            onTrashPhoto(displayedPhoto, ::completeAction)
                                         }
                                     }
                                 }
@@ -704,7 +673,7 @@ private fun MemoryReviewEmptySession(onRestart: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            "这一轮没有可显示的照片",
+            stringResource(R.string.review_access_paused),
             fontFamily = DecoDisplayFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 22.sp,

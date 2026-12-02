@@ -161,15 +161,9 @@ object SampleArchiveSeeder {
                 year = 2026,
                 month = 5,
                 cleanedAtMillis = now - 86_400_000L * 12,
-                freedBytes = 28_600_000L
+                freedBytes = 0L
             )
         )
     }
 
-    fun buildInitialStats(): CleanupStatsEntity = CleanupStatsEntity(
-        id = 1,
-        totalPurgedBytes = 28_600_000L,
-        totalPurgedCount = 7,
-        cleanedStreakDays = 3
-    )
 }

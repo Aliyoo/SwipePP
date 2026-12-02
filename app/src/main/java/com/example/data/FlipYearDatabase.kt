@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         PhotoItemEntity::class,
+        VaultSelectionEntity::class,
         DeviceFavoriteTimestampEntity::class,
         PhotoEmbeddingEntity::class,
         MonthStampEntity::class,
@@ -22,7 +23,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SimilarityGroupEntity::class,
         SimilarityEdgeEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -242,6 +243,42 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE vault_selection (operationId TEXT NOT NULL, photoId INTEGER NOT NULL, mediaStoreKey TEXT, stagedAtMillis INTEGER, consent TEXT NOT NULL, resolved INTEGER NOT NULL, PRIMARY KEY(operationId, photoId))")
+                db.execSQL("ALTER TABLE photos ADD COLUMN retainedCopyBytes INTEGER")
+                db.execSQL("ALTER TABLE cleanup_stats ADD COLUMN legacyUnverifiedBytes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""UPDATE cleanup_sessions SET trashedBytes = MAX(0, trashedBytes - (
+                    SELECT COALESCE(SUM(fileSizeBytes), 0) FROM photos WHERE isSample = 1
+                    AND INSTR(',' || cleanup_sessions.trashedPhotoIdsCsv || ',', ',' || id || ',') > 0))""")
+                // Completed compression journals identify the actual copy. Never assign a global
+                // estimate back to individual originals on the basis of matching sizes alone.
+                db.execSQL("""UPDATE photos SET retainedCopyBytes = (
+                    SELECT SUM(copy.fileSizeBytes) FROM media_operation_journal op JOIN photos copy
+                    ON copy.contentUri = op.targetContentUri AND copy.isSample = 0
+                    WHERE op.operationType = 'COMPRESSION' AND op.stage = 'COMPLETED'
+                    AND op.sourcePhotoId = photos.id AND op.sourceContentUri = photos.contentUri)
+                    WHERE isSample = 0""")
+                // Pre-v11 migration populated both timestamps identically even without evidence.
+                val verified = """FROM photos WHERE isSample = 0 AND status = 'PURGED'
+                    AND reclaimStage = 'FREED_CONFIRMED'
+                    AND spaceReleaseVerifiedAtMillis IS NOT systemTrashedAtMillis"""
+                val netBytes = """CASE WHEN retainedCopyBytes IS NOT NULL THEN MAX(0, fileSizeBytes - retainedCopyBytes)
+                    WHEN trashSource = 'COMPRESSION_ORIGINAL' THEN 0 ELSE fileSizeBytes END"""
+                val release = "(SELECT COALESCE(SUM($netBytes), 0) $verified)"
+                db.execSQL("""UPDATE cleanup_stats SET
+                    legacyUnverifiedBytes = CASE WHEN totalPurgedBytes - $release = 28600000
+                        AND totalPurgedCount - (SELECT COUNT(*) $verified) = 7 THEN 0
+                        ELSE MAX(0, totalPurgedBytes - $release) END,
+                    totalPurgedBytes = $release, totalPurgedCount = (SELECT COUNT(*) $verified),
+                    pendingSystemTrashBytes = (SELECT COALESCE(SUM(fileSizeBytes), 0) FROM photos
+                        WHERE isSample = 0 AND status = 'PURGED' AND reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN')),
+                    pendingSystemTrashCount = (SELECT COUNT(*) FROM photos
+                        WHERE isSample = 0 AND status = 'PURGED' AND reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN')),
+                    totalCompressedSavedBytes = 0, totalCompressedCount = 0""")
+            }
+        }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -264,7 +301,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                     .build()
                     .also { INSTANCE = it }
             }

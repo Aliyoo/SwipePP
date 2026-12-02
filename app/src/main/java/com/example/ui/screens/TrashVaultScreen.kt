@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ImageDownsampleTier
+import com.example.data.canPurge
 import com.example.data.PhotoItemEntity
 import com.example.data.TrashSource
 import com.example.sensor.rememberHapticEngine
@@ -159,6 +160,7 @@ fun TrashVaultScreen(
     onClearSessionFilter: () -> Unit = {},
     onBrowseToOrganize: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    pendingSelectionIds: Set<Long> = emptySet(),
     recoveryCount: Int = 0,
     onOpenRecovery: () -> Unit = {}
 ) {
@@ -186,8 +188,8 @@ fun TrashVaultScreen(
     val purgeSheetTargets = remember(targets, savedPurgeTargetIds) {
         savedPurgeTargetIds?.let { ids -> targets.filter { it.id in ids } } ?: targets
     }
-    val displayedBytes = remember(displayedTrashed) { displayedTrashed.sumOf { it.fileSizeBytes } }
-    val targetBytes = remember(targets) { targets.sumOf { it.fileSizeBytes } }
+    val displayedBytes = remember(displayedTrashed) { displayedTrashed.filterNot { it.isSample }.sumOf { it.fileSizeBytes } }
+    val targetBytes = remember(targets) { targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes } }
     val isPartialSelection = selectedIds.isNotEmpty()
     val allSelected = displayedTrashed.isNotEmpty() && selectedIds.size == displayedTrashed.size
 
@@ -235,6 +237,18 @@ fun TrashVaultScreen(
                 )
             }
 
+            if (displayedTrashed.any { it.isSample }) {
+                Text(stringResource(R.string.ledger_samples_excluded), color = DecoGold, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            if (pendingSelectionIds.isNotEmpty()) {
+                val available = displayedTrashed.filter { it.id in pendingSelectionIds }.mapTo(mutableSetOf()) { it.id }
+                TextButton(enabled = available.isNotEmpty(), onClick = {
+                    selectedIds = available
+                    savedPurgeTargetIds = available
+                    savedPurgeSelectionIds = available
+                    showPurgeDialog = true
+                }) { Text(stringResource(R.string.vault_edit_pending, pendingSelectionIds.size), color = DecoGold) }
+            }
             if (recoveryCount > 0) {
                 TextButton(
                     onClick = onOpenRecovery,
@@ -618,7 +632,7 @@ fun TrashVaultScreen(
                 savedPurgeTargetIds = null
                 showPurgeDialog = false
                 onConfirmPurgeTargets(confirmedTargets)
-                selectedIds = selectedIds - confirmedTargets.map { it.id }.toSet()
+                selectedIds = confirmedTargets.mapTo(mutableSetOf()) { it.id }
             }
         )
     }
@@ -651,11 +665,12 @@ private fun VaultPurgeConfirmationSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetTargetIds = remember { initialTargets.map { it.id }.toSet() }
-    var sheetSelectedIds by remember { mutableStateOf(initialSelectedIds?.intersect(sheetTargetIds) ?: sheetTargetIds) }
+    val eligibleIds = initialTargets.filter { it.canPurge }.mapTo(HashSet()) { it.id }
+    var sheetSelectedIds by remember { mutableStateOf(initialSelectedIds?.intersect(eligibleIds) ?: eligibleIds) }
     val sheetTargets = initialTargets.filter { it.id in sheetTargetIds }
 
-    val selectedTargets = sheetTargets.filter { it.id in sheetSelectedIds }
-    val selectedBytes = selectedTargets.sumOf { it.fileSizeBytes }
+    val selectedTargets = sheetTargets.filter { it.canPurge && it.id in sheetSelectedIds }
+    val selectedBytes = selectedTargets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
     val deviceTargetCount = selectedTargets.count { !it.isSample }
     val sampleTargetCount = selectedTargets.size - deviceTargetCount
     val realPhotoCount = selectedTargets.count { !it.isSample && !it.isVideo }
@@ -758,7 +773,7 @@ private fun VaultPurgeConfirmationSheet(
                         )
                     }
                     items(groupItems, key = { it.id }) { photo ->
-                        val isSelected = photo.id in sheetSelectedIds
+                        val isSelected = photo.canPurge && photo.id in sheetSelectedIds
                         VaultPurgeConfirmationRow(
                             photo = photo,
                             groupLabel = group.label,
@@ -826,7 +841,9 @@ private fun VaultPurgeConfirmationRow(
     val title = photo.caption.ifBlank {
         if (photo.isVideo) "视频 ${photo.year}/${photo.month}/${photo.day}" else "照片 ${photo.year}/${photo.month}/${photo.day}"
     }
-    val stateLabel = if (isSelected) "已选择" else "未选择"
+    val disabledReason = if (photo.motionPhotoKind == com.example.data.MotionPhotoType.PAIRED)
+        stringResource(R.string.vault_pair_protected) else stringResource(R.string.vault_invalid_target)
+    val stateLabel = if (!photo.canPurge) disabledReason else if (isSelected) stringResource(R.string.vault_selected) else stringResource(R.string.vault_unselected)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -834,7 +851,7 @@ private fun VaultPurgeConfirmationRow(
             .heightIn(min = 64.dp)
             .clip(VaultDecoShape)
             .background(if (isSelected) DecoGold.copy(alpha = 0.10f) else Color.Transparent)
-            .clickable(role = Role.Checkbox, onClick = onToggle)
+            .clickable(enabled = photo.canPurge, role = Role.Checkbox, onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$stateLabel，$groupLabel，$title，${formatStorageSize(photo.fileSizeBytes)}"
             }
@@ -861,7 +878,7 @@ private fun VaultPurgeConfirmationRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "$groupLabel · ${formatStorageSize(photo.fileSizeBytes)}",
+                text = if (photo.canPurge) "$groupLabel · ${formatStorageSize(photo.fileSizeBytes)}" else disabledReason,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = DecoInkOnGround.copy(alpha = 0.58f),
@@ -930,7 +947,7 @@ private fun VaultCompactSummaryContent(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = if (isPartialSelection) "已选待释放空间" else "本次待释放空间",
+                    text = if (isPartialSelection) stringResource(R.string.vault_selected_staged_size) else stringResource(R.string.vault_staged),
                     fontSize = 12.sp,
                     fontFamily = DecoDisplayFontFamily,
                     color = DecoInkOnGround.copy(alpha = 0.62f)
@@ -972,16 +989,14 @@ private fun VaultCompactSummaryContent(
 
         Text(
             text = buildString {
-                append("历史累计已释放 ${formatStorageSize(totalPurgedBytes)} · 压缩节省 ${formatStorageSize(totalCompressedSavedBytes)}")
+                append(stringResource(R.string.vault_released_and_estimate, formatStorageSize(totalPurgedBytes), formatStorageSize(totalCompressedSavedBytes)))
                 if (pendingSystemTrashCount > 0) {
                     append(" · 系统回收站待释放 ${formatStorageSize(pendingSystemTrashBytes)}")
                 }
             },
             fontFamily = DecoDisplayFontFamily,
             fontSize = 12.sp,
-            color = DecoInkOnGround.copy(alpha = 0.66f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = DecoInkOnGround.copy(alpha = 0.66f)
         )
     }
 }

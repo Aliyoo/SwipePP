@@ -1,0 +1,167 @@
+package com.example
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.FlipYearDatabase
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SpaceLedgerMigrationTest {
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+
+    private fun v16Fixture(name: String, seed: SQLiteDatabase.() -> Unit) {
+        context.deleteDatabase(name)
+        val schema = File("schemas/com.example.data.FlipYearDatabase/16.json")
+        val database = JSONObject(schema.readText()).getJSONObject("database")
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+            val tables = database.getJSONArray("entities")
+            for (i in 0 until tables.length()) {
+                val table = tables.getJSONObject(i)
+                val nameToken = "\${TABLE_NAME}"
+                val tableName = table.getString("tableName")
+                db.execSQL(table.getString("createSql").replace(nameToken, tableName))
+                table.optJSONArray("indices")?.let { indices ->
+                    for (j in 0 until indices.length()) {
+                        db.execSQL(indices.getJSONObject(j).getString("createSql").replace(nameToken, tableName))
+                    }
+                }
+            }
+            db.version = 16
+            db.seed()
+        }
+    }
+
+    private fun SQLiteDatabase.photo(id: Long, sample: Boolean, extra: ContentValues.() -> Unit = {}) {
+        val values = ContentValues()
+        rawQuery("PRAGMA table_info(photos)", null).use { columns ->
+            while (columns.moveToNext()) {
+                if (columns.getInt(3) == 0) continue
+                val column = columns.getString(1)
+                if (columns.getString(2) == "TEXT") values.put(column, "") else values.put(column, 0)
+            }
+        }
+        values.put("id", id)
+        values.put("isSample", sample)
+        values.put("status", "KEPT")
+        values.put("fileSizeBytes", 1000)
+        values.extra()
+        insertOrThrow("photos", null, values)
+    }
+
+    private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
+        .addMigrations(FlipYearDatabase.MIGRATION_16_17).allowMainThreadQueries().build()
+
+    private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
+        val room = open(name)
+        try {
+            check(room)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun sampleOnlySeedHasNoReleasedOrLegacyBalance() = runTest {
+        val name = "demo-v16"
+        v16Fixture(name) {
+            photo(1, true)
+            execSQL("INSERT INTO cleanup_stats VALUES (1,28600000,7,1,0,0,0,0)")
+        }
+        withMigratedDatabase(name) { room ->
+            val stats = room.flipYearDao().getCleanupStatsSync()!!
+            assertEquals(0, stats.totalPurgedBytes)
+            assertEquals(0, stats.legacyUnverifiedBytes)
+        }
+    }
+
+    @Test
+    fun unfinishedGrantedSelectionSurvivesRoomCloseAndReopen() = runTest {
+        val name = "vault-process-restart"
+        v16Fixture(name) {
+            for (id in 1L..2L) photo(id, false) {
+                put("status", "TRASHED")
+                put("trashedAtMillis", 100)
+                put("contentUri", "content://media/external_primary/images/media/$id")
+                put("mediaStoreKey", "external_primary|img_$id|v1|g$id")
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            dao.beginVaultSelection("op", dao.getPhotosByIds(listOf(1, 2)))
+            dao.recordVaultResult("op", "GRANTED")
+        }
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            assertEquals(listOf("op"), dao.grantedVaultOperations())
+            assertEquals(setOf(2L), dao.commitVaultEvidence("op", setOf(2), false, 200).confirmedIds)
+        }
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            assertEquals(listOf(1L), dao.openVaultSelection("op").map { it.photoId })
+            assertEquals(emptySet<Long>(), dao.commitVaultEvidence("op", setOf(2), false, 300).confirmedIds)
+            assertEquals(1000, dao.getCleanupStatsSync()!!.pendingSystemTrashBytes)
+        }
+    }
+
+    @Test
+    fun oldDemoResidualAfterSampleRemovalIsExcluded() = runTest {
+        val name = "removed-demo-v16"
+        v16Fixture(name) {
+            photo(1, false)
+            execSQL("INSERT INTO cleanup_stats VALUES (1,28600000,7,3,0,0,0,0)")
+        }
+        withMigratedDatabase(name) { room ->
+            val stats = room.flipYearDao().getCleanupStatsSync()!!
+            assertEquals(0, stats.totalPurgedBytes)
+            assertEquals(0, stats.legacyUnverifiedBytes)
+        }
+    }
+
+    @Test
+    fun onlyProvenRealReleasesCountAndReopenIsIdempotent() = runTest {
+        val name = "mixed-v16"
+        v16Fixture(name) {
+            photo(1, false) {
+                put("status", "PURGED")
+                put("reclaimStage", "FREED_CONFIRMED")
+                put("systemTrashedAtMillis", 200)
+                put("spaceReleaseVerifiedAtMillis", 300)
+            }
+            photo(2, false) {
+                put("status", "PURGED")
+                put("reclaimStage", "FREED_CONFIRMED")
+                put("systemTrashedAtMillis", 200)
+                put("spaceReleaseVerifiedAtMillis", 200)
+            }
+            photo(3, false) {
+                put("status", "TRASHED")
+                put("isFavorite", 1)
+            }
+            photo(4, true)
+            execSQL("INSERT INTO cleanup_stats VALUES (1,3000,2,1,0,0,0,0)")
+        }
+        repeat(2) {
+            withMigratedDatabase(name) { room ->
+                val dao = room.flipYearDao()
+                val stats = dao.getCleanupStatsSync()!!
+                assertEquals(1000, stats.totalPurgedBytes)
+                assertEquals(1, stats.totalPurgedCount)
+                assertEquals(2000, stats.legacyUnverifiedBytes)
+                val saved = dao.getPhotosByIds(listOf(3)).single()
+                assertEquals("TRASHED", saved.status)
+                assertEquals(true, saved.isFavorite)
+            }
+        }
+    }
+}

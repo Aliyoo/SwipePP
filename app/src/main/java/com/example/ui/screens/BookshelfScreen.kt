@@ -185,7 +185,7 @@ fun BookshelfScreen(
 
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
-    val totalFreedBytes = uiState.stats.totalPurgedBytes + uiState.stats.totalCompressedSavedBytes
+    val totalFreedBytes = uiState.stats.totalPurgedBytes
 
     val groundInk = DecoInkOnGround
     val gold = DecoGold
@@ -675,7 +675,10 @@ fun BookshelfScreen(
             compressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
             compressedCount = uiState.stats.totalCompressedCount,
             pendingTrashBytes = uiState.pendingTrashBytes,
-            pendingTrashCount = uiState.trashedPhotos.size,
+            pendingTrashCount = uiState.trashedPhotos.count { !it.isSample },
+            systemPendingBytes = uiState.stats.pendingSystemTrashBytes,
+            legacyUnverifiedBytes = uiState.stats.legacyUnverifiedBytes,
+            hasSamples = uiState.hasSamplePhotos,
             cleanupStreakDays = uiState.stats.cleanedStreakDays,
             showCleanupStreak = userPreferences.showCleanupStreak,
             onOpenVault = onOpenVault,

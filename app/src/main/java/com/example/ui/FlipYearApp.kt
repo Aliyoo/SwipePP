@@ -149,6 +149,7 @@ import com.example.ui.theme.ThemePreferences
 import kotlin.math.roundToInt
 import com.example.ui.theme.YearbookCoverStyle
 
+internal val LocalMediaAccessEpoch = compositionLocalOf { 0L }
 val LocalFloatingDockInset = compositionLocalOf { 0.dp }
 
 /** 停靠栏顶缘在窗口坐标系下的实测绝对 Y（px）；未测量时为 NaN。画框等元素以此为锚。 */
@@ -209,7 +210,10 @@ fun FlipYearApp(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val published by viewModel.uiState.collectAsStateWithLifecycle()
+    val access by viewModel.mediaAccessSnapshot.collectAsStateWithLifecycle()
+    val uiState = if (published.accessEpoch == access.epoch) published
+        else FlipYearUiState(isLoading = true, mediaAccessLevel = access.level)
     val recoveryOperations by viewModel.recoveryOperations.collectAsStateWithLifecycle()
     var showRecoveryDialog by rememberSaveable { mutableStateOf(false) }
     val navController = rememberNavController()
@@ -248,43 +252,49 @@ fun FlipYearApp(
         }
     )
 
-    var pendingPurgeTargetIds by rememberSaveable { mutableStateOf(longArrayOf()) }
+    var preparingVault by remember { mutableStateOf(false) }
+    var pendingPurgeOperation by rememberSaveable { mutableStateOf<String?>(null) }
+    val vaultScope = rememberCoroutineScope()
+    val vaultSelection by viewModel.openVaultSelection.collectAsStateWithLifecycle()
 
     val systemTrashLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
         onResult = { result ->
-            val ids = pendingPurgeTargetIds
-            pendingPurgeTargetIds = longArrayOf()
-            if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
-                viewModel.finalizePurgeByIds(ids.toList())
-            } else if (ids.isNotEmpty()) {
-                viewModel.notifyVaultPurgeBlocked("已取消系统回收站操作")
-            }
+            pendingPurgeOperation?.let { viewModel.finishVaultOperation(it, result.resultCode == Activity.RESULT_OK) }
+            pendingPurgeOperation = null
         }
     )
 
+    var pendingLegacyPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingLegacyConsentSender by remember { mutableStateOf<android.content.IntentSender?>(null) }
 
     val legacyDeleteConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
         onResult = { result ->
-            viewModel.continuePendingLegacyPurge(
-                granted = result.resultCode == Activity.RESULT_OK,
-                onNeedRecoverableConsent = { nextSender ->
-                    pendingLegacyConsentSender = nextSender
-                }
-            )
+            val id = pendingPurgeOperation
+            pendingPurgeOperation = null
+            val photoId = pendingLegacyPhotoId
+            pendingLegacyPhotoId = null
+            if (id != null && photoId != null) viewModel.onLegacyConsent(id, photoId, result.resultCode == Activity.RESULT_OK) { nextId, next ->
+                pendingPurgeOperation = id
+                pendingLegacyPhotoId = nextId
+                pendingLegacyConsentSender = next
+            }
         }
     )
 
     LaunchedEffect(pendingLegacyConsentSender) {
         val sender = pendingLegacyConsentSender ?: return@LaunchedEffect
         pendingLegacyConsentSender = null
-        legacyDeleteConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
-    }
-
-    val launchLegacyConsent: (android.content.IntentSender) -> Unit = { sender ->
-        pendingLegacyConsentSender = sender
+        try {
+            legacyDeleteConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        } catch (e: Exception) {
+            val id = pendingPurgeOperation
+            val photoId = pendingLegacyPhotoId
+            if (id != null && photoId != null) viewModel.onLegacyConsent(id, photoId, false) { _, _ -> }
+            pendingPurgeOperation = null
+            pendingLegacyPhotoId = null
+        }
     }
 
     val systemWriteLauncher = rememberLauncherForActivityResult(
@@ -326,39 +336,29 @@ fun FlipYearApp(
     }
 
     val confirmVaultPurgeTargets: (List<PhotoItemEntity>) -> Unit = { targets ->
-        if (targets.isNotEmpty()) {
-            val deviceItems = targets.filter { !it.isSample }
+        vaultScope.launch {
+            if (preparingVault || pendingPurgeOperation != null) return@launch
+            preparingVault = true
+            val id = try { viewModel.prepareVaultOperation(targets) } finally { preparingVault = false }
+            if (id == null) return@launch
             when {
-                deviceItems.any { it.motionPhotoType == "PAIRED" } -> {
-                    // Basename/time matching is not proof that the companion video belongs to this photo.
-                    viewModel.notifyVaultPurgeBlocked("选中项包含配对动态照片，暂不支持永久清理；请取消选择该媒体后重试")
+                targets.all { it.isSample } -> viewModel.finishVaultOperation(id, true)
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> viewModel.runLegacyVaultOperation(id) { photoId, sender ->
+                    pendingLegacyPhotoId = photoId
+                    pendingPurgeOperation = id
+                    pendingLegacyConsentSender = sender
                 }
-                deviceItems.any { it.contentUri?.startsWith("content://") != true } -> {
-                    viewModel.notifyVaultPurgeBlocked("部分媒体路径无效，已保留回收站记录")
-                }
-                deviceItems.isEmpty() -> viewModel.finalizePurgeTrashed(targets)
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                    if (pendingPurgeTargetIds.isNotEmpty()) {
-                        viewModel.notifyVaultPurgeBlocked("已有系统清理请求正在处理")
-                    } else {
-                        val pendingIntent = viewModel.buildSystemTrashIntentForVault(targets)
-                        if (pendingIntent != null) {
-                            pendingPurgeTargetIds = targets.map { it.id }.distinct().toLongArray()
-                            try {
-                                systemTrashLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
-                            } catch (e: Exception) {
-                                pendingPurgeTargetIds = longArrayOf()
-                                viewModel.notifyVaultPurgeBlocked("无法启动系统回收站授权，已保留原有记录")
-                            }
-                        } else {
-                            viewModel.notifyVaultPurgeBlocked("无法创建系统回收站授权，已保留原有记录")
-                        }
+                else -> {
+                    val intent = viewModel.buildSystemTrashIntentForVault(targets)
+                    if (intent == null) viewModel.finishVaultOperation(id, false)
+                    else try {
+                        pendingPurgeOperation = id
+                        systemTrashLauncher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+                    } catch (e: Exception) {
+                        pendingPurgeOperation = null
+                        viewModel.finishVaultOperation(id, false)
                     }
                 }
-                else -> viewModel.purgeLegacyPhotos(
-                    targets = targets,
-                    onNeedRecoverableConsent = launchLegacyConsent
-                )
             }
         }
     }
@@ -465,6 +465,7 @@ fun FlipYearApp(
         }
     }
 
+    androidx.compose.runtime.key(access.epoch) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -478,6 +479,7 @@ fun FlipYearApp(
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
 
         CompositionLocalProvider(
+            LocalMediaAccessEpoch provides access.epoch,
             LocalFloatingDockInset provides floatingDockInset,
             LocalDockTopYPx provides dockTopYPx.value,
             LocalFullScreenOverlayHost provides fullScreenOverlayHost
@@ -790,8 +792,8 @@ fun FlipYearApp(
                                         onCompleted = onCompleted
                                     )
                                 },
-                                onTrashPhoto = { photo ->
-                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true)
+                                onTrashPhoto = { photo, onCompleted ->
+                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true, onCompleted = onCompleted)
                                 },
                                 onUndoLastAction = { viewModel.undoLastMemoryReviewAction() },
                                 canUndoLastAction = memoryReviewUndoAvailable,
@@ -843,6 +845,7 @@ fun FlipYearApp(
 
                         composable(FlipYearRoutes.VAULT) {
                             TrashVaultScreen(
+                                pendingSelectionIds = vaultSelection.mapTo(mutableSetOf()) { it.photoId },
                                 uiState = uiState,
                                 onRestorePhoto = viewModel::restoreFromVault,
                                 onRestoreAll = { targets -> viewModel.restoreAllFromVault(targets) },
@@ -984,6 +987,7 @@ fun FlipYearApp(
                                 includeReviewed,
                                 customSession,
                                 uiState.allAccessiblePhotos,
+                                uiState.incompleteBurstGroups,
                                 uiState.timelineSortOrder
                             ) {
                                 if (isCustomSession && customSession == null) {
@@ -1060,8 +1064,8 @@ fun FlipYearApp(
                                 cleanerSessionUndoNotice = uiState.pendingCleanerSessionUndoNotice,
                                 onConsumeCleanerSessionUndoNotice = viewModel::consumeCleanerSessionUndoNotice,
                                 cleanerSessionId = cleanerSessionId,
-                                onKeepPhoto = { photo, fav ->
-                                    viewModel.keepPhoto(photo, fav, fromCleanerSession = true)
+                                onKeepPhoto = { photo, fav, done ->
+                                    viewModel.keepPhoto(photo, fav, fromCleanerSession = true, onCompleted = done)
                                 },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
                                 lightboxPhotoStateSource = uiState.allPhotos,
@@ -1115,17 +1119,17 @@ fun FlipYearApp(
                                 onSessionCompleted = {
                                     if (cleanerSessionId.isNotEmpty()) viewModel.completeCleanerSession(cleanerSessionId)
                                 },
-                                onTrashPhoto = { photo ->
-                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = true)
+                                onTrashPhoto = { photo, done ->
+                                    viewModel.swipeTrashPhoto(photo, fromCleanerSession = true, onCompleted = done)
                                 },
-                                onKeepEntireStack = { stack, fav ->
-                                    viewModel.keepEntireBurstStack(stack, fav, fromCleanerSession = true)
+                                onKeepEntireStack = { stack, fav, done ->
+                                    viewModel.keepEntireBurstStack(stack, fav, fromCleanerSession = true, onCompleted = done)
                                 },
-                                onKeepBestInStack = { stack, chosen ->
-                                    viewModel.keepBestAndTrashStackOthers(stack, chosen, fromCleanerSession = true)
+                                onKeepBestInStack = { stack, chosen, done ->
+                                    viewModel.keepBestAndTrashStackOthers(stack, chosen, fromCleanerSession = true, onCompleted = done)
                                 },
-                                onTrashEntireStack = { stack ->
-                                    viewModel.trashEntireStack(stack, fromCleanerSession = true)
+                                onTrashEntireStack = { stack, done ->
+                                    viewModel.trashEntireStack(stack, fromCleanerSession = true, onCompleted = done)
                                 },
                                 onSelectBestInStack = viewModel::selectBestInStack,
                                 onUndoSession = { triggeredByShake ->
@@ -1358,6 +1362,7 @@ fun FlipYearApp(
                 }
             }
         }
+    }
     }
 }
 

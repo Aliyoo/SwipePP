@@ -22,6 +22,8 @@ internal class MediaMutationCoordinator(
     suspend fun compressPhotosNearLossless(
         photos: List<PhotoItemEntity>,
         preset: CompressionPreset,
+        isCurrent: () -> Boolean,
+        validate: suspend (List<PhotoItemEntity>) -> Boolean,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
         mutationMutex.withLock {
@@ -35,6 +37,7 @@ internal class MediaMutationCoordinator(
                         it.mediaVisibility == MediaVisibility.VISIBLE.name
                 }
             }
+            check(isCurrent() && validate(eligible)) { "Compression selection changed" }
             val result = batchEditor.compressPhotosWithJournal(eligible, preset, operationJournal, onProgress)
             if (result.compressedUpdates.isNotEmpty()) {
                 val newCopies = result.compressedUpdates.mapNotNull { it.newCompressedPhoto }
@@ -42,13 +45,15 @@ internal class MediaMutationCoordinator(
                 val journalIds = result.compressedUpdates.mapNotNull { it.journalOperationId }
                 check(newCopies.size == originalIds.size) { "Compressed copy not registered" }
                 check(journalIds.size == newCopies.count { !it.isSample }) { "Missing compression journal evidence" }
+                val sources = eligible.filter { it.id in originalIds }
+                check(isCurrent() && validate(sources)) { "Compression source access changed" }
                 dao.applySafeCompressedPhotosBatch(
                     newCompressedPhotos = newCopies,
                     originalPhotoIdsToTrash = originalIds,
                     trashedAtMillis = System.currentTimeMillis(),
-                    savedBytes = result.totalSavedBytes,
+                    isCurrent = isCurrent,
                     journalOperationIds = journalIds,
-                    expectedSources = eligible.filter { it.id in originalIds }
+                    expectedSources = sources
                 )
             }
             result.copy(failedCount = result.failedCount + requested.size - eligible.size)

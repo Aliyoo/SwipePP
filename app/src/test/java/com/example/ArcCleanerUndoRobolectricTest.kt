@@ -86,18 +86,19 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = undoDepth,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = { photo ->
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { photo, done ->
                         val idx = queue.indexOfFirst { it.primaryPhoto.id == photo.id }
                         if (idx >= 0) {
                             deletedHistory.add(idx to queue[idx])
                             queue = queue.filterNot { it.primaryPhoto.id == photo.id }
                             undoDepth = deletedHistory.size
                         }
+                        done(true)
                     },
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { _ ->
                         if (deletedHistory.isEmpty()) {
@@ -145,16 +146,17 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = undoDepth,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = { photo ->
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { photo, done ->
                         val item = queue.firstOrNull { it.primaryPhoto.id == photo.id } ?: return@ArcCleanerScreen
                         deletedHistory.add(item)
                         queue = emptyList()
                         undoDepth = deletedHistory.size
+                        done(true)
                     },
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { _ ->
                         if (deletedHistory.isEmpty()) null else {
@@ -196,18 +198,19 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = undoDepth,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = { photo ->
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { photo, done ->
                         val idx = queue.indexOfFirst { it.primaryPhoto.id == photo.id }
                         if (idx >= 0) {
                             deletedHistory.add(idx to queue[idx])
                             queue = queue.filterNot { it.primaryPhoto.id == photo.id }
                             undoDepth = deletedHistory.size
                         }
+                        done(true)
                     },
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { _ ->
                         if (deletedHistory.isEmpty()) null else {
@@ -262,13 +265,14 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = undoDepth,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done ->
                         queue = listOf(CleanupCardItem.SinglePhoto(p3))
                         undoDepth = 1
+                        done(true)
                     },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { _ ->
@@ -315,11 +319,11 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { _ -> null }
                 )

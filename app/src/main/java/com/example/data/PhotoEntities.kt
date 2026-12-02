@@ -79,7 +79,7 @@ enum class MotionPhotoType {
 )
 data class PhotoItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val mediaStoreKey: String? = null, // e.g. "img_1024" or "vid_2048" for idempotent MediaStore sync
+    val mediaStoreKey: String? = null, // volume | typed ID | volume version | identity token
     val mediaType: String = MediaType.IMAGE.name,
     val durationMs: Long = 0L,
     val mimeType: String? = null,
@@ -122,6 +122,7 @@ data class PhotoItemEntity(
     val reclaimStage: String = ReclaimStage.NONE.name,
     val systemTrashedAtMillis: Long? = null,
     val spaceReleaseVerifiedAtMillis: Long? = null,
+    val retainedCopyBytes: Long? = null,
     val isSample: Boolean = true,
     val gpsScanned: Boolean = false,
     val contentLabels: String = "",
@@ -173,6 +174,33 @@ data class PhotoItemEntity(
             }
         }
 }
+
+/** An old compression original without copy evidence has no provable net savings. */
+internal val PhotoItemEntity.netReleaseBytes: Long
+    get() = when {
+        isSample -> 0L
+        retainedCopyBytes != null -> (fileSizeBytes - retainedCopyBytes).coerceAtLeast(0)
+        trashSourceKind == TrashSource.COMPRESSION_ORIGINAL -> 0L
+        else -> fileSizeBytes.coerceAtLeast(0)
+    }
+
+data class CompressionEstimate(val bytes: Long, val count: Int)
+
+@Entity(tableName = "vault_selection", primaryKeys = ["operationId", "photoId"])
+data class VaultSelectionEntity(
+    val operationId: String,
+    val photoId: Long,
+    val mediaStoreKey: String?,
+    val stagedAtMillis: Long?,
+    val consent: String = "AWAITING",
+    val resolved: Boolean = false
+) {
+    fun matches(row: PhotoItemEntity) = row.id == photoId && row.mediaStoreKey == mediaStoreKey &&
+        row.trashedAtMillis == stagedAtMillis && row.photoStatus == PhotoStatus.TRASHED && row.canPurge
+}
+
+val PhotoItemEntity.canPurge: Boolean
+    get() = motionPhotoKind != MotionPhotoType.PAIRED && (isSample || contentUri?.startsWith("content://") == true)
 
 enum class RecommendationFeedbackAction {
     NOT_INTERESTED,
@@ -313,7 +341,8 @@ data class CleanupStatsEntity(
     val totalCompressedSavedBytes: Long = 0L,
     val totalCompressedCount: Int = 0,
     val pendingSystemTrashBytes: Long = 0L,
-    val pendingSystemTrashCount: Int = 0
+    val pendingSystemTrashCount: Int = 0,
+    @androidx.room.ColumnInfo(defaultValue = "0") val legacyUnverifiedBytes: Long = 0
 )
 
 enum class CleanupSessionState {

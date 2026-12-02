@@ -43,6 +43,7 @@ internal fun pairLivePhotoItems(
             videosByBase[base].orEmpty().filter { videoItem ->
                 val video = videoItem.photo
                 !video.mediaStoreKey.isNullOrBlank() &&
+                    image.mediaStoreKey?.substringBefore('|', "") == video.mediaStoreKey.substringBefore('|', "") &&
                     !video.contentUri.isNullOrBlank() &&
                     video.durationMs in 1L..MAX_LIVE_VIDEO_DURATION_MS &&
                     bucketMatches(image.bucketName, video.bucketName) &&
