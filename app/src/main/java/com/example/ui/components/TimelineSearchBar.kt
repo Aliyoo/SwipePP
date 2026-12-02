@@ -594,10 +594,12 @@ fun TimelineSearchFilterSheet(
         previewResultCount(draft, draftSmartFilter, draftAlbum)
     }
 
-    val datePresets = remember(availableYears) {
+    val last30DaysLabel = stringResource(R.string.timeline_last_30_days)
+    val last3MonthsLabel = stringResource(R.string.timeline_last_3_months)
+    val datePresets = remember(availableYears, last30DaysLabel, last3MonthsLabel) {
         buildList {
-            add(DateRangeFilter.lastDaysPreset(30, "近 30 天"))
-            add(DateRangeFilter.lastDaysPreset(90, "近 3 个月"))
+            add(DateRangeFilter.lastDaysPreset(30, last30DaysLabel))
+            add(DateRangeFilter.lastDaysPreset(90, last3MonthsLabel))
             availableYears.take(4).forEach { y ->
                 add(DateRangeFilter.yearPreset(y))
             }
@@ -881,7 +883,7 @@ fun TimelineSearchFilterSheet(
                                 iconSize = 14.dp
                             )
                             Text(
-                                text = draft.dateRange?.formatDisplayLabel() ?: "自选日期区间",
+                                text = draft.dateRange?.formatDisplayLabel() ?: stringResource(R.string.timeline_custom_date_range),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
@@ -1178,7 +1180,7 @@ fun TimelineDateRangePickerDialog(
                 }
                 TextButton(onClick = onDismiss) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.action_cancel),
                         fontFamily = DecoDisplayFontFamily,
                         color = DecoInkOnGround.copy(alpha = 0.66f)
                     )
@@ -1204,7 +1206,7 @@ fun TimelineDateRangePickerDialog(
                 val preview = DateRangeFilter.fromUtcMillisRange(
                     pickerState.selectedStartDateMillis,
                     pickerState.selectedEndDateMillis
-                )?.formatDisplayLabel() ?: "点击起止日期"
+                )?.formatDisplayLabel() ?: stringResource(R.string.timeline_tap_start_end)
                 // 预览可能为纯数字区间或带汉字（「全部日期」「… 起」），按内容择族
                 Text(
                     text = preview,

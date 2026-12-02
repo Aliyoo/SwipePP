@@ -198,7 +198,8 @@ fun FootprintMapScreen(
         }
     }
 
-    val scrubStops = remember(clusters, unlocatedPhotos) {
+    val unlocatedLabel = stringResource(R.string.timeline_no_location)
+    val scrubStops = remember(clusters, unlocatedPhotos, unlocatedLabel) {
         buildList(clusters.size + 1) {
             clusters.forEach { cluster ->
                 add(
@@ -218,7 +219,7 @@ fun FootprintMapScreen(
                 add(
                     FootprintScrubStop(
                         id = UNLOCATED_LOCATION_KEY,
-                        displayName = "无定位信息",
+                        displayName = unlocatedLabel,
                         mediaCount = unlocatedPhotos.size,
                         unreviewedCount = unlocatedPhotos.count { it.photoStatus == PhotoStatus.UNREVIEWED },
                         totalBytes = unlocatedPhotos.sumOf { it.fileSizeBytes },

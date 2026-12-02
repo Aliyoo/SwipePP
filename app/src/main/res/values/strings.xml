@@ -508,4 +508,9 @@
     <string name="footprint_organize_here">整理此地</string>
     <string name="footprint_pending_count">%1$d 待清</string>
     <string name="footprint_cleaned_label">已整理</string>
+    <string name="timeline_last_30_days">近 30 天</string>
+    <string name="timeline_last_3_months">近 3 个月</string>
+    <string name="timeline_custom_date_range">自选日期区间</string>
+    <string name="action_cancel">取消</string>
+    <string name="timeline_tap_start_end">点击起止日期</string>
 </resources>
