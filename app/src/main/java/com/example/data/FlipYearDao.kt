@@ -43,6 +43,9 @@ interface FlipYearDao {
     @Query("SELECT * FROM similarity_groups ORDER BY photoCount DESC, totalBytes DESC")
     fun observeSimilarityGroups(): Flow<List<SimilarityGroupEntity>>
 
+    @Query("SELECT * FROM similarity_edges")
+    fun observeSimilarityEdges(): Flow<List<SimilarityEdgeEntity>>
+
     @Query("SELECT * FROM similarity_edges WHERE groupId IN (:groupIds)")
     suspend fun getSimilarityEdgesForGroups(groupIds: List<String>): List<SimilarityEdgeEntity>
 

@@ -118,6 +118,7 @@ import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
+import com.example.ui.domain.defaultSimilarityCleanupTargets
 import com.example.ui.components.TimelineSearchFilterSheet
 import com.example.ui.components.defaultGalleryZoomTier
 import com.example.ui.buildSearchHitExplanation
@@ -1535,7 +1536,7 @@ fun GalleryScreen(
     selectedSimilarityGroup?.let { group ->
         val groupPhotoIds = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
         val groupPhotos = groupPhotoIds.mapNotNull { similarityPhotosById[it] }
-            .filter { it.status != PhotoStatus.KEPT.name && it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
+            .filter { it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
         if (groupPhotos.size < 2) {
             LaunchedEffect(group.groupId, groupPhotos.size) {
                 selectedSimilarityGroup = null
@@ -1546,19 +1547,44 @@ fun GalleryScreen(
                 containerColor = DecoMat
             ) {
                 Column {
+                    val initialBaseline = groupPhotos.firstOrNull { it.id == similaritySelectedPhotoId }
+                        ?: groupPhotos.firstOrNull { it.id == group.representativePhotoId }
+                        ?: groupPhotos.first()
+                    val groupEdges = uiState.similarityEdges.filter { it.groupId == group.groupId }
+                    fun directlySimilar(left: PhotoItemEntity, right: PhotoItemEntity): Boolean = groupEdges.any { edge ->
+                        (edge.firstPhotoId == left.id && edge.secondPhotoId == right.id) ||
+                            (edge.firstPhotoId == right.id && edge.secondPhotoId == left.id)
+                    }
+                    val protectedPhotoIds = groupPhotos.filter { it.isFavorite || it.status == PhotoStatus.KEPT.name }
+                        .mapTo(HashSet()) { it.id }
+                    val initiallyIndirectIds = groupPhotos.filter { it.id != initialBaseline.id && !directlySimilar(it, initialBaseline) }
+                        .mapTo(HashSet()) { it.id }
                     PhotoComparisonSheet(
                         photos = groupPhotos,
-                        initialSelectedPhoto = groupPhotos.firstOrNull { it.id == similaritySelectedPhotoId }
-                            ?: groupPhotos.firstOrNull { it.id == group.representativePhotoId }
-                            ?: groupPhotos.first(),
+                        initialSelectedPhoto = initialBaseline,
                         title = "相似照片对比 · 共 ${groupPhotos.size} 张",
                         subtitle = "轻触选择要保留的代表帧；确认后其余照片只移入回收站，不会直接删除。",
                         confirmBadgeText = { movedCount, freedBytes -> "移入回收站 $movedCount 张 · ${formatStorageSize(freedBytes)}" },
                         captionFallback = { _, index -> "相似照片 #${index + 1}" },
                         testTagPrefix = "similar",
-                        onConfirmKeepPhoto = { chosen ->
+                        onConfirmKeepPhoto = { },
+                        protectedPhotoIds = protectedPhotoIds,
+                        initiallyUntargetedPhotoIds = initiallyIndirectIds,
+                        isDefaultTarget = { photo, selected ->
+                            photo.id in defaultSimilarityCleanupTargets(
+                                photoIds = groupPhotos.map { it.id },
+                                baselinePhotoId = selected.id,
+                                edges = groupEdges,
+                                protectedPhotoIds = protectedPhotoIds
+                            )
+                        },
+                        relationLabel = { photo, selected ->
+                            if (directlySimilar(photo, selected)) "与所选照片直接相似" else "通过组内照片关联"
+                        },
+                        onConfirmSelection = { chosen, targetIds ->
                             similaritySelectedPhotoId = null
-                            onKeepOnlySimilarPhoto(groupPhotos, chosen)
+                            val targets = groupPhotos.filter { it.id == chosen.id || it.id in targetIds }
+                            if (targetIds.isNotEmpty()) onKeepOnlySimilarPhoto(targets, chosen)
                             selectedSimilarityGroup = null
                         },
                         onPhotoSelected = { similaritySelectedPhotoId = it.id },
@@ -1873,6 +1899,7 @@ private fun SimilarityGalleryIndex(
                                 )
                             } else message
                         }
+                        visibleGroups.isEmpty() && uiState.similarityGroups.isNotEmpty() -> "索引已完成；当前筛选下没有两组以上可整理相似照片，受保护项会保留原处"
                         visibleGroups.isEmpty() -> "按需扫描语义向量，找出非连拍的相似照片"
                         else -> "发现 ${visibleGroups.size} 组相似照片 · 不自动删除"
                     },

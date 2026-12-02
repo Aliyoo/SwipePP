@@ -619,8 +619,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         derivedLibraryFlow,
         metaFlow,
         repository.recommendationFeedback,
-        repository.similarityGroups
-    ) { data, meta, recommendationFeedback, similarityGroups ->
+        repository.similarityGroups,
+        repository.similarityEdges
+    ) { data, meta, recommendationFeedback, similarityGroups, similarityEdges ->
         FlipYearUiState(
             accessEpoch = data.epoch,
             isLoading = false,
@@ -637,6 +638,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             allAccessiblePhotos = data.allAccessiblePhotos,
             recommendationFeedback = recommendationFeedback,
             similarityGroups = similarityGroups,
+            similarityEdges = similarityEdges,
             galleryEntries = data.galleryEntries,
             galleryIndex = data.galleryIndex,
             yearbooks = data.yearbooks,
