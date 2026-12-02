@@ -261,4 +261,9 @@
     <string name="recommendations_empty_hint_unavailable">整理时点击“珍藏”后，年度高光会汇聚在这里。</string>
     <string name="recommendations_dismissed">已标记不感兴趣</string>
     <string name="recommendations_generating">正在分析照片并生成推荐…</string>
+    <string name="cleaner_card_photo_cd">照片，%1$d年%2$d月%3$d日</string>
+    <string name="cleaner_card_video_cd">视频，%1$d年%2$d月%3$d日</string>
+    <string name="cleaner_card_burst_cd">连拍组，共 %1$d 张。%2$s</string>
+    <string name="cleaner_card_state_focused">当前待整理项，可执行保留、收入珍藏或移入回收站</string>
+    <string name="cleaner_card_state_unfocused">未聚焦项，点按切换到当前项</string>
 </resources>

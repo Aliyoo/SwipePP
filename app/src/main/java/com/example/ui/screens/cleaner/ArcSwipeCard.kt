@@ -53,8 +53,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -161,21 +163,43 @@ internal fun ModernArcSwipeCard(
     val decoVerm = palette.decoVerm
     val decoMat = palette.decoMat
 
+    val keepActionLabel = stringResource(R.string.action_keep)
+    val treasureActionLabel = stringResource(R.string.action_add_treasure)
+    val trashActionLabel = stringResource(R.string.action_trash)
+    val primary = item.primaryPhoto
+    val baseMediaDescription = stringResource(
+        if (primary.isVideo) R.string.cleaner_card_video_cd else R.string.cleaner_card_photo_cd,
+        primary.year,
+        primary.month,
+        primary.day
+    )
+    val cardContentDescription = when (item) {
+        is CleanupCardItem.BurstStack -> stringResource(
+            R.string.cleaner_card_burst_cd,
+            item.photos.size,
+            baseMediaDescription
+        )
+        is CleanupCardItem.SinglePhoto -> baseMediaDescription
+    }
+    val cardStateDescription = stringResource(
+        if (isFocused) R.string.cleaner_card_state_focused else R.string.cleaner_card_state_unfocused
+    )
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .semantics {
                 if (isFocused) {
                     customActions = listOf(
-                        CustomAccessibilityAction("保留") {
+                        CustomAccessibilityAction(keepActionLabel) {
                             onSwipeDownKeep()
                             true
                         },
-                        CustomAccessibilityAction("珍藏") {
+                        CustomAccessibilityAction(treasureActionLabel) {
                             onFavoriteAction()
                             true
                         },
-                        CustomAccessibilityAction("移入回收站") {
+                        CustomAccessibilityAction(trashActionLabel) {
                             onSwipeUpTrash()
                             true
                         }
@@ -330,6 +354,10 @@ internal fun ModernArcSwipeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.75f)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = cardContentDescription
+                    stateDescription = cardStateDescription
+                }
                 .combinedClickable(
                     onClick = onTapCard,
                     onDoubleClick = {
