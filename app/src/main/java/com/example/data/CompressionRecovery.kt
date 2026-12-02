@@ -118,6 +118,9 @@ internal class MediaStoreCompressionArtifacts(private val context: Context) : Co
     }
 
     override fun deleteOwned(uri: String, displayName: String): Boolean {
+        // Older releases cannot verify ownership; keep the recovery record for review.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+
         val target = Uri.parse(uri)
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
             "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.MIME_TYPE} = ?"
