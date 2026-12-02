@@ -501,8 +501,8 @@ fun ArcCleanerScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     DecoSealButton(
-                        labelTop = "返",
-                        labelBottom = "回",
+                        labelTop = stringResource(R.string.cleaner_seal_back_top),
+                        labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
                         onClick = onBack,
                         modifier = Modifier.testTag("cleaner_back_button")
                     )
@@ -518,12 +518,12 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = when {
-                                displayedQueue.isEmpty() -> "本次整理完毕"
-                                onlyFocusedDay && initialFocusDay != null -> "${initialFocusDay}日 · 剩余 ${displayedQueue.size} 项"
-                                includeReviewed && restoredProcessedCount > 0 -> "已恢复上次进度 · 剩余 ${displayedQueue.size} 项"
-                                includeReviewed -> "重温模式 · 剩余 ${displayedQueue.size} 项"
-                                restoredProcessedCount > 0 -> "已恢复上次进度 · 剩余 ${displayedQueue.size} 项待整理"
-                                else -> "剩余 ${displayedQueue.size} 项待整理"
+                                displayedQueue.isEmpty() -> stringResource(R.string.cleaner_finished)
+                                onlyFocusedDay && initialFocusDay != null -> stringResource(R.string.cleaner_remaining_day, initialFocusDay, displayedQueue.size)
+                                includeReviewed && restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_remaining, displayedQueue.size)
+                                includeReviewed -> stringResource(R.string.cleaner_revisit_remaining, displayedQueue.size)
+                                restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_pending, displayedQueue.size)
+                                else -> stringResource(R.string.cleaner_remaining_pending, displayedQueue.size)
                             },
                             fontSize = 12.sp,
                             fontFamily = DecoDisplayFontFamily,
@@ -572,8 +572,8 @@ fun ArcCleanerScreen(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 DecoSealButton(
-                    labelTop = "撤",
-                    labelBottom = "销",
+                    labelTop = stringResource(R.string.cleaner_seal_undo_top),
+                    labelBottom = stringResource(R.string.cleaner_seal_undo_bottom),
                     onClick = {
                         if (performSessionUndo(triggeredByShake = false)) {
                             haptics.undoPulse()
@@ -789,7 +789,7 @@ fun ArcCleanerScreen(
                             iconSize = 12.dp
                         )
                         Text(
-                            text = "${activeItem.primaryPhoto.month}月${activeItem.primaryPhoto.day}日 · ${safePage + 1}/${displayedQueue.size}",
+                            text = stringResource(R.string.cleaner_active_date_progress, activeItem.primaryPhoto.month, activeItem.primaryPhoto.day, safePage + 1, displayedQueue.size),
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
@@ -818,9 +818,9 @@ fun ArcCleanerScreen(
                                 )
                                 Text(
                                     text = if (onlyFocusedDay) {
-                                        "仅看 ${initialFocusDay}日 · 切回整月"
+                                        stringResource(R.string.cleaner_only_day_active, initialFocusDay)
                                     } else {
-                                        "仅看 ${initialFocusDay}日 ($focusedDayCount)"
+                                        stringResource(R.string.cleaner_only_day_enable, initialFocusDay, focusedDayCount)
                                     },
                                     fontSize = 12.sp,
                                     fontFamily = DecoDisplayFontFamily,
@@ -957,7 +957,7 @@ fun ArcCleanerScreen(
                     val ganzhi = ganzhiOfYear(activeItem.primaryPhoto.year)
                     if (ganzhi.isNotEmpty()) {
                         Text(
-                            text = "${ganzhi}年",
+                            text = stringResource(R.string.cleaner_ganzhi_year, ganzhi),
                             fontSize = 12.sp,
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -985,7 +985,7 @@ fun ArcCleanerScreen(
                     }
                     if (!compactLandscape && activeItem.primaryPhoto.isVideo) {
                         Text(
-                            text = "视频 ${formatVideoDuration(activeItem.primaryPhoto.durationMs)}",
+                            text = stringResource(R.string.cleaner_video_duration, formatVideoDuration(activeItem.primaryPhoto.durationMs)),
                             fontFamily = DecoDisplayFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1062,7 +1062,7 @@ fun ArcCleanerScreen(
                                             ) {
                                                 PhotoArtwork(
                                                     photo = current.bestPhoto,
-                                                    contentDescription = "点击查看大图预览最佳帧",
+                                                    contentDescription = stringResource(R.string.cleaner_open_best_preview_cd),
                                                     showVideoBadge = false,
                                                     downsampleTier = ImageDownsampleTier.GRID_THUMB,
                                                     targetSizePx = 128,
@@ -1071,7 +1071,7 @@ fun ArcCleanerScreen(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "仅保留最佳帧",
+                                                    text = stringResource(R.string.cleaner_keep_best_only),
                                                     fontSize = 19.sp,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontWeight = FontWeight.Bold,
@@ -1081,7 +1081,7 @@ fun ArcCleanerScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = "画质 ${current.bestPhoto.qualityScore} · 其余 ${current.photos.size - 1} 张进回收站",
+                                                    text = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1),
                                                     fontSize = 12.sp,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     color = DecoPaperCream.copy(alpha = 0.78f),
@@ -1095,7 +1095,7 @@ fun ArcCleanerScreen(
                                                 border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
                                             ) {
                                                 Text(
-                                                    text = "省 ${formatStorageSize(current.nonBestBytes)}",
+                                                    text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontWeight = FontWeight.SemiBold,
                                                     fontSize = 12.sp,
@@ -1112,7 +1112,7 @@ fun ArcCleanerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         GalleryActionButton(
-                                            text = "全部保留",
+                                            text = stringResource(R.string.cleaner_keep_all),
                                             onClick = {
                                                 haptics.swipeKeepConfirm()
                                                 handleKeepEntireStack(current, false)
@@ -1126,7 +1126,7 @@ fun ArcCleanerScreen(
                                                 .testTag("keep_all_burst_button")
                                         )
                                         GalleryActionButton(
-                                            text = "对比(${current.photos.size})",
+                                            text = stringResource(R.string.cleaner_compare_count, current.photos.size),
                                             onClick = { inspectingStack = current },
                                             tone = GalleryButtonTone.IMMERSIVE,
                                             height = 48.dp,
@@ -1136,7 +1136,7 @@ fun ArcCleanerScreen(
                                                 .testTag("compare_burst_button")
                                         )
                                         DecoVermStripButton(
-                                            title = "整组舍弃",
+                                            title = stringResource(R.string.cleaner_trash_stack),
                                             // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
                                             // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
                                             height = 48.dp,
@@ -1264,12 +1264,12 @@ fun ArcCleanerScreen(
                             color = DecoGold,
                             iconSize = 13.dp
                         )
-                        DecoHintSpan(text = "上滑舍弃", color = vermInk)
+                        DecoHintSpan(text = stringResource(R.string.cleaner_hint_swipe_up_trash), color = vermInk)
                         Text(text = "·", fontSize = 12.5.sp, color = DecoInkOnGround.copy(alpha = 0.5f))
-                        DecoHintSpan(text = "下滑保留", color = DecoGold)
+                        DecoHintSpan(text = stringResource(R.string.cleaner_hint_swipe_down_keep), color = DecoGold)
                         Text(text = "·", fontSize = 12.5.sp, color = DecoInkOnGround.copy(alpha = 0.5f))
                         Text(
-                            text = "摇一摇撤销",
+                            text = stringResource(R.string.cleaner_hint_shake_undo),
                             fontSize = 12.5.sp,
                             letterSpacing = 1.sp,
                             color = DecoInkOnGround.copy(alpha = 0.72f)
