@@ -274,12 +274,21 @@ def phase_two():
     for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
         adb("shell","pm","grant",package,perm,check=False)
     root();dismiss()
-    if find_then_scroll(["加载示例影集","先加载示例影集体验"],2): time.sleep(3)
+    if find_then_scroll(["加载示例影集","先加载示例影集体验"],2):
+        time.sleep(3)
+    else:
+        # The bookshelf action was not visible at 150%; the empty gallery has a usable equivalent.
+        root();dismiss();fraction_tap(.375,.94)
+        snap("40-gallery-seed-entry")
+        if tap("加载示例影集",any_match=True,record=False):
+            time.sleep(4)
     pic="清水寺石阶晚霞"
     clip="4K 60fps · 东京雨后手冲拉花实拍"
     gallery=open_gallery()
     if click_point(point_for(pic,True,gallery)):
         snap("43-photo-detail")
+        time.sleep(3)
+        snap("43b-photo-detail-settled")
         if tap(["详细信息","照片信息","媒体详情","查看详情","信息"],record=False):
             snap("44-photo-info")
         back()
@@ -288,6 +297,9 @@ def phase_two():
         snap("45-video-preview")
         if tap(["全屏播放","进入全屏","播放视频","播放"],any_match=False,record=False):
             snap("46-video-expanded")
+        elif tap("暂停预览",any_match=False,record=False):
+            snap("46b-video-preview-paused")
+            if tap(["播放预览","继续预览"],record=False): snap("46c-video-preview-resumed")
         back()
     gallery=open_gallery()
     if click_point(point_for(pic,True,gallery),hold=True):
@@ -296,7 +308,7 @@ def phase_two():
         if click_point(other):
             snap("48-mixed-selection")
             click_point(other)
-        if tap(["批量压缩","压缩","压缩 (1)","更多操作"],any_match=True,record=False):
+        if tap(["更多","更多操作","批量压缩","压缩 (1)"],any_match=False,record=False):
             snap("49-compression-entry")
             if tap(["批量压缩"],any_match=False,record=False):
                 snap("49b-compression-options")
