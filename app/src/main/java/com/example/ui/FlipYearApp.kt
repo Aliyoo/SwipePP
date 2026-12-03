@@ -486,7 +486,7 @@ fun FlipYearApp(
         CompositionLocalProvider(
             LocalMediaAccessEpoch provides access.epoch,
             LocalFloatingDockInset provides floatingDockInset,
-            LocalDockTopYPx provides dockTopYPx.value,
+            LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
             LocalFullScreenOverlayHost provides fullScreenOverlayHost
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -1431,7 +1431,7 @@ private fun FloatingGalleryDock(
         tabs.indexOfFirst { it.route == visualRoute }.coerceAtLeast(0)
     }
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(
@@ -1453,16 +1453,14 @@ private fun FloatingGalleryDock(
                     strokeWidth = 1.dp.toPx()
                 )
             }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            // Anchor the footprint frame to the painted surface, not the tab content.
             .onGloballyPositioned { onTopEdgeMeasured(it.positionInRoot().y) }
-            .testTag("floating_gallery_dock"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .testTag("floating_gallery_dock")
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 4.dp)
+                .padding(horizontal = 15.dp, vertical = 12.dp)
         ) {
             val gapDp = 4.dp
             val gapPxFloat = with(density) { gapDp.toPx() }

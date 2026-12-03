@@ -20,7 +20,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +39,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -73,21 +72,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +103,7 @@ import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerSessionSpec
+import com.example.ui.domain.footprintFrameInsets
 import com.example.ui.domain.footprintCleanerSpec
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocalDockTopYPx
@@ -151,7 +142,7 @@ import kotlin.math.abs
 
 /**
  * 足迹地图 · 摩登画报（山河图）
- * 金双线画框包住全屏自绘山河图（框外纸地填充、框内不铺内衬）：金线经纬网格底 + 画片式地点照片印记（朱红计数徽）；
+ * 单线金框裁切山河图，框外沿用页面底色；金线经纬网格底 + 画片式地点照片印记；
  * 底部地点卡 + 朱红通栏双动作条（查看此地/整理此地）。磨砂 → 画报纸面 mat。
  * 功能基线（87a2cd3）：Web Mercator 瓦片 + 离线矢量、图源切换、瓦片重试、GPS 解析进度、
  * ACCESS_MEDIA_LOCATION 授权、地点快速跳转 chips、右侧控制栏、可拖拽展开详情卡、
@@ -197,6 +188,7 @@ fun FootprintMapScreen(
     var overlayHeightPx by remember { mutableIntStateOf(0) }
     var cardHeightPx by remember { mutableIntStateOf(0) }
     var mapHeightPx by remember { mutableIntStateOf(0) }
+    var mapTopInRootPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
 
     var mapStyleName by rememberSaveable { mutableStateOf(FootprintMapStyle.AMAP_ZH.name) }
@@ -306,8 +298,25 @@ fun FootprintMapScreen(
     val sheetReservePx = if (selectedCluster != null || showingUnlocated) cardHeightPx else 0
     val navInsetPx = WindowInsets.navigationBars.getBottom(density)
     val dockReservePx = navInsetPx + with(density) { (floatingDockInset + 12.dp).toPx() }
+    val safeDrawing = WindowInsets.safeDrawing
+    val measuredDockTop = LocalDockTopYPx.current
+    val frame = with(density) {
+        footprintFrameInsets(
+            mapTopInRootPx = mapTopInRootPx,
+            mapHeightPx = mapHeightPx,
+            safeTopInRootPx = safeDrawing.getTop(this),
+            fallbackBottomInsetPx = safeDrawing.getBottom(this),
+            dockTopInRootPx = measuredDockTop,
+            topGapPx = 5.dp.roundToPx(),
+            bottomGapPx = 7.dp.roundToPx()
+        )
+    }
     val cameraOffsetPx = if (mapHeightPx > 0) {
-        ((sheetReservePx + dockReservePx - overlayHeightPx) * 0.5f)
+        val usableTop = maxOf(frame.topPx, overlayHeightPx)
+        val usableBottom = maxOf(frame.bottomPx.toFloat(), sheetReservePx + dockReservePx)
+        val lowerOcclusion = usableBottom - frame.bottomPx
+        val upperOcclusion = usableTop - frame.topPx
+        ((lowerOcclusion - upperOcclusion) * 0.5f)
             .coerceIn(-mapHeightPx * 0.18f, mapHeightPx * 0.24f)
     } else 0f
     val commitFootprintStop: (FootprintScrubStop, Int?) -> Unit = { stop, directionOverride ->
@@ -341,137 +350,43 @@ fun FootprintMapScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { mapHeightPx = it.height }
+            .onGloballyPositioned {
+                mapHeightPx = it.size.height
+                mapTopInRootPx = it.positionInRoot().y
+            }
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     colors = listOf(palette.decoGround, palette.decoGroundDeep)
                 )
             )
     ) {
-        // Real interactive Web Mercator tile + offline vector world map (zero Play Services crash risk)
-        InteractiveSlippyMap(
-            clusters = clusters,
-            selectedCluster = selectedCluster,
-            cameraState = cameraState,
-            mapStyle = mapStyle,
-            onSelectCluster = { cluster ->
-                selectedLocationName = cluster.locationName
-            },
-            tileRetryTrigger = tileRetryTrigger,
-            onTileStatusChanged = { tileStatus = it },
-            focusVerticalOffsetPx = cameraOffsetPx,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // 金双线画框：外 1.5dp 金 + 内 1dp 弱金，两线之间不铺内衬（框内保持地图原样）
-        // 纯描边 Canvas，不注册 pointerInput，手势完全穿透到地图。
-        // 顶线贴状态栏下缘（遥测卡下移入框内）；底线实测锚定 dock 顶缘上 11dp。
-        // 框外区域（画框与屏幕边缘之间）填充首页纸地，遮住外溢的地图线
-        var canvasTopYPx by remember { mutableFloatStateOf(0f) }
-        val dockTopYPx = LocalDockTopYPx.current
-        // 画布即全屏（不消费状态栏 inset）：顶带填充可上溯覆盖状态栏区域，
-        // 框顶线位置 = 状态栏高度 + 2dp + frameInset，与原视觉一致
-        val statusBarPx = WindowInsets.statusBars.getTop(LocalDensity.current)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 2.dp)
-                .onGloballyPositioned { canvasTopYPx = it.positionInRoot().y }
+        // The map viewport, rounded clip, and border share one box. Outside it,
+        // the screen's single paper background reaches the system bars and dock.
+        val frameShape = RoundedCornerShape(2.dp)
+        Box(
+            Modifier.fillMaxSize()
+                .padding(
+                    start = 7.dp,
+                    end = 7.dp,
+                    top = with(density) { frame.topPx.toDp() },
+                    bottom = with(density) { frame.bottomPx.toDp() }
+                )
+                .clip(frameShape)
+                .border(1.dp, gold, frameShape)
+                .testTag("footprint_map_frame")
         ) {
-            val frameInset = 7.dp.toPx()
-            val frameRadius = 2.dp.toPx()
-            val marginPx = 11.dp.toPx()
-            val frameTop = statusBarPx + 2.dp.toPx() + frameInset
-            // 底线局部 Y = dock 顶缘实测 Y - 9dp 余量 - 画框窗口偏移；锚点未就绪时回落画布底缘
-            val bottomLineY = if (dockTopYPx.isNaN()) size.height - frameInset
-            else dockTopYPx - marginPx - canvasTopYPx
-            val frameRadiusCorner = CornerRadius(frameRadius)
-
-            // 框外填充：画框与屏幕边缘之间的全部区域（上/下/左/右四带）填首页纸地，
-            // 地图只在框内可见；渐变按各带自身高度铺，纸纹 4dp 细线逐带绘制
-            val fillTop = statusBarPx + 2.dp.toPx() + frameInset
-            val fillLeft = frameInset
-            val fillRight = size.width - frameInset
-            val fillBottom = bottomLineY - frameInset
-            // 顶带（全宽，上溯覆盖状态栏区域）
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to palette.decoGround, 1f to palette.decoGroundDeep,
-                    startY = 0f, endY = fillTop
-                ),
-                topLeft = Offset(0f, 0f),
-                size = Size(size.width, fillTop)
-            )
-            // 底带（全宽，含底线以下到屏幕底）
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to palette.decoGround, 1f to palette.decoGroundDeep,
-                    startY = fillBottom, endY = size.height
-                ),
-                topLeft = Offset(0f, fillBottom),
-                size = Size(size.width, size.height - fillBottom)
-            )
-            // 左带 / 右带（上下带之间）
-            val sideTop = fillTop
-            val sideHeight = fillBottom - fillTop
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to palette.decoGround, 1f to palette.decoGroundDeep,
-                    startY = sideTop, endY = sideTop + sideHeight
-                ),
-                topLeft = Offset(0f, sideTop),
-                size = Size(fillLeft, sideHeight)
-            )
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to palette.decoGround, 1f to palette.decoGroundDeep,
-                    startY = sideTop, endY = sideTop + sideHeight
-                ),
-                topLeft = Offset(fillRight, sideTop),
-                size = Size(size.width - fillRight, sideHeight)
-            )
-            // 纸纹 4dp 细线：顶带全宽；左右带限宽；底带全宽
-            val texStep = 4.dp.toPx()
-            var ty = 0f
-            while (ty < fillTop) {
-                drawLine(
-                    color = ink.copy(alpha = 0.016f),
-                    start = Offset(0f, ty), end = Offset(size.width, ty),
-                    strokeWidth = 1f
-                )
-                ty += texStep
-            }
-            ty = fillTop
-            while (ty < fillBottom) {
-                drawLine(
-                    color = ink.copy(alpha = 0.016f),
-                    start = Offset(0f, ty), end = Offset(fillLeft, ty),
-                    strokeWidth = 1f
-                )
-                drawLine(
-                    color = ink.copy(alpha = 0.016f),
-                    start = Offset(fillRight, ty), end = Offset(size.width, ty),
-                    strokeWidth = 1f
-                )
-                ty += texStep
-            }
-            ty = fillBottom
-            while (ty < size.height) {
-                drawLine(
-                    color = ink.copy(alpha = 0.016f),
-                    start = Offset(0f, ty), end = Offset(size.width, ty),
-                    strokeWidth = 1f
-                )
-                ty += texStep
-            }
-
-            // 双金线画框：外线与内线之间不铺内衬带（框内保持地图原样），只留两条金线
-            drawRoundRect(
-                color = gold,
-                topLeft = Offset(frameInset, frameTop),
-                size = Size(size.width - frameInset * 2, bottomLineY - frameTop),
-                cornerRadius = frameRadiusCorner,
-                style = Stroke(width = 1.dp.toPx())
+            InteractiveSlippyMap(
+                clusters = clusters,
+                selectedCluster = selectedCluster,
+                cameraState = cameraState,
+                mapStyle = mapStyle,
+                onSelectCluster = { cluster ->
+                    selectedLocationName = cluster.locationName
+                },
+                tileRetryTrigger = tileRetryTrigger,
+                onTileStatusChanged = { tileStatus = it },
+                focusVerticalOffsetPx = cameraOffsetPx,
+                modifier = Modifier.fillMaxSize()
             )
         }
 
