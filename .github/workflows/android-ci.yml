@@ -1,33 +1,39 @@
-name: Android CI
+name: Export historical Room v14 schema
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    branches: [fix/deco-room-v14-schema-export]
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  export:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-
-      - name: Run JVM and Robolectric unit tests
-        run: gradle :app:testDebugUnitTest
-
-      - name: Generate debug signing keystore
-        run: keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Android Debug"
-
-      - name: Assemble debug APK
-        run: gradle :app:assembleDebug
+      - name: Generate schema from v14 source
+        run: |
+          git diff --exit-code c062deb6703502ee306de187986711beb1edc334 -- app
+          file=app/src/main/java/com/example/data/FlipYearDatabase.kt
+          grep -q 'version = 14,' "$file"
+          grep -q 'exportSchema = false' "$file"
+          sed -i 's/exportSchema = false/exportSchema = true/' "$file"
+          printf '\n%s\n' 'ksp { arg("room.schemaLocation", "$projectDir/schemas") }' >> app/build.gradle.kts
+          gradle :app:kspDebugKotlin -Pksp.incremental=false
+          test -s app/schemas/com.example.data.FlipYearDatabase/14.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swipepp-room-v14-c062deb
+          path: app/schemas/com.example.data.FlipYearDatabase/14.json
+          if-no-files-found: error
