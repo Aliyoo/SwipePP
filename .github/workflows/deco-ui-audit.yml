@@ -12,24 +12,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f1e06bcbf5bee74f1c1c058b8149df625195a0d7
+          ref: 4163df8f651217d2b0fbd126a09c5fbd30ee7056
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the exact candidate with the runner JDK
+        shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = 'f1e06bcbf5bee74f1c1c058b8149df625195a0d7'
-          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+          test "$(git rev-parse HEAD)" = '4163df8f651217d2b0fbd126a09c5fbd30ee7056'
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
           fi
-          for attempt in 1 2 3; do
-            if bash ./gradlew :app:assembleDebug; then exit 0; fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            sleep $((attempt * 12))
-          done
+          # Prefer the identical plugin configuration that builds in PR CI.
+          if bash ./gradlew :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/audit-gradle.log"; then exit 0; fi
+          # Work around runner-only plugin marker availability without touching
+          # the product repository or changing any dependency's version.
+          if ! grep -Eq "Plugin .*foojay-resolver-convention.*not found|Plugin .*org.jetbrains.kotlin.plugin.compose.*not found" "$RUNNER_TEMP/audit-gradle.log"; then exit 1; fi
+          python3 - <<'PYSET'
+          from pathlib import Path
+          p = Path("settings.gradle.kts")
+          original = p.read_text()
+          cfg = original
+          log = Path(__import__("os").environ["RUNNER_TEMP"], "audit-gradle.log").read_text()
+          if "foojay-resolver-convention" in log:
+              cfg = "".join(line for line in cfg.splitlines(keepends=True) if not line.startswith('plugins { id("org.gradle.toolchains.foojay-resolver-convention")'))
+          cfg = cfg.replace("pluginManagement {", """pluginManagement {
+            resolutionStrategy {
+              eachPlugin {
+                if (requested.id.id == "org.jetbrains.kotlin.plugin.compose") {
+                  useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:" + requested.version)
+                }
+              }
+            }""", 1)
+          p.write_text(cfg)
+          PYSET
+          bash ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: swipepp-remediation-apk
