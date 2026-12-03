@@ -427,39 +427,36 @@ def high_resolution_audit():
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
-    assert tap("翻阅月历",any_match=True,record=False) or year_open(), "Yearbook entry missing"
+    def require(tree, wording):
+        assert any(wording in value for node in nodes(tree) for value in label(node)), f"Missing {wording}"
 
-    def assert_yearbook_header(tree, gallery):
-        labels = nodes(tree)
-        def single(wanted, *, contains=False):
-            hits = [n for n in labels if any((wanted in v if contains else wanted == v) for v in label(n))]
-            assert len(hits) == 1, f"Expected unique {wanted}: {len(hits)}"
-            return rect(hits[0])
-        title = single(" · 年鉴", contains=True)
-        subtitle = single("年度影集 · ", contains=True)
-        back_button = single("返回")
-        review = single("开始轻量回顾")
-        treasures = single("查看年度珍藏")
-        assert max(title[0], subtitle[0]) >= back_button[2], "Title overlaps Back"
-        assert max(title[2], subtitle[2]) <= review[0], "Yearbook identity overlaps tool area"
-        assert not any({"月历视图","连拍画廊视图"}.intersection(label(n)) for n in labels), "Top view tabs still exposed"
-        tools = [back_button, review, treasures]
-        if gallery:
-            tools.append(single("多选"))
-        for tool in tools:
-            assert title[1] <= (tool[1] + tool[3]) / 2 <= subtitle[3], "Title and tool are not in one row"
-        bottom = single("返回月历" if gallery else "翻阅画廊")
-        assert bottom[1] >= 0.85 * h, "View toggle is not in footer"
-        return ((bottom[0]+bottom[2])//2, (bottom[1]+bottom[3])//2)
-
-    calendar = settled_capture("72-yearbook")
-    assert click_point(assert_yearbook_header(calendar, False)), "Could not open gallery from footer"
-    gallery = settled_capture("72b-yearbook-gallery")
-    assert confirmed("清水寺石阶晚霞"), "Expected photos from active month in yearbook gallery"
-    assert click_point(assert_yearbook_header(gallery, True)), "Could not return to calendar from footer"
-    calendar_again = settled_capture("72c-yearbook-calendar-return")
-    assert_yearbook_header(calendar_again, False)
-    for target in ("72-yearbook","72b-yearbook-gallery","72c-yearbook-calendar-return"):
+    assert tab("回收站"), "Trash navigation missing"
+    empty = settled_capture("73-vault-empty")
+    require(empty, "回收站很干净")
+    require(empty, "去整理相册")
+    pos=point_for("去整理相册",tree=empty)
+    assert pos and pos[1] < h*.91, "Empty Trash action obscured by the dock"
+    assert click_point(pos), "Empty Trash action cannot be clicked"
+    assert confirmed("翻阅月历") or confirmed("整理"), "Organize destination did not open"
+    assert tab("画廊"), "Gallery navigation missing"
+    assert click_point(point_for("清水寺石阶晚霞", True), hold=True), "Could not long-press sample photo"
+    selection = settled_capture("74-gallery-selection")
+    for wording in ("已选 1 项","选本月","移入回收站","更多"):
+        require(selection, wording)
+    pos=point_for("移入回收站",tree=selection)
+    assert pos and pos[1] > h*.85 and click_point(pos), "Move sample to Trash action missing"
+    assert tab("回收站"), "Trash navigation missing after multi-select action"
+    time.sleep(5)  # Allow Undo snackbar to expire before accepting settled evidence.
+    vault = settled_capture("75-vault-sample")
+    require(vault, "1 项示例 · 不计入设备空间")
+    assert not any("0 MB" in v for n in nodes(vault) for v in label(n)), "Misleading sample 0 MB"
+    assert tap("确认清理",any_match=True,bottom=True,record=False), "Could not open confirmation for sample"
+    sheet=settled_capture("76-vault-confirmation")
+    require(sheet, "1 项示例 · 不计入设备空间")
+    require(sheet, "不会进入 Android 系统回收站")
+    assert tap("取消",bottom=True,record=False), "Cancel action missing"
+    assert confirmed("1 项示例 · 不计入设备空间"), "Cancel unexpectedly removed sample"
+    for target in ("73-vault-empty","74-gallery-selection","75-vault-sample","76-vault-confirmation"):
         hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
         assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
 
