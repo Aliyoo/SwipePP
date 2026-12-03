@@ -72,7 +72,7 @@ def wmh():
 def find_then_scroll(labels,attempts=2):
     for i in range(attempts):
         if tap(labels,any_match=True): return True
-        w,h=wmh()
+        w,h=coords()
         swipe(w//2,int(h*.77),w//2,int(h*.42))
     return tap(labels,any_match=True)
 def tab(name): return tap(name,bottom=True) or tap(name,any_match=True,bottom=True)
@@ -398,11 +398,19 @@ def high_resolution_audit():
     launch();dismiss()
     for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
         adb("shell","pm","grant",package,perm,check=False)
+    demo_labels = ["加载示例影集","先加载示例影集体验"]
+    for attempt in range(4):
+        root();dismiss()
+        if confirmed("当前包含内置示例影集"):
+            break
+        if not find_then_scroll(demo_labels, 2):
+            root();dismiss()
+            fraction_tap(.375,.94)
+            dismiss()
+            tap(demo_labels,any_match=True,record=False)
+        time.sleep(3)
     root();dismiss()
-    if not find_then_scroll(["加载示例影集","先加载示例影集体验"],2):
-        root();fraction_tap(.375,.94)
-        tap("加载示例影集",any_match=True,record=False)
-    time.sleep(3)
+    assert confirmed("当前包含内置示例影集"), "Demo fixture not loaded; no valid retake"
     shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
@@ -435,6 +443,9 @@ def high_resolution_audit():
     root();dismiss()
     fraction_tap(.86,.94)
     settled_capture("68-vault")
+    for target in ("63-treasures","66-cleaner-still","67-cleaner-next"):
+        matches = [e for e in events if e["file"] == f"{mode}-{target}.png"]
+        assert len(matches) == 1 and matches[0]["stable"], f"Missing stable {target}"
 
 if __name__=="__main__":
     high_resolution_audit()

@@ -1,4 +1,4 @@
-name: SwipePP remediation stable-frame verification
+name: SwipePP matched high-pixel stable-frame retake
 on:
   push:
     branches: [audit/deco-ui-4109815]
@@ -43,22 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: compact-320
-            width: 960
-            height: 1920
-            density: 480
-            font: '1.50'
-            night: 'yes'
           - label: high-411
             width: 1440
             height: 3200
             density: 560
-            font: '1.0'
-            night: 'no'
-          - label: tall-411
-            width: 1080
-            height: 2400
-            density: 420
             font: '1.0'
             night: 'no'
     steps:
