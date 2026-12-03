@@ -501,7 +501,8 @@ fun ArcCleanerScreen(
                 Column(modifier = modifier) {
                     Text(
                         text = title,
-                        fontSize = if (stackedHeader) 19.sp else 22.sp,
+                        fontSize = if (stackedHeader) 18.sp else 22.sp,
+                        lineHeight = if (stackedHeader) 24.sp else 28.sp,
                         modifier = Modifier.testTag("cleaner_header_title"),
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -593,21 +594,16 @@ fun ArcCleanerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     backSeal()
-                    headerTitle(Modifier.weight(1f))
-                    if (!stackedHeader) {
-                        storageCounter()
-                        undoSeal()
+                    if (stackedHeader) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        headerTitle(Modifier.weight(1f))
                     }
+                    storageCounter()
+                    undoSeal()
                 }
                 if (stackedHeader) {
-                    Row(
-                        modifier = Modifier.align(Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        storageCounter()
-                        undoSeal()
-                    }
+                    headerTitle(Modifier.fillMaxWidth().padding(horizontal = 4.dp))
                 }
             }
 

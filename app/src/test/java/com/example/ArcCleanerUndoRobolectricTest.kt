@@ -394,10 +394,15 @@ class ArcCleanerUndoRobolectricTest {
         titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
             check(getLayout(titleLayout))
         }
-        check(titleLayout.size == 1 && !titleLayout.single().hasVisualOverflow)
+        check(titleLayout.size == 1 && !titleLayout.single().hasVisualOverflow) {
+            "The cleaner heading must fit at 320dp/150%: " + titleLayout.joinToString {
+                "size=${it.size}, constraints=${it.layoutInput.constraints}, lines=${it.lineCount}, " +
+                    "overflow=${it.hasVisualOverflow}"
+            }
+        }
         val storageBounds = composeRule.onNodeWithTag("dynamic_storage_counter")
             .fetchSemanticsNode().boundsInRoot
-        check(titleNode.fetchSemanticsNode().boundsInRoot.bottom <= storageBounds.top)
+        check(storageBounds.bottom <= titleNode.fetchSemanticsNode().boundsInRoot.top)
         val sizeNode = composeRule.onNodeWithTag("cleaner_metadata_size", useUnmergedTree = true)
         sizeNode.assertTextContains("46.3\u00a0MB")
         val sizeBounds = sizeNode.fetchSemanticsNode().boundsInRoot
