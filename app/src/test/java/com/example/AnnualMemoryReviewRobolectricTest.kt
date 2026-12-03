@@ -127,6 +127,7 @@ class AnnualMemoryReviewRobolectricTest {
                         onKeepPhoto = { _, _, _, done -> writes++; done(true) },
                         onTrashPhoto = { _, _, done -> writes++; done(true) },
                         onUndoLastAction = { _, _, done -> done(false) },
+                        undoableRoundIds = emptySet(),
                         onOpenVault = {},
                         onBack = {}
                     )
