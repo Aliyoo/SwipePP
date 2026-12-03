@@ -225,7 +225,7 @@ def targeted():
             back()
             shell("input","swipe",str(x),str(y),str(x),str(y),"650"); snap("31-gallery-multiselect")
     root();dismiss()
-    if tap(["进入整理"],any_match=True,record=False):
+    if find_then_scroll(["进入整理"],2):
         dismiss()
         snap("32-cleaner")
         w,h=coords()
@@ -377,7 +377,7 @@ def settled_capture(name):
     tree,xml=dump()
     if xml: dest.with_suffix(".xml").write_bytes(xml)
     events.append({"file":dest.name+".png","stable":settled,"image_pixels":shape,"difference_pairs":pairs,
-                   "settings": read_settings,
+                   "settings": dict(read_settings),
                    "elements":[{"label":label(n),"bounds":rect(n),"class":n.get("class")} for n in nodes(tree)]})
     (out/"index.json").write_text(json.dumps(events,ensure_ascii=False,indent=2))
     print("SETTLED",settled,dest.name,shape,pairs,flush=True)
@@ -398,6 +398,16 @@ def high_resolution_audit():
     launch();dismiss()
     for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
         adb("shell","pm","grant",package,perm,check=False)
+    if mode == "compact-320":
+        shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+        read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
+        root();dismiss()
+        settled_capture("60-bookshelf-empty")
+        w,h=coords()
+        swipe(w//2,int(h*.73),w//2,int(h*.39))
+        settled_capture("60b-bookshelf-empty-scrolled")
+        shell("settings","put","system","font_scale","1.0")
+        read_settings["fontScale"]="1.0"
     demo_labels = ["加载示例影集","先加载示例影集体验"]
     for attempt in range(4):
         root();dismiss()
@@ -421,8 +431,20 @@ def high_resolution_audit():
     if year_open() and tap("查看年度珍藏",any_match=True,record=False):
         settled_capture("63-treasures")
     root();dismiss()
-    fraction_tap(.375,.94)
+    if not tap("画廊",bottom=True,record=False):
+        fraction_tap(.375,.94)
     gallery=settled_capture("64-gallery")
+    root();dismiss()
+    if not tap("画廊",bottom=True,record=False):
+        fraction_tap(.375,.94)
+    w,h=coords()
+    for attempt in range(4):
+        swipe(w//2,int(h*.76),w//2,int(h*.40))
+    settled_capture("64b-gallery-end")
+    root();dismiss()
+    if not tap("画廊",bottom=True,record=False):
+        fraction_tap(.375,.94)
+    gallery,_=dump()
     if click_point(point_for("清水寺石阶晚霞",True,gallery)):
         time.sleep(4) # snackbar/indexing notifications are not layout evidence.
         settled_capture("65-photo-detail")
@@ -443,7 +465,7 @@ def high_resolution_audit():
     root();dismiss()
     fraction_tap(.86,.94)
     settled_capture("68-vault")
-    for target in ("63-treasures","66-cleaner-still","67-cleaner-next"):
+    for target in ("61-bookshelf","64-gallery","64b-gallery-end","66-cleaner-still"):
         matches = [e for e in events if e["file"] == f"{mode}-{target}.png"]
         assert len(matches) == 1 and matches[0]["stable"], f"Missing stable {target}"
 

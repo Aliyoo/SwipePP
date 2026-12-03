@@ -1,4 +1,4 @@
-name: SwipePP matched high-pixel stable-frame retake
+name: SwipePP phase two responsive layout verification
 on:
   push:
     branches: [audit/deco-ui-4109815]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f13683fed7ad69478d00f05f7ab6b7335ea0ab9a
+          ref: f1e06bcbf5bee74f1c1c058b8149df625195a0d7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the exact candidate with the runner JDK
         run: |
-          test "$(git rev-parse HEAD)" = 'f13683fed7ad69478d00f05f7ab6b7335ea0ab9a'
+          test "$(git rev-parse HEAD)" = 'f1e06bcbf5bee74f1c1c058b8149df625195a0d7'
           sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
@@ -43,10 +43,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: high-411
-            width: 1440
-            height: 3200
-            density: 560
+          - label: compact-320
+            width: 960
+            height: 1920
+            density: 480
+            font: '1.50'
+            night: 'yes'
+          - label: tall-411
+            width: 1080
+            height: 2400
+            density: 420
             font: '1.0'
             night: 'no'
     steps:
@@ -107,6 +113,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: swipepp-ui-remediated-${{ matrix.label }}
+          name: swipepp-ui-phase2-${{ matrix.label }}
           path: audit-captures/
           if-no-files-found: error
