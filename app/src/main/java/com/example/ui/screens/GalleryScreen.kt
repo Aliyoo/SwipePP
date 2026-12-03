@@ -111,7 +111,6 @@ import com.example.ui.components.ContinueCleanupCard
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
-import com.example.ui.components.DecoSealButton
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.GallerySmartFilter
@@ -261,7 +260,6 @@ private fun GalleryDecoJumpTag(
     }
 }
 
-// 方章按钮收敛到共享组件 com.example.ui.components.DecoSealButton（deco-app.html SealBtn）
 
 
 private inline fun GalleryEntry.anyPhoto(predicate: (PhotoItemEntity) -> Boolean): Boolean {
@@ -922,20 +920,38 @@ fun GalleryScreen(
                                             }
                                         }
 
-                                        DecoSealButton(
-                                            labelTop = stringResource(R.string.gallery_multiselect_top),
-                                            labelBottom = stringResource(R.string.gallery_multiselect_bottom),
+                                        Surface(
                                             onClick = {
                                                 hapticEngine.bookshelfDetent()
                                                 explicitSelectionMode = true
                                             },
+                                            shape = GallerySealShape,
+                                            color = Color.Transparent,
+                                            border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.72f)),
                                             modifier = Modifier
+                                                .heightIn(min = 48.dp)
                                                 .semantics {
                                                     contentDescription = multiselectAccessibilityDesc
                                                 }
-                                                .testTag("gallery_enter_multiselect_button"),
-                                            fontSize = 13.sp
-                                        )
+                                                .testTag("gallery_enter_multiselect_button")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(
+                                                    horizontal = if (galleryHeaderStacked) 8.dp else 12.dp,
+                                                    vertical = 8.dp
+                                                ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.gallery_multiselect),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = DecoGold
+                                                )
+                                            }
+                                        }
                                     }
                                 } else if (allEntries.isNotEmpty()) {
                                     TextButton(

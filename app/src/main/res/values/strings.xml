@@ -437,8 +437,7 @@
     <string name="gallery_cleanup_all_title">整理画廊媒体</string>
     <string name="gallery_cleanup_current">整理当前结果</string>
     <string name="gallery_cleanup_swipe">滑动整理</string>
-    <string name="gallery_multiselect_top">多</string>
-    <string name="gallery_multiselect_bottom">选</string>
+    <string name="gallery_multiselect">多选</string>
     <string name="gallery_global_filter_notice">全局筛选：仅显示%1$s</string>
     <string name="gallery_show_all">显示全部</string>
     <string name="gallery_search_hit_prefix">命中：%1$s</string>
