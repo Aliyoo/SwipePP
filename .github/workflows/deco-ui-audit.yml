@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: af3b32a77bbee49b928a1bea5ebc81cde519aef9
+          ref: f13683fed7ad69478d00f05f7ab6b7335ea0ab9a
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the exact candidate with the runner JDK
         run: |
-          test "$(git rev-parse HEAD)" = 'af3b32a77bbee49b928a1bea5ebc81cde519aef9'
+          test "$(git rev-parse HEAD)" = 'f13683fed7ad69478d00f05f7ab6b7335ea0ab9a'
           sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
