@@ -6,39 +6,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 9ff1c60847efeef5f50e82c7ffca5f412f4ef21d
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build exact release candidate unsigned for private signing
-        run: |
-          test "$(git rev-parse HEAD)" = '9ff1c60847efeef5f50e82c7ffca5f412f4ef21d'
-          cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
-          gradle.beforeProject { p ->
-              p.pluginManager.withPlugin('com.android.application') {
-                  p.extensions.getByName('androidComponents').finalizeDsl { cfg ->
-                      cfg.buildTypes.getByName('release').signingConfig = null
-                  }
-              }
-          }
-          EOF
-          bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-release-9ff1c60-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 3
   capture:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -57,6 +25,8 @@ jobs:
         with:
           name: swipepp-release-9ff1c60-unsigned
           path: audit-apk
+          run-id: 47085858224
+          github-token: ${{ github.token }}
       - name: Provision Android 14 emulator
         run: |
           test -c /dev/kvm
@@ -109,7 +79,11 @@ jobs:
           adb install -t "$RUNNER_TEMP/audit.apk"
           adb shell wm dismiss-keyguard || true
           python3 -m venv "$RUNNER_TEMP/ui-audit-python"
-          "$RUNNER_TEMP/ui-audit-python/bin/pip" -q install pillow==11.3.0
+          "$RUNNER_TEMP/ui-audit-python/bin/pip" -q install pillow==11.3.0 imageio-ffmpeg==0.6.0
+          mkdir -p "$RUNNER_TEMP/fixture-tools"
+          ln -s "$("$RUNNER_TEMP/ui-audit-python/bin/python" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/fixture-tools/ffmpeg"
+          export PATH="$RUNNER_TEMP/fixture-tools:$PATH"
+          ffmpeg -version | head -1
           "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_capture_deco.py
       - uses: actions/upload-artifact@v4
         if: always()
