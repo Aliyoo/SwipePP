@@ -426,6 +426,7 @@ def high_resolution_audit():
     shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
+    time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
     settled_capture("61-bookshelf")
     if tap("打开偏好设置",any_match=True,record=False):
         settled_capture("62-settings")
