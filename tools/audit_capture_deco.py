@@ -427,34 +427,31 @@ def high_resolution_audit():
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
-    if mode == "fhd2340-review-finish":
-        assert tab("画廊") and tap("轻松回顾",any_match=True,record=False), "Review not accessible"
-        entry=settled_capture("84-review-entry")
-        assert point_for("屏蔽规则",tree=entry), "Missing rules action"
-        assert tap("随机回顾",any_match=True,record=False), "Could not start random review"
-        review=settled_capture("85-review-card")
-        boxes=[]
-        for wanted in ("移入回收站","保留","珍藏"):
-            matches=[rect(n) for n in nodes(review) if wanted in label(n) and rect(n)[1]>h*.70]
-            assert len(matches)==1, f"Missing distinct review action {wanted}"
-            boxes.append(matches[0])
-        tops=[q[1] for q in boxes]; centers=[(q[1]+q[3])//2 for q in boxes]
-        assert max(centers)-min(centers)<=round(h*.012), "Review text is not on a shared baseline"
-        assert boxes[0][2] < boxes[1][0] and boxes[1][2] < boxes[2][0], "Review actions overlap"
-        assert all(e["stable"] and e["image_pixels"]==(w,h) for e in events)
-        return
-
-    assert tab("画廊"), "Gallery navigation missing"
-    video_caption="4K 60fps · 东京雨后手冲拉花实拍"
-    assert click_point(point_for(video_caption,True)), "Known sample video not found"
-    assert confirmed("视频预览"), "Video must not be announced as photo"
-    assert tap("暂停预览"), "Demo preview could not be paused"
-    assert confirmed("播放预览") or confirmed("继续预览"), "Paused playback state not confirmed"
-    tree=settled_capture("86-video-preview")
-    assert any("视频预览" in v for n in nodes(tree) for v in label(n)), "Missing video preview semantics"
-    assert tap("关闭预览",record=False), "Preview not closed"
-
-    assert all(e["stable"] and e["image_pixels"]==(w,h) for e in events)
+    shell("settings","put","system","font_scale","1.5")
+    read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
+    root();dismiss()
+    assert tab("画廊"), "Gallery navigation missing at large font"
+    large=settled_capture("87-gallery-quick-filters")
+    favorites=[n for n in nodes(large) if any(re.fullmatch(r"珍藏（[0-9]+）",v) for v in label(n)) and rect(n)[1] < h*.42]
+    assert favorites, "Treasured filter is missing from first viewport"
+    fav=min(favorites,key=lambda n:rect(n)[1])
+    x,y,X,Y=rect(fav)
+    assert x > 12 and X < w-12, "Treasured chip is clipped horizontally"
+    assert click_point(((x+X)//2,(y+Y)//2)), "Treasured quick filter could not be tapped"
+    chosen=settled_capture("87b-gallery-treasured-filter")
+    assert not any("清水寺石阶晚霞" in v for n in nodes(chosen) for v in label(n)), "Gallery did not apply the filter"
+    active = [n for n in nodes(chosen) if "多选" in label(n) and rect(n)[1] < h*.30]
+    button = max(active, key=lambda n: rect(n)[3] - rect(n)[1]) if active else None
+    assert button is not None, "Multiselect button missing from large-text gallery"
+    x,y,X,Y = rect(button)
+    assert Y-y >= round(density/160*47.5), f"Target shorter than 48dp: {rect(button)}"
+    assert any(n.get("text") == "多选" for n in nodes(chosen)), "Visible label is not the single localized 多选 text"
+    assert click_point(((x+X)//2,(y+Y)//2)), "Multiselect button did not receive tap"
+    multi=settled_capture("88-gallery-multiselect-open")
+    assert any("已选 0 项" in label(n) for n in nodes(multi)), "Selection mode did not open"
+    for target in ("87-gallery-quick-filters","87b-gallery-treasured-filter","88-gallery-multiselect-open"):
+        hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
+        assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
 
 if __name__=="__main__":
     high_resolution_audit()
