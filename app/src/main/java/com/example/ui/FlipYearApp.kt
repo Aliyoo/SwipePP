@@ -161,7 +161,8 @@ object FlipYearRoutes {
     const val GALLERY = "gallery"
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
-    const val MEMORY_REVIEW = "memory_review"
+    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
+    fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
     const val FLIPBOOK = "flipbook/{year}"
     const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}"
 
@@ -312,7 +313,7 @@ fun FlipYearApp(
         }
     )
     val pendingFavoriteConsent by viewModel.pendingFavoriteConsent.collectAsStateWithLifecycle()
-    val memoryReviewUndoAvailable by viewModel.memoryReviewUndoAvailable.collectAsStateWithLifecycle()
+    val memoryReviewUndoRounds by viewModel.memoryReviewUndoRounds.collectAsStateWithLifecycle()
     LaunchedEffect(pendingFavoriteConsent) {
         val request = pendingFavoriteConsent ?: return@LaunchedEffect
         systemFavoriteLauncher.launch(IntentSenderRequest.Builder(request.pendingIntent.intentSender).build())
@@ -784,7 +785,7 @@ fun FlipYearApp(
                                 },
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) },
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview()) },
                                 onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
                                 onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
@@ -792,9 +793,13 @@ fun FlipYearApp(
                             )
                         }
 
-                        composable(FlipYearRoutes.MEMORY_REVIEW) {
+                        composable(
+                            route = FlipYearRoutes.MEMORY_REVIEW,
+                            arguments = listOf(navArgument("reviewYear") { type = NavType.IntType; defaultValue = 0 })
+                        ) { entry ->
                             MemoryReviewScreen(
                                 uiState = uiState,
+                                reviewYear = entry.arguments?.getInt("reviewYear")?.takeIf { it > 0 },
                                 onKeepPhoto = { photo, favorite, roundId, onCompleted ->
                                     viewModel.keepPhoto(
                                         photo = photo,
@@ -809,9 +814,9 @@ fun FlipYearApp(
                                 onTrashPhoto = { photo, roundId, onCompleted ->
                                     viewModel.swipeTrashPhoto(photo, fromCleanerSession = false, showFeedback = false, fromMemoryReview = true, onCompleted = onCompleted, memoryReviewRoundId = roundId)
                                 },
-                                onUndoLastAction = { roundId -> viewModel.undoLastMemoryReviewAction(roundId) },
+                                onUndoLastAction = viewModel::undoLastMemoryReviewAction,
                                 canActOnMedia = viewModel::canActOnMedia,
-                                canUndoLastAction = memoryReviewUndoAvailable,
+                                undoableRoundIds = memoryReviewUndoRounds,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)
@@ -952,7 +957,7 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.MEMORY_REVIEW) }
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) }
                             )
                         }
 

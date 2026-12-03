@@ -7,6 +7,8 @@ import com.example.data.PhotoStatus
 import com.example.ui.DateRangeFilter
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.MemoryReviewMode
+import com.example.ui.memoryReviewNeighbor
+import com.example.ui.memoryReviewSessionPreferenceName
 import com.example.ui.selectMemoryReviewCandidates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,4 +94,31 @@ class MemoryReviewSelectorTest {
 
         assertEquals(listOf(1L), selected.map { it.id })
     }
+    @Test
+    fun yearScopeNeverPadsWithAnotherYear() {
+        val library = listOf(photo(1L, year = 2025), photo(2L, year = 2026))
+        val selected = selectMemoryReviewCandidates(library, MemoryReviewMode.RANDOM, reviewYear = 2025)
+        assertEquals(listOf(1L), selected.map { it.id })
+        assertTrue(selectMemoryReviewCandidates(library, MemoryReviewMode.RANDOM, reviewYear = 2024).isEmpty())
+        assertEquals(2, selectMemoryReviewCandidates(library, MemoryReviewMode.RANDOM).size)
+    }
+
+    @Test
+    fun yearQueueStorageCannotRestoreTheGlobalOrAnotherYearQueue() {
+        assertEquals("memory_review", memoryReviewSessionPreferenceName(null))
+        assertEquals(3, listOf(null, 2025, 2026).map(::memoryReviewSessionPreferenceName).toSet().size)
+    }
+
+    @Test
+    fun browseSkipsMissingAndActedItemsWithoutChangingTheQueue() {
+        val ids = listOf(10L, 20L, 30L, 40L, 50L)
+        val visible = setOf(10L, 20L, 40L, 50L)
+        val acted = setOf(20L)
+        assertEquals(3, memoryReviewNeighbor(ids, 0, 1, visible, acted))
+        assertEquals(0, memoryReviewNeighbor(ids, 3, -1, visible, acted))
+        assertEquals(null, memoryReviewNeighbor(ids, 4, 1, visible, acted))
+        assertEquals(listOf(10L, 20L, 30L, 40L, 50L), ids)
+        assertEquals(setOf(20L), acted)
+    }
+
 }

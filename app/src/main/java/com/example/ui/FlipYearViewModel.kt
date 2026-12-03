@@ -1825,19 +1825,27 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val memoryReviewUndoScope = "memory_review"
 
-    val memoryReviewUndoAvailable: StateFlow<Boolean> = undoStack
-        .map { snapshots -> snapshots.any { it.undoScope?.startsWith(memoryReviewUndoScope) == true } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val memoryReviewUndoRounds: StateFlow<Set<String>> = undoStack
+        .map { snapshots ->
+            snapshots.mapNotNull { snapshot ->
+                snapshot.undoScope?.takeIf { it.startsWith("$memoryReviewUndoScope:") }
+                    ?.substringAfter(':')
+            }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
-    fun undoLastMemoryReviewAction(roundId: String? = null): Boolean {
+    fun undoLastMemoryReviewAction(roundId: String, photoId: Long, onCompleted: (Boolean) -> Unit) {
         val current = undoStack.value
-        val expectedScope = if (roundId.isNullOrEmpty()) memoryReviewUndoScope else "$memoryReviewUndoScope:$roundId"
-        val snapshot = current.lastOrNull { it.undoScope == expectedScope } ?: return false
-        if (!canUndoMediaAction(snapshot)) return false
+        val expectedScope = "$memoryReviewUndoScope:$roundId"
+        val snapshot = current.lastOrNull { it.undoScope == expectedScope }
+        if (snapshot == null || snapshot.photoStates.singleOrNull()?.photoId != photoId ||
+            !canUndoMediaAction(snapshot)
+        ) {
+            onCompleted(false)
+            return
+        }
         undoStack.value = current.filterNot { it.id == snapshot.id }
-        cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
-        launchUndoSnapshot(snapshot, triggeredByShake = false)
-        return true
+        launchUndoSnapshot(snapshot, triggeredByShake = false, onCompleted = onCompleted)
     }
 
     fun acceptTreasureRecommendation(photo: PhotoItemEntity) {
@@ -2786,18 +2794,23 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun launchUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private fun launchUndoSnapshot(
+        snapshot: UndoSnapshot,
+        triggeredByShake: Boolean,
+        onCompleted: (Boolean) -> Unit = {}
+    ) {
         val guardCleanerSession = snapshot.cleanerSessionId != null
         if (guardCleanerSession) {
             cleanerSessionUndoRestoreInProgress.value += 1
         }
         viewModelScope.launch {
             try {
-                applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
+                applyUndoSnapshot(snapshot, triggeredByShake, onCompleted)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 requeueUndoSnapshot(snapshot)
                 showBanner("撤销未完成，可稍后重试")
+                onCompleted(false)
             } finally {
                 if (guardCleanerSession) {
                     cleanerSessionUndoRestoreInProgress.value -= 1
@@ -2841,15 +2854,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
-    private suspend fun applyUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private suspend fun applyUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
         val rows = repository.getPhotosByIds(snapshot.photoStates.map { it.photoId })
         if (rows.size != snapshot.photoStates.distinctBy { it.photoId }.size || !validateSelection(rows)) {
             requeueUndoSnapshot(snapshot)
+            onCompleted(false)
             return
         }
         val favoriteBackups = snapshot.photoStates.filter { it.favoriteTouched }
         if (favoriteBackups.isEmpty()) {
-            applyUndoSnapshotRestore(snapshot, triggeredByShake)
+            applyUndoSnapshotRestore(snapshot, triggeredByShake, onCompleted)
             return
         }
 
@@ -2862,8 +2876,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
             .groupBy({ it.second }, { it.first })
             .map { (favorite, targets) -> FavoriteConsentUnit(targets, favorite) }
-        applyUndoFavoriteBatchesThen(snapshot, favoriteBatches, 0) {
-            applyUndoSnapshotRestore(snapshot, triggeredByShake)
+        applyUndoFavoriteBatchesThen(snapshot, favoriteBatches, 0, onRejected = { onCompleted(false) }) {
+            applyUndoSnapshotRestore(snapshot, triggeredByShake, onCompleted)
         }
     }
 
@@ -2871,6 +2885,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         snapshot: UndoSnapshot,
         batches: List<FavoriteConsentUnit>,
         index: Int,
+        onRejected: () -> Unit,
         onComplete: suspend () -> Unit
     ) {
         if (index >= batches.size) {
@@ -2882,20 +2897,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             photos = batch.photos,
             newFavorite = batch.favorite,
             onApplied = {
-                applyUndoFavoriteBatchesThen(snapshot, batches, index + 1, onComplete)
+                applyUndoFavoriteBatchesThen(snapshot, batches, index + 1, onRejected, onComplete)
             },
             onRejected = {
                 requeueUndoSnapshot(snapshot)
                 showBanner("未获得系统授权，撤销未执行")
+                onRejected()
             }
         )
     }
 
-    private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
         val ids = snapshot.photoStates.map { it.photoId }.distinct()
         val rows = repository.getPhotosByIds(ids)
         if (rows.size != ids.size || !validateSelection(rows)) {
             requeueUndoSnapshot(snapshot)
+            onCompleted(false)
             return
         }
         val specs = snapshot.photoStates.map { backup ->
@@ -2971,6 +2988,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             snapshot.description
         }
         showSnackbar(msg)
+        onCompleted(true)
     }
 
     fun restoreFromVault(photo: PhotoItemEntity) {

@@ -52,9 +52,12 @@ fun selectMemoryReviewCandidates(
     exclusions: MemoryReviewExclusions = MemoryReviewExclusions(),
     targetCount: Int = 24,
     randomSeed: Long = System.currentTimeMillis(),
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    reviewYear: Int? = null
 ): List<PhotoItemEntity> {
-    val eligible = photos.filter { !it.isMemoryReviewBlocked(exclusions) }
+    val eligible = photos.filter {
+        (reviewYear == null || it.year == reviewYear) && !it.isMemoryReviewBlocked(exclusions)
+    }
     if (eligible.isEmpty() || targetCount <= 0) return emptyList()
 
     val pool = when (mode) {
@@ -64,9 +67,30 @@ fun selectMemoryReviewCandidates(
             val currentYear = today.get(Calendar.YEAR)
             val month = today.get(Calendar.MONTH) + 1
             val day = today.get(Calendar.DAY_OF_MONTH)
-            eligible.filter { it.year < currentYear && it.month == month && it.day == day }
+            eligible.filter { (reviewYear != null || it.year < currentYear) && it.month == month && it.day == day }
         }
     }
     if (pool.isEmpty()) return emptyList()
     return pool.shuffled(Random(randomSeed)).take(targetCount.coerceIn(1, 30))
+}
+
+/** Keep the pre-scope session key for the global entry only. */
+internal fun memoryReviewSessionPreferenceName(year: Int?): String =
+    if (year == null) "memory_review" else "memory_review_year_$year"
+
+/** Walk displayable IDs without changing the underlying review status. */
+internal fun memoryReviewNeighbor(
+    ids: List<Long>,
+    from: Int,
+    direction: Int,
+    availableIds: Set<Long>,
+    actedIds: Set<Long>
+): Int? {
+    require(direction == -1 || direction == 1)
+    var index = from + direction
+    while (index in ids.indices) {
+        if (ids[index] in availableIds && ids[index] !in actedIds) return index
+        index += direction
+    }
+    return null
 }
