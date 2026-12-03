@@ -450,17 +450,6 @@ fun BookshelfScreen(
                 uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
                     add(stringResource(R.string.background_issue_media_probe, it.failedCount, it.lastError))
                 }
-                val smartFailed = uiState.smartTagFailedCount
-                val smartError = uiState.smartTagLastError
-                if (!uiState.isIndexingSmartTags && (smartFailed > 0 || smartError != null)) {
-                    add(
-                        stringResource(
-                            R.string.background_issue_smart_tag,
-                            smartFailed.coerceAtLeast(1),
-                            smartError ?: stringResource(R.string.smart_tag_pending_fallback)
-                        )
-                    )
-                }
             }
             if (backgroundIssueLines.isNotEmpty()) {
                 BackgroundWorkRecoveryCard(
