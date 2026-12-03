@@ -20,9 +20,9 @@ import java.io.File
 class SpaceLedgerMigrationTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun v16Fixture(name: String, seed: SQLiteDatabase.() -> Unit) {
+    private fun schemaFixture(name: String, version: Int = 16, seed: SQLiteDatabase.() -> Unit) {
         context.deleteDatabase(name)
-        val schema = File("schemas/com.example.data.FlipYearDatabase/16.json")
+        val schema = File("schemas/com.example.data.FlipYearDatabase/$version.json")
         val database = JSONObject(schema.readText()).getJSONObject("database")
         context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
             val tables = database.getJSONArray("entities")
@@ -37,7 +37,9 @@ class SpaceLedgerMigrationTest {
                     }
                 }
             }
-            db.version = 16
+            val setupQueries = database.getJSONArray("setupQueries")
+            for (i in 0 until setupQueries.length()) db.execSQL(setupQueries.getString(i))
+            db.version = version
             db.seed()
         }
     }
@@ -60,7 +62,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -72,23 +74,23 @@ class SpaceLedgerMigrationTest {
     }
 
     @Test
-    fun sampleOnlySeedHasNoReleasedOrLegacyBalance() = runTest {
+    fun sampleOnlyLegacyBalanceIsNotCountedAsVerified() = runTest {
         val name = "demo-v16"
-        v16Fixture(name) {
+        schemaFixture(name) {
             photo(1, true)
             execSQL("INSERT INTO cleanup_stats VALUES (1,28600000,7,1,0,0,0,0)")
         }
         withMigratedDatabase(name) { room ->
             val stats = room.flipYearDao().getCleanupStatsSync()!!
             assertEquals(0, stats.totalPurgedBytes)
-            assertEquals(0, stats.legacyUnverifiedBytes)
+            assertEquals(28_600_000L, stats.legacyUnverifiedBytes)
         }
     }
 
     @Test
     fun unfinishedGrantedSelectionSurvivesRoomCloseAndReopen() = runTest {
         val name = "vault-process-restart"
-        v16Fixture(name) {
+        schemaFixture(name) {
             for (id in 1L..2L) photo(id, false) {
                 put("status", "TRASHED")
                 put("trashedAtMillis", 100)
@@ -115,23 +117,109 @@ class SpaceLedgerMigrationTest {
     }
 
     @Test
-    fun oldDemoResidualAfterSampleRemovalIsExcluded() = runTest {
+    fun oldAggregateWithoutProvenanceStaysUnverified() = runTest {
         val name = "removed-demo-v16"
-        v16Fixture(name) {
+        schemaFixture(name) {
             photo(1, false)
             execSQL("INSERT INTO cleanup_stats VALUES (1,28600000,7,3,0,0,0,0)")
         }
         withMigratedDatabase(name) { room ->
             val stats = room.flipYearDao().getCleanupStatsSync()!!
             assertEquals(0, stats.totalPurgedBytes)
-            assertEquals(0, stats.legacyUnverifiedBytes)
+            assertEquals(28_600_000L, stats.legacyUnverifiedBytes)
+        }
+    }
+
+    @Test
+    fun v14UpgradeKeepsExistingPhotoStateAndInitializesRecoveryJournal() = runTest {
+        val name = "history-v14-to-v18"
+        val uri = "content://media/external_primary/images/media/40"
+        schemaFixture(name, version = 14) {
+            photo(40, false) {
+                put("mediaStoreKey", "img_40")
+                put("contentUri", uri)
+                put("status", "TRASHED")
+                put("isFavorite", 1)
+                put("trashedAtMillis", 100L)
+            }
+        }
+        repeat(2) {
+            withMigratedDatabase(name) { room ->
+                val dao = room.flipYearDao()
+                val saved = dao.getPhotosByIds(listOf(40L)).single()
+                assertEquals(uri, saved.contentUri)
+                assertEquals("TRASHED", saved.status)
+                assertEquals(true, saved.isFavorite)
+                assertEquals(100L, saved.trashedAtMillis)
+                assertEquals(emptyList<com.example.data.MediaOperationJournalEntity>(), dao.getUnresolvedMediaOperations())
+            }
+        }
+    }
+
+    @Test
+    fun v15UpgradePreservesFavoriteTrashStateAndCompressionJournal() = runTest {
+        val name = "history-v15-to-v18"
+        val uri = "content://media/external_primary/images/media/41"
+        schemaFixture(name, version = 15) {
+            photo(41, false) {
+                put("mediaStoreKey", "img_41")
+                put("contentUri", uri)
+                put("status", "TRASHED")
+                put("isFavorite", 1)
+                put("trashedAtMillis", 100L)
+            }
+            val operation = ContentValues().apply {
+                put("operationId", "interrupted-v15")
+                put("operationType", "COMPRESSION")
+                put("sourcePhotoId", 41L)
+                put("sourceContentUri", uri)
+                put("targetDisplayName", "interrupted.jpg")
+                put("stage", "NEEDS_RECONCILIATION")
+                put("createdAtMillis", 200L)
+                put("updatedAtMillis", 300L)
+            }
+            insertOrThrow("media_operation_journal", null, operation)
+        }
+        repeat(2) {
+            withMigratedDatabase(name) { room ->
+                val dao = room.flipYearDao()
+                val saved = dao.getPhotosByIds(listOf(41L)).single()
+                assertEquals(uri, saved.contentUri)
+                assertEquals("TRASHED", saved.status)
+                assertEquals(true, saved.isFavorite)
+                val operation = dao.getMediaOperation("interrupted-v15")!!
+                assertEquals(41L, operation.sourcePhotoId)
+                assertEquals(uri, operation.sourceContentUri)
+                assertEquals("NEEDS_RECONCILIATION", operation.stage)
+                assertEquals("interrupted.jpg", operation.targetDisplayName)
+            }
+        }
+    }
+
+    @Test
+    fun realLegacyReleaseMatchingDemoTotalsIsNotDiscarded() = runTest {
+        val name = "legacy-matches-old-demo-totals"
+        schemaFixture(name) {
+            for (id in 1L..7L) photo(id, false) {
+                put("status", "PURGED")
+                put("reclaimStage", "FREED_CONFIRMED")
+                put("systemTrashedAtMillis", 200L)
+                put("spaceReleaseVerifiedAtMillis", 200L)
+                put("fileSizeBytes", if (id == 7L) 4_085_716L else 4_085_714L)
+            }
+            execSQL("INSERT INTO cleanup_stats VALUES (1,28600000,7,1,0,0,0,0)")
+        }
+        withMigratedDatabase(name) { room ->
+            val stats = room.flipYearDao().getCleanupStatsSync()!!
+            assertEquals(0L, stats.totalPurgedBytes)
+            assertEquals(28_600_000L, stats.legacyUnverifiedBytes)
         }
     }
 
     @Test
     fun onlyProvenRealReleasesCountAndReopenIsIdempotent() = runTest {
         val name = "mixed-v16"
-        v16Fixture(name) {
+        schemaFixture(name) {
             photo(1, false) {
                 put("status", "PURGED")
                 put("reclaimStage", "FREED_CONFIRMED")
