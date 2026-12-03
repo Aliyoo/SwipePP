@@ -427,50 +427,30 @@ def high_resolution_audit():
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
-    settled_capture("61-bookshelf")
-    if tap("打开偏好设置",any_match=True,record=False):
-        settled_capture("62-settings")
-    root();dismiss()
-    if year_open() and tap("查看年度珍藏",any_match=True,record=False):
-        settled_capture("63-treasures")
-    root();dismiss()
+    settled_capture("69-bookshelf")
     if not tap("画廊",bottom=True,record=False):
         fraction_tap(.375,.94)
-    gallery=settled_capture("64-gallery")
+    gallery=settled_capture("70-gallery")
+    assert click_point(point_for("清水寺石阶晚霞",True,gallery)), "Known detail sample missing"
+    time.sleep(5)
+    assert confirmed("关闭预览"), "Expected photo detail overlay"
+    settled_capture("71-photo-detail")
+    assert tap("关闭预览",any_match=True,record=False), "Detail close target missing"
+    if not click_point(point_for("高山倒影摄影",True,dump()[0])):
+        print("Optional second detail fixture unavailable",flush=True)
+    else:
+        time.sleep(5)
+        if confirmed("关闭预览"):
+            settled_capture("71b-second-detail")
     root();dismiss()
-    if not tap("画廊",bottom=True,record=False):
-        fraction_tap(.375,.94)
-    w,h=coords()
-    for attempt in range(4):
-        swipe(w//2,int(h*.76),w//2,int(h*.40))
-    settled_capture("64b-gallery-end")
-    root();dismiss()
-    if not tap("画廊",bottom=True,record=False):
-        fraction_tap(.375,.94)
-    gallery,_=dump()
-    if click_point(point_for("清水寺石阶晚霞",True,gallery)):
-        time.sleep(4) # snackbar/indexing notifications are not layout evidence.
-        settled_capture("65-photo-detail")
-    root();dismiss()
-    if tap(["进入整理"],any_match=True,record=False):
-        dismiss()
-        settled_capture("66-cleaner-still")
-        # Tap the specific neighbor rather than flinging across a screen and
-        # unintentionally skipping it on a smaller pager.
-        tree,_=dump()
-        candidate=next((n for n in nodes(tree) if label(n)[1]=="视频，2026年10月21日"),None)
-        if candidate is not None:
-            x1,y1,x2,y2=rect(candidate)
-            shell("input","tap",str((x1+x2)//2),str(y1+round((y2-y1)*.30)))
-            time.sleep(1.4)
-        tap(["暂停预览","暂停"],any_match=False,record=False)
-        settled_capture("67-cleaner-next")
-    root();dismiss()
-    fraction_tap(.86,.94)
-    settled_capture("68-vault")
-    for target in ("61-bookshelf","64-gallery","64b-gallery-end","66-cleaner-still"):
-        matches = [e for e in events if e["file"] == f"{mode}-{target}.png"]
-        assert len(matches) == 1 and matches[0]["stable"], f"Missing stable {target}"
+    assert tap("翻阅月历",any_match=True,record=False) or year_open(), "Yearbook entry missing"
+    assert confirmed("年鉴"), "Expected annual yearbook header"
+    settled_capture("72-yearbook")
+    if tap(["连拍画廊视图","画廊视图"],any_match=True,record=False):
+        settled_capture("72b-yearbook-gallery")
+    for target in ("70-gallery","71-photo-detail","72-yearbook"):
+        matches=[e for e in events if e["file"]==f"{mode}-{target}.png"]
+        assert len(matches)==1 and matches[0]["stable"], f"Missing stable {target}"
 
 if __name__=="__main__":
     high_resolution_audit()
