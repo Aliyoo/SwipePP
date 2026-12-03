@@ -828,16 +828,7 @@ fun FlipYearApp(
                         composable(FlipYearRoutes.MAP) {
                             FootprintMapScreen(
                                 uiState = uiState,
-                                onCleanLocation = { locName, includeReviewed ->
-                                    launchCleanerSession(
-                                        CleanerSessionSpec(
-                                            title = if (locName == UNLOCATED_LOCATION_KEY) "清理无定位媒体" else "清理足迹 · $locName",
-                                            source = CleanerEntrySource.MAP,
-                                            locationKey = locName,
-                                            includeReviewed = includeReviewed
-                                        )
-                                    )
-                                },
+                                onCleanLocation = { spec -> launchCleanerSession(spec) },
                                 onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
@@ -859,7 +850,7 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) }
+                                onMediaFilterChanged = viewModel::setMediaFilter
                             )
                         }
 
@@ -1000,7 +991,7 @@ fun FlipYearApp(
                                 )
                             }
                             val customSession = if (isCustomSession) {
-                                uiState.customCleanerSession ?: persistedCustomSession
+                                persistedCustomSession ?: uiState.customCleanerSession
                             } else {
                                 null
                             }
