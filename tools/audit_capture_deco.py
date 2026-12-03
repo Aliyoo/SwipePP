@@ -427,6 +427,23 @@ def high_resolution_audit():
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
+    if mode == "fhd2340-review-finish":
+        assert tab("画廊") and tap("轻松回顾",any_match=True,record=False), "Review not accessible"
+        entry=settled_capture("84-review-entry")
+        assert point_for("屏蔽规则",tree=entry), "Missing rules action"
+        assert tap("随机回顾",any_match=True,record=False), "Could not start random review"
+        review=settled_capture("85-review-card")
+        boxes=[]
+        for wanted in ("移入回收站","保留","珍藏"):
+            matches=[rect(n) for n in nodes(review) if wanted in label(n) and rect(n)[1]>h*.70]
+            assert len(matches)==1, f"Missing distinct review action {wanted}"
+            boxes.append(matches[0])
+        tops=[q[1] for q in boxes]; centers=[(q[1]+q[3])//2 for q in boxes]
+        assert max(centers)-min(centers)<=round(h*.012), "Review text is not on a shared baseline"
+        assert boxes[0][2] < boxes[1][0] and boxes[1][2] < boxes[2][0], "Review actions overlap"
+        assert all(e["stable"] and e["image_pixels"]==(w,h) for e in events)
+        return
+
     assert tab("画廊"), "Gallery navigation missing"
     video_caption="4K 60fps · 东京雨后手冲拉花实拍"
     assert click_point(point_for(video_caption,True)), "Known sample video not found"
