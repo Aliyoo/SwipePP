@@ -1,5 +1,7 @@
 package com.example.ui.screens.cleaner
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -34,7 +36,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,8 +87,6 @@ internal fun DecoVermStripButton(
     // 三等分次级底栏（连拍「整组舍弃」）需收窄字号避免 4 字截断并与邻钮字号齐平
     titleFontSize: TextUnit = 20.sp,
     titleLetterSpacing: TextUnit = 2.sp,
-    titleMaxLines: Int = 1,
-    titleAlign: TextAlign = TextAlign.Start,
     horizontalPadding: Dp = 14.dp
 ) {
     val palette = LocalFlipYearPalette.current
@@ -101,13 +104,17 @@ internal fun DecoVermStripButton(
         border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.22f)),
         shadowElevation = 8.dp,
         modifier = modifier
-            .height(height)
+            .heightIn(min = height)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
             .clip(RoundedCornerShape(3.dp))
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (badgeText.isNullOrBlank()) title else "$title，$badgeText"
+            }
             .clickable(
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(color = DecoPaperCream),
                 enabled = enabled,
@@ -123,49 +130,101 @@ internal fun DecoVermStripButton(
                 )
             }
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = horizontalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (leadingIconKind != null) {
-                DecoIcon(
-                    kind = leadingIconKind,
-                    color = DecoPaperCream,
-                    iconSize = 24.dp
-                )
-            }
-            Text(
-                text = title,
-                fontSize = titleFontSize,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                color = DecoPaperCream,
-                letterSpacing = titleLetterSpacing,
-                maxLines = titleMaxLines,
-                softWrap = titleMaxLines > 1,
-                textAlign = titleAlign,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (!badgeText.isNullOrBlank()) {
+        val stackBadgeBelowTitle = !badgeText.isNullOrBlank() && LocalConfiguration.current.fontScale >= 1.75f
+        if (stackBadgeBelowTitle) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (leadingIconKind != null) {
+                        DecoIcon(
+                            kind = leadingIconKind,
+                            color = DecoPaperCream,
+                            iconSize = 24.dp
+                        )
+                    }
+                    Text(
+                        text = title,
+                        fontSize = titleFontSize,
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoPaperCream,
+                        letterSpacing = titleLetterSpacing,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(2.dp),
                     color = DecoPaperCream.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, gold.copy(alpha = 0.7f))
                 ) {
                     Text(
-                        text = badgeText,
-                        // 徽记含汉字（「34 项」）走画报美术字；纯数字体积（「1.2 GB」）保留 mono 遥测语法
-                        fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                        text = badgeText.orEmpty(),
+                        fontFamily = if (badgeText.orEmpty().any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         color = DecoPaperCream,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (leadingIconKind != null) {
+                    DecoIcon(
+                        kind = leadingIconKind,
+                        color = DecoPaperCream,
+                        iconSize = 24.dp
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = titleFontSize,
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = DecoPaperCream,
+                    letterSpacing = titleLetterSpacing,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = DecoPaperCream.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, gold.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = badgeText,
+                            // 徽记含汉字（「34 项」）走画报美术字；纯数字体积（「1.2 GB」）保留 mono 遥测语法
+                            fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = DecoPaperCream,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }
@@ -186,6 +245,7 @@ internal fun CleanupCompletedCelebration(
     onContinueFullMonth: () -> Unit,
     onOpenVault: () -> Unit,
     onOpenMonthlyTreasures: (() -> Unit)? = null,
+    onUndoLast: (() -> Unit)? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -217,10 +277,10 @@ internal fun CleanupCompletedCelebration(
         Text(
             text = when {
                 isSingleDayFinishedWithMoreInMonth && monthNumber != null ->
-                    "${monthChineseName(monthNumber)} ${completedDay}日已整理完成"
+                    stringResource(R.string.completion_single_day_finished, monthChineseName(monthNumber), completedDay)
                 monthNumber != null ->
-                    "${monthChineseName(monthNumber)}整理完成"
-                else -> "$title 完成"
+                    stringResource(R.string.completion_month_finished, monthChineseName(monthNumber))
+                else -> stringResource(R.string.completion_generic_finished, title)
             },
             fontSize = 22.sp,
             fontFamily = DecoDisplayFontFamily,
@@ -248,9 +308,9 @@ internal fun CleanupCompletedCelebration(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CompletionMetricSlot(
-                    label = "普通保留",
+                    label = stringResource(R.string.completion_metric_keep),
                     value = "$ordinaryKeptCount",
-                    subLabel = "已入册",
+                    subLabel = stringResource(R.string.completion_metric_keep_sub),
                     accent = decoGold,
                     modifier = Modifier.weight(1f)
                 )
@@ -260,9 +320,9 @@ internal fun CleanupCompletedCelebration(
                     color = decoGold.copy(alpha = 0.4f)
                 )
                 CompletionMetricSlot(
-                    label = "珍藏",
+                    label = stringResource(R.string.completion_metric_treasure),
                     value = "$sessionFavoritedCount",
-                    subLabel = "精选资产",
+                    subLabel = stringResource(R.string.completion_metric_treasure_sub),
                     accent = decoGold,
                     modifier = Modifier.weight(1f)
                 )
@@ -272,9 +332,9 @@ internal fun CleanupCompletedCelebration(
                     color = decoGold.copy(alpha = 0.4f)
                 )
                 CompletionMetricSlot(
-                    label = "舍弃",
+                    label = stringResource(R.string.cleaner_app_staged),
                     value = formatStorageSize(sessionTrashedBytes),
-                    subLabel = "$sessionTrashedCount 项待清",
+                    subLabel = stringResource(R.string.completion_metric_staged_sub, sessionTrashedCount),
                     accent = vermInk,
                     modifier = Modifier.weight(1f)
                 )
@@ -285,11 +345,11 @@ internal fun CleanupCompletedCelebration(
 
         Text(
             text = if (isSingleDayFinishedWithMoreInMonth) {
-                "当天媒体已全部处理完毕，本月其余日期还有 $remainingInFullQueue 项待整理。"
+                stringResource(R.string.completion_single_day_more, remainingInFullQueue)
             } else if (sessionTrashedCount > 0) {
-                "移入回收站的项目尚未从设备删除，前往回收站确认后即可释放空间。"
+                stringResource(R.string.cleaner_staged_explanation)
             } else {
-                "本次整理的照片和视频均已妥善保留在影集中。"
+                stringResource(R.string.completion_all_kept)
             },
             fontSize = 14.sp,
             color = inkOnGround.copy(alpha = 0.72f),
@@ -298,9 +358,25 @@ internal fun CleanupCompletedCelebration(
 
         Spacer(modifier = Modifier.height(22.dp))
 
+        if (onUndoLast != null) {
+            GalleryActionButton(
+                text = stringResource(R.string.action_undo),
+                leadingIconKind = DecoIconKind.UNDO,
+                iconTint = decoGold,
+                onClick = onUndoLast,
+                tone = GalleryButtonTone.IMMERSIVE,
+                height = 48.dp,
+                shape = RoundedCornerShape(3.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("completion_undo_last_button")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
         if (sessionFavoritedCount > 0 && onOpenMonthlyTreasures != null) {
             GalleryActionButton(
-                text = "查看本月珍藏",
+                text = stringResource(R.string.completion_open_month_treasures),
                 leadingIconKind = DecoIconKind.FAVORITE,
                 iconTint = decoGold,
                 onClick = onOpenMonthlyTreasures,
@@ -316,8 +392,8 @@ internal fun CleanupCompletedCelebration(
 
         if (isSingleDayFinishedWithMoreInMonth) {
             DecoVermStripButton(
-                title = "继续整理本月剩余",
-                badgeText = "$remainingInFullQueue 项",
+                title = stringResource(R.string.completion_continue_month_remaining),
+                badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
                 leadingIconKind = DecoIconKind.CLEAN,
                 onClick = onContinueFullMonth,
                 modifier = Modifier
@@ -327,7 +403,7 @@ internal fun CleanupCompletedCelebration(
             Spacer(modifier = Modifier.height(10.dp))
             if (sessionTrashedCount > 0) {
                 GalleryActionButton(
-                    text = "去回收站释放空间 (${formatStorageSize(sessionTrashedBytes)})",
+                    text = stringResource(R.string.ledger_open_vault_with_size, formatStorageSize(sessionTrashedBytes)),
                     leadingIconKind = DecoIconKind.DELETE,
                     iconTint = vermInk,
                     onClick = onOpenVault,
@@ -362,7 +438,7 @@ internal fun CleanupCompletedCelebration(
         } else {
             if (sessionTrashedCount > 0) {
                 DecoVermStripButton(
-                    title = "去回收站释放空间",
+                    title = stringResource(R.string.cleaner_open_vault),
                     badgeText = formatStorageSize(sessionTrashedBytes),
                     leadingIconKind = DecoIconKind.DELETE,
                     onClick = onOpenVault,

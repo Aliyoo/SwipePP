@@ -1186,8 +1186,6 @@ fun ArcCleanerScreen(
                                             height = burstActionHeight,
                                             titleFontSize = 14.sp,
                                             titleLetterSpacing = 1.sp,
-                                            titleMaxLines = if (wrapActionTitle) 2 else 1,
-                                            titleAlign = TextAlign.Center,
                                             horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
                                             onClick = {
                                                 haptics.swipeDeleteConfirm()
@@ -1243,8 +1241,6 @@ fun ArcCleanerScreen(
                                         height = singleActionHeight,
                                         titleFontSize = 14.sp,
                                         titleLetterSpacing = 0.5.sp,
-                                        titleMaxLines = if (wrapActionTitle) 2 else 1,
-                                        titleAlign = TextAlign.Center,
                                         horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
                                         onClick = {
                                             haptics.swipeDeleteConfirm()
