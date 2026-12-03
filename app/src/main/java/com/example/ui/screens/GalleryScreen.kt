@@ -43,6 +43,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -953,10 +956,27 @@ fun GalleryScreen(
                                     }
                                 }
                             }
+                            @Composable fun galleryDensityControl() {
+                                GalleryZoomTierIconButton(
+                                    currentTier = galleryZoomTier,
+                                    onClick = {
+                                        hapticEngine.pageFlipLift()
+                                        galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
+                                    },
+                                    modifier = Modifier.testTag("gallery_zoom_tier_toggle")
+                                )
+                            }
                             val headerPadding = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
                             if (galleryHeaderStacked) {
                                 Column(headerPadding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    galleryIdentity(Modifier.fillMaxWidth())
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        galleryIdentity(Modifier.weight(1f))
+                                        if (displayedEntries.isNotEmpty()) galleryDensityControl()
+                                    }
                                     galleryActions()
                                 }
                             } else {
@@ -1186,7 +1206,10 @@ fun GalleryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (quickSmartChoices.size > 1) {
+                                        val filterListState = rememberLazyListState()
                                         LazyRow(
+                                            state = filterListState,
+                                            flingBehavior = rememberSnapFlingBehavior(filterListState, SnapPosition.Start),
                                             contentPadding = PaddingValues(start = 20.dp, end = 8.dp),
                                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1202,13 +1225,15 @@ fun GalleryScreen(
                                                         hapticEngine.pageFlipLift()
                                                         smartFilter = filterOption
                                                     },
-                                                    modifier = Modifier.testTag("gallery_quick_${filterOption.name.lowercase()}")
+                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("gallery_quick_${filterOption.name.lowercase()}")
                                                 ) {
                                                     Text(
                                                         text = label,
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontFamily = DecoDisplayFontFamily,
                                                         fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                         letterSpacing = 0.5.sp,
                                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                                         color = if (isSel) DecoMat else DecoInkOnGround.copy(alpha = 0.78f)
@@ -1216,26 +1241,20 @@ fun GalleryScreen(
                                                 }
                                             }
                                         }
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(horizontal = 4.dp)
-                                                .width(1.dp)
-                                                .height(18.dp)
-                                                .background(DecoGold.copy(alpha = 0.45f))
-                                        )
+                                        if (!galleryHeaderStacked) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 4.dp)
+                                                    .width(1.dp)
+                                                    .height(18.dp)
+                                                    .background(DecoGold.copy(alpha = 0.45f))
+                                            )
+                                        }
                                     } else {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
 
-                                    // Pinned right-edge icon-only view density button reflecting current layout state
-                                    GalleryZoomTierIconButton(
-                                        currentTier = galleryZoomTier,
-                                        onClick = {
-                                            hapticEngine.pageFlipLift()
-                                            galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
-                                        },
-                                        modifier = Modifier.testTag("gallery_zoom_tier_toggle")
-                                    )
+                                    if (!galleryHeaderStacked) galleryDensityControl()
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 // 画报栏目线：通栏金渐变细线（deco-app.html 画廊屏 chips 与月头之间）

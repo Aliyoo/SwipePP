@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -187,6 +188,9 @@ class PhotoDetailLightboxLayoutRobolectricTest {
 
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox")
+            .assertContentDescriptionEquals("视频预览，第 1 项，共 1 项")
 
         val rootBounds = composeRule.onNodeWithTag("root_viewport").getUnclippedBoundsInRoot()
         val dockBounds = composeRule.onNodeWithTag("lightbox_bottom_dock").getUnclippedBoundsInRoot()

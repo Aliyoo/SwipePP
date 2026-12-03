@@ -326,8 +326,20 @@ private fun PhotoDetailLightboxContent(
         currentIndex + 1,
         sessionPhotos.size
     )
-    val previousPhotoLabel = stringResource(R.string.lightbox_previous_photo)
-    val nextPhotoLabel = stringResource(R.string.lightbox_next_photo)
+    val previousPhotoLabel = stringResource(
+        if (currentPhoto.isVideo || sessionPhotos.getOrNull(currentIndex - 1)?.isVideo == true) {
+            R.string.lightbox_previous_media
+        } else {
+            R.string.lightbox_previous_photo
+        }
+    )
+    val nextPhotoLabel = stringResource(
+        if (currentPhoto.isVideo || sessionPhotos.getOrNull(currentIndex + 1)?.isVideo == true) {
+            R.string.lightbox_next_media
+        } else {
+            R.string.lightbox_next_photo
+        }
+    )
     val closePreviewLabel = stringResource(R.string.lightbox_close_preview)
     val photoPreviewFallback = stringResource(R.string.lightbox_photo_preview_fallback)
 

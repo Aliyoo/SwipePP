@@ -578,6 +578,8 @@
     <string name="lightbox_video_preview_cd">视频预览，第 %1$d 项，共 %2$d 项</string>
     <string name="lightbox_move_to_trash_stamp">移入\n回收站</string>
     <string name="lightbox_photo_preview_cd">照片预览，第 %1$d 项，共 %2$d 项</string>
+    <string name="lightbox_previous_media">上一项</string>
+    <string name="lightbox_next_media">下一项</string>
     <string name="lightbox_previous_photo">上一张</string>
     <string name="lightbox_next_photo">下一张</string>
     <string name="lightbox_close_preview">关闭预览</string>

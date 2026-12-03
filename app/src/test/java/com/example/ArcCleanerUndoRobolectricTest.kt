@@ -343,19 +343,19 @@ class ArcCleanerUndoRobolectricTest {
         composeRule.waitForIdle()
         // Must land directly on day 15 (3rd card of 5), NOT index 0 (day 3)
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 3/5", substring = true)
+            .assertTextContains("6月15日 · 第 3 项 / 共 5 项", substring = true)
 
         // Tap day filter pill to isolate only day 15 (2 items)
         composeRule.onNodeWithTag("cleaner_day_filter_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 1/2", substring = true)
+            .assertTextContains("6月15日 · 第 1 项 / 共 2 项", substring = true)
 
         // Tap again to return to full-month timeline while staying on day 15
         composeRule.onNodeWithTag("cleaner_day_filter_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 3/5", substring = true)
+            .assertTextContains("6月15日 · 第 3 项 / 共 5 项", substring = true)
     }
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
