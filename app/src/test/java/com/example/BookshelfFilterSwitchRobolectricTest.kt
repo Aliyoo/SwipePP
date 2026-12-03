@@ -6,10 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.ui.BackgroundWorkFailure
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.FlipYearUiState
 import com.example.ui.MediaFilter
 import com.example.ui.YearbookCoverCurator
@@ -17,6 +20,7 @@ import com.example.ui.YearbookSummary
 import com.example.ui.screens.BookshelfScreen
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.AppThemeMode
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +104,55 @@ class BookshelfFilterSwitchRobolectricTest {
     private fun pumpFrames() {
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun smartIndexFailureDoesNotShowRecoveryButGpsFailureStillCanRetry() {
+        composeRule.mainClock.autoAdvance = false
+        val sample = listOf(sampleItem(1, 2026, 5, isVideo = false))
+        val smartError = "Synthetic image decode failure"
+        var state by mutableStateOf(
+            buildState(sample, MediaFilter.ALL).copy(
+                smartTagFailedCount = 1,
+                smartTagLastError = smartError
+            )
+        )
+        var retried = false
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = state,
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {},
+                    onRetryBackgroundWork = { retried = true }
+                )
+            }
+        }
+
+        pumpFrames()
+        composeRule.onNodeWithTag("background_work_recovery_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button").assertDoesNotExist()
+        composeRule.runOnIdle {
+            state = state.copy(
+                backgroundWorkFailures = mapOf(
+                    BackgroundWorkKind.GPS to BackgroundWorkFailure(
+                        kind = BackgroundWorkKind.GPS,
+                        failedCount = 1,
+                        lastError = "Synthetic GPS error",
+                        occurredAtMillis = 0L
+                    )
+                )
+            )
+        }
+        pumpFrames()
+        composeRule.onNodeWithTag("background_work_recovery_card").assertExists()
+        composeRule.onNodeWithText("Synthetic GPS error", substring = true).assertExists()
+        composeRule.onNodeWithText(smartError, substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button").performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
     }
 
     @Test
