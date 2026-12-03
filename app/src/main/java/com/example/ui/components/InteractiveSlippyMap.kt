@@ -564,7 +564,8 @@ internal fun InteractiveSlippyMap(
     tileRetryTrigger: Int = 0,
     onTileStatusChanged: (MapTileStatus) -> Unit,
     modifier: Modifier = Modifier,
-    focusVerticalOffsetPx: Float? = null
+    focusVerticalOffsetPx: Float? = null,
+    onBlankMapTap: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -573,6 +574,7 @@ internal fun InteractiveSlippyMap(
 
     val tileCache = remember { MapTileCache<ImageBitmap>(MAX_RENDERED_TILES) }
     val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
+    val handleBlankMapTap by rememberUpdatedState(onBlankMapTap)
 
     val isDark = LocalIsDarkTheme.current
     val palette = LocalFlipYearPalette.current
@@ -686,6 +688,7 @@ internal fun InteractiveSlippyMap(
                 }
                 .pointerInput(viewportWidthPx, viewportHeightPx, baseTilePx) {
                     detectTapGestures(
+                        onTap = { handleBlankMapTap() },
                         onDoubleTap = { tapOffset ->
                             cameraState.cancelAnimation()
                             cameraState.zoomAroundScreenPoint(

@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -185,6 +186,8 @@ fun FootprintMapScreen(
     var showBatchLocationSheet by remember { mutableStateOf(false) }
     var browseLocationKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showMapLayerMenu by remember { mutableStateOf(false) }
+    var showMediaFilterMenu by remember { mutableStateOf(false) }
+    var showLocationOverview by rememberSaveable { mutableStateOf(false) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
     var cardHeightPx by remember { mutableIntStateOf(0) }
     var mapHeightPx by remember { mutableIntStateOf(0) }
@@ -216,13 +219,20 @@ fun FootprintMapScreen(
     val showingUnlocated = selectedLocationName == UNLOCATED_LOCATION_KEY && unlocatedPhotos.isNotEmpty()
     // 详情卡展开态（默认展开；显式按钮已移除，由竖拖/卡头点按驱动）
     var isCardExpanded by rememberSaveable { mutableStateOf(false) }
-    val selectedCluster = remember(clusters, selectedLocationName, showingUnlocated) {
-        if (showingUnlocated) {
-            null
-        } else {
-            clusters.firstOrNull { it.locationName == selectedLocationName }
-                ?: clusters.firstOrNull { isInsideChinaMainland(it.latitude, it.longitude) }
-                ?: clusters.firstOrNull()
+    val selectedCluster = remember(clusters, selectedLocationName) {
+        clusters.firstOrNull { it.locationName == selectedLocationName }
+    }
+
+    fun clearLocationSelection() {
+        selectedLocationName = null
+        isCardExpanded = false
+    }
+
+    // A filter can remove a previously selected place. Never select another
+    // place on its behalf, or resurrect the old card when changing back.
+    LaunchedEffect(clusters, unlocatedPhotos, selectedLocationName, uiState.isLoading) {
+        if (!uiState.isLoading && selectedLocationName != null && !showingUnlocated && selectedCluster == null) {
+            clearLocationSelection()
         }
     }
 
@@ -325,9 +335,9 @@ fun FootprintMapScreen(
             targetIdx >= 0 && targetIdx != activeStopIndex -> if (targetIdx > activeStopIndex) 1 else -1
             else -> cardSlideDirection
         }
+        if (selectedLocationName != stop.id) isCardExpanded = false
         selectedLocationName = stop.id
-        if (stop.isUnlocated) {
-        } else {
+        if (!stop.isUnlocated) {
             cameraState.animateToLatLng(
                 scope = scope,
                 lat = stop.latitude,
@@ -381,8 +391,10 @@ fun FootprintMapScreen(
                 cameraState = cameraState,
                 mapStyle = mapStyle,
                 onSelectCluster = { cluster ->
+                    if (selectedLocationName != cluster.locationName) isCardExpanded = false
                     selectedLocationName = cluster.locationName
                 },
+                onBlankMapTap = ::clearLocationSelection,
                 tileRetryTrigger = tileRetryTrigger,
                 onTileStatusChanged = { tileStatus = it },
                 focusVerticalOffsetPx = cameraOffsetPx,
@@ -410,180 +422,126 @@ fun FootprintMapScreen(
                 )
         )
 
-        // Top Compact Telemetry Pill + Map Layer Switcher
-        // 下移入画框内：框线在状态栏下 ~15dp，卡片区再留 12dp 呼吸
+        // A single utility bar; location stats and maintenance belong in the overview.
         Column(
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .onSizeChanged { overlayHeightPx = it.height }
                 .statusBarsPadding()
-                .padding(top = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(top = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // 顶部单行足迹遥测纸面药丸（点击回正/全览足迹，theirs 新交互）
-                DecoPosterPanel(
-                    onClick = {
-                        haptics.pageFlipLift()
-                        if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                            val hasOverseas = clusters.any { !isInsideChinaMainland(it.latitude, it.longitude) }
-                            if (hasOverseas && cameraState.isFramingChinaOverview()) {
-                                cameraState.fitClusters(scope, clusters)
-                            } else {
-                                cameraState.focusChinaRegion(scope, clusters)
-                            }
-                        } else if (clusters.isNotEmpty()) {
-                            cameraState.fitClusters(scope, clusters)
-                        }
-                    },
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag("map_stats_pill")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(start = 12.dp, end = if (uiState.hasDeviceMedia) 4.dp else 12.dp, top = 7.dp, bottom = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            DecoIcon(
-                                kind = DecoIconKind.COMPASS,
-                                color = gold,
-                                iconSize = 16.dp,
-                                contentDescription = stringResource(R.string.cd_map_fit_all)
-                            )
-                            val statsLabel = when {
-                                uiState.isIndexingGps && uiState.gpsTotalCount > 0 ->
-                                    stringResource(R.string.footprint_gps_progress, uiState.gpsIndexedCount, uiState.gpsTotalCount)
-                                totalVisibleCount > 0 ->
-                                    stringResource(R.string.footprint_map_summary, clusters.size, locatedCount, scopeLabel)
-                                else -> stringResource(R.string.footprint_empty_no_gps)
-                            }
-                            Text(
-                                text = statsLabel,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ink,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .padding(vertical = 5.dp)
-                            )
-                            if (uiState.hasDeviceMedia) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onTriggerGpsBackfill(true) }
-                                        .testTag("map_rescan_gps_button")
-                                ) {
-                                    DecoIcon(
-                                        kind = DecoIconKind.REFRESH,
-                                        color = ink.copy(alpha = 0.72f),
-                                        iconSize = 16.dp,
-                                        contentDescription = stringResource(R.string.footprint_rescan_gps_cd)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (uiState.isIndexingGps && uiState.gpsTotalCount > 0) {
-                            val progress = (uiState.gpsIndexedCount.toFloat() / uiState.gpsTotalCount.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                color = gold,
-                                trackColor = gold.copy(alpha = 0.22f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(end = if (uiState.hasDeviceMedia) 8.dp else 0.dp)
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                            )
-                        }
-                    }
-                }
-
-                Box(Modifier.padding(start = 8.dp)) {
-                    DecoPosterPanel(
-                        onClick = { showMapLayerMenu = true },
-                        shadowElevation = 3.dp,
-                        modifier = Modifier.testTag("map_layer_toggle")
-                    ) {
-                        Row(
-                            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            DecoIcon(DecoIconKind.LAYERS, gold, iconSize = 16.dp)
-                            Text(
-                                stringResource(R.string.footprint_map_layer_label, mapStyle.label),
-                                fontSize = 12.sp, color = ink, maxLines = 2
-                            )
-                        }
-                    }
-                    DropdownMenu(expanded = showMapLayerMenu, onDismissRequest = { showMapLayerMenu = false }) {
-                        FootprintMapStyle.entries.forEach { style ->
-                            DropdownMenuItem(
-                                text = { Text(style.label) },
-                                onClick = { mapStyleName = style.name; showMapLayerMenu = false },
-                                modifier = Modifier.semantics { selected = mapStyle == style }
-                            )
-                        }
-                    }
-                }
-            }
-
             DecoPosterPanel(
+                radius = 4.dp,
+                borderAlpha = 0.34f,
                 shadowElevation = 3.dp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("map_media_filters")
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("footprint_compact_toolbar")
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(
-                        MediaFilter.ALL to R.string.gallery_filter_all,
-                        MediaFilter.PHOTOS to R.string.media_filter_photos,
-                        MediaFilter.VIDEOS to R.string.media_filter_videos
-                    ).forEach { (filter, labelId) ->
-                        val active = filter == uiState.mediaFilter
-                        Box(
-                            Modifier.weight(1f).heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (active) gold.copy(alpha = 0.18f) else Color.Transparent)
-                                .semantics { selected = active }
-                                .clickable(role = Role.Tab) { onMediaFilterChanged(filter) }
-                                .testTag("map_filter_${filter.name.lowercase(Locale.ROOT)}"),
-                            contentAlignment = Alignment.Center
-                        ) { Text(stringResource(labelId), fontSize = 13.sp, color = if (active) gold else ink) }
+                    Row(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { showLocationOverview = true }
+                            .padding(horizontal = 8.dp)
+                            .testTag("map_stats_pill"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DecoIcon(DecoIconKind.COMPASS, gold, iconSize = 16.dp)
+                        Text(
+                            text = stringResource(R.string.footprint_toolbar_title, clusters.size),
+                            fontFamily = DecoDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp, color = ink,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Box {
+                        val filterLabel = stringResource(when (uiState.mediaFilter) {
+                            MediaFilter.ALL -> R.string.gallery_filter_all
+                            MediaFilter.PHOTOS -> R.string.footprint_filter_photos_active
+                            MediaFilter.VIDEOS -> R.string.footprint_filter_videos_active
+                        })
+                        val filterTint = if (uiState.mediaFilter == MediaFilter.ALL) ink else gold
+                        Row(
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { showMediaFilterMenu = true }
+                                .padding(horizontal = 9.dp)
+                                .testTag("footprint_filter_menu"),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(filterLabel, fontSize = 12.sp, maxLines = 1, color = filterTint)
+                            DecoIcon(DecoIconKind.CHEVRON_DOWN, filterTint, iconSize = 13.dp)
+                        }
+                        DropdownMenu(expanded = showMediaFilterMenu, onDismissRequest = { showMediaFilterMenu = false }) {
+                            listOf(
+                                MediaFilter.ALL to R.string.gallery_filter_all,
+                                MediaFilter.PHOTOS to R.string.media_filter_photos,
+                                MediaFilter.VIDEOS to R.string.media_filter_videos
+                            ).forEach { (filter, label) ->
+                                val active = filter == uiState.mediaFilter
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(label)) },
+                                    trailingIcon = if (active) {
+                                        { DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }
+                                    } else null,
+                                    onClick = {
+                                        if (!active) clearLocationSelection()
+                                        onMediaFilterChanged(filter)
+                                        showMediaFilterMenu = false
+                                    },
+                                    modifier = Modifier.semantics { selected = active }
+                                        .testTag("map_filter_${filter.name.lowercase(Locale.ROOT)}")
+                                )
+                            }
+                        }
+                    }
+
+                    Box(Modifier.width(1.dp).height(22.dp).background(gold.copy(alpha = 0.22f)))
+
+                    Box {
+                        IconButton(
+                            onClick = { showMapLayerMenu = true },
+                            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("map_layer_toggle")
+                        ) {
+                            DecoIcon(
+                                DecoIconKind.LAYERS, gold, iconSize = 20.dp,
+                                contentDescription = stringResource(R.string.footprint_map_layer_label, mapStyle.label)
+                            )
+                        }
+                        DropdownMenu(expanded = showMapLayerMenu, onDismissRequest = { showMapLayerMenu = false }) {
+                            FootprintMapStyle.entries.forEach { style ->
+                                val active = mapStyle == style
+                                DropdownMenuItem(
+                                    text = { Text(style.label) },
+                                    trailingIcon = if (active) {
+                                        { DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }
+                                    } else null,
+                                    onClick = { mapStyleName = style.name; showMapLayerMenu = false },
+                                    modifier = Modifier.semantics { selected = active }
+                                )
+                            }
+                        }
                     }
                 }
             }
-            if (unlocatedPhotos.isNotEmpty()) {
-                TextButton(
-                    onClick = {
-                        selectedLocationName = if (showingUnlocated) null else UNLOCATED_LOCATION_KEY
-                    },
-                    modifier = Modifier.align(Alignment.Start).padding(horizontal = 20.dp)
-                        .clip(RoundedCornerShape(3.dp)).background(mat)
-                        .testTag("map_unlocated_entry")
-                ) {
-                    Text(stringResource(R.string.footprint_unlocated_access, unlocatedPhotos.size), color = ink)
-                }
+
+            if (uiState.isIndexingGps && uiState.gpsTotalCount > 0) {
+                val progress = (uiState.gpsIndexedCount.toFloat() / uiState.gpsTotalCount.toFloat()).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                        .testTag("map_gps_progress"),
+                    color = gold,
+                    trackColor = mat
+                )
             }
 
             // Explicit ACCESS_MEDIA_LOCATION authorization prompt when system redacts EXIF GPS
@@ -1030,8 +988,8 @@ fun FootprintMapScreen(
                         }
                         val totalBytes = remember(unlocatedPhotos) { unlocatedPhotos.sumOf { it.fileSizeBytes } }
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (isCardExpanded) 8.dp else 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                     Row(
                         modifier = Modifier
@@ -1048,7 +1006,7 @@ fun FootprintMapScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.footprint_unlocated_title),
+                                text = unlocatedTitle,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
@@ -1056,7 +1014,7 @@ fun FootprintMapScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
+                            if (isCardExpanded) Text(
                                 text = stringResource(R.string.footprint_unlocated_summary, unlocatedPhotos.size, formatStorageSize(totalBytes)),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
@@ -1066,6 +1024,7 @@ fun FootprintMapScreen(
                             )
                         }
 
+                        if (!isCardExpanded) FootprintCompactPending(unreviewedUnlocated)
                         FootprintExpandCue(isCardExpanded, gold)
                     }
 
@@ -1108,8 +1067,8 @@ fun FootprintMapScreen(
                         } ?: selectedCluster
                         if (cluster != null) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = if (isCardExpanded) 8.dp else 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                     Row(
                         modifier = Modifier
@@ -1129,13 +1088,13 @@ fun FootprintMapScreen(
                                 text = cluster.locationName,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
+                                fontSize = 15.sp,
                                 color = ink,
-                                maxLines = 2,
+                                maxLines = if (isCardExpanded) 2 else 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("footprint_selected_location_name")
                             )
-                            Text(
+                            if (isCardExpanded) Text(
                                 text = stringResource(
                                     R.string.footprint_cluster_summary,
                                     cluster.photos.size,
@@ -1151,12 +1110,12 @@ fun FootprintMapScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            DecoSealTag(
+                            if (isCardExpanded) DecoSealTag(
                                 pendingCount = cluster.unreviewedCount,
                                 ink = ink,
                                 verm = verm,
                                 gold = gold
-                            )
+                            ) else FootprintCompactPending(cluster.unreviewedCount)
                             FootprintExpandCue(isCardExpanded, gold)
                         }
                     }
@@ -1194,6 +1153,32 @@ fun FootprintMapScreen(
                 }
             }
         }
+    }
+
+    if (showLocationOverview) {
+        FootprintLocationOverview(
+            locatedCount = locatedCount,
+            unlocatedCount = unlocatedPhotos.size,
+            scopeLabel = scopeLabel,
+            canRescan = uiState.hasDeviceMedia && !uiState.isIndexingGps,
+            indexingCount = uiState.gpsIndexedCount,
+            indexingTotal = if (uiState.isIndexingGps) uiState.gpsTotalCount else 0,
+            onDismiss = { showLocationOverview = false },
+            onFitMap = {
+                showLocationOverview = false
+                clearLocationSelection()
+                if (mapStyle == FootprintMapStyle.AMAP_ZH &&
+                    (!clusters.any { !isInsideChinaMainland(it.latitude, it.longitude) } || !cameraState.isFramingChinaOverview())
+                ) cameraState.focusChinaRegion(scope, clusters)
+                else cameraState.fitClusters(scope, clusters)
+            },
+            onOpenUnlocated = {
+                showLocationOverview = false
+                selectedLocationName = UNLOCATED_LOCATION_KEY
+                isCardExpanded = true
+            },
+            onRescan = { onTriggerGpsBackfill(true) }
+        )
     }
 
     if (showBatchLocationSheet && unlocatedPhotos.isNotEmpty()) {
@@ -1253,6 +1238,82 @@ fun FootprintMapScreen(
             onToggleFavorite = onToggleFavorite,
             livePhotoSource = liveLightboxPhotos
         )
+    }
+}
+
+@Composable
+private fun FootprintCompactPending(count: Int) {
+    val palette = LocalFlipYearPalette.current
+    Text(
+        text = if (count > 0) stringResource(R.string.footprint_pending_count, count)
+        else stringResource(R.string.footprint_cleaned_label),
+        color = if (count > 0) palette.decoGold else palette.decoInkOnGround.copy(alpha = 0.62f),
+        fontSize = 11.sp,
+        maxLines = 1
+    )
+}
+
+@Composable
+private fun FootprintLocationOverview(
+    locatedCount: Int,
+    unlocatedCount: Int,
+    scopeLabel: String,
+    canRescan: Boolean,
+    indexingCount: Int,
+    indexingTotal: Int,
+    onDismiss: () -> Unit,
+    onFitMap: () -> Unit,
+    onOpenUnlocated: () -> Unit,
+    onRescan: () -> Unit
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val gold = palette.decoGold
+    Dialog(onDismissRequest = onDismiss) {
+        DecoPosterPanel(
+            modifier = Modifier.fillMaxWidth().testTag("footprint_location_overview")
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.footprint_overview_title),
+                        modifier = Modifier.weight(1f), color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    )
+                    IconButton(onClick = onDismiss) {
+                        DecoIcon(DecoIconKind.CLOSE, gold, contentDescription = stringResource(R.string.cd_back))
+                    }
+                }
+                Text(stringResource(R.string.footprint_overview_located, locatedCount, scopeLabel), color = ink)
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(gold.copy(alpha = 0.10f))
+                        .clickable(enabled = unlocatedCount > 0, role = Role.Button, onClick = onOpenUnlocated)
+                        .padding(horizontal = 9.dp)
+                        .testTag("map_unlocated_entry"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.footprint_unlocated_access, unlocatedCount),
+                        modifier = Modifier.weight(1f), color = ink
+                    )
+                    if (unlocatedCount > 0) DecoIcon(DecoIconKind.CHEVRON_RIGHT, gold, iconSize = 16.dp)
+                }
+                TextButton(onClick = onFitMap, modifier = Modifier.testTag("map_overview_fit_button")) {
+                    Text(stringResource(R.string.cd_map_fit_all), color = gold)
+                }
+                if (indexingTotal > 0) {
+                    Text(stringResource(R.string.footprint_gps_progress, indexingCount, indexingTotal), color = ink)
+                } else if (canRescan) {
+                    TextButton(onClick = onRescan, modifier = Modifier.testTag("map_rescan_gps_button")) {
+                        Text(stringResource(R.string.action_reparse_location), color = gold)
+                    }
+                }
+            }
+        }
     }
 }
 
