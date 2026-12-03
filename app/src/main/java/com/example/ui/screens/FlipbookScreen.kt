@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -20,7 +19,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -87,15 +86,12 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -419,9 +415,15 @@ fun FlipbookScreen(
                         }
                     )
                 } else {
-                    val configuration = LocalConfiguration.current
-                    val stackedHeader = configuration.screenWidthDp <= 430 || LocalDensity.current.fontScale >= 1.25f
-                    @Composable fun backSeal() {
+                    // 月历 / 画廊仅从页底切换，顶部保留一行标题和工具。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("flipbook_yearbook_header"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         DecoSealButton(
                             labelTop = stringResource(R.string.cleaner_seal_back_top),
                             labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
@@ -431,9 +433,7 @@ fun FlipbookScreen(
                             size = 40.dp,
                             fontSize = 14.sp
                         )
-                    }
-                    @Composable fun yearTitle(modifier: Modifier) {
-                        Column(modifier = modifier.testTag("flipbook_header_identity")) {
+                        Column(modifier = Modifier.weight(1f).testTag("flipbook_header_identity")) {
                             Text(
                                 text = stringResource(R.string.flipbook_yearbook_title, ganzhiOfYear(year)),
                                 fontFamily = DecoDisplayFontFamily,
@@ -453,8 +453,7 @@ fun FlipbookScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                    @Composable fun actions() {
+
                         // 多选入口（仅画廊态、当月有媒体时出现）：画报方章造型 + 基线进入多选逻辑
                         AnimatedVisibility(
                             visible = showGalleryMode && activeMonthPhotos.isNotEmpty(),
@@ -502,45 +501,6 @@ fun FlipbookScreen(
                             size = 40.dp,
                             fontSize = 14.sp
                         )
-
-                        FlipbookViewModeSwitch(
-                            showGalleryMode = showGalleryMode,
-                            onSelectMode = { targetGallery ->
-                                if (targetGallery != showGalleryMode) {
-                                    haptics.pageFlipLift()
-                                    showGalleryMode = targetGallery
-                                }
-                            }
-                        )
-                    }
-                    val padding = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
-                    if (stackedHeader) {
-                        Column(padding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                backSeal()
-                                yearTitle(Modifier.weight(1f))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                actions()
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = padding,
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            backSeal()
-                            yearTitle(Modifier.weight(1f))
-                            actions()
-                        }
                     }
                 }
             }
@@ -804,6 +764,13 @@ fun FlipbookScreen(
                         exit = fadeOut(tween(120))
                     ) {
                         val currentPageModel = monthPages.getOrNull(pagerState.currentPage)
+                        val viewSwitchLabel = stringResource(
+                            if (showGalleryMode) R.string.flipbook_back_calendar else R.string.flipbook_open_gallery
+                        )
+                        val switchView = {
+                            haptics.pageFlipLift()
+                            showGalleryMode = !showGalleryMode
+                        }
                         if (currentPageModel != null && currentPageModel.totalPhotos > 0) {
                             Column(
                                 modifier = Modifier
@@ -830,7 +797,7 @@ fun FlipbookScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 DecoVermStrip(
                                     leftLabel = if (isCleanup) stringResource(R.string.flipbook_clean_month, monthName) else stringResource(R.string.flipbook_revisit_month, monthName),
-                                    rightLabel = if (showGalleryMode) stringResource(R.string.flipbook_back_calendar) else stringResource(R.string.flipbook_open_gallery),
+                                    rightLabel = viewSwitchLabel,
                                     onLeft = {
                                         onStartMonthCleanup(
                                             currentPageModel.year,
@@ -839,14 +806,22 @@ fun FlipbookScreen(
                                             null
                                         )
                                     },
-                                    onRight = {
-                                        // 与顶栏『月历/画廊』跳签同一入口：朱红通栏副动作切换视图
-                                        haptics.pageFlipLift()
-                                        showGalleryMode = !showGalleryMode
-                                    },
+                                    onRight = switchView,
                                     leftFlex = 1.35f,
-                                    leftTestTag = "clean_month_button_${currentPageModel.month}"
+                                    leftTestTag = "clean_month_button_${currentPageModel.month}",
+                                    rightTestTag = "flipbook_switch_view_button"
                                 )
+                            }
+                        } else if (currentPageModel != null) {
+                            // 空月份没有整理操作，仍须能从页底切换视图。
+                            TextButton(
+                                onClick = switchView,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .testTag("flipbook_switch_view_button")
+                            ) {
+                                Text(viewSwitchLabel, color = DecoInkOnGround)
                             }
                         }
                     }                }
@@ -2274,123 +2249,5 @@ private fun DecoMonthArchiveSeal(
             letterSpacing = 1.sp,
             color = cream
         )
-    }
-}
-
-
-/**
- * 『月历/画廊』38dp 跳签（基线磨砂滑块功能等价迁移为画报跳签：
- * 保留 testTag / semantics(selected) / Role.Tab / 38dp 视觉高度，弃胶囊滑块）。
- */
-@Composable
-private fun FlipbookViewModeSwitch(
-    showGalleryMode: Boolean,
-    onSelectMode: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val gold = DecoGold
-    val ink = DecoInkOnGround
-    val calendarTextColor by animateColorAsState(
-        targetValue = if (!showGalleryMode) ink else ink.copy(alpha = 0.62f),
-        animationSpec = tween(180),
-        label = "cal_txt_color"
-    )
-    val calendarIconColor by animateColorAsState(
-        targetValue = if (!showGalleryMode) gold else gold.copy(alpha = 0.45f),
-        animationSpec = tween(180),
-        label = "cal_ico_color"
-    )
-    val galleryTextColor by animateColorAsState(
-        targetValue = if (showGalleryMode) ink else ink.copy(alpha = 0.62f),
-        animationSpec = tween(180),
-        label = "gal_txt_color"
-    )
-    val galleryIconColor by animateColorAsState(
-        targetValue = if (showGalleryMode) gold else gold.copy(alpha = 0.45f),
-        animationSpec = tween(180),
-        label = "gal_ico_color"
-    )
-
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DecoModeTab(
-            testTag = "flipbook_mode_calendar",
-            desc = stringResource(R.string.flipbook_calendar_view_desc),
-            isSelected = !showGalleryMode,
-            label = stringResource(R.string.flipbook_calendar_label),
-            iconKind = DecoIconKind.CALENDAR,
-            iconTint = calendarIconColor,
-            textColor = calendarTextColor,
-            onClick = { onSelectMode(false) }
-        )
-        DecoModeTab(
-            testTag = "flipbook_mode_gallery",
-            desc = stringResource(R.string.flipbook_gallery_view_desc),
-            isSelected = showGalleryMode,
-            label = stringResource(R.string.flipbook_gallery_label),
-            iconKind = DecoIconKind.GRID,
-            iconTint = galleryIconColor,
-            textColor = galleryTextColor,
-            onClick = { onSelectMode(true) }
-        )
-    }
-}
-
-@Composable
-private fun DecoModeTab(
-    testTag: String,
-    desc: String,
-    isSelected: Boolean,
-    label: String,
-    iconKind: DecoIconKind,
-    iconTint: Color,
-    textColor: Color,
-    onClick: () -> Unit
-) {
-    val gold = DecoGold
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .width(64.dp)
-            .height(48.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .testTag(testTag)
-            .semantics(mergeDescendants = true) {
-                selected = isSelected
-                contentDescription = desc
-            }
-    ) {
-        // 38dp 视觉跳签（48dp 命中区垂直居中）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .background(if (isSelected) gold.copy(alpha = 0.16f) else Color.Transparent)
-                .border(1.dp, if (isSelected) gold else gold.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DecoIcon(
-                kind = iconKind,
-                color = iconTint,
-                iconSize = 13.5.dp
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                color = textColor,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
     }
 }

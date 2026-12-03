@@ -46,8 +46,9 @@ polish separately; these are not covered by the second-batch acceptance.
   supporting badges to wrap below rather than squeezing date/time and size.
 - Keep background indexing notices out of the lightbox and never let them
   replace a visible undo opportunity. Preserve actionable feedback.
-- Separate the yearbook identity from view/action controls on phone widths.
-  Keep the existing navigation, multi-select and treasure behavior.
+- Keep the yearbook title and tools in one header row. Remove the duplicate
+  calendar/gallery tabs from the top; use the existing bottom view switch,
+  including on empty months. Keep review, treasures and gallery multi-select.
 
 ## Acceptance
 
