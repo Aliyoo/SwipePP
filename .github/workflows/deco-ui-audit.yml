@@ -1,4 +1,4 @@
-name: SwipePP phase two responsive layout verification
+name: SwipePP phase two 720p and tall-screen verification
 on:
   push:
     branches: [audit/deco-ui-4109815]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4163df8f651217d2b0fbd126a09c5fbd30ee7056
+          ref: 2c4bdcd91178d991a978272b5c4da54586d50977
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,7 +21,7 @@ jobs:
       - name: Build the exact candidate with the runner JDK
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = '4163df8f651217d2b0fbd126a09c5fbd30ee7056'
+          test "$(git rev-parse HEAD)" = '2c4bdcd91178d991a978272b5c4da54586d50977'
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
           fi
@@ -62,10 +62,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: compact-320
-            width: 960
-            height: 1920
-            density: 480
+          - label: hd720
+            width: 720
+            height: 1280
+            density: 320
+            font: '1.0'
+            night: 'no'
+          - label: hd720-large
+            width: 720
+            height: 1280
+            density: 320
+            font: '1.50'
+            night: 'yes'
+          - label: hd720-large-baseline
+            width: 720
+            height: 1280
+            density: 320
             font: '1.50'
             night: 'yes'
           - label: tall-411
@@ -77,9 +89,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: matrix.label != 'hd720-large-baseline'
         with:
           name: swipepp-remediation-apk
           path: audit-apk
+      - uses: actions/download-artifact@v4
+        if: matrix.label == 'hd720-large-baseline'
+        with:
+          name: swipepp-remediation-apk
+          path: audit-apk
+          run-id: 47020331484
+          github-token: ${{ github.token }}
       - name: Provision Android 14 emulator
         run: |
           test -c /dev/kvm
@@ -90,11 +110,9 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name swipepp-audit --package "$image" --path "$ANDROID_AVD_HOME/swipepp-audit.avd" <<< no
-          if [ "${{ matrix.label }}" = "tall-411" ]; then
-            cfg="$ANDROID_AVD_HOME/swipepp-audit.avd/config.ini"
-            sed -i -E '/^hw[.]lcd[.](width|height|density)[[:space:]]*=/d' "$cfg"
-            printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2400' 'hw.lcd.density=420' >> "$cfg"
-          fi
+          cfg="$ANDROID_AVD_HOME/swipepp-audit.avd/config.ini"
+          sed -i -E '/^hw[.]lcd[.](width|height|density)[[:space:]]*=/d' "$cfg"
+          printf '%s\n' 'hw.lcd.width=${{ matrix.width }}' 'hw.lcd.height=${{ matrix.height }}' 'hw.lcd.density=${{ matrix.density }}' >> "$cfg"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx swipepp-audit
       - name: Drive released UI with demo media and capture evidence
         env:

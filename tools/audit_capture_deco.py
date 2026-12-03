@@ -389,6 +389,8 @@ def high_resolution_audit():
     w=int(os.environ["AUDIT_WIDTH"]);h=int(os.environ["AUDIT_HEIGHT"]);density=int(os.environ["AUDIT_DENSITY"])
     shell("wm","size",f"{w}x{h}")
     shell("wm","density",str(density))
+    actual = coords()
+    assert actual == (w, h) and w >= 720 and h >= 1280, f"Actual screenshot pixels {actual}, expected {w}x{h} at 720p or higher"
     shell("settings","put","system","font_scale","1.0")
     shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
     for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
@@ -398,7 +400,7 @@ def high_resolution_audit():
     launch();dismiss()
     for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
         adb("shell","pm","grant",package,perm,check=False)
-    if mode == "compact-320":
+    if mode == "hd720-large":
         shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
         read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
         root();dismiss()
