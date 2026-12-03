@@ -390,7 +390,7 @@ def high_resolution_audit():
     shell("wm","size",f"{w}x{h}")
     shell("wm","density",str(density))
     shell("settings","put","system","font_scale","1.0")
-    shell("cmd","uimode","night","no")
+    shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
     for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
         shell("settings","put","global",scale,"0")
     read_settings={ "wmSize":shell("wm","size").decode().strip(),"wmDensity":shell("wm","density").decode().strip(),
@@ -403,6 +403,8 @@ def high_resolution_audit():
         root();fraction_tap(.375,.94)
         tap("加载示例影集",any_match=True,record=False)
     time.sleep(3)
+    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+    read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     settled_capture("61-bookshelf")
     if tap("打开偏好设置",any_match=True,record=False):
