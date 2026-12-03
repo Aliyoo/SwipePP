@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: light-411
+          - label: ref-411
             width: 1233
-            font: "1.0"
-            night: "no"
-          - label: dark-320-max
-            width: 960
-            font: "1.50"
-            night: "yes"
+            height: 2742
+            density: 480
+          - label: high-411
+            width: 1440
+            height: 3200
+            density: 560
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -45,8 +45,8 @@ jobs:
           ANDROID_SERIAL: emulator-5554
           AUDIT_LABEL: ${{ matrix.label }}
           AUDIT_WIDTH: ${{ matrix.width }}
-          AUDIT_FONT: ${{ matrix.font }}
-          AUDIT_NIGHT: ${{ matrix.night }}
+          AUDIT_HEIGHT: ${{ matrix.height }}
+          AUDIT_DENSITY: ${{ matrix.density }}
         run: |
           mkdir -p audit-captures
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -68,10 +68,12 @@ jobs:
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
           adb install -t audit-apk/*.apk
           adb shell wm dismiss-keyguard || true
-          python3 tools/audit_capture_deco.py
+          python3 -m venv "$RUNNER_TEMP/ui-audit-python"
+          "$RUNNER_TEMP/ui-audit-python/bin/pip" -q install pillow==11.3.0
+          "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_capture_deco.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: swipepp-ui-phase2-${{ matrix.label }}
+          name: swipepp-ui-density-${{ matrix.label }}
           path: audit-captures/
           if-no-files-found: error

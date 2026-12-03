@@ -343,5 +343,90 @@ def phase_two():
                     if any("撤销" in k for k in label(n)):
                         x,y,X,Y=rect(n);pos=((x+X)//2,(y+Y)//2);break
             if click_point(pos): snap("57-treasure-after-undo")
+def settled_capture(name):
+    from PIL import Image, ImageChops
+    import io, struct
+    def get_frame():
+        b=adb("exec-out","screencap","-p")
+        im=Image.open(io.BytesIO(b)).convert("RGB")
+        w,h=im.size
+        frame=im.crop((0,round(h*.052),w,round(h*.984)))
+        frame.thumbnail((340,680))
+        return b,frame,(w,h)
+    w=coords()
+    time.sleep(1.2)
+    _, prev, _=get_frame()
+    pairs=[]
+    settled=False
+    raw=None
+    for i in range(10):
+        time.sleep(.55)
+        raw,img,shape=get_frame()
+        diff=ImageChops.difference(prev,img).convert("L")
+        hist=diff.histogram()
+        delta=sum(hist[13:])/(img.width*img.height)
+        pairs.append(round(delta,6))
+        if len(pairs)>=3 and max(pairs[-3:])<=.002:
+            settled=True
+            break
+        prev=img
+    if raw is None: return
+    suffix="" if settled else "-unstable"
+    dest=out/f"{mode}-{name}{suffix}"
+    dest.with_suffix(".png").write_bytes(raw)
+    tree,xml=dump()
+    if xml: dest.with_suffix(".xml").write_bytes(xml)
+    events.append({"file":dest.name+".png","stable":settled,"image_pixels":shape,"difference_pairs":pairs,
+                   "settings": read_settings,
+                   "elements":[{"label":label(n),"bounds":rect(n),"class":n.get("class")} for n in nodes(tree)]})
+    (out/"index.json").write_text(json.dumps(events,ensure_ascii=False,indent=2))
+    print("SETTLED",settled,dest.name,shape,pairs,flush=True)
+    return tree
+
+def high_resolution_audit():
+    global mode,read_settings
+    mode=os.environ["AUDIT_LABEL"]
+    w=int(os.environ["AUDIT_WIDTH"]);h=int(os.environ["AUDIT_HEIGHT"]);density=int(os.environ["AUDIT_DENSITY"])
+    shell("wm","size",f"{w}x{h}")
+    shell("wm","density",str(density))
+    shell("settings","put","system","font_scale","1.0")
+    shell("cmd","uimode","night","no")
+    for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
+        shell("settings","put","global",scale,"0")
+    read_settings={ "wmSize":shell("wm","size").decode().strip(),"wmDensity":shell("wm","density").decode().strip(),
+                    "fontScale":shell("settings","get","system","font_scale").decode().strip()}
+    launch();dismiss()
+    for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
+        adb("shell","pm","grant",package,perm,check=False)
+    root();dismiss()
+    if not find_then_scroll(["加载示例影集","先加载示例影集体验"],2):
+        root();fraction_tap(.375,.94)
+        tap("加载示例影集",any_match=True,record=False)
+    time.sleep(3)
+    root();dismiss()
+    settled_capture("61-bookshelf")
+    if tap("打开偏好设置",any_match=True,record=False):
+        settled_capture("62-settings")
+    root();dismiss()
+    if year_open() and tap("查看年度珍藏",any_match=True,record=False):
+        settled_capture("63-treasures")
+    root();dismiss()
+    fraction_tap(.375,.94)
+    gallery=settled_capture("64-gallery")
+    if click_point(point_for("清水寺石阶晚霞",True,gallery)):
+        time.sleep(4) # snackbar/indexing notifications are not layout evidence.
+        settled_capture("65-photo-detail")
+    root();dismiss()
+    if tap(["进入整理"],any_match=True,record=False):
+        dismiss()
+        settled_capture("66-cleaner-still")
+        W,H=coords()
+        swipe(int(W*.72),int(H*.45),int(W*.35),int(H*.45))
+        tap(["暂停预览","暂停"],any_match=False,record=False)
+        settled_capture("67-cleaner-next")
+    root();dismiss()
+    fraction_tap(.86,.94)
+    settled_capture("68-vault")
+
 if __name__=="__main__":
-    phase_two()
+    high_resolution_audit()
