@@ -21,6 +21,7 @@ jobs:
           # CI already installs JDK 21; do not resolve the optional toolchain downloader for this audit build.
           grep -qx 'plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }' settings.gradle.kts
           sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+          git fetch --no-tags --depth=1 origin 410981573d1b8fce103920d4d276dc8014ae14e2
           git diff --exit-code 410981573d1b8fce103920d4d276dc8014ae14e2 -- app
           for attempt in 1 2 3; do
             if bash ./gradlew :app:assembleDebug; then exit 0; fi
