@@ -321,7 +321,11 @@ private fun PhotoDetailLightboxContent(
     )
     val currentIndex = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
     val currentPhoto = sessionPhotos[currentIndex]
-    val lightboxContentDescription = stringResource(R.string.lightbox_photo_preview_cd, currentIndex + 1, sessionPhotos.size)
+    val lightboxContentDescription = stringResource(
+        if (currentPhoto.isVideo) R.string.lightbox_video_preview_cd else R.string.lightbox_photo_preview_cd,
+        currentIndex + 1,
+        sessionPhotos.size
+    )
     val previousPhotoLabel = stringResource(R.string.lightbox_previous_photo)
     val nextPhotoLabel = stringResource(R.string.lightbox_next_photo)
     val closePreviewLabel = stringResource(R.string.lightbox_close_preview)
@@ -785,8 +789,9 @@ private fun PhotoDetailLightboxContent(
                     .background(
                         Brush.verticalGradient(
                             0f to Color(0xF206080D),
-                            0.72f to Color(0xDC06080D),
-                            1f to Color(0xB006080D)
+                            0.68f to Color(0xDC06080D),
+                            0.84f to Color(0x6606080D),
+                            1f to Color(0x0006080D)
                         )
                     )
                     .windowInsetsPadding(
@@ -794,7 +799,7 @@ private fun PhotoDetailLightboxContent(
                             .union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                     )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
@@ -1047,7 +1052,9 @@ private fun LightboxBottomHud(
                                     if (onTrash != null) {
                                         // 入站：朱红实印
                                         DecoSealOrb(
-                                            label = stringResource(R.string.lightbox_discard),
+                                            label = stringResource(R.string.lightbox_move_to_trash_stamp),
+                                            accessibilityLabel = stringResource(R.string.action_trash),
+                                            labelFontSize = 12.sp,
                                             orbSize = 64.dp,
                                             tone = DecoOrbTone.VERM_SOLID,
                                             onClick = onTrash,

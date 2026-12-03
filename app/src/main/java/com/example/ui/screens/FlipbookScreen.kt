@@ -1099,6 +1099,8 @@ private fun AnnualTreasureOverview(
     onPhotoClick: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
     onOrganize: (() -> Unit)? = null
 ) {
+    var showRecommendations by rememberSaveable(year) { mutableStateOf(false) }
+    val recommendationsExpanded = groups.isEmpty() || showRecommendations
     val totalCount = groups.sumOf { it.photos.size }
     val continuousTreasurePhotos = remember(groups) { groups.flatMap { it.photos } }
     val monthAnchorIndices = remember(groups) {
@@ -1238,115 +1240,64 @@ private fun AnnualTreasureOverview(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "annual_treasure_recommendations") {
-                if (recommendations.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    if (recommendations.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.recommendations_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = DecoInkOnGround
-                            )
-                            Text(
-                                text = stringResource(R.string.recommendations_subtitle),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.5.sp,
-                                color = DecoGold,
-                                maxLines = 1
-                            )
-                        }
-                        if (recommendations.size == 1) {
-                            val recommendation = recommendations.first()
-                            val photo = recommendation.photo
-                            Surface(
-                                shape = RoundedCornerShape(3.dp),
-                                color = DecoMat.copy(alpha = 0.82f),
-                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.58f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("single_treasure_recommendation_card")
-                            ) {
-                                Row(
+                            if (groups.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { showRecommendations = !showRecommendations },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .heightIn(min = 48.dp)
+                                        .testTag("annual_treasure_recommendations_toggle")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(104.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
-                                            .clickable { onPhotoClick(photo, listOf(photo)) }
-                                            .testTag("treasure_recommendation_${photo.id}")
-                                    ) {
-                                        PhotoArtwork(
-                                            photo = photo,
-                                            contentDescription = recommendation.reason,
-                                            showVideoBadge = true,
-                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                                    ) {
-                                        Text(
-                                            text = recommendation.reason,
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            color = DecoInkOnGround,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        TreasureRecommendationActions(
-                                            id = photo.id,
-                                            onAccept = { onTreasureRecommendation(photo) },
-                                            onDismiss = {
-                                                onRecommendationNotInterested(photo)
-                                                recentlyDismissedRecommendation = photo
-                                            }
-                                        )
-                                    }
+                                    Text(
+                                        text = if (recommendationsExpanded) {
+                                            stringResource(R.string.recommendations_collapse)
+                                        } else {
+                                            stringResource(R.string.recommendations_expand_count, recommendations.size)
+                                        },
+                                        color = DecoInkOnGround
+                                    )
                                 }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.recommendations_title),
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = DecoInkOnGround
+                                )
                             }
-                        } else {
-                            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                val gap = 8.dp
-                                val visibleCards = (maxWidth.value / 98f).toInt().coerceIn(2, 5)
-                                val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
-                                val recommendationListState = rememberLazyListState()
-                                LazyRow(
-                                    modifier = Modifier.fillMaxWidth().testTag("treasure_recommendation_track"),
-                                    state = recommendationListState,
-                                    flingBehavior = rememberSnapFlingBehavior(recommendationListState, SnapPosition.Start),
-                                    horizontalArrangement = Arrangement.spacedBy(gap)
-                                ) {
-                                    itemsIndexed(recommendations, key = { _, item -> item.photo.id }) { _, recommendation ->
-                                        val photo = recommendation.photo
-                                        Column(
-                                            modifier = Modifier.width(cardWidth),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            if (recommendationsExpanded) {
+                                if (recommendations.size == 1) {
+                                    val recommendation = recommendations.first()
+                                    val photo = recommendation.photo
+                                    Surface(
+                                        shape = RoundedCornerShape(3.dp),
+                                        color = DecoMat.copy(alpha = 0.82f),
+                                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.58f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("single_treasure_recommendation_card")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Box(
-                                                modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                                                modifier = Modifier
+                                                    .size(104.dp)
                                                     .clip(RoundedCornerShape(2.dp))
                                                     .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
-                                                    .clickable(role = Role.Button) {
-                                                        onPhotoClick(photo, recommendations.map { it.photo })
-                                                    }
+                                                    .clickable { onPhotoClick(photo, listOf(photo)) }
                                                     .testTag("treasure_recommendation_${photo.id}")
                                             ) {
                                                 PhotoArtwork(
@@ -1357,29 +1308,89 @@ private fun AnnualTreasureOverview(
                                                     modifier = Modifier.fillMaxSize()
                                                 )
                                             }
-                                            Text(
-                                                text = recommendation.reason,
-                                                fontFamily = DecoDisplayFontFamily,
-                                                fontSize = 11.sp,
-                                                color = DecoInkOnGround.copy(alpha = 0.72f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            TreasureRecommendationActions(
-                                                id = photo.id,
-                                                onAccept = { onTreasureRecommendation(photo) },
-                                                onDismiss = {
-                                                    onRecommendationNotInterested(photo)
-                                                    recentlyDismissedRecommendation = photo
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                Text(
+                                                    text = recommendation.reason,
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                    color = DecoInkOnGround,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                TreasureRecommendationActions(
+                                                    id = photo.id,
+                                                    onAccept = { onTreasureRecommendation(photo) },
+                                                    onDismiss = {
+                                                        onRecommendationNotInterested(photo)
+                                                        recentlyDismissedRecommendation = photo
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                        val gap = 8.dp
+                                        val visibleCards = (maxWidth.value / 98f).toInt().coerceIn(2, 5)
+                                        val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
+                                        val recommendationListState = rememberLazyListState()
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth().testTag("treasure_recommendation_track"),
+                                            state = recommendationListState,
+                                            flingBehavior = rememberSnapFlingBehavior(recommendationListState, SnapPosition.Start),
+                                            horizontalArrangement = Arrangement.spacedBy(gap)
+                                        ) {
+                                            itemsIndexed(recommendations, key = { _, item -> item.photo.id }) { _, recommendation ->
+                                                val photo = recommendation.photo
+                                                Column(
+                                                    modifier = Modifier.width(cardWidth),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                                                            .clip(RoundedCornerShape(2.dp))
+                                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                                            .clickable(role = Role.Button) {
+                                                                onPhotoClick(photo, recommendations.map { it.photo })
+                                                            }
+                                                            .testTag("treasure_recommendation_${photo.id}")
+                                                    ) {
+                                                        PhotoArtwork(
+                                                            photo = photo,
+                                                            contentDescription = recommendation.reason,
+                                                            showVideoBadge = true,
+                                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = recommendation.reason,
+                                                        fontFamily = DecoDisplayFontFamily,
+                                                        fontSize = 11.sp,
+                                                        color = DecoInkOnGround.copy(alpha = 0.72f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    TreasureRecommendationActions(
+                                                        id = photo.id,
+                                                        onAccept = { onTreasureRecommendation(photo) },
+                                                        onDismiss = {
+                                                            onRecommendationNotInterested(photo)
+                                                            recentlyDismissedRecommendation = photo
+                                                        }
+                                                    )
                                                 }
-                                            )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
                 }
 
                 if (groups.isEmpty()) {

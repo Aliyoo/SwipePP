@@ -852,7 +852,8 @@ fun DecoSealOrb(
     orbSize: Dp = 64.dp,
     tone: DecoOrbTone,
     testTag: String? = null,
-    accessibilityLabel: String? = null
+    accessibilityLabel: String? = null,
+    labelFontSize: androidx.compose.ui.unit.TextUnit? = null
 ) {
     val gold = DecoGold
     val verm = DecoVerm
@@ -881,7 +882,7 @@ fun DecoSealOrb(
         else -> gold
     }
     // 原型字号：64dp 金环 15sp / 朱红实印 14sp；54dp 小章按比例收一档
-    val labelSize = when {
+    val labelSize = labelFontSize ?: when {
         tone == DecoOrbTone.VERM_SOLID -> 14.sp
         orbSize >= 60.dp -> 15.sp
         else -> 13.sp
@@ -924,7 +925,9 @@ fun DecoSealOrb(
                 text = label,
                 fontFamily = DecoDisplayFontFamily,
                 fontSize = labelSize,
-                letterSpacing = 1.sp,
+                lineHeight = labelSize * 1.16f,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                letterSpacing = if (labelFontSize != null) 0.25.sp else 1.sp,
                 color = contentColor
             )
         }

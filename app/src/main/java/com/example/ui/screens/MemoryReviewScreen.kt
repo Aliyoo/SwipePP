@@ -10,11 +10,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -269,19 +272,15 @@ fun MemoryReviewScreen(
 
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            @Composable fun backControl() {
                 TextButton(
                     onClick = onBack,
                     modifier = Modifier.testTag("memory_review_back_button")
                 ) {
                     Text(stringResource(R.string.cd_back), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
                 }
-                Spacer(modifier = Modifier.weight(1f))
+            }
+            @Composable fun reviewTitle() {
                 Text(
                     text = when (session?.mode) {
                         MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
@@ -293,7 +292,8 @@ fun MemoryReviewScreen(
                     fontSize = 20.sp,
                     color = DecoInkOnGround
                 )
-                Spacer(modifier = Modifier.weight(1f))
+            }
+            @Composable fun reviewTools() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = {
@@ -325,6 +325,26 @@ fun MemoryReviewScreen(
                     ) {
                         Text(stringResource(R.string.memory_review_block_rules), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+            val roomyReviewHeader = LocalDensity.current.fontScale >= 1.25f
+            val headerPadding = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            if (roomyReviewHeader) {
+                Column(headerPadding, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        backControl()
+                        Spacer(Modifier.weight(1f))
+                        reviewTools()
+                    }
+                    reviewTitle()
+                }
+            } else {
+                Row(headerPadding, verticalAlignment = Alignment.CenterVertically) {
+                    backControl()
+                    Spacer(Modifier.weight(1f))
+                    reviewTitle()
+                    Spacer(Modifier.weight(1f))
+                    reviewTools()
                 }
             }
 
@@ -652,16 +672,16 @@ private fun MemoryReviewCard(
             Spacer(modifier = Modifier.height(10.dp))
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp).height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1.4f).fillMaxHeight()) {
                 onAction(MemoryAction.TRASH)
             }
-            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f).fillMaxHeight()) {
                 onAction(MemoryAction.KEEP)
             }
-            MemoryActionButton(stringResource(R.string.action_add_treasure), DecoGold, "memory_review_treasure_button", Modifier.weight(1f)) {
+            MemoryActionButton(stringResource(R.string.action_add_treasure), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight()) {
                 onAction(MemoryAction.TREASURE)
             }
         }
@@ -691,8 +711,8 @@ private fun MemoryActionButton(
             .heightIn(min = 48.dp)
             .testTag(testTag)
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround)
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Text(label, fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround, textAlign = TextAlign.Center)
         }
     }
 }

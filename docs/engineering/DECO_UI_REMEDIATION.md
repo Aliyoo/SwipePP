@@ -78,3 +78,16 @@ physical-device or TalkBack validation.
   exit actions. Let the action targets grow with system font size.
 - Separate the timeline-order title and help, use short option labels, switch
   to vertical choices at large text or narrow widths, and let the preview wrap.
+
+## Phase 6: content-first polish
+
+- In Footprint, give the place name and media summary room to wrap. Keep the
+  preview rail and coordinates in the expanded card; frame viewing as primary
+  and organizing as a lightweight secondary action.
+- Give large-text review headers a separate title row; match the bottom
+  action heights without shrinking type. Distinguish the cleaner's current
+  position from remaining work, and name the Trash action consistently.
+- Collapse recommendations by default only when there are photos already
+  treasured. Keep the recommendation actions, Undo, and month jumps.
+- Feather the end of the photo-header scrim without weakening its coverage
+  behind metadata. Expose the correct preview type for video accessibility.

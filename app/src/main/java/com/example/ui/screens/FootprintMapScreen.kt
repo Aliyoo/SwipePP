@@ -535,7 +535,7 @@ fun FootprintMapScreen(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = ink,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .weight(1f, fill = false)
@@ -1221,79 +1221,28 @@ fun FootprintMapScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 地点卡：52dp 金框封面印记 + 美术字地名 + 坐标元数据
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(mat)
-                                    .border(1.5.dp, gold, RoundedCornerShape(3.dp))
-                                    .padding(2.dp)
-                            ) {
-                                PhotoArtwork(
-                                    photo = cluster.coverPhoto,
-                                    contentDescription = cluster.locationName,
-                                    showVideoBadge = false,
-                                    downsampleTier = ImageDownsampleTier.MICRO_THUMB,
-                                    targetSizePx = 160,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(2.dp))
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = cluster.locationName,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 20.sp,
-                                    color = ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                // 数量/体积与坐标同一行：数量体积优先完整显示，坐标作为低优先级
-                                // 元数据占剩余宽度（窄屏省略）。地名已明确时坐标独占一行会抬高底卡、
-                                // 压缩地图有效视窗
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.footprint_cluster_summary,
-                                            cluster.photos.size,
-                                            formatStorageSize(cluster.totalBytes)
-                                        ),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        color = ink.copy(alpha = 0.68f),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "%.2f°%s %.2f°%s",
-                                            abs(cluster.latitude),
-                                            latLabel,
-                                            abs(cluster.longitude),
-                                            lonLabel
-                                        ),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 10.5.sp,
-                                        letterSpacing = 0.4.sp,
-                                        color = gold.copy(alpha = 0.9f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
-                            }
+                            Text(
+                                text = cluster.locationName,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = ink,
+                                modifier = Modifier.testTag("footprint_selected_location_name")
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.footprint_cluster_summary,
+                                    cluster.photos.size,
+                                    formatStorageSize(cluster.totalBytes)
+                                ),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                color = ink.copy(alpha = 0.72f)
+                            )
                         }
 
                         Row(
@@ -1336,24 +1285,39 @@ fun FootprintMapScreen(
                                 keyPrefix = "cluster_${cluster.locationName}"
                             )
 
-                            // 朱红通栏：查看此地媒体 / 整理此地
-                            DecoVermStrip(
-                                leftLabel = stringResource(R.string.footprint_view_here),
-                                rightLabel = stringResource(R.string.footprint_organize_here),
-                                onLeft = {
-                                    if (orderedClusterPhotos.isNotEmpty()) {
-                                        lightboxPhotos = orderedClusterPhotos
-                                        lightboxPhoto = orderedClusterPhotos.first()
-                                    }
-                                },
-                                onRight = {
-                                    onCleanLocation(cluster.locationName, cluster.unreviewedCount == 0)
-                                },
-                                leftFlex = 1.2f,
-                                leftTestTag = "view_location_media_button",
-                                rightTestTag = "clean_location_button",
-                                modifier = Modifier.fillMaxWidth().then(horizontalSwipeModifier)
+                            Text(
+                                text = String.format(
+                                    Locale.US, "%.2f°%s %.2f°%s",
+                                    abs(cluster.latitude), latLabel, abs(cluster.longitude), lonLabel
+                                ),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 11.sp,
+                                color = ink.copy(alpha = 0.68f)
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().then(horizontalSwipeModifier),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GalleryActionButton(
+                                    text = stringResource(R.string.footprint_view_here),
+                                    onClick = {
+                                        if (orderedClusterPhotos.isNotEmpty()) {
+                                            lightboxPhotos = orderedClusterPhotos
+                                            lightboxPhoto = orderedClusterPhotos.first()
+                                        }
+                                    },
+                                    tone = GalleryButtonTone.IMMERSIVE,
+                                    height = 48.dp,
+                                    modifier = Modifier.weight(1f).testTag("view_location_media_button")
+                                )
+                                TextButton(
+                                    onClick = { onCleanLocation(cluster.locationName, cluster.unreviewedCount == 0) },
+                                    modifier = Modifier.testTag("clean_location_button")
+                                ) {
+                                    Text(stringResource(R.string.footprint_organize_here), color = ink)
+                                }
+                            }
                         }
                     }
                             }

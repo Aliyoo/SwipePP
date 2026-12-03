@@ -258,6 +258,8 @@
     <string name="action_add_treasure">收入珍藏</string>
     <string name="action_not_interested">不感兴趣</string>
     <string name="recommendations_title">智能推荐</string>
+    <string name="recommendations_expand_count">查看智能推荐 · %1$d 项</string>
+    <string name="recommendations_collapse">收起智能推荐</string>
     <string name="recommendations_subtitle">只建议 · 不自动珍藏</string>
     <string name="recommendations_empty_available">今年还没有已珍藏媒体</string>
     <string name="recommendations_empty_unavailable">本年度暂无可推荐媒体</string>
@@ -333,7 +335,7 @@
     <string name="cleaner_revisit_remaining">重温模式 · 剩余 %1$d 项</string>
     <string name="cleaner_restored_pending">已恢复上次进度 · 剩余 %1$d 项待整理</string>
     <string name="cleaner_remaining_pending">剩余 %1$d 项待整理</string>
-    <string name="cleaner_active_date_progress">%1$d月%2$d日 · %3$d/%4$d</string>
+    <string name="cleaner_active_date_progress">%1$d月%2$d日 · 第 %3$d 项 / 共 %4$d 项</string>
     <string name="cleaner_only_day_active">仅看 %1$d日 · 切回整月</string>
     <string name="cleaner_only_day_enable">仅看 %1$d日（%2$d）</string>
     <string name="cleaner_ganzhi_year">%1$s年</string>
@@ -573,6 +575,8 @@
     <string name="vault_media_selected_cd">已勾选此项，点击取消勾选</string>
     <string name="vault_media_unselected_cd">未勾选，点击勾选此项</string>
     <string name="vault_restore_glyph">还\n原</string>
+    <string name="lightbox_video_preview_cd">视频预览，第 %1$d 项，共 %2$d 项</string>
+    <string name="lightbox_move_to_trash_stamp">移入\n回收站</string>
     <string name="lightbox_photo_preview_cd">照片预览，第 %1$d 项，共 %2$d 项</string>
     <string name="lightbox_previous_photo">上一张</string>
     <string name="lightbox_next_photo">下一张</string>
