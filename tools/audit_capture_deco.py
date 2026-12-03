@@ -391,6 +391,87 @@ def high_resolution_audit():
     shell("wm","density",str(density))
     actual = coords()
     assert actual == (w, h) and w >= 720 and h >= 1280, f"Actual screenshot pixels {actual}, expected {w}x{h} at 720p or higher"
+    shell("settings","put","system","font_scale","1.0")
+    shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
+    for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
+        shell("settings","put","global",scale,"0")
+    read_settings={ "wmSize":shell("wm","size").decode().strip(),"wmDensity":shell("wm","density").decode().strip(),
+                    "fontScale":shell("settings","get","system","font_scale").decode().strip()}
+    launch();dismiss()
+    for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
+        adb("shell","pm","grant",package,perm,check=False)
+    if mode == "hd720-large":
+        shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+        read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
+        root();dismiss()
+        settled_capture("60-bookshelf-empty")
+        w,h=coords()
+        swipe(w//2,int(h*.73),w//2,int(h*.39))
+        settled_capture("60b-bookshelf-empty-scrolled")
+        shell("settings","put","system","font_scale","1.0")
+        read_settings["fontScale"]="1.0"
+    demo_labels = ["加载示例影集","先加载示例影集体验"]
+    for attempt in range(4):
+        root();dismiss()
+        if confirmed("当前包含内置示例影集"):
+            break
+        if not find_then_scroll(demo_labels, 2):
+            root();dismiss()
+            fraction_tap(.375,.94)
+            dismiss()
+            tap(demo_labels,any_match=True,record=False)
+        time.sleep(3)
+    root();dismiss()
+    assert confirmed("当前包含内置示例影集"), "Demo fixture not loaded; no valid retake"
+    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+    read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
+    root();dismiss()
+    time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
+    if mode in ("fhd2340-content-polish","fhd2340-large-review"):
+        review_and_content_audit(w,h)
+        return
+
+    def require(tree, wording):
+        assert any(wording in value for node in nodes(tree) for value in label(node)), f"Missing {wording}"
+
+    assert tab("回收站"), "Trash navigation missing"
+    empty = settled_capture("73-vault-empty")
+    require(empty, "回收站很干净")
+    require(empty, "去整理相册")
+    pos=point_for("去整理相册",tree=empty)
+    assert pos and pos[1] < h*.91, "Empty Trash action obscured by the dock"
+    assert click_point(pos), "Empty Trash action cannot be clicked"
+    assert confirmed("翻阅月历") or confirmed("整理"), "Organize destination did not open"
+    assert tab("画廊"), "Gallery navigation missing"
+    assert click_point(point_for("清水寺石阶晚霞", True), hold=True), "Could not long-press sample photo"
+    selection = settled_capture("74-gallery-selection")
+    for wording in ("已选 1 项","选本月","移入回收站","更多"):
+        require(selection, wording)
+    pos=point_for("移入回收站",tree=selection)
+    assert pos and pos[1] > h*.85 and click_point(pos), "Move sample to Trash action missing"
+    assert tab("回收站"), "Trash navigation missing after multi-select action"
+    time.sleep(5)  # Allow Undo snackbar to expire before accepting settled evidence.
+    vault = settled_capture("75-vault-sample")
+    require(vault, "1 项示例 · 不计入设备空间")
+    assert not any("0 MB" in v for n in nodes(vault) for v in label(n)), "Misleading sample 0 MB"
+    assert tap("确认清理",any_match=True,bottom=True,record=False), "Could not open confirmation for sample"
+    sheet=settled_capture("76-vault-confirmation")
+    require(sheet, "1 项示例 · 不计入设备空间")
+    require(sheet, "不会进入 Android 系统回收站")
+    assert tap("取消",bottom=True,record=False), "Cancel action missing"
+    assert confirmed("1 项示例 · 不计入设备空间"), "Cancel unexpectedly removed sample"
+    for target in ("73-vault-empty","74-gallery-selection","75-vault-sample","76-vault-confirmation"):
+        hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
+        assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
+
+def guide_settings_audit():
+    global mode,read_settings
+    mode=os.environ["AUDIT_LABEL"]
+    w=int(os.environ["AUDIT_WIDTH"]);h=int(os.environ["AUDIT_HEIGHT"]);density=int(os.environ["AUDIT_DENSITY"])
+    shell("wm","size",f"{w}x{h}")
+    shell("wm","density",str(density))
+    actual = coords()
+    assert actual == (w, h) and w >= 720 and h >= 1280, f"Actual screenshot pixels {actual}, expected {w}x{h} at 720p or higher"
     shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
     shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
     for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
@@ -423,5 +504,53 @@ def high_resolution_audit():
         hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
         assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
 
+
+def review_and_content_audit(w,h):
+    def require(tree, wording):
+        assert any(wording in v for n in nodes(tree) for v in label(n)), f"Missing {wording}"
+    if mode == "fhd2340-large-review":
+        assert tab("画廊") and tap("轻松回顾", any_match=True, record=False), "Review not accessible"
+        entry=settled_capture("84-review-entry")
+        require(entry,"屏蔽规则")
+        assert tap("随机回顾", any_match=True, record=False), "Review session did not start"
+        review=settled_capture("85-review-card")
+        for name in ("移入回收站","保留","收入珍藏"):
+            require(review,name)
+        targets=[rect(n) for n in nodes(review) if any(x in {"移入回收站","保留","收入珍藏"} for x in label(n))]
+        assert len(targets)>=3, "Review actions missing"
+        return
+
+    # Media and recommendations come from the built-in demo sample only.
+    assert tab("画廊"), "Gallery missing"
+    assert click_point(point_for("清水寺石阶晚霞", True)), "Same sample detail not found"
+    detail=settled_capture("79-detail")
+    require(detail,"3024×4032")
+    require(detail,"移入回收站")
+    assert tap("关闭预览",record=False), "Cannot close detail"
+    video_node=next((n for n in nodes(dump()[0]) if "视频" in label(n)[1] and rect(n)[1]>int(h*.2)),None)
+    if video_node is not None:
+        x1,y1,x2,y2=rect(video_node)
+        if click_point(((x1+x2)//2,(y1+y2)//2)) and confirmed("关闭预览"):
+            assert confirmed("视频预览"), "Video announced using the wrong media type"
+            tap("关闭预览",record=False)
+    assert tab("足迹"), "Footprint navigation missing"
+    map_tree=settled_capture("80-footprint")
+    require(map_tree,"足迹")
+    if any("查看此地" in v for n in nodes(map_tree) for v in label(n)):
+        require(map_tree,"整理此地")
+    assert tab("影集") or tab("书架"), "Bookshelf navigation missing"
+    assert tap("翻阅月历",any_match=True,record=False) or year_open(), "Yearbook missing"
+    assert tap("查看年度珍藏",record=False), "Annual treasures missing"
+    treasures=settled_capture("81-treasure-folded")
+    require(treasures,"查看智能推荐")
+    assert not any("不感兴趣" in v for n in nodes(treasures) for v in label(n)), "Recommendations started expanded"
+    assert tap("查看智能推荐",any_match=True,record=False), "Recommendation toggle failed"
+    expanded=settled_capture("82-treasure-expanded")
+    require(expanded,"收起智能推荐")
+    require(expanded,"不感兴趣")
+
 if __name__=="__main__":
-    high_resolution_audit()
+    if os.environ["AUDIT_LABEL"]=="fhd2340-guide-settings":
+        guide_settings_audit()
+    else:
+        high_resolution_audit()

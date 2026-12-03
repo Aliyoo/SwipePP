@@ -1,4 +1,4 @@
-name: SwipePP 1080x2340 large-text onboarding and settings
+name: SwipePP native 1080x2340 cumulative UI verification
 on:
   push:
     branches: [audit/deco-ui-4109815]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6cbd0705475ed18184d85eb933afb0ed381394d4
+          ref: 192f7771c2e5dd1681d94a193452208e380536d7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,7 +21,7 @@ jobs:
       - name: Build the exact candidate with the runner JDK
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = '6cbd0705475ed18184d85eb933afb0ed381394d4'
+          test "$(git rev-parse HEAD)" = '192f7771c2e5dd1681d94a193452208e380536d7'
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
           fi
@@ -62,7 +62,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - label: fhd2340-selection-vault
+            width: 1080
+            height: 2340
+            density: 420
+            font: '1.0'
+            night: 'no'
           - label: fhd2340-guide-settings
+            width: 1080
+            height: 2340
+            density: 420
+            font: '1.5'
+            night: 'no'
+          - label: fhd2340-content-polish
+            width: 1080
+            height: 2340
+            density: 420
+            font: '1.0'
+            night: 'no'
+          - label: fhd2340-large-review
             width: 1080
             height: 2340
             density: 420
@@ -124,6 +142,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: swipepp-ui-phase5-${{ matrix.label }}
+          name: swipepp-ui-ui-round-${{ matrix.label }}
           path: audit-captures/
           if-no-files-found: error
