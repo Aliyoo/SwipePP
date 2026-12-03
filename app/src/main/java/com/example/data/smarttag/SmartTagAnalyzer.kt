@@ -9,8 +9,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.util.Size
 import androidx.core.graphics.drawable.toBitmap
 import com.example.data.PhotoItemEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -165,27 +167,39 @@ class SmartTagAnalyzer(context: Context) {
 
     private fun decodeSampledImage(uriStr: String): Bitmap? {
         val uri = Uri.parse(uriStr)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return try {
-                val source = ImageDecoder.createSource(appContext.contentResolver, uri)
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val w = info.size.width
-                    val h = info.size.height
-                    val maxDim = maxOf(w, h)
-                    if (maxDim > DECODE_TARGET_MAX_DIM) {
-                        val scale = DECODE_TARGET_MAX_DIM.toFloat() / maxDim
-                        decoder.setTargetSize(
-                            (w * scale).toInt().coerceAtLeast(1),
-                            (h * scale).toInt().coerceAtLeast(1)
-                        )
+        return firstDecodable(
+            {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) null
+                else {
+                    val source = ImageDecoder.createSource(appContext.contentResolver, uri)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val w = info.size.width
+                        val h = info.size.height
+                        val maxDim = maxOf(w, h)
+                        if (maxDim > DECODE_TARGET_MAX_DIM) {
+                            val scale = DECODE_TARGET_MAX_DIM.toFloat() / maxDim
+                            decoder.setTargetSize(
+                                (w * scale).toInt().coerceAtLeast(1),
+                                (h * scale).toInt().coerceAtLeast(1)
+                            )
+                        }
                     }
                 }
-            } catch (_: Throwable) {
-                decodeSampledImageLegacy(uri)
+            },
+            { decodeSampledImageLegacy(uri) },
+            {
+                // MediaStore may be able to render an oriented thumbnail even when the
+                // original codec or streamed asset cannot be opened by this process.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    uri.scheme == "content" && uri.authority == "media"
+                ) {
+                    appContext.contentResolver.loadThumbnail(
+                        uri, Size(DECODE_TARGET_MAX_DIM, DECODE_TARGET_MAX_DIM), null
+                    )
+                } else null
             }
-        }
-        return decodeSampledImageLegacy(uri)
+        )
     }
 
     private fun decodeSampledImageLegacy(uri: Uri): Bitmap? {
@@ -258,4 +272,19 @@ class SmartTagAnalyzer(context: Context) {
         private const val TAG = "SmartTagAnalyzer"
         private const val DECODE_TARGET_MAX_DIM = 512
     }
+}
+
+/** A failure in one decoder need not stop the next; cancellation is not a decode failure. */
+internal fun <T : Any> firstDecodable(vararg decoders: () -> T?): T? {
+    for (decode in decoders) {
+        val result = try {
+            decode()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (result != null) return result
+    }
+    return null
 }

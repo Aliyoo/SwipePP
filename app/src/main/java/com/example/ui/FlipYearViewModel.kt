@@ -303,6 +303,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var similarityIndexJob: Job? = null
     private var similarityRunId = 0L
     @Volatile private var smartTagRerunRequested = false
+    private var smartTagFailureRetryRequested = false
     private val smartTagAnalyzerLazy = lazy { SmartTagAnalyzer(application) }
     private val smartTagAnalyzer by smartTagAnalyzerLazy
     private val smartTagPipeline by lazy {
@@ -1281,15 +1282,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
         if (smartTagJob?.isActive == true) {
-            if (!retryFailuresOnly) smartTagRerunRequested = true
+            if (retryFailuresOnly) smartTagFailureRetryRequested = true
+            else smartTagRerunRequested = true
             return
         }
         val generation = ++smartTagRunGeneration
         smartTagJob = viewModelScope.launch {
             var retryOnly = retryFailuresOnly
             try {
-                do {
+                while (true) {
                     smartTagRerunRequested = false
+                    smartTagFailureRetryRequested = false
                     val processed = smartTagPipeline.runPending(
                         includeDevice = semanticIndexScope.value.includeDevice,
                         retryFailuresOnly = retryOnly
@@ -1317,8 +1320,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         )
                         smartTagIndexedOnce = true
                     }
-                    retryOnly = false
-                } while (smartTagRerunRequested)
+                    // A full pass also retries pending failures and takes priority over a
+                    // queued failure-only pass. Each tap is coalesced while work is active.
+                    if (smartTagRerunRequested) retryOnly = false
+                    else if (smartTagFailureRetryRequested) retryOnly = true
+                    else break
+                }
                 if (smartTagProgress.value.lastError == null) {
                     clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
                 }
