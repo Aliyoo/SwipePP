@@ -1,0 +1,40 @@
+name: Prepare SwipePP release APK for private signing
+on:
+  push:
+    branches: [build/swipepp-test-5f743b8]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f743b828dc7b935c88f932cb808e51cd4ef63f9
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble unsigned APK from verified source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = '5f743b828dc7b935c88f932cb808e51cd4ef63f9'
+          cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
+          gradle.beforeProject { p ->
+              p.pluginManager.withPlugin('com.android.application') {
+                  p.extensions.getByName('androidComponents').finalizeDsl { cfg ->
+                      cfg.buildTypes.getByName('release').signingConfig = null
+                  }
+              }
+          }
+          EOF
+          bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
+          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swipepp-release-5f743b8-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
