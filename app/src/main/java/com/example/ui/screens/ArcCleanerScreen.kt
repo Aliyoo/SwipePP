@@ -251,6 +251,7 @@ fun ArcCleanerScreen(
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
+    val wrapActionTitle = largeActionText || configuration.screenWidthDp < 360
     val singleActionHeight = if (largeActionText) 72.dp else 54.dp
     val burstActionHeight = if (largeActionText) 72.dp else 48.dp
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
@@ -1185,6 +1186,9 @@ fun ArcCleanerScreen(
                                             height = burstActionHeight,
                                             titleFontSize = 14.sp,
                                             titleLetterSpacing = 1.sp,
+                                            titleMaxLines = if (wrapActionTitle) 2 else 1,
+                                            titleAlign = TextAlign.Center,
+                                            horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
                                             onClick = {
                                                 haptics.swipeDeleteConfirm()
                                                 handleTrashEntireStack(current)
@@ -1239,6 +1243,9 @@ fun ArcCleanerScreen(
                                         height = singleActionHeight,
                                         titleFontSize = 14.sp,
                                         titleLetterSpacing = 0.5.sp,
+                                        titleMaxLines = if (wrapActionTitle) 2 else 1,
+                                        titleAlign = TextAlign.Center,
+                                        horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
                                         onClick = {
                                             haptics.swipeDeleteConfirm()
                                             handleTrashSingle(current.photo)

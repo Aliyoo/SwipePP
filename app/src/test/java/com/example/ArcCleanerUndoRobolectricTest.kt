@@ -7,6 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -396,7 +401,15 @@ class ArcCleanerUndoRobolectricTest {
         assertEquals(keep.height, favorite.height, 1f)
         assertEquals(keep.height, trash.height, 1f)
         composeRule.onNodeWithTag("cleaner_media_type_badge", useUnmergedTree = true)
-            .assertTextContains("视频", substring = true)
+            .assertTextEquals("视频")
+        val actionLayout = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("移入回收站", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+                check(getLayout(actionLayout))
+            }
+        check(actionLayout.size == 1 && !actionLayout.single().hasVisualOverflow) {
+            "Trash action must display its complete label at 320dp and 150% font scale"
+        }
     }
 
 }

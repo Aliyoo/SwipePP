@@ -503,14 +503,12 @@ internal fun ModernArcSwipeCard(
                     } else {
                         DecoPhotoChip {
                             val photo = item.primaryPhoto
-                            val hasDimensions = photo.widthPx > 0 && photo.heightPx > 0
+                            // The carousel scales and crops adjacent cards. Keep the
+                            // media type readable instead of competing with resolution digits.
                             Text(
-                                text = when {
-                                    photo.isVideo && hasDimensions -> stringResource(R.string.cleaner_video_dimensions, photo.widthPx, photo.heightPx)
-                                    photo.isVideo -> stringResource(R.string.cleaner_video_label)
-                                    hasDimensions -> stringResource(R.string.cleaner_single_dimensions, photo.widthPx, photo.heightPx)
-                                    else -> stringResource(R.string.cleaner_single_label)
-                                },
+                                text = stringResource(
+                                    if (photo.isVideo) R.string.cleaner_video_label else R.string.cleaner_single_label
+                                ),
                                 fontSize = 12.sp,
                                 color = DecoPaperCream,
                                 maxLines = 1,
