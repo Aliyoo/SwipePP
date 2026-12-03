@@ -25,10 +25,23 @@ class MediaStoreIdentityTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val resolver = context.contentResolver
+        val scanner = LocalMediaScanner(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val accessBefore = scanner.checkMediaAccess()
+            if (accessBefore == MediaAccessLevel.NONE) {
+                instrumentation.uiAutomation.grantRuntimePermission(
+                    context.packageName, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                )
+                assertEquals(MediaAccessLevel.PARTIAL, scanner.checkMediaAccess())
+            } else {
+                // CI always installs into a clean emulator, so unexpected pre-grants must not mask this check.
+                val cleanInstallRequired = InstrumentationRegistry.getArguments().getString("requireFreshMediaPermissions")
+                if (cleanInstallRequired == "true") assertEquals(MediaAccessLevel.NONE, accessBefore)
+            }
+        }
         for (permission in listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)) {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
         }
-        val scanner = LocalMediaScanner(context)
         assertEquals(MediaAccessLevel.FULL, scanner.checkMediaAccess())
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = requireNotNull(resolver.insert(collection, ContentValues().apply {
