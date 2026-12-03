@@ -53,6 +53,7 @@ jobs:
           fi
 
       - name: Boot emulator and run Android device tests
+        shell: bash
         env:
           API: ${{ matrix.api }}
           TEST_CLASSES: ${{ matrix.classes }}
@@ -85,9 +86,21 @@ jobs:
           test "$( "$adb" shell getprop ro.build.version.sdk | tr -d '\r' )" = "$API"
           "$adb" shell input keyevent KEYCODE_WAKEUP
           "$adb" shell wm dismiss-keyguard || true
-          bash ./gradlew :app:connectedDebugAndroidTest \
-            "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASSES" \
-            -Pandroid.testInstrumentationRunnerArguments.requireFreshMediaPermissions=true
+          run_device_tests() {
+            bash ./gradlew :app:connectedDebugAndroidTest \
+              "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASSES" \
+              -Pandroid.testInstrumentationRunnerArguments.requireFreshMediaPermissions=true
+          }
+          if ! run_device_tests 2>&1 | tee "$RUNNER_TEMP/device-gradle.log"; then
+            if ! grep -Eq "Plugin .*foojay-resolver-convention.*not found" "$RUNNER_TEMP/device-gradle.log"; then
+              exit 1
+            fi
+            # This runner already has the exact JDK needed by the build.
+            # Retry only the resolver availability failure, not any failed test.
+            java -version 2>&1 | grep -Eq 'version "21([."]|$)'
+            sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+            run_device_tests
+          fi
 
       - name: Check required cases actually ran
         env:

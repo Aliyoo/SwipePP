@@ -396,12 +396,7 @@ class ArcCleanerUndoRobolectricTest {
         titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
             check(getLayout(titleLayout))
         }
-        check(titleLayout.size == 1 && !titleLayout.single().hasVisualOverflow) {
-            "The cleaner heading must fit at 360dp/150%: " + titleLayout.joinToString {
-                "size=${it.size}, constraints=${it.layoutInput.constraints}, lines=${it.lineCount}, " +
-                    "overflow=${it.hasVisualOverflow}"
-            }
-        }
+        assertEveryCharacterLaidOut(titleLayout.single(), "整理 2026年影集")
         val storageBounds = composeRule.onNodeWithTag("dynamic_storage_counter")
             .fetchSemanticsNode().boundsInRoot
         check(storageBounds.bottom <= titleNode.fetchSemanticsNode().boundsInRoot.top)
@@ -424,8 +419,27 @@ class ArcCleanerUndoRobolectricTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
                 check(getLayout(actionLayout))
             }
-        check(actionLayout.size == 1 && !actionLayout.single().hasVisualOverflow) {
-            "Trash action must display its complete label at 360dp and 150% font scale"
+        assertEveryCharacterLaidOut(actionLayout.single(), "移入回收站")
+    }
+
+    private fun assertEveryCharacterLaidOut(layout: TextLayoutResult, expected: String) {
+        val diagnostic = "text=$expected size=${layout.size} constraints=${layout.layoutInput.constraints}"
+        assertEquals(expected, layout.layoutInput.text.text)
+        val lastLine = layout.lineCount - 1
+        check(lastLine >= 0 && layout.getLineEnd(lastLine, visibleEnd = true) == expected.length) {
+            "The final characters were not laid out: $diagnostic"
+        }
+        for (line in 0..lastLine) {
+            check(!layout.isLineEllipsized(line)) { "Ellipsized line $line: $diagnostic" }
+        }
+        // The native paragraph retains fractional coordinates; the measured slot uses
+        // integer pixels. Do not treat <1px of rounding as a missing glyph.
+        expected.indices.filterNot { expected[it].isWhitespace() }.forEach { index ->
+            val bounds = layout.getBoundingBox(index)
+            check(
+                bounds.left >= -1f && bounds.top >= -1f &&
+                    bounds.right <= layout.size.width + 1f && bounds.bottom <= layout.size.height + 1f
+            ) { "Glyph ${expected[index]} falls outside the measured title/action: $bounds $diagnostic" }
         }
     }
 
