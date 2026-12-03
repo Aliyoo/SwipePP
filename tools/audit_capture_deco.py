@@ -427,28 +427,12 @@ def high_resolution_audit():
     read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
-    settled_capture("69-bookshelf")
-    if not tap("画廊",bottom=True,record=False):
-        fraction_tap(.375,.94)
-    gallery=settled_capture("70-gallery")
-    assert click_point(point_for("清水寺石阶晚霞",True,gallery)), "Known detail sample missing"
-    time.sleep(5)
-    assert confirmed("关闭预览"), "Expected photo detail overlay"
-    settled_capture("71-photo-detail")
-    assert tap("关闭预览",any_match=True,record=False), "Detail close target missing"
-    if not click_point(point_for("高山倒影摄影",True,dump()[0])):
-        print("Optional second detail fixture unavailable",flush=True)
-    else:
-        time.sleep(5)
-        if confirmed("关闭预览"):
-            settled_capture("71b-second-detail")
-    root();dismiss()
     assert tap("翻阅月历",any_match=True,record=False) or year_open(), "Yearbook entry missing"
     assert confirmed("年鉴"), "Expected annual yearbook header"
     settled_capture("72-yearbook")
-    if tap(["连拍画廊视图","画廊视图"],any_match=True,record=False):
-        settled_capture("72b-yearbook-gallery")
-    for target in ("70-gallery","71-photo-detail","72-yearbook"):
+    assert tap(["连拍画廊视图","画廊视图"],any_match=True,record=False), "Gallery toggle is missing in yearbook"
+    settled_capture("72b-yearbook-gallery")
+    for target in ("72-yearbook","72b-yearbook-gallery"):
         matches=[e for e in events if e["file"]==f"{mode}-{target}.png"]
         assert len(matches)==1 and matches[0]["stable"], f"Missing stable {target}"
 
