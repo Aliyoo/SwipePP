@@ -1,14 +1,18 @@
 package com.example
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.example.data.MediaType
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.ui.CleanupCardItem
@@ -347,4 +351,52 @@ class ArcCleanerUndoRobolectricTest {
         composeRule.onNodeWithTag("cleaner_active_date_pill")
             .assertTextContains("6月15日 · 3/5", substring = true)
     }
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun compactLargeTextKeepsSizeAndThreeActionsAligned() {
+        val video = samplePhoto(11L, 1_000L).copy(
+            mediaType = MediaType.VIDEO.name,
+            durationMs = 24_000,
+            isSample = true,
+            locationName = "Very long location for the compact cleaner layout regression",
+            fileSizeBytes = 48_549_069L
+        )
+        composeRule.setContent {
+            val existing = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(existing.density, 1.5f)) {
+                FlipYearTheme {
+                    ArcCleanerScreen(
+                        title = "Compact test",
+                        monthNumber = 6,
+                        queue = listOf(CleanupCardItem.SinglePhoto(video)),
+                        undoStackDepth = 0,
+                        onBack = {},
+                        onKeepPhoto = { _, _, done -> done(true) },
+                        onTrashPhoto = { _, done -> done(true) },
+                        onKeepEntireStack = { _, _, done -> done(true) },
+                        onKeepBestInStack = { _, _, done -> done(true) },
+                        onTrashEntireStack = { _, done -> done(true) },
+                        onSelectBestInStack = { _, _ -> },
+                        onUndoSession = { null }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val sizeNode = composeRule.onNodeWithTag("cleaner_metadata_size", useUnmergedTree = true)
+        sizeNode.assertTextContains("46.3\u00a0MB")
+        val sizeBounds = sizeNode.fetchSemanticsNode().boundsInRoot
+        val dateBounds = composeRule.onNodeWithTag("cleaner_metadata_datetime", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        check(dateBounds.right <= sizeBounds.left)
+        val keep = composeRule.onNodeWithTag("arc_keep_button").fetchSemanticsNode().boundsInRoot
+        val favorite = composeRule.onNodeWithTag("arc_favorite_button").fetchSemanticsNode().boundsInRoot
+        val trash = composeRule.onNodeWithTag("arc_trash_button").fetchSemanticsNode().boundsInRoot
+        assertEquals(keep.top, trash.top, 1f)
+        assertEquals(keep.height, favorite.height, 1f)
+        assertEquals(keep.height, trash.height, 1f)
+        composeRule.onNodeWithTag("cleaner_media_type_badge", useUnmergedTree = true)
+            .assertTextContains("视频", substring = true)
+    }
+
 }

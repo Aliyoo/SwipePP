@@ -502,15 +502,22 @@ internal fun ModernArcSwipeCard(
                         }
                     } else {
                         DecoPhotoChip {
+                            val photo = item.primaryPhoto
+                            val hasDimensions = photo.widthPx > 0 && photo.heightPx > 0
                             Text(
-                                text = if (item.primaryPhoto.widthPx > 0 && item.primaryPhoto.heightPx > 0) {
-                                    stringResource(R.string.cleaner_single_dimensions, item.primaryPhoto.widthPx, item.primaryPhoto.heightPx)
-                                } else {
-                                    stringResource(R.string.cleaner_single_label)
+                                text = when {
+                                    photo.isVideo && hasDimensions -> stringResource(R.string.cleaner_video_dimensions, photo.widthPx, photo.heightPx)
+                                    photo.isVideo -> stringResource(R.string.cleaner_video_label)
+                                    hasDimensions -> stringResource(R.string.cleaner_single_dimensions, photo.widthPx, photo.heightPx)
+                                    else -> stringResource(R.string.cleaner_single_label)
                                 },
                                 fontSize = 12.sp,
                                 color = DecoPaperCream,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("cleaner_media_type_badge")
                             )
                         }
                     }

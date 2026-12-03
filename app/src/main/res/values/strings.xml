@@ -270,6 +270,8 @@
     <string name="cleaner_best_chip">最佳 · 画质 %1$d</string>
     <string name="cleaner_single_dimensions">单张 · %1$d×%2$d</string>
     <string name="cleaner_single_label">单张</string>
+    <string name="cleaner_video_dimensions">视频 · %1$d×%2$d</string>
+    <string name="cleaner_video_label">视频</string>
     <string name="cleaner_release_trash">松手移入回收站（+%1$s）</string>
     <string name="cleaner_release_keep_burst">松手保留全部 %1$d 张连拍</string>
     <string name="cleaner_release_keep">松手保留入册</string>
@@ -366,6 +368,7 @@
     <string name="flipbook_back_calendar">返回月历</string>
     <string name="flipbook_open_gallery">翻阅画廊</string>
     <string name="annual_treasure_title">%1$s年 · 年度珍藏</string>
+    <string name="annual_treasure_single_summary">1 项 · 1 个月</string>
     <string name="annual_treasure_summary">%1$d 项 · %2$d 个月 · 详情可连续滑动</string>
     <string name="annual_treasure_empty_with_recommendations">0 项 · 可从智能推荐开始</string>
     <string name="annual_treasure_empty">0 项 · 本年度暂无珍藏</string>

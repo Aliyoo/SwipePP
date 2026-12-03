@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -249,6 +250,10 @@ fun ArcCleanerScreen(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
+    val largeActionText = LocalDensity.current.fontScale >= 1.25f
+    val singleActionHeight = if (largeActionText) 72.dp else 54.dp
+    val burstActionHeight = if (largeActionText) 72.dp else 48.dp
+    val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
 
@@ -950,58 +955,87 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerMetadataRow() {
-                // 卡片下日期地点一行（干支纪年副标 + 日期 · 地点 · 视频 · 体积）
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = if (compactLandscape) 4.dp else 24.dp)
-                ) {
-                    val ganzhi = ganzhiOfYear(activeItem.primaryPhoto.year)
-                    if (ganzhi.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.cleaner_ganzhi_year, ganzhi),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.sp,
-                            color = DecoGold
-                        )
-                        Text(text = "·", fontSize = 12.sp, color = DecoGold.copy(alpha = 0.6f))
+                    val photo = activeItem.primaryPhoto
+                    val year = ganzhiOfYear(photo.year)
+                    val location = photo.locationName.orEmpty()
+                    val showDuration = !compactLandscape && photo.isVideo
+                    val size = formatStorageSize(activeItem.totalBytes).replace(' ', '\u00a0')
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = if (compactLandscape) 4.dp else 24.dp)
+                            .testTag("cleaner_metadata"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = formatPhotoDateTime(photo.takenAtMillis),
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = DecoInkOnGround,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).testTag("cleaner_metadata_datetime")
+                            )
+                            Text(
+                                text = size,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                color = DecoInkOnGround.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("cleaner_metadata_size")
+                            )
+                        }
+                        if (!compactLandscape && (year.isNotEmpty() || location.isNotEmpty() || showDuration)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (year.isNotEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.cleaner_ganzhi_year, year),
+                                        fontFamily = DecoDisplayFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.sp,
+                                        color = DecoGold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                if (location.isNotEmpty()) {
+                                    Text(
+                                        text = location,
+                                        fontFamily = DecoDisplayFontFamily,
+                                        fontSize = 12.sp,
+                                        color = DecoInkOnGround.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).testTag("cleaner_metadata_location")
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                if (showDuration) {
+                                    Text(
+                                        text = stringResource(R.string.cleaner_video_duration, formatVideoDuration(photo.durationMs)),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 12.sp,
+                                        color = DecoGold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Text(
-                        text = formatPhotoDateTime(activeItem.primaryPhoto.takenAtMillis),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = DecoInkOnGround
-                    )
-                    if (!compactLandscape) activeItem.primaryPhoto.locationName?.let { loc ->
-                        Text(
-                            text = loc,
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            color = DecoInkOnGround.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (!compactLandscape && activeItem.primaryPhoto.isVideo) {
-                        Text(
-                            text = stringResource(R.string.cleaner_video_duration, formatVideoDuration(activeItem.primaryPhoto.durationMs)),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = DecoGold
-                        )
-                    }
-                    Text(
-                        text = formatStorageSize(activeItem.totalBytes),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = DecoInkOnGround.copy(alpha = 0.72f)
-                    )
-                }
-
                 }
 
                 @Composable
@@ -1012,7 +1046,7 @@ fun ArcCleanerScreen(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(114.dp))
+                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 12.dp))
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1036,7 +1070,7 @@ fun ArcCleanerScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(54.dp)
+                                            .height(burstBestHeight)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(DecoVerm)
                                             .border(1.dp, DecoPaperCream.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
@@ -1079,7 +1113,7 @@ fun ArcCleanerScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = stringResource(R.string.cleaner_keep_best_only),
-                                                    fontSize = 19.sp,
+                                                    fontSize = if (largeActionText) 15.sp else 18.sp,
                                                     fontFamily = DecoDisplayFontFamily,
                                                     fontWeight = FontWeight.Bold,
                                                     letterSpacing = 1.sp,
@@ -1096,7 +1130,7 @@ fun ArcCleanerScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            Surface(
+                                            if (!largeActionText) Surface(
                                                 shape = RoundedCornerShape(2.dp),
                                                 color = DecoPaperCream.copy(alpha = 0.14f),
                                                 border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
@@ -1126,27 +1160,29 @@ fun ArcCleanerScreen(
                                             },
                                             tone = GalleryButtonTone.IMMERSIVE,
                                             // 次要钮去图标：三钮等分窄屏放不下「整组回收」，图标让位给朱红主 CTA
-                                            height = 48.dp,
+                                            height = burstActionHeight,
                                             shape = RoundedCornerShape(3.dp),
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .height(burstActionHeight)
                                                 .testTag("keep_all_burst_button")
                                         )
                                         GalleryActionButton(
                                             text = stringResource(R.string.cleaner_compare_count, current.photos.size),
                                             onClick = { inspectingStack = current },
                                             tone = GalleryButtonTone.IMMERSIVE,
-                                            height = 48.dp,
+                                            height = burstActionHeight,
                                             shape = RoundedCornerShape(3.dp),
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .height(burstActionHeight)
                                                 .testTag("compare_burst_button")
                                         )
                                         DecoVermStripButton(
                                             title = stringResource(R.string.cleaner_trash_stack),
                                             // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
                                             // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
-                                            height = 48.dp,
+                                            height = burstActionHeight,
                                             titleFontSize = 14.sp,
                                             titleLetterSpacing = 1.sp,
                                             onClick = {
@@ -1155,6 +1191,7 @@ fun ArcCleanerScreen(
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .height(burstActionHeight)
                                                 .testTag("trash_burst_button")
                                         )
                                     }
@@ -1176,10 +1213,11 @@ fun ArcCleanerScreen(
                                             handleKeepSingle(current.photo, false)
                                         },
                                         tone = GalleryButtonTone.IMMERSIVE,
-                                        height = 54.dp,
+                                        height = singleActionHeight,
                                         shape = RoundedCornerShape(3.dp),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .height(singleActionHeight)
                                             .testTag("arc_keep_button")
                                     )
                                     GalleryActionButton(
@@ -1189,15 +1227,16 @@ fun ArcCleanerScreen(
                                             handleKeepSingle(current.photo, true)
                                         },
                                         tone = GalleryButtonTone.IMMERSIVE,
-                                        height = 54.dp,
+                                        height = singleActionHeight,
                                         shape = RoundedCornerShape(3.dp),
                                         modifier = Modifier
                                             .weight(1f)
+                                            .height(singleActionHeight)
                                             .testTag("arc_favorite_button")
                                     )
                                     DecoVermStripButton(
                                         title = stringResource(R.string.action_trash),
-                                        height = 54.dp,
+                                        height = singleActionHeight,
                                         titleFontSize = 14.sp,
                                         titleLetterSpacing = 0.5.sp,
                                         onClick = {
@@ -1206,6 +1245,7 @@ fun ArcCleanerScreen(
                                         },
                                         modifier = Modifier
                                             .weight(1f)
+                                            .height(singleActionHeight)
                                             .testTag("arc_trash_button")
                                     )
                                 }
