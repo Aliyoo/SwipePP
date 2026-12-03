@@ -3,7 +3,11 @@ package com.example.ui.screens
 import androidx.compose.ui.res.stringResource
 import com.example.R
 import android.content.Context
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -37,6 +42,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,17 +53,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.ImageDownsampleTier
+import com.example.data.MediaType
+import com.example.data.MotionPhotoPlaybackResolver
 import com.example.data.PhotoItemEntity
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.DateRangeFilter
@@ -64,9 +77,13 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.MemoryReviewMode
 import com.example.ui.components.DecoPaperGround
+import com.example.ui.components.InlineVideoPlayer
+import com.example.ui.components.ReviewCardPlayCue
 import com.example.ui.components.PhotoArtwork
-import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.TimelineDateRangePickerDialog
+import com.example.ui.ReviewDragAxis
+import com.example.ui.reviewDragAxis
+import com.example.ui.reviewPageDirection
 import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.memoryReviewNeighbor
 import com.example.ui.memoryReviewSessionPreferenceName
@@ -79,7 +96,10 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 private const val PREFS_NAME = "memory_review"
@@ -237,7 +257,6 @@ fun MemoryReviewScreen(
     var actionFailed by remember(prefs) { mutableStateOf(false) }
     var pendingUndoPhotoId by remember(prefs) { mutableStateOf<Long?>(null) }
     val haptics = rememberHapticEngine()
-    var playbackPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
 
     fun persist(session: StoredMemorySession?) {
         storedSession = session
@@ -433,59 +452,50 @@ fun MemoryReviewScreen(
                         val displayedPhoto = current
                         val previous = neighbor(session, -1)
                         val next = neighbor(session, 1)
-                        MemoryReviewCard(
-                            photo = displayedPhoto,
-                            previousPhoto = previous?.let { byId[session.ids[it]] },
-                            nextPhoto = next?.let { byId[session.ids[it]] },
-                            canAct = !actionInProgress && pendingUndoPhotoId == null,
-                            onPrevious = previous?.let { index -> { goTo(session, index) } },
-                            onNext = next?.let { index -> { goTo(session, index) } },
-                            onFinish = { goTo(session, session.ids.size) },
-                            onPlayback = if (displayedPhoto.isVideo || displayedPhoto.isLivePhoto) {
-                                { playbackPhoto = displayedPhoto }
-                            } else null,
-                            onAction = { action ->
-                                if (!actionInProgress && pendingUndoPhotoId == null && canActOnMedia(listOf(displayedPhoto))) {
-                                    actionInProgress = true
-                                    actionFailed = false
-                                    fun completeAction(success: Boolean) {
-                                        actionInProgress = false
-                                        actionFailed = !success
-                                        if (!success) return
-                                        if (action == MemoryAction.TRASH) haptics.swipeDeleteConfirm()
-                                        else haptics.swipeKeepConfirm()
-                                        val nextIndex = next ?: previous ?: session.ids.size
-                                        persist(session.copy(
-                                            index = nextIndex,
-                                            kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
-                                            treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
-                                            trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
-                                            currentPhotoId = session.ids.getOrNull(nextIndex),
-                                            actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action)
-                                        ))
-                                    }
-                                    when (action) {
-                                        MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId) { success -> completeAction(success) }
-                                        MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId) { success -> completeAction(success) }
-                                        MemoryAction.TRASH -> {
-                                            onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
+                        key(displayedPhoto.id) {
+                            MemoryReviewCard(
+                                photo = displayedPhoto,
+                                previousPhoto = previous?.let { byId[session.ids[it]] },
+                                nextPhoto = next?.let { byId[session.ids[it]] },
+                                canAct = !actionInProgress && pendingUndoPhotoId == null,
+                                onPrevious = previous?.let { index -> { goTo(session, index) } },
+                                onNext = next?.let { index -> { goTo(session, index) } },
+                                onFinish = { goTo(session, session.ids.size) },
+                                onAction = { action ->
+                                    if (!actionInProgress && pendingUndoPhotoId == null && canActOnMedia(listOf(displayedPhoto))) {
+                                        actionInProgress = true
+                                        actionFailed = false
+                                        fun completeAction(success: Boolean) {
+                                            actionInProgress = false
+                                            actionFailed = !success
+                                            if (!success) return
+                                            if (action == MemoryAction.TRASH) haptics.swipeDeleteConfirm()
+                                            else haptics.swipeKeepConfirm()
+                                            val nextIndex = next ?: previous ?: session.ids.size
+                                            persist(session.copy(
+                                                index = nextIndex,
+                                                kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
+                                                treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
+                                                trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
+                                                currentPhotoId = session.ids.getOrNull(nextIndex),
+                                                actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action)
+                                            ))
+                                        }
+                                        when (action) {
+                                            MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId) { success -> completeAction(success) }
+                                            MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId) { success -> completeAction(success) }
+                                            MemoryAction.TRASH -> {
+                                                onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-
-    playbackPhoto?.let { requested ->
-        PhotoDetailLightbox(
-            photo = byId[requested.id] ?: requested,
-            photos = listOf(byId[requested.id] ?: requested),
-            onDismiss = { playbackPhoto = null }
-        )
     }
 
     if (showSettings) {
@@ -633,16 +643,76 @@ private fun MemoryReviewCard(
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
     onFinish: () -> Unit,
-    onPlayback: (() -> Unit)? = null,
     onAction: (MemoryAction) -> Unit
 ) {
-    var visualDragY by remember(photo.id) { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
     var visualDragX by remember(photo.id) { mutableFloatStateOf(0f) }
+    var visualDragY by remember(photo.id) { mutableFloatStateOf(0f) }
+    var settling by remember(photo.id) { mutableStateOf(false) }
+    var movingToPage by remember(photo.id) { mutableStateOf(false) }
     val action by rememberUpdatedState(onAction)
     val previous by rememberUpdatedState(onPrevious)
     val next by rememberUpdatedState(onNext)
-    val threshold = with(LocalDensity.current) { 66.dp.toPx() }
-    val previewThreshold = with(LocalDensity.current) { 20.dp.toPx() }
+    val enabled by rememberUpdatedState(canAct)
+    val density = LocalDensity.current
+    val verticalThreshold = with(density) { 66.dp.toPx() }
+    val previewThreshold = with(density) { 23.dp.toPx() }
+    val pageThreshold = with(density) { 66.dp.toPx() }
+    val flickMinDistance = with(density) { 30.dp.toPx() }
+    val flickVelocity = with(density) { 900.dp.toPx() }
+    val cardInset = with(density) { 24.dp.toPx() }
+    var stageWidth by remember { mutableIntStateOf(0) }
+    val pageStep = (stageWidth - cardInset).coerceAtLeast(1f)
+
+    fun settle(pageStep: Float, direction: Int = 0, endVelocity: Float = 0f, verticalAction: MemoryAction? = null) {
+        if (settling) return
+        val startX = visualDragX
+        val startY = visualDragY
+        settling = true
+        movingToPage = direction != 0
+        scope.launch {
+            var pageChanged = false
+            try {
+                val target = -direction * pageStep
+                // A page docks before the cursor or playback changes. Quiet spring
+                // return for cancelled swipes; no artificial bounce on a full turn.
+                animate(
+                    initialValue = startX,
+                    targetValue = target,
+                    initialVelocity = if (direction == 0) 0f else endVelocity.coerceIn(-pageStep * 5, pageStep * 5),
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = if (direction == 0) Spring.StiffnessMedium else Spring.StiffnessMediumLow,
+                        visibilityThreshold = 0.8f
+                    )
+                ) { value, _ ->
+                    visualDragX = value.coerceIn(-pageStep, pageStep)
+                }
+                if (startY != 0f) {
+                    animate(startY, 0f, animationSpec = spring(stiffness = Spring.StiffnessMedium, visibilityThreshold = 0.8f)) { value, _ ->
+                        visualDragY = value
+                    }
+                }
+                if (enabled) {
+                    val destination = if (direction < 0) previous else if (direction > 0) next else null
+                    if (destination != null) {
+                        destination()
+                        pageChanged = true
+                    } else if (verticalAction != null) action(verticalAction)
+                }
+            } finally {
+                // Do not re-center the outgoing card before the keyed composition
+                // is replaced. A cancellation/failure leaves the current card intact.
+                if (!pageChanged) {
+                    visualDragX = 0f
+                    visualDragY = 0f
+                    settling = false
+                    movingToPage = false
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -656,80 +726,107 @@ private fun MemoryReviewCard(
                 .height(1.dp)
                 .background(DecoGold.copy(alpha = 0.30f))
         )
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            previousPhoto?.let {
-                MemoryReviewNeighborArtwork(it, Modifier.align(Alignment.CenterStart))
+        Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { stageWidth = it.width }.clipToBounds()) {
+            val travelLimit = with(density) { 68.dp.toPx() }
+            val edgeLimit = with(density) { 40.dp.toPx() }
+            @Composable fun neighborArtwork(media: PhotoItemEntity, direction: Int) {
+                Box(
+                    Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer {
+                        val shift = direction * pageStep + visualDragX
+                        val depth = (abs(shift) / pageStep).coerceIn(0f, 1f)
+                        translationX = shift
+                        scaleX = 1f - 0.045f * depth
+                        scaleY = scaleX
+                        alpha = 1f - 0.36f * depth
+                    }.then(ReviewCardFrame)
+                ) {
+                    PhotoArtwork(media, null, Modifier.fillMaxSize(), ContentScale.Fit, showVideoBadge = false, showFormatBadge = false)
+                }
             }
-            nextPhoto?.let {
-                MemoryReviewNeighborArtwork(it, Modifier.align(Alignment.CenterEnd))
-            }
+            previousPhoto?.let { neighborArtwork(it, -1) }
+            nextPhoto?.let { neighborArtwork(it, 1) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 12.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(DecoGroundDeep)
-                    .border(1.5.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
-                    .graphicsLayer {
-                        translationY = visualDragY * 0.24f
-                        translationX = visualDragX * 0.28f
-                    }
-                    .pointerInput(photo.id, canAct, threshold) {
-                        if (!canAct) return@pointerInput
-                        var dragX = 0f
-                        var dragY = 0f
-                        fun resetDrag() {
-                            dragX = 0f
-                            dragY = 0f
-                            visualDragY = 0f
-                            visualDragX = 0f
-                        }
+                    .pointerInput(photo.id, pageStep, verticalThreshold) {
+                        var x = 0f
+                        var y = 0f
+                        var axis: ReviewDragAxis? = null
+                        var tracker = VelocityTracker()
                         detectDragGestures(
-                            onDragStart = { resetDrag() },
-                            onDragCancel = { resetDrag() },
+                            onDragStart = {
+                                x = 0f; y = 0f; axis = null; tracker = VelocityTracker()
+                            },
+                            onDragCancel = { if (!settling && (visualDragX != 0f || visualDragY != 0f)) settle(pageStep) },
                             onDrag = { change, amount ->
+                                if (!enabled || settling) return@detectDragGestures
                                 change.consume()
-                                dragX += amount.x
-                                dragY += amount.y
-                                val vertical = abs(dragY) > abs(dragX) * 1.15f
-                                visualDragY = if (vertical) dragY else 0f
-                                visualDragX = if (vertical) 0f else dragX
+                                x += amount.x
+                                y += amount.y
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                if (axis == null) axis = reviewDragAxis(x, y)
+                                when (axis) {
+                                    ReviewDragAxis.HORIZONTAL -> {
+                                        val hasPage = if (x < 0f) next != null else previous != null
+                                        visualDragX = if (hasPage) {
+                                            (x * 0.96f).coerceIn(-pageStep, pageStep)
+                                        } else {
+                                            (x * 0.25f).coerceIn(-edgeLimit, edgeLimit)
+                                        }
+                                    }
+                                    ReviewDragAxis.VERTICAL -> visualDragY = (y * 0.55f).coerceIn(-travelLimit, travelLimit)
+                                    null -> Unit
+                                }
                             },
                             onDragEnd = {
-                                val x = dragX
-                                val y = dragY
-                                resetDrag()
-                                when {
-                                    abs(x) > abs(y) * 1.15f && x < -threshold -> next?.invoke()
-                                    abs(x) > abs(y) * 1.15f && x > threshold -> previous?.invoke()
-                                    abs(y) > abs(x) * 1.15f && y < -threshold -> action(MemoryAction.TRASH)
-                                    abs(y) > abs(x) * 1.15f && y > threshold -> action(MemoryAction.KEEP)
-                                    else -> Unit
+                                if (!settling && (visualDragX != 0f || visualDragY != 0f)) {
+                                    val velocity = if (axis == ReviewDragAxis.HORIZONTAL) tracker.calculateVelocity().x else 0f
+                                    val requested = reviewPageDirection(x, velocity, pageThreshold, flickMinDistance, flickVelocity)
+                                    val direction = if (enabled && axis == ReviewDragAxis.HORIZONTAL &&
+                                        ((requested == 1 && next != null) || (requested == -1 && previous != null))
+                                    ) requested else 0
+                                    val verticalAction = if (enabled && axis == ReviewDragAxis.VERTICAL) when {
+                                        y < -verticalThreshold -> MemoryAction.TRASH
+                                        y > verticalThreshold -> MemoryAction.KEEP
+                                        else -> null
+                                    } else null
+                                    settle(pageStep, direction, velocity, verticalAction)
                                 }
                             }
                         )
                     }
+                    .graphicsLayer {
+                        val depth = (abs(visualDragX) / pageStep).coerceIn(0f, 1f)
+                        translationX = visualDragX
+                        translationY = visualDragY
+                        rotationZ = (visualDragX / pageStep) * 2.2f + (visualDragY / travelLimit) * 1.1f
+                        alpha = 1f - 0.34f * depth
+                        scaleX = 1f - 0.045f * depth
+                        scaleY = scaleX
+                    }
+                    .then(ReviewCardFrame)
                     .testTag("memory_review_photo_card")
             ) {
-                PhotoArtwork(
-                    photo = photo,
-                    contentDescription = photo.caption,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (visualDragY < -previewThreshold) {
+                ReviewCardMedia(photo, playable = canAct && !settling, leaving = movingToPage)
+                val vertical = visualDragY
+                if (abs(vertical) > previewThreshold) {
+                    val isTrash = vertical < 0f
+                    val label = if (isTrash) R.string.action_trash else R.string.action_keep
+                    val tint = if (isTrash) DecoVerm else DecoGold
                     Box(
-                        modifier = Modifier.fillMaxSize().background(DecoVerm.copy(alpha = 0.20f)),
+                        modifier = Modifier.fillMaxSize().background(tint.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(stringResource(R.string.action_trash), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
-                    }
-                } else if (visualDragY > previewThreshold) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(DecoGold.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(stringResource(R.string.action_keep), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoPaperCream)
+                        Surface(shape = RoundedCornerShape(3.dp), color = if (isTrash) DecoVerm else DecoGroundDeep) {
+                            Text(
+                                stringResource(label),
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = DecoPaperCream,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -748,43 +845,21 @@ private fun MemoryReviewCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(modifier = Modifier.height(12.dp))
-        if (onPlayback != null) {
-            Surface(
-                onClick = onPlayback,
-                shape = RoundedCornerShape(3.dp),
-                color = DecoGold.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.68f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("memory_review_playback_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (photo.isVideo) stringResource(R.string.cd_play_video) else stringResource(R.string.memory_review_play_motion_photo),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = DecoInkOnGround
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(
-                enabled = canAct && previousPhoto != null,
-                onClick = { onPrevious?.invoke() },
+                enabled = canAct && !settling && previousPhoto != null,
+                onClick = { settle(pageStep, -1) },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_previous_button")
             ) {
                 Text(stringResource(R.string.memory_review_previous), fontFamily = DecoDisplayFontFamily)
             }
             TextButton(
-                enabled = canAct,
-                onClick = { if (onNext != null) onNext() else onFinish() },
+                enabled = canAct && !settling,
+                onClick = { if (nextPhoto != null) settle(pageStep, 1) else onFinish() },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_next_button")
             ) {
                 Text(stringResource(if (nextPhoto != null) R.string.memory_review_next else R.string.memory_review_finish),
@@ -795,13 +870,13 @@ private fun MemoryReviewCard(
             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f).fillMaxHeight(), canAct) {
+            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f).fillMaxHeight(), canAct && !settling) {
                 onAction(MemoryAction.KEEP)
             }
-            MemoryActionButton(stringResource(R.string.action_favorite), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight(), canAct) {
+            MemoryActionButton(stringResource(R.string.action_favorite), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight(), canAct && !settling) {
                 onAction(MemoryAction.TREASURE)
             }
-            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1.4f).fillMaxHeight(), canAct) {
+            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1.4f).fillMaxHeight(), canAct && !settling) {
                 onAction(MemoryAction.TRASH)
             }
         }
@@ -814,21 +889,89 @@ private fun MemoryReviewCard(
     }
 }
 
+private val ReviewCardFrame = Modifier
+    .clip(RoundedCornerShape(3.dp))
+    .background(DecoGroundDeep)
+    .border(1.5.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+
 @Composable
-private fun MemoryReviewNeighborArtwork(photo: PhotoItemEntity, modifier: Modifier) {
-    PhotoArtwork(
-        photo = photo,
-        contentDescription = null,
-        showVideoBadge = false,
-        showFormatBadge = false,
-        downsampleTier = ImageDownsampleTier.GRID_THUMB,
-        targetSizePx = 128,
-        modifier = modifier
-            .size(width = 28.dp, height = 86.dp)
-            .graphicsLayer { alpha = 0.64f }
-            .clip(RoundedCornerShape(3.dp))
-            .border(1.dp, DecoGold.copy(alpha = 0.65f), RoundedCornerShape(3.dp))
-    )
+private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: Boolean) {
+    val motion = photo.isLivePhoto
+    val canPlay = photo.isVideo || motion
+    val context = LocalContext.current
+    var requested by remember(photo.id) { mutableStateOf(false) }
+    var resolvedClip by remember(photo.id, photo.contentUri, photo.motionVideoUri) { mutableStateOf<PhotoItemEntity?>(null) }
+    var failed by remember(photo.id) { mutableStateOf(false) }
+
+    LaunchedEffect(requested, photo.id, photo.contentUri, photo.motionVideoUri) {
+        if (!requested || !motion) return@LaunchedEffect
+        val uri = withContext(Dispatchers.IO) {
+            MotionPhotoPlaybackResolver.resolvePlaybackUri(context, photo)
+        }
+        if (uri == null) {
+            requested = false
+            failed = true
+        } else {
+            resolvedClip = photo.copy(
+                contentUri = uri,
+                mediaType = MediaType.VIDEO.name,
+                mimeType = "video/mp4",
+                durationMs = photo.motionVideoDurationMs
+            )
+        }
+    }
+
+    val video = if (photo.isVideo) photo else resolvedClip
+    if (requested && video != null) {
+        InlineVideoPlayer(
+            photo = video,
+            posterPhoto = photo,
+            playWhenReady = !leaving,
+            showFullControls = false,
+            cardPlayback = true,
+            cardInputEnabled = playable,
+            pauseAfterCompletion = true,
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
+    val playLabel = stringResource(if (motion) R.string.memory_review_play_motion_photo else R.string.cd_play_video)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.fillMaxSize().then(
+            if (canPlay) Modifier
+                .testTag("memory_review_card_playback")
+                .clickable(
+                    enabled = playable && !requested,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = playLabel
+                ) { failed = false; requested = true }
+            else Modifier
+        )
+    ) {
+        PhotoArtwork(photo, photo.caption, Modifier.fillMaxSize(), ContentScale.Fit)
+        if (canPlay) {
+            if (requested) CircularProgressIndicator(Modifier.size(24.dp), color = DecoGold, strokeWidth = 2.dp)
+            else ReviewCardPlayCue()
+        }
+        if (failed) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                shape = RoundedCornerShape(3.dp),
+                color = DecoGroundDeep.copy(alpha = 0.92f)
+            ) {
+                Text(
+                    stringResource(R.string.video_decode_error),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 12.sp,
+                    color = DecoPaperCream
+                )
+            }
+        }
+    }
 }
 
 @Composable
