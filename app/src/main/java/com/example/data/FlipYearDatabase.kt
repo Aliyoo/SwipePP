@@ -189,7 +189,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_14_15 = object : Migration(14, 15) {
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `media_operation_journal` (" +

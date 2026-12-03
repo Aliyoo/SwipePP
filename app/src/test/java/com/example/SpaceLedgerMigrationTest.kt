@@ -62,7 +62,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -127,6 +127,32 @@ class SpaceLedgerMigrationTest {
             val stats = room.flipYearDao().getCleanupStatsSync()!!
             assertEquals(0, stats.totalPurgedBytes)
             assertEquals(28_600_000L, stats.legacyUnverifiedBytes)
+        }
+    }
+
+    @Test
+    fun v14UpgradeKeepsExistingPhotoStateAndInitializesRecoveryJournal() = runTest {
+        val name = "history-v14-to-v18"
+        val uri = "content://media/external_primary/images/media/40"
+        schemaFixture(name, version = 14) {
+            photo(40, false) {
+                put("mediaStoreKey", "img_40")
+                put("contentUri", uri)
+                put("status", "TRASHED")
+                put("isFavorite", 1)
+                put("trashedAtMillis", 100L)
+            }
+        }
+        repeat(2) {
+            withMigratedDatabase(name) { room ->
+                val dao = room.flipYearDao()
+                val saved = dao.getPhotosByIds(listOf(40L)).single()
+                assertEquals(uri, saved.contentUri)
+                assertEquals("TRASHED", saved.status)
+                assertEquals(true, saved.isFavorite)
+                assertEquals(100L, saved.trashedAtMillis)
+                assertEquals(emptyList<com.example.data.MediaOperationJournalEntity>(), dao.getUnresolvedMediaOperations())
+            }
         }
     }
 
