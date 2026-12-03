@@ -11,7 +11,7 @@ moving media; exclude frames during transitions, loading and temporary notices.
   lunar year and video duration separately. Never split a unit across lines.
 - Apply explicit shared heights to each three-action row. Reserve room for
   two text lines at larger system text sizes without changing action order.
-- Label video cards as videos without losing resolution where it fits.
+- Keep the media type readable in the carousel badge; show technical details in detail views.
 - Use a single compact recommendation action row with a visible low-weight
   treasure action and a separately labeled dismiss target. Preserve undo.
   Fit whole cards into the visible width and snap at the first card.
@@ -23,6 +23,20 @@ Address cover/filter overlap, crowded yearbook and gallery headers, dock
 label clipping, empty-state exit/CTA visibility, and readable metadata over
 photo detail. Apply only after a settled reproduction of the affected state;
 avoid treating every large-font wrap as a defect.
+
+### Second batch: responsive structure
+
+- Give the cleaner title and gallery identity a full row on compact viewports
+  and at larger text settings. Keep selection/search and back/undo available.
+- Stack icon and title on narrow bottom navigation and match scroll-content
+  clearance to the dock height; use a visual vault marker without consuming
+  label width. The full pending count remains in the tab's accessible name.
+- Size and clip the cover carousel to its remaining stage, leaving room for
+  filters and the dock. Make the empty bookshelf panel scrollable rather than
+  dropping its secondary demo action on short viewports.
+
+Track photo-detail overlay contrast and the rest of the yearbook/settings
+polish separately; these are not covered by the second-batch acceptance.
 
 ## Acceptance
 

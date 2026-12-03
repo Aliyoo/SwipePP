@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -762,6 +763,8 @@ fun GalleryScreen(
         burstEntries.all { it.groupId in expandedBurstIds }
     val floatingDockInset = LocalFloatingDockInset.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val configuration = LocalConfiguration.current
+    val galleryHeaderStacked = configuration.screenWidthDp < 360 || LocalDensity.current.fontScale >= 1.25f
     val effectiveBottomInset = if (isSelectionMode) 96.dp else floatingDockInset
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
@@ -803,14 +806,8 @@ fun GalleryScreen(
                         )
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                            @Composable fun galleryIdentity(modifier: Modifier) {
+                                Column(modifier = modifier.testTag("gallery_header_identity")) {
                                     DecoArtTitle(
                                         text = stringResource(R.string.nav_gallery),
                                         fontSize = 30.sp
@@ -828,7 +825,8 @@ fun GalleryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-
+                            }
+                            @Composable fun galleryActions() {
                                 if (displayedEntries.isNotEmpty()) {
                                     val isFilteredView = selectedAlbumFilter != null ||
                                         smartFilter != GallerySmartFilter.ALL ||
@@ -836,7 +834,8 @@ fun GalleryScreen(
                                     val multiselectAccessibilityDesc = stringResource(R.string.action_enter_multiselect)
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.testTag("gallery_header_actions")
                                     ) {
                                         Surface(
                                             onClick = {
@@ -847,11 +846,11 @@ fun GalleryScreen(
                                             color = Color.Transparent,
                                             border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.72f)),
                                             modifier = Modifier
-                                                .heightIn(min = 38.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("gallery_memory_review_button")
                                         ) {
                                             Box(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = if (galleryHeaderStacked) 8.dp else 12.dp, vertical = 8.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
@@ -896,15 +895,15 @@ fun GalleryScreen(
                                             color = Color.Transparent,
                                             border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.85f)),
                                             modifier = Modifier
-                                                .heightIn(min = 38.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("gallery_swipe_clean_button")
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                modifier = Modifier.padding(horizontal = if (galleryHeaderStacked) 8.dp else 12.dp, vertical = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                                             ) {
-                                                DecoIcon(
+                                                if (!galleryHeaderStacked) DecoIcon(
                                                     kind = DecoIconKind.CLEAN,
                                                     color = DecoGold,
                                                     iconSize = 14.dp
@@ -952,6 +951,22 @@ fun GalleryScreen(
                                             color = DecoGold
                                         )
                                     }
+                                }
+                            }
+                            val headerPadding = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                            if (galleryHeaderStacked) {
+                                Column(headerPadding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    galleryIdentity(Modifier.fillMaxWidth())
+                                    galleryActions()
+                                }
+                            } else {
+                                Row(
+                                    modifier = headerPadding,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    galleryIdentity(Modifier.weight(1f))
+                                    galleryActions()
                                 }
                             }
 

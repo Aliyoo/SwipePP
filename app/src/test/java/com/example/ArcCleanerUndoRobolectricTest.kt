@@ -358,7 +358,7 @@ class ArcCleanerUndoRobolectricTest {
     }
     @Test
     @Config(qualifiers = "w320dp-h640dp-xxhdpi")
-    fun compactLargeTextKeepsSizeAndThreeActionsAligned() {
+    fun compactLargeTextKeepsTitleSizeAndThreeActionsReadable() {
         val video = samplePhoto(11L, 1_000L).copy(
             mediaType = MediaType.VIDEO.name,
             durationMs = 24_000,
@@ -371,7 +371,7 @@ class ArcCleanerUndoRobolectricTest {
             CompositionLocalProvider(LocalDensity provides Density(existing.density, 1.5f)) {
                 FlipYearTheme {
                     ArcCleanerScreen(
-                        title = "Compact test",
+                        title = "整理 2026年影集",
                         monthNumber = 6,
                         queue = listOf(CleanupCardItem.SinglePhoto(video)),
                         undoStackDepth = 0,
@@ -388,6 +388,16 @@ class ArcCleanerUndoRobolectricTest {
             }
         }
         composeRule.waitForIdle()
+        val titleLayout = mutableListOf<TextLayoutResult>()
+        val titleNode = composeRule.onNodeWithTag("cleaner_header_title", useUnmergedTree = true)
+        titleNode.assertTextEquals("整理 2026年影集")
+        titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+            check(getLayout(titleLayout))
+        }
+        check(titleLayout.size == 1 && !titleLayout.single().hasVisualOverflow)
+        val storageBounds = composeRule.onNodeWithTag("dynamic_storage_counter")
+            .fetchSemanticsNode().boundsInRoot
+        check(titleNode.fetchSemanticsNode().boundsInRoot.bottom <= storageBounds.top)
         val sizeNode = composeRule.onNodeWithTag("cleaner_metadata_size", useUnmergedTree = true)
         sizeNode.assertTextContains("46.3\u00a0MB")
         val sizeBounds = sizeNode.fetchSemanticsNode().boundsInRoot

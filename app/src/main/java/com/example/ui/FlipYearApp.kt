@@ -91,6 +91,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -473,7 +474,10 @@ fun FlipYearApp(
             .background(DecoGround)
     ) {
         val useNavigationRail = maxWidth >= 640.dp
-        val floatingDockInset = if (showTopLevelNav && !useNavigationRail) 82.dp else 0.dp
+        val compactDock = maxWidth < 392.dp || LocalDensity.current.fontScale >= 1.25f
+        val dockSlotHeight = if (compactDock) 60.dp else 48.dp
+        val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode
+        val floatingDockInset = if (dockVisible) dockSlotHeight + 34.dp else 0.dp
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         // 停靠栏顶缘实测 Y（px，窗口坐标系）；由 dock 自身 onGloballyPositioned 回写
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
@@ -1282,7 +1286,7 @@ fun FlipYearApp(
 
                 // Truly floating pill bar overlaid directly above full-bleed content (zero opaque dock background)
                 AnimatedVisibility(
-                    visible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode,
+                    visible = dockVisible,
                     enter = fadeIn(animationSpec = tween(220)) + slideInVertically(
                         initialOffsetY = { it / 2 },
                         animationSpec = spring(
@@ -1305,6 +1309,8 @@ fun FlipYearApp(
                         tabs = tabs,
                         currentRoute = currentRoute,
                         trashedCount = uiState.trashedPhotos.size,
+                        stackLabel = compactDock,
+                        slotHeight = dockSlotHeight,
                         onSelectTab = navigateToTab,
                         onTopEdgeMeasured = { dockTopYPx.value = it }
                     )
@@ -1321,7 +1327,7 @@ fun FlipYearApp(
                 val isOnboardingVisible = !hasSeenOnboarding && !uiState.isLoading
                 val snackbarBottomPadding = when {
                     isFullScreenOverlayVisible -> 152.dp
-                    showTopLevelNav && !useNavigationRail && !isGallerySelectionMode -> 84.dp
+                    dockVisible -> floatingDockInset + 2.dp
                     isGallerySelectionMode -> 92.dp
                     else -> 16.dp
                 }
@@ -1401,6 +1407,8 @@ private fun FloatingGalleryDock(
     tabs: List<TopLevelTab>,
     currentRoute: String?,
     trashedCount: Int,
+    stackLabel: Boolean,
+    slotHeight: Dp,
     onSelectTab: (String) -> Unit,
     onTopEdgeMeasured: (Float) -> Unit = {}
 ) {
@@ -1463,7 +1471,7 @@ private fun FloatingGalleryDock(
             val gapDp = 4.dp
             val gapPxFloat = with(density) { gapDp.toPx() }
             val gapPxInt = gapPxFloat.roundToInt()
-            val heightPxInt = with(density) { 48.dp.roundToPx() }
+            val heightPxInt = with(density) { slotHeight.roundToPx() }
             val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
             // 原型 DecoNav：纯文字等宽槽位，金下划线滑到选中槽
             val totalWeight = tabs.size.toFloat()
@@ -1486,7 +1494,7 @@ private fun FloatingGalleryDock(
             Layout(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(slotHeight)
                     .drawBehind {
                         // 画报语法：选中槽位仅在底边画 1dp 金下划线（无缎面药丸、无玻璃底）
                         val y = size.height - 0.5.dp.toPx()
@@ -1512,9 +1520,8 @@ private fun FloatingGalleryDock(
                             label = "dock_press_scale_${tab.route}"
                         )
 
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(3.dp))
@@ -1538,46 +1545,60 @@ private fun FloatingGalleryDock(
                                     }
                                     onSelectTab(tab.route)
                                 }
-                                .padding(horizontal = 6.dp)
+                                .padding(horizontal = if (stackLabel) 2.dp else 6.dp)
                                 .testTag(tab.testTag)
                         ) {
-                            // 画报细线图标（Canvas 手绘语汇）+ 小薇文字
-                            DecoTabIcon(
-                                kind = when (tab.route) {
-                                    FlipYearRoutes.BOOKSHELF -> DecoTabIconKind.ALBUM
-                                    FlipYearRoutes.GALLERY -> DecoTabIconKind.GALLERY
-                                    FlipYearRoutes.MAP -> DecoTabIconKind.FOOTPRINT
-                                    else -> DecoTabIconKind.VAULT
-                                },
-                                color = if (isSelected) gold else ink.copy(alpha = 0.72f),
-                                selected = isSelected,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(7.dp))
-                            Text(
-                                text = tabLabel,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                // 原型 0.14em @12px ≈ 1.7sp
-                                letterSpacing = 1.7.sp,
-                                color = if (isSelected) gold else ink.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip
-                            )
-                            if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
-                                Spacer(modifier = Modifier.width(4.dp))
+                            @Composable fun tabIcon() {
+                                Box(contentAlignment = Alignment.Center) {
+                                    DecoTabIcon(
+                                        kind = when (tab.route) {
+                                            FlipYearRoutes.BOOKSHELF -> DecoTabIconKind.ALBUM
+                                            FlipYearRoutes.GALLERY -> DecoTabIconKind.GALLERY
+                                            FlipYearRoutes.MAP -> DecoTabIconKind.FOOTPRINT
+                                            else -> DecoTabIconKind.VAULT
+                                        },
+                                        color = if (isSelected) gold else ink.copy(alpha = 0.72f),
+                                        selected = isSelected,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
+                                        Box(
+                                            modifier = Modifier.align(Alignment.TopEnd)
+                                                .size(8.dp)
+                                                .background(DecoVerm, RoundedCornerShape(50))
+                                        )
+                                    }
+                                }
+                            }
+                            @Composable fun tabTitle() {
                                 Text(
-                                    text = trashedCount.toString(),
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    text = tabLabel,
+                                    fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    color = DecoPaperCream,
-                                    modifier = Modifier
-                                        .background(DecoVerm, RoundedCornerShape(2.dp))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    fontSize = 13.sp,
+                                    letterSpacing = if (stackLabel) 0.25.sp else 0.8.sp,
+                                    color = if (isSelected) gold else ink.copy(alpha = 0.72f),
+                                    maxLines = if (stackLabel) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
+                            }
+                            if (stackLabel) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    tabIcon()
+                                    tabTitle()
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    tabIcon()
+                                    tabTitle()
+                                }
                             }
                         }
                     }

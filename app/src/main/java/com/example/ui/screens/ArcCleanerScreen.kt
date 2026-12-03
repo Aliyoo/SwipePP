@@ -496,54 +496,47 @@ fun ArcCleanerScreen(
             // Top Bar — 方章返回/撤销 + 画报题名 + 已释放空间朱红计费章
             val isDarkHeader = LocalIsDarkTheme.current
             val vermInk = DecoVermInk
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    DecoSealButton(
-                        labelTop = stringResource(R.string.cleaner_seal_back_top),
-                        labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
-                        onClick = onBack,
-                        modifier = Modifier.testTag("cleaner_back_button")
+            val stackedHeader = !compactLandscape && (configuration.screenWidthDp < 360 || largeActionText)
+            @Composable fun headerTitle(modifier: Modifier) {
+                Column(modifier = modifier) {
+                    Text(
+                        text = title,
+                        fontSize = if (stackedHeader) 19.sp else 22.sp,
+                        modifier = Modifier.testTag("cleaner_header_title"),
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = DecoInkOnGround,
+                        maxLines = if (stackedHeader) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Column {
-                        Text(
-                            text = title,
-                            fontSize = 22.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = DecoInkOnGround,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when {
-                                displayedQueue.isEmpty() -> stringResource(R.string.cleaner_finished)
-                                onlyFocusedDay && initialFocusDay != null -> stringResource(R.string.cleaner_remaining_day, initialFocusDay, displayedQueue.size)
-                                includeReviewed && restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_remaining, displayedQueue.size)
-                                includeReviewed -> stringResource(R.string.cleaner_revisit_remaining, displayedQueue.size)
-                                restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_pending, displayedQueue.size)
-                                else -> stringResource(R.string.cleaner_remaining_pending, displayedQueue.size)
-                            },
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            letterSpacing = 0.5.sp,
-                            color = DecoGold,
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                        )
-                    }
+                    Text(
+                        text = when {
+                            displayedQueue.isEmpty() -> stringResource(R.string.cleaner_finished)
+                            onlyFocusedDay && initialFocusDay != null -> stringResource(R.string.cleaner_remaining_day, initialFocusDay, displayedQueue.size)
+                            includeReviewed && restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_remaining, displayedQueue.size)
+                            includeReviewed -> stringResource(R.string.cleaner_revisit_remaining, displayedQueue.size)
+                            restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_pending, displayedQueue.size)
+                            else -> stringResource(R.string.cleaner_remaining_pending, displayedQueue.size)
+                        },
+                        fontSize = 12.sp,
+                        fontFamily = DecoDisplayFontFamily,
+                        letterSpacing = 0.5.sp,
+                        color = DecoGold,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                    )
                 }
-
+            }
+            @Composable fun backSeal() {
+                DecoSealButton(
+                    labelTop = stringResource(R.string.cleaner_seal_back_top),
+                    labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
+                    onClick = onBack,
+                    modifier = Modifier.testTag("cleaner_back_button")
+                )
+            }
+            @Composable fun storageCounter() {
                 // Dynamic Session Reclaimable Storage Chip (deco 画片章 · 等价迁移)
                 val hasTrashedInSession = sessionTrashedBytes > 0L
                 Surface(
@@ -576,9 +569,8 @@ fun ArcCleanerScreen(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
+            }
+            @Composable fun undoSeal() {
                 DecoSealButton(
                     labelTop = stringResource(R.string.cleaner_seal_undo_top),
                     labelBottom = stringResource(R.string.cleaner_seal_undo_bottom),
@@ -590,6 +582,33 @@ fun ArcCleanerScreen(
                     enabled = undoStackDepth > 0,
                     modifier = Modifier.testTag("cleaner_undo_button")
                 )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    backSeal()
+                    headerTitle(Modifier.weight(1f))
+                    if (!stackedHeader) {
+                        storageCounter()
+                        undoSeal()
+                    }
+                }
+                if (stackedHeader) {
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        storageCounter()
+                        undoSeal()
+                    }
+                }
             }
 
             // 金刻度进度：24 格金尺（已决=实金 / 未决=弱金）
