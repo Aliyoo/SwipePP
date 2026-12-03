@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,11 +35,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -56,8 +59,8 @@ private data class GestureGuideRow(
     val iconKind: DecoIconKind,
     /** 小方章描边/印色：回收站动作用朱红，其余为金。 */
     val sealColor: Color,
-    val title: String,
-    val detail: String
+    val title: Int,
+    val detail: Int
 )
 
 /**
@@ -82,32 +85,32 @@ fun OnboardingGestureGuideOverlay(
             GestureGuideRow(
                 iconKind = DecoIconKind.ARROW_UP,
                 sealColor = vermSeal,
-                title = "上滑 · 移入回收站",
-                detail = "在弧形清理中向上滑动，将不需要的照片或视频先暂存到回收站，不会立刻删除。"
+                title = R.string.onboarding_gesture_trash_title,
+                detail = R.string.onboarding_gesture_trash_detail
             ),
             GestureGuideRow(
                 iconKind = DecoIconKind.ARROW_DOWN,
                 sealColor = goldSeal,
-                title = "下滑 · 保留（连拍全部保留）",
-                detail = "向下滑动直接保留当前照片或整组连拍；如需仅留最佳帧，可点底部“仅留最佳”。"
+                title = R.string.onboarding_gesture_keep_title,
+                detail = R.string.onboarding_gesture_keep_detail
             ),
             GestureGuideRow(
                 iconKind = DecoIconKind.VIBRATE,
                 sealColor = goldSeal,
-                title = "摇一摇 · 撤销清理",
-                detail = "在清理页面误操作时轻摇手机，即可撤销本次清理会话内的上一步决定。"
+                title = R.string.onboarding_gesture_undo_title,
+                detail = R.string.onboarding_gesture_undo_detail
             ),
             GestureGuideRow(
                 iconKind = DecoIconKind.TOUCH,
                 sealColor = goldSeal,
-                title = "长按 · 多选批量整理",
-                detail = "在画廊中长按任意照片进入多选模式，可批量保留、珍藏、移入回收站或压缩。"
+                title = R.string.onboarding_gesture_select_title,
+                detail = R.string.onboarding_gesture_select_detail
             ),
             GestureGuideRow(
                 iconKind = DecoIconKind.SWIPE_VERTICAL,
                 sealColor = goldSeal,
-                title = "右侧快速滚动条 · 飞跃月份",
-                detail = "拖动画廊右侧的时间滑块，快速跨年跨月定位照片。"
+                title = R.string.onboarding_gesture_timeline_title,
+                detail = R.string.onboarding_gesture_timeline_detail
             )
         )
     }
@@ -145,7 +148,6 @@ fun OnboardingGestureGuideOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 17.dp, vertical = 17.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -156,7 +158,7 @@ fun OnboardingGestureGuideOverlay(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "快速上手 · 整理手势",
+                                text = stringResource(R.string.onboarding_gesture_title),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 22.sp,
@@ -165,7 +167,7 @@ fun OnboardingGestureGuideOverlay(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = "所有删除都先进入安全回收站，随时可撤销或还原",
+                                text = stringResource(R.string.onboarding_gesture_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontSize = 13.sp,
                                 letterSpacing = 1.sp,
@@ -176,7 +178,7 @@ fun OnboardingGestureGuideOverlay(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(DecoInkOnGround.copy(alpha = 0.06f))
                                 .border(1.5.dp, DecoGold, RoundedCornerShape(3.dp))
@@ -191,12 +193,19 @@ fun OnboardingGestureGuideOverlay(
                                 kind = DecoIconKind.CLOSE,
                                 color = DecoGold,
                                 iconSize = 20.dp,
-                                contentDescription = "跳过引导"
+                                contentDescription = stringResource(R.string.onboarding_gesture_skip_desc)
                             )
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Only the cards scroll. The title and exit actions stay visible.
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("onboarding_gesture_scroll"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         items.forEach { row ->
                             Surface(
                                 shape = RoundedCornerShape(3.dp),
@@ -231,7 +240,7 @@ fun OnboardingGestureGuideOverlay(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = row.title,
+                                            text = stringResource(row.title),
                                             fontFamily = DecoDisplayFontFamily,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
@@ -239,7 +248,7 @@ fun OnboardingGestureGuideOverlay(
                                             color = InkPrimary
                                         )
                                         Text(
-                                            text = row.detail,
+                                            text = stringResource(row.detail),
                                             style = MaterialTheme.typography.bodySmall,
                                             fontSize = 14.sp,
                                             lineHeight = 19.sp,
@@ -262,19 +271,20 @@ fun OnboardingGestureGuideOverlay(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(0.30f)
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .border(1.5.dp, DecoGold, RoundedCornerShape(3.dp))
                                 .clickable(onClick = onDismiss)
                                 .testTag("onboarding_skip_button")
                         ) {
                             Text(
-                                text = "跳过",
+                                text = stringResource(R.string.onboarding_gesture_skip),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 letterSpacing = 2.sp,
-                                color = DecoGold
+                                color = DecoGold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                             )
                         }
                         // 主 CTA：朱红通栏（主 20sp 纸黄字，顶缘受光发丝 + 朱红投影墨）
@@ -282,7 +292,7 @@ fun OnboardingGestureGuideOverlay(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(0.70f)
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .shadow(
                                     elevation = 10.dp,
                                     shape = RoundedCornerShape(3.dp),
@@ -303,13 +313,13 @@ fun OnboardingGestureGuideOverlay(
                                 .testTag("onboarding_start_button")
                         ) {
                             Text(
-                                text = "知道了",
+                                text = stringResource(R.string.onboarding_gesture_done),
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 20.sp,
                                 letterSpacing = 1.5.sp,
                                 color = DecoPaperCream,
-                                maxLines = 1
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
                             )
                         }
                     }

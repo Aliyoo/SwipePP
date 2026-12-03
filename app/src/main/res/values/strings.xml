@@ -195,6 +195,8 @@
     <string name="settings_section_browse_timeline">浏览与时间轴</string>
     <string name="settings_timeline_order">全局时间顺序</string>
     <string name="settings_timeline_order_subtitle">年度 · 月历 · 画廊 · 整理</string>
+    <string name="settings_sort_latest_first_short">最新在前</string>
+    <string name="settings_sort_earliest_first_short">最早在前</string>
     <string name="settings_sort_newest">最新优先（倒序）</string>
     <string name="settings_sort_oldest">最早优先（正序）</string>
     <string name="settings_cover_style_title">首页年度封面默认样式</string>
@@ -625,4 +627,19 @@
     <string name="burst_count_suffix">%1$d 连拍</string>
     <string name="burst_expand_compare">点击展开对比</string>
     <string name="gallery_current_layout_cd">当前视图：%1$s，点按切换布局</string>
+    <string name="onboarding_gesture_trash_title">上滑 · 移入回收站</string>
+    <string name="onboarding_gesture_keep_title">下滑 · 保留（连拍全部保留）</string>
+    <string name="onboarding_gesture_undo_title">摇一摇 · 撤销清理</string>
+    <string name="onboarding_gesture_select_title">长按 · 多选批量整理</string>
+    <string name="onboarding_gesture_timeline_title">右侧快速滚动条 · 飞跃月份</string>
+    <string name="onboarding_gesture_trash_detail">在弧形清理中向上滑动，将不需要的照片或视频先暂存到回收站，不会立刻删除。</string>
+    <string name="onboarding_gesture_keep_detail">向下滑动直接保留当前照片或整组连拍；如需仅留最佳帧，可点底部“仅留最佳”。</string>
+    <string name="onboarding_gesture_undo_detail">在清理页面误操作时轻摇手机，即可撤销本次清理会话内的上一步决定。</string>
+    <string name="onboarding_gesture_select_detail">在画廊中长按任意照片进入多选模式，可批量保留、珍藏、移入回收站或压缩。</string>
+    <string name="onboarding_gesture_timeline_detail">拖动画廊右侧的时间滑块，快速跨年跨月定位照片。</string>
+    <string name="onboarding_gesture_title">快速上手 · 整理手势</string>
+    <string name="onboarding_gesture_hint">整理时舍弃的照片先进入应用回收站，可还原。</string>
+    <string name="onboarding_gesture_skip_desc">跳过引导</string>
+    <string name="onboarding_gesture_skip">跳过</string>
+    <string name="onboarding_gesture_done">知道了</string>
 </resources>

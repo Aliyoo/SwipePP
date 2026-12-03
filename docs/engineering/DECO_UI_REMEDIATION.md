@@ -71,3 +71,10 @@ physical-device or TalkBack validation.
   nonzero history. Label sample files separately from device file sizes; never
   present a sample size as space freed. Keep the existing confirmation and restore
   behavior; run sample-only verification without completing irreversible deletion.
+
+## Phase 5: onboarding and timeline preferences
+
+- Scroll gesture explanations independently of the introductory heading and
+  exit actions. Let the action targets grow with system font size.
+- Separate the timeline-order title and help, use short option labels, switch
+  to vertical choices at large text or narrow widths, and let the preview wrap.
