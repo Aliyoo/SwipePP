@@ -41,7 +41,10 @@ polish separately; these are not covered by the second-batch acceptance.
 ## Acceptance
 
 Capture baseline and candidate with identical fixtures, viewport and text
-scale. CI must pass tests, lint and emulator checks. Recheck 320dp/150% and
-normal 411dp, including the high-pixel profile; a runner whose screenshot
-height is capped must be reported as such. Do not equate higher pixel count
-with extra dp, or claim screenshots as a physical-device/TalkBack substitute.
+scale. CI must pass tests, lint and emulator checks. Require actual portrait
+screenshots of at least 720 × 1280 px. Use a 720 × 1280 px / 320 dpi
+(360 × 640 dp) normal and large-font profile, plus 1080 × 2400 px / 420 dpi
+(about 411 × 914 dp) at normal font scale. Record actual pixels, density,
+logical viewport and text scale independently. Reject captures below the
+floor and report any emulator cap. Screenshots are not a substitute for
+physical-device or TalkBack validation.

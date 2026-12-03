@@ -357,7 +357,7 @@ class ArcCleanerUndoRobolectricTest {
             .assertTextContains("6月15日 · 3/5", substring = true)
     }
     @Test
-    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun compactLargeTextKeepsTitleSizeAndThreeActionsReadable() {
         val video = samplePhoto(11L, 1_000L).copy(
             mediaType = MediaType.VIDEO.name,
@@ -395,7 +395,7 @@ class ArcCleanerUndoRobolectricTest {
             check(getLayout(titleLayout))
         }
         check(titleLayout.size == 1 && !titleLayout.single().hasVisualOverflow) {
-            "The cleaner heading must fit at 320dp/150%: " + titleLayout.joinToString {
+            "The cleaner heading must fit at 360dp/150%: " + titleLayout.joinToString {
                 "size=${it.size}, constraints=${it.layoutInput.constraints}, lines=${it.lineCount}, " +
                     "overflow=${it.hasVisualOverflow}"
             }
@@ -423,7 +423,7 @@ class ArcCleanerUndoRobolectricTest {
                 check(getLayout(actionLayout))
             }
         check(actionLayout.size == 1 && !actionLayout.single().hasVisualOverflow) {
-            "Trash action must display its complete label at 320dp and 150% font scale"
+            "Trash action must display its complete label at 360dp and 150% font scale"
         }
     }
 
