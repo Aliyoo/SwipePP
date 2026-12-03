@@ -87,6 +87,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -417,13 +419,9 @@ fun FlipbookScreen(
                         }
                     )
                 } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    val configuration = LocalConfiguration.current
+                    val stackedHeader = configuration.screenWidthDp <= 430 || LocalDensity.current.fontScale >= 1.25f
+                    @Composable fun backSeal() {
                         DecoSealButton(
                             labelTop = stringResource(R.string.cleaner_seal_back_top),
                             labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
@@ -433,7 +431,9 @@ fun FlipbookScreen(
                             size = 40.dp,
                             fontSize = 14.sp
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                    }
+                    @Composable fun yearTitle(modifier: Modifier) {
+                        Column(modifier = modifier.testTag("flipbook_header_identity")) {
                             Text(
                                 text = stringResource(R.string.flipbook_yearbook_title, ganzhiOfYear(year)),
                                 fontFamily = DecoDisplayFontFamily,
@@ -441,7 +441,7 @@ fun FlipbookScreen(
                                 fontSize = 21.sp,
                                 letterSpacing = 1.2.sp,
                                 color = DecoInkOnGround,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -449,11 +449,12 @@ fun FlipbookScreen(
                                 fontSize = 12.sp,
                                 fontFamily = DecoDisplayFontFamily,
                                 color = DecoInkOnGround.copy(alpha = 0.66f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-
+                    }
+                    @Composable fun actions() {
                         // 多选入口（仅画廊态、当月有媒体时出现）：画报方章造型 + 基线进入多选逻辑
                         AnimatedVisibility(
                             visible = showGalleryMode && activeMonthPhotos.isNotEmpty(),
@@ -511,6 +512,35 @@ fun FlipbookScreen(
                                 }
                             }
                         )
+                    }
+                    val padding = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp)
+                    if (stackedHeader) {
+                        Column(padding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                backSeal()
+                                yearTitle(Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                actions()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = padding,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            backSeal()
+                            yearTitle(Modifier.weight(1f))
+                            actions()
+                        }
                     }
                 }
             }

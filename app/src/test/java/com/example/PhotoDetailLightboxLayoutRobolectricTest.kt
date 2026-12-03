@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-420dpi")
 class PhotoDetailLightboxLayoutRobolectricTest {
 
     @get:Rule
@@ -91,6 +91,14 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         val trashBounds = composeRule.onNodeWithTag("lightbox_trash_button").getUnclippedBoundsInRoot()
         val favBounds = composeRule.onNodeWithTag("lightbox_favorite_button").getUnclippedBoundsInRoot()
         val keepBounds = composeRule.onNodeWithTag("lightbox_keep_button").getUnclippedBoundsInRoot()
+
+        val header = composeRule.onNodeWithTag("lightbox_header_metadata")
+        val closeBounds = composeRule.onNodeWithTag("lightbox_close_button").getUnclippedBoundsInRoot()
+        header.assertIsDisplayed()
+        val headerBounds = header.getUnclippedBoundsInRoot()
+        assertTrue(closeBounds.right <= headerBounds.left)
+        assertTrue(headerBounds.right <= rootBounds.right)
+        assertTrue(headerBounds.bottom < dockBounds.top)
 
         composeRule.onNodeWithTag("lightbox_bottom_dock").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_trash_button").assertIsDisplayed()

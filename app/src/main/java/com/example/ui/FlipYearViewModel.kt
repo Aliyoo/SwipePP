@@ -1311,7 +1311,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         finalProgress.processed == finalProgress.total &&
                         finalProgress.failed == 0 && finalProgress.lastError == null
                     if (completed && !smartTagIndexedOnce) {
-                        showBanner("智能标签索引完成，可在筛选中按内容标签查找")
+                        showSnackbar(
+                            text = getApplication<Application>().getString(R.string.smart_tag_index_complete_notice),
+                            visibleOverMedia = false
+                        )
                         smartTagIndexedOnce = true
                     }
                     retryOnly = false
@@ -3164,14 +3167,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private fun showSnackbar(
         text: String,
         undoSnapshot: UndoSnapshot? = null,
-        durationMs: Long = if (undoSnapshot != null) 4500L else 2800L
+        durationMs: Long = if (undoSnapshot != null) 4500L else 2800L,
+        visibleOverMedia: Boolean = true
     ) {
+        if (!visibleOverMedia && snackbarMessage.value?.undoSnapshot != null) return
         val boundUndoSnapshot = undoSnapshot?.let(::bindUndoSnapshotToCleanerSession)
         val msg = SnackbarMessage(
             text = text,
             undoLabel = boundUndoSnapshot?.actionLabel,
             undoSnapshot = boundUndoSnapshot,
-            durationMs = durationMs
+            durationMs = durationMs,
+            visibleOverMedia = visibleOverMedia
         )
         snackbarMessage.value = msg
         snackbarDismissJob?.cancel()

@@ -1332,7 +1332,8 @@ fun FlipYearApp(
                     else -> 16.dp
                 }
                 AnimatedVisibility(
-                    visible = uiState.snackbarMessage != null && uiState.batchTaskMessage == null && !isOnboardingVisible,
+                    visible = uiState.snackbarMessage?.let { !isFullScreenOverlayVisible || it.visibleOverMedia } == true &&
+                        uiState.batchTaskMessage == null && !isOnboardingVisible,
                     enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }),
                     exit = fadeOut(tween(150)) + slideOutVertically(targetOffsetY = { it / 2 }),
                     modifier = Modifier

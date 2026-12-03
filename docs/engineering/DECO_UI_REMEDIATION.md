@@ -38,13 +38,24 @@ avoid treating every large-font wrap as a defect.
 Track photo-detail overlay contrast and the rest of the yearbook/settings
 polish separately; these are not covered by the second-batch acceptance.
 
+## Phase 3: detail and yearbook
+
+- Use native 1080 × 2340 at 420 dpi as the primary inspection viewport
+  (about 411 × 891 dp), recording actual pixels and font scale.
+- Give lightbox metadata stable contrast on light and dark imagery. Allow
+  supporting badges to wrap below rather than squeezing date/time and size.
+- Keep background indexing notices out of the lightbox and never let them
+  replace a visible undo opportunity. Preserve actionable feedback.
+- Separate the yearbook identity from view/action controls on phone widths.
+  Keep the existing navigation, multi-select and treasure behavior.
+
 ## Acceptance
 
 Capture baseline and candidate with identical fixtures, viewport and text
 scale. CI must pass tests, lint and emulator checks. Require actual portrait
 screenshots of at least 720 × 1280 px. Use a 720 × 1280 px / 320 dpi
-(360 × 640 dp) normal and large-font profile, plus 1080 × 2400 px / 420 dpi
-(about 411 × 914 dp) at normal font scale. Record actual pixels, density,
+(360 × 640 dp) normal and large-font profile, with native 1080 × 2340 px / 420 dpi
+(about 411 × 891 dp) at normal font scale as the main profile. Record actual pixels, density,
 logical viewport and text scale independently. Reject captures below the
 floor and report any emulator cap. Screenshots are not a substitute for
 physical-device or TalkBack validation.

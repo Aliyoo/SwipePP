@@ -30,6 +30,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -77,7 +79,9 @@ import kotlin.math.absoluteValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -217,6 +221,7 @@ fun PhotoDetailLightbox(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhotoDetailLightboxContent(
     photo: PhotoItemEntity,
@@ -654,26 +659,11 @@ private fun PhotoDetailLightboxContent(
                     alpha = revealAnim.value.coerceIn(0f, 1f)
                 }
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0xCC06080D),
-                            0.65f to Color(0x6606080D),
-                            1.0f to Color.Transparent
-                        )
-                    )
-                    .pointerInput(Unit) {}
-                    .windowInsetsPadding(
-                        WindowInsets.statusBars
-                            .union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            val config = LocalConfiguration.current
+            val fontScale = LocalDensity.current.fontScale
+            val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f ||
+                currentPhoto.isFavorite || currentPhoto.isLivePhoto
+            @Composable fun closeControl() {
                 ObsidianIconOrb(
                     iconKind = DecoIconKind.CLOSE,
                     contentDescription = closePreviewLabel,
@@ -681,12 +671,11 @@ private fun PhotoDetailLightboxContent(
                     color = ObsidianOverlayGlass,
                     modifier = Modifier.testTag("lightbox_close_button")
                 )
-
+            }
+            @Composable fun metadata(modifier: Modifier) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
+                    horizontalAlignment = Alignment.Start,
+                    modifier = modifier.testTag("lightbox_header_metadata")
                 ) {
                     Text(
                         text = buildString {
@@ -698,9 +687,9 @@ private fun PhotoDetailLightboxContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
+                        letterSpacing = 0.45.sp,
                         color = DecoPaperCream,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     val metaLine = buildString {
@@ -716,16 +705,18 @@ private fun PhotoDetailLightboxContent(
                         text = metaLine,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = DecoPaperCream.copy(alpha = 0.72f),
-                        maxLines = 1,
+                        letterSpacing = 0.35.sp,
+                        color = DecoPaperCream.copy(alpha = 0.9f),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            }
+            @Composable fun badges(modifier: Modifier) {
+                FlowRow(
+                    modifier = modifier,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (currentPhoto.isFavorite) {
                         Surface(
@@ -787,6 +778,35 @@ private fun PhotoDetailLightboxContent(
                         }
                     }
                 }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xF206080D),
+                            0.72f to Color(0xDC06080D),
+                            1f to Color(0xB006080D)
+                        )
+                    )
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    closeControl()
+                    metadata(Modifier.weight(1f))
+                    if (!stackBadges) badges(Modifier)
+                }
+                if (stackBadges) badges(Modifier.align(Alignment.End))
             }
         }
     }
@@ -853,8 +873,8 @@ private fun LightboxBottomHud(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.28f to Color(0x8807090F),
-                        0.72f to Color(0xD907090F),
+                        0.20f to Color(0xA807090F),
+                        0.55f to Color(0xE607090F),
                         1.0f to Color(0xF207090F)
                     )
                 )
@@ -915,7 +935,7 @@ private fun LightboxBottomHud(
                                     fontFamily = if (isMachineGeneratedFilename(photo.caption)) JetBrainsMonoFontFamily else DecoDisplayFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     letterSpacing = 1.sp,
-                                    color = Color.White.copy(alpha = 0.56f),
+                                    color = Color.White.copy(alpha = 0.84f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -938,7 +958,7 @@ private fun LightboxBottomHud(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.5.sp,
                                     letterSpacing = 1.sp,
-                                    color = Color.White.copy(alpha = 0.50f),
+                                    color = Color.White.copy(alpha = 0.80f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

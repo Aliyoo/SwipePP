@@ -142,7 +142,8 @@ data class SnackbarMessage(
     val text: String,
     val undoLabel: String? = null,
     val undoSnapshot: UndoSnapshot? = null,
-    val durationMs: Long = if (undoSnapshot != null) 4500L else 2800L
+    val durationMs: Long = if (undoSnapshot != null) 4500L else 2800L,
+    val visibleOverMedia: Boolean = true
 )
 
 enum class CleanerEntrySource(val routeKey: String, val backLabel: String) {
