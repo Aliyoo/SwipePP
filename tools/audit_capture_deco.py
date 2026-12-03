@@ -236,5 +236,100 @@ def targeted():
             snap("34-cleaner-staged")
             root();dismiss();fraction_tap(.86,.94)
             snap("35-vault-after-staging")
+def point_for(wanted, desc_only=False, tree=None):
+    if tree is None:
+        tree,_=dump()
+    for n in nodes(tree):
+        values=(n.get("content-desc",""),) if desc_only else label(n)
+        if wanted not in values: continue
+        x,y,X,Y=rect(n)
+        if Y-y<5 or X-x<5: continue
+        return (x+(X-x)//2,y+(Y-y)//2)
+    return None
+
+def click_point(point, hold=False, pause=.8):
+    if point is None: return False
+    x,y=map(str,point)
+    if hold: shell("input","swipe",x,y,x,y,"720")
+    else: shell("input","tap",x,y)
+    time.sleep(pause)
+    return True
+
+def open_gallery():
+    root();dismiss()
+    fraction_tap(.375,.94)
+    return snap("42-gallery")
+
+def phase_two():
+    global mode
+    mode=os.environ["AUDIT_LABEL"]
+    w=int(os.environ["AUDIT_WIDTH"])
+    shell("wm","size",f"{w}x{w*2}")
+    shell("wm","density","480")
+    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+    shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
+    for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
+        shell("settings","put","global",scale,"0")
+    launch();dismiss()
+    for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
+        adb("shell","pm","grant",package,perm,check=False)
+    root();dismiss()
+    if find_then_scroll(["加载示例影集","先加载示例影集体验"],2): time.sleep(3)
+    pic="清水寺石阶晚霞"
+    clip="4K 60fps · 东京雨后手冲拉花实拍"
+    gallery=open_gallery()
+    if click_point(point_for(pic,True,gallery)):
+        snap("43-photo-detail")
+        if tap(["详细信息","照片信息","媒体详情","查看详情","信息"],record=False):
+            snap("44-photo-info")
+        back()
+    gallery=open_gallery()
+    if click_point(point_for(clip,True,gallery)):
+        snap("45-video-preview")
+        if tap(["全屏播放","进入全屏","播放视频","播放"],any_match=False,record=False):
+            snap("46-video-expanded")
+        back()
+    gallery=open_gallery()
+    if click_point(point_for(pic,True,gallery),hold=True):
+        selection=snap("47-gallery-multiselect")
+        other=point_for(clip,True,selection)
+        if click_point(other):
+            snap("48-mixed-selection")
+            click_point(other)
+        if tap(["批量压缩","压缩","压缩 (1)","更多操作"],any_match=True,record=False):
+            snap("49-compression-entry")
+            if tap(["批量压缩"],any_match=False,record=False):
+                snap("49b-compression-options")
+        root()
+    gallery=open_gallery()
+    if tap(["展开连拍"],any_match=False,record=False):
+        snap("50-burst-expanded")
+        if tap(["对比连拍","对比（3）","对比 (3)"],any_match=True,record=False):
+            snap("50b-burst-compare")
+    root();dismiss()
+    if tap(["进入整理"],any_match=True,record=False):
+        dismiss()
+        cur=snap("51-cleaner-before-staging")
+        # Every item in this freshly seeded emulator comes from the in-app demo.
+        if click_point(point_for("移入回收站",tree=cur)) or tap("舍弃",record=False):
+            root();dismiss();fraction_tap(.86,.94)
+            vault=snap("52-vault-staged")
+            if tap(["确认清理"],any_match=True,record=False):
+                confirm=snap("53-vault-confirmation")
+                n=point_for("取消",tree=confirm)
+                if not click_point(n):
+                    back()
+                snap("54-vault-after-cancel")
+    root();dismiss()
+    if year_open() and tap("查看年度珍藏",any_match=True,record=False):
+        rec=snap("55-treasure-recommendations")
+        if click_point(point_for("不感兴趣",tree=rec),pause=.35):
+            after=snap("56-treasure-after-dismiss")
+            pos=point_for("撤销",tree=after)
+            if not pos:
+                for n in nodes(after):
+                    if any("撤销" in k for k in label(n)):
+                        x,y,X,Y=rect(n);pos=((x+X)//2,(y+Y)//2);break
+            if click_point(pos): snap("57-treasure-after-undo")
 if __name__=="__main__":
-    targeted()
+    phase_two()

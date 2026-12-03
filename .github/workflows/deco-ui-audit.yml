@@ -13,13 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: light-360
-            width: 1080
+          - label: light-411
+            width: 1233
             font: "1.0"
             night: "no"
-          - label: dark-320-large
+          - label: dark-320-max
             width: 960
-            font: "1.25"
+            font: "1.50"
             night: "yes"
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +72,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: swipepp-ui-${{ matrix.label }}
+          name: swipepp-ui-phase2-${{ matrix.label }}
           path: audit-captures/
           if-no-files-found: error
