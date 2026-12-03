@@ -60,3 +60,14 @@ screenshots of at least 720 × 1280 px. Use a 720 × 1280 px / 320 dpi
 logical viewport and text scale independently. Reject captures below the
 floor and report any emulator cap. Screenshots are not a substitute for
 physical-device or TalkBack validation.
+
+## Phase 4: selection and Trash
+
+- Keep routine selection actions on the paper surface. Use vermilion only
+  for moving to Trash, label the destination explicitly, and keep the count
+  in the selection summary. Give the month toggle a dedicated fixed-width-by-
+  content touch target in both grid and waterfall layouts.
+- Give the empty Trash one scrollable, dock-inset-aware action area, retaining
+  nonzero history. Label sample files separately from device file sizes; never
+  present a sample size as space freed. Keep the existing confirmation and restore
+  behavior; run sample-only verification without completing irreversible deletion.

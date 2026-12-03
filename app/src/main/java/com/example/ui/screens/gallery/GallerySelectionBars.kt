@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,15 +27,15 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +52,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
 
-/* ---- 摩登画报 · 选择栏装饰（deco-app.html 金双线画框 / 朱红通栏 / 方章） ---- */
+/* ---- 摩登画报 · 多选工具：纸色底，朱红只标记回收动作 ---- */
 private val SelectionBarShape = RoundedCornerShape(3.dp)
 private val SelectionSheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 private val VermStripShape = RoundedCornerShape(4.dp)
@@ -329,29 +328,20 @@ internal fun FloatingBulkActionBar(
     onMore: () -> Unit
 ) {
     val actionsEnabled = selectedCount > 0
-    // 朱红通栏动作条（deco-app.html VermStrip）：朱底 + 纸黄动作字 + 中缝 1dp 金渐变
     Box(
         modifier = Modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .alpha(if (actionsEnabled) 1f else 0.56f)
             .clip(VermStripShape)
-            .background(DecoVerm)
-            .drawBehind {
-                // 顶缘纸黄高光细线（inset 0 1px 0 rgba(239,227,200,0.22)）
-                drawLine(
-                    color = DecoPaperCream.copy(alpha = 0.22f),
-                    start = Offset(0f, 0.8.dp.toPx()),
-                    end = Offset(size.width, 0.8.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
+            .background(DecoMat)
+            .border(1.dp, DecoGold.copy(alpha = 0.55f), VermStripShape)
             .testTag("gallery_bulk_action_bar")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 7.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BulkActionPillItem(
@@ -364,8 +354,6 @@ internal fun FloatingBulkActionBar(
                     .testTag("bulk_keep_button")
             )
 
-            VermStripDivider()
-
             BulkActionPillItem(
                 iconKind = DecoIconKind.FAVORITE,
                 favoriteSelected = true,
@@ -377,24 +365,20 @@ internal fun FloatingBulkActionBar(
                     .testTag("bulk_favorite_button")
             )
 
-            VermStripDivider()
-
             BulkActionPillItem(
                 iconKind = DecoIconKind.DELETE,
-                label = if (selectedCount > 0) "回收站($selectedCount)" else stringResource(R.string.action_bulk_delete),
-                containerHighlight = DecoPaperCream.copy(alpha = 0.14f),
+                label = stringResource(R.string.action_bulk_delete),
+                destructive = true,
                 enabled = actionsEnabled,
                 onClick = onTrash,
                 modifier = Modifier
-                    .weight(1.22f)
+                    .weight(1.45f)
                     .testTag("bulk_delete_button")
             )
 
-            VermStripDivider()
-
             BulkActionPillItem(
                 iconKind = DecoIconKind.MORE_HORIZ,
-                label = "更多",
+                label = stringResource(R.string.action_bulk_more),
                 enabled = actionsEnabled,
                 onClick = onMore,
                 modifier = Modifier
@@ -405,49 +389,34 @@ internal fun FloatingBulkActionBar(
     }
 }
 
-/** 中缝 1dp 金渐变分隔（朱红通栏内部，deco-app.html VermStrip 中缝） */
-@Composable
-private fun VermStripDivider() {
-    Box(
-        modifier = Modifier
-            .padding(vertical = 10.dp)
-            .width(1.dp)
-            .height(26.dp)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        DecoGold.copy(alpha = 0f),
-                        DecoGold.copy(alpha = 0.8f),
-                        DecoGold.copy(alpha = 0f)
-                    )
-                )
-            )
-    )
-}
-
 @Composable
 private fun BulkActionPillItem(
     iconKind: DecoIconKind,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    containerHighlight: Color = Color.Transparent,
+    destructive: Boolean = false,
     favoriteSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val contentColor = when {
+        !enabled -> DecoInkOnGround.copy(alpha = 0.48f)
+        destructive -> DecoPaperCream
+        else -> DecoInkOnGround
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(containerHighlight)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .background(if (destructive && enabled) DecoVerm else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
         DecoIcon(
             kind = iconKind,
-            color = DecoPaperCream,
+            color = contentColor,
             selected = favoriteSelected,
             iconSize = 21.dp
         )
@@ -457,10 +426,10 @@ private fun BulkActionPillItem(
             style = MaterialTheme.typography.labelSmall,
             fontFamily = DecoDisplayFontFamily,
             fontSize = 12.sp,
-            letterSpacing = 0.6.sp,
+            textAlign = TextAlign.Center,
             fontWeight = FontWeight.SemiBold,
-            color = DecoPaperCream.copy(alpha = 0.92f),
-            maxLines = 1,
+            color = contentColor,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }

@@ -1510,6 +1510,16 @@ private fun DecoMonthClusterHeader(
     modifier: Modifier = Modifier
 ) {
     val deco = LocalFlipYearPalette.current
+    if (isSelectionMode && onToggleSelectMonth != null) {
+        GalleryMonthSelectionHeader(
+            monthLabel = decoChineseMonth(cluster.month),
+            monthKey = cluster.yearMonthKey,
+            isMonthAllSelected = isMonthAllSelected,
+            onToggleSelectMonth = onToggleSelectMonth,
+            modifier = modifier
+        )
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1563,25 +1573,7 @@ private fun DecoMonthClusterHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (isSelectionMode && onToggleSelectMonth != null) {
-                Surface(
-                    onClick = onToggleSelectMonth,
-                    shape = PillShape,
-                    color = if (isMonthAllSelected) deco.decoGold else Color.Transparent,
-                    border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("timeline_select_month_${cluster.yearMonthKey}")
-                ) {
-                    Text(
-                        text = stringResource(if (isMonthAllSelected) R.string.month_selected_all else R.string.month_select_all),
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = if (isMonthAllSelected) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            } else if (!isSelectionMode && onCleanMonth != null) {
+if (!isSelectionMode && onCleanMonth != null) {
                 Surface(
                     onClick = onCleanMonth,
                     shape = PillShape,
