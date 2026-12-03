@@ -428,13 +428,40 @@ def high_resolution_audit():
     root();dismiss()
     time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
     assert tap("翻阅月历",any_match=True,record=False) or year_open(), "Yearbook entry missing"
-    assert confirmed("年鉴"), "Expected annual yearbook header"
-    settled_capture("72-yearbook")
-    assert tap(["连拍画廊视图","画廊视图"],any_match=True,record=False), "Gallery toggle is missing in yearbook"
-    settled_capture("72b-yearbook-gallery")
-    for target in ("72-yearbook","72b-yearbook-gallery"):
-        matches=[e for e in events if e["file"]==f"{mode}-{target}.png"]
-        assert len(matches)==1 and matches[0]["stable"], f"Missing stable {target}"
+
+    def assert_yearbook_header(tree, gallery):
+        labels = nodes(tree)
+        def single(wanted, *, contains=False):
+            hits = [n for n in labels if any((wanted in v if contains else wanted == v) for v in label(n))]
+            assert len(hits) == 1, f"Expected unique {wanted}: {len(hits)}"
+            return rect(hits[0])
+        title = single(" · 年鉴", contains=True)
+        subtitle = single("年度影集 · ", contains=True)
+        back_button = single("返回")
+        review = single("开始轻量回顾")
+        treasures = single("查看年度珍藏")
+        assert max(title[0], subtitle[0]) >= back_button[2], "Title overlaps Back"
+        assert max(title[2], subtitle[2]) <= review[0], "Yearbook identity overlaps tool area"
+        assert not any({"月历视图","连拍画廊视图"}.intersection(label(n)) for n in labels), "Top view tabs still exposed"
+        tools = [back_button, review, treasures]
+        if gallery:
+            tools.append(single("多选"))
+        for tool in tools:
+            assert title[1] <= (tool[1] + tool[3]) / 2 <= subtitle[3], "Title and tool are not in one row"
+        bottom = single("返回月历" if gallery else "翻阅画廊")
+        assert bottom[1] >= 0.85 * h, "View toggle is not in footer"
+        return ((bottom[0]+bottom[2])//2, (bottom[1]+bottom[3])//2)
+
+    calendar = settled_capture("72-yearbook")
+    assert click_point(assert_yearbook_header(calendar, False)), "Could not open gallery from footer"
+    gallery = settled_capture("72b-yearbook-gallery")
+    assert confirmed("清水寺石阶晚霞"), "Expected photos from active month in yearbook gallery"
+    assert click_point(assert_yearbook_header(gallery, True)), "Could not return to calendar from footer"
+    calendar_again = settled_capture("72c-yearbook-calendar-return")
+    assert_yearbook_header(calendar_again, False)
+    for target in ("72-yearbook","72b-yearbook-gallery","72c-yearbook-calendar-return"):
+        hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
+        assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
 
 if __name__=="__main__":
     high_resolution_audit()
