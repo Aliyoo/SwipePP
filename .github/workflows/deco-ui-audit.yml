@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: adf7c23a036f659691c5cd0e2c8522966c2a44f1
+          ref: af3b32a77bbee49b928a1bea5ebc81cde519aef9
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the exact candidate with the runner JDK
         run: |
-          test "$(git rev-parse HEAD)" = 'adf7c23a036f659691c5cd0e2c8522966c2a44f1'
+          test "$(git rev-parse HEAD)" = 'af3b32a77bbee49b928a1bea5ebc81cde519aef9'
           sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
@@ -55,6 +55,12 @@ jobs:
             density: 560
             font: '1.0'
             night: 'no'
+          - label: tall-411
+            width: 1080
+            height: 2400
+            density: 420
+            font: '1.0'
+            night: 'no'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -71,6 +77,11 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name swipepp-audit --package "$image" --path "$ANDROID_AVD_HOME/swipepp-audit.avd" <<< no
+          if [ "${{ matrix.label }}" = "tall-411" ]; then
+            cfg="$ANDROID_AVD_HOME/swipepp-audit.avd/config.ini"
+            sed -i -E '/^hw[.]lcd[.](width|height|density)[[:space:]]*=/d' "$cfg"
+            printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2400' 'hw.lcd.density=420' >> "$cfg"
+          fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx swipepp-audit
       - name: Drive released UI with demo media and capture evidence
         env:

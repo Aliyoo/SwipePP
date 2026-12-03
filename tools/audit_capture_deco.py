@@ -422,8 +422,14 @@ def high_resolution_audit():
     if tap(["进入整理"],any_match=True,record=False):
         dismiss()
         settled_capture("66-cleaner-still")
-        W,H=coords()
-        swipe(int(W*.72),int(H*.45),int(W*.35),int(H*.45))
+        # Tap the specific neighbor rather than flinging across a screen and
+        # unintentionally skipping it on a smaller pager.
+        tree,_=dump()
+        candidate=next((n for n in nodes(tree) if label(n)[1]=="视频，2026年10月21日"),None)
+        if candidate is not None:
+            x1,y1,x2,y2=rect(candidate)
+            shell("input","tap",str((x1+x2)//2),str(y1+round((y2-y1)*.30)))
+            time.sleep(1.4)
         tap(["暂停预览","暂停"],any_match=False,record=False)
         settled_capture("67-cleaner-next")
     root();dismiss()
