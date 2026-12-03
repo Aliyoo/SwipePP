@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -172,7 +174,7 @@ internal fun ModernYearbook3DCard(
         label = "book_press_scale"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .graphicsLayer {
                 val s = bookPressScaleState.value
@@ -190,6 +192,11 @@ internal fun ModernYearbook3DCard(
                 onClick = onClick
             )
     ) {
+        val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compactCover = maxWidth < 206.dp || maxHeight < 285.dp || fontScale >= 1.25f
+        val coverGutter = if (compactCover) 9.dp else 16.dp
+        val leftForYear = (maxWidth.value - if (compactCover) 36f else 96f).coerceAtLeast(12f)
+        val yearSize = (leftForYear * 0.37f / fontScale).coerceIn(16f, if (compactCover) 42f else 58f)
         // 画框内画片视窗：外 1.5dp 金 → 3dp 内衬 → 1dp 弱金 → 全幅封面照（拼图封面走 YearbookCollageCanvas 分支）
         Box(
             modifier = Modifier
@@ -340,7 +347,7 @@ internal fun ModernYearbook3DCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 14.dp),
+                    .padding(start = coverGutter, end = coverGutter, top = 10.dp, bottom = if (compactCover) 9.dp else 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // 顶部：轮播进度条 + 已整理方章 + 换封面方章
@@ -473,8 +480,10 @@ internal fun ModernYearbook3DCard(
                                 text = summary.year.toString(),
                                 fontFamily = EditorialSerifFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 58.sp,
-                                lineHeight = 50.sp,
+                                fontSize = yearSize.sp,
+                                lineHeight = (yearSize * 1.08f).sp,
+                                maxLines = 1,
+                                softWrap = false,
                                 letterSpacing = (-0.5).sp,
                                 color = Color.Black.copy(alpha = 0.55f),
                                 modifier = Modifier.offset(x = 2.dp, y = 2.dp)
@@ -483,8 +492,10 @@ internal fun ModernYearbook3DCard(
                                 text = summary.year.toString(),
                                 fontFamily = EditorialSerifFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 58.sp,
-                                lineHeight = 50.sp,
+                                fontSize = yearSize.sp,
+                                lineHeight = (yearSize * 1.08f).sp,
+                                maxLines = 1,
+                                softWrap = false,
                                 letterSpacing = (-0.5).sp,
                                 color = DecoArtShadowVerm,
                                 modifier = Modifier.offset(x = 4.dp, y = 4.dp)
@@ -493,8 +504,10 @@ internal fun ModernYearbook3DCard(
                                 text = summary.year.toString(),
                                 fontFamily = EditorialSerifFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 58.sp,
-                                lineHeight = 50.sp,
+                                fontSize = yearSize.sp,
+                                lineHeight = (yearSize * 1.08f).sp,
+                                maxLines = 1,
+                                softWrap = false,
                                 letterSpacing = (-0.5).sp,
                                 color = DecoPaperCream,
                                 style = androidx.compose.ui.text.TextStyle(
@@ -507,7 +520,7 @@ internal fun ModernYearbook3DCard(
                             )
                         }
 
-                        Text(
+                        if (!compactCover) Text(
                             text = "${decoGanzhiOfYear(summary.year)}年",
                             fontFamily = DecoDisplayFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -525,7 +538,7 @@ internal fun ModernYearbook3DCard(
                     }
 
                     // 归档行：总量与月度归档进度（压暗部，纸黄文字）+ 视频计数
-                    Row(
+                    if (!compactCover) Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically

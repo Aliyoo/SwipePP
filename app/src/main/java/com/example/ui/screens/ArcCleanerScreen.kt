@@ -251,7 +251,7 @@ fun ArcCleanerScreen(
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
-    val wrapActionTitle = largeActionText || configuration.screenWidthDp < 360
+    val wrapActionTitle = largeActionText || configuration.screenWidthDp <= 360
     val singleActionHeight = if (largeActionText) 72.dp else 54.dp
     val burstActionHeight = if (largeActionText) 72.dp else 48.dp
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
@@ -496,7 +496,7 @@ fun ArcCleanerScreen(
             // Top Bar — 方章返回/撤销 + 画报题名 + 已释放空间朱红计费章
             val isDarkHeader = LocalIsDarkTheme.current
             val vermInk = DecoVermInk
-            val stackedHeader = !compactLandscape && (configuration.screenWidthDp < 360 || largeActionText)
+            val stackedHeader = !compactLandscape && (configuration.screenWidthDp <= 360 || largeActionText)
             @Composable fun headerTitle(modifier: Modifier) {
                 Column(modifier = modifier) {
                     Text(

@@ -764,7 +764,7 @@ fun GalleryScreen(
     val floatingDockInset = LocalFloatingDockInset.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val configuration = LocalConfiguration.current
-    val galleryHeaderStacked = configuration.screenWidthDp < 360 || LocalDensity.current.fontScale >= 1.25f
+    val galleryHeaderStacked = configuration.screenWidthDp <= 360 || LocalDensity.current.fontScale >= 1.25f
     val effectiveBottomInset = if (isSelectionMode) 96.dp else floatingDockInset
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
