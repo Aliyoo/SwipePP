@@ -738,7 +738,7 @@ private fun MemoryReviewCard(
                         scaleX = 1f - 0.045f * depth
                         scaleY = scaleX
                         alpha = 1f - 0.36f * depth
-                    }.then(ReviewCardFrame)
+                    }.then(reviewCardFrame())
                 ) {
                     PhotoArtwork(media, null, Modifier.fillMaxSize(), ContentScale.Fit, showVideoBadge = false, showFormatBadge = false)
                 }
@@ -805,7 +805,7 @@ private fun MemoryReviewCard(
                         scaleX = 1f - 0.045f * depth
                         scaleY = scaleX
                     }
-                    .then(ReviewCardFrame)
+                    .then(reviewCardFrame())
                     .testTag("memory_review_photo_card")
             ) {
                 ReviewCardMedia(photo, playable = canAct && !settling, leaving = movingToPage)
@@ -889,7 +889,8 @@ private fun MemoryReviewCard(
     }
 }
 
-private val ReviewCardFrame = Modifier
+@Composable
+private fun reviewCardFrame() = Modifier
     .clip(RoundedCornerShape(3.dp))
     .background(DecoGroundDeep)
     .border(1.5.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
