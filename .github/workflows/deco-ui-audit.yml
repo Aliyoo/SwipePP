@@ -18,7 +18,15 @@ jobs:
       - name: Build the unmodified app at 4109815
         run: |
           keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
-          bash ./gradlew :app:assembleDebug
+          # CI already installs JDK 21; do not resolve the optional toolchain downloader for this audit build.
+          grep -qx 'plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }' settings.gradle.kts
+          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+          git diff --exit-code 410981573d1b8fce103920d4d276dc8014ae14e2 -- app
+          for attempt in 1 2 3; do
+            if bash ./gradlew :app:assembleDebug; then exit 0; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep $((attempt * 12))
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: swipepp-audit-apk
