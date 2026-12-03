@@ -4,37 +4,9 @@ on:
     branches: [audit/deco-ui-4109815]
 permissions:
   contents: read
+  actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build the unmodified app at 4109815
-        run: |
-          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10950 -dname "CN=Android Debug"
-          # CI already installs JDK 21; do not resolve the optional toolchain downloader for this audit build.
-          grep -qx 'plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }' settings.gradle.kts
-          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
-          git fetch --no-tags --depth=1 origin 410981573d1b8fce103920d4d276dc8014ae14e2
-          git diff --exit-code 410981573d1b8fce103920d4d276dc8014ae14e2 -- app
-          for attempt in 1 2 3; do
-            if bash ./gradlew :app:assembleDebug; then exit 0; fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            sleep $((attempt * 12))
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-audit-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
   capture:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -54,6 +26,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: swipepp-audit-apk
+          run-id: 47010863889
+          github-token: ${{ github.token }}
           path: audit-apk
       - name: Provision Android 14 emulator
         run: |

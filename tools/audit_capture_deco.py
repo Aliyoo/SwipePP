@@ -59,7 +59,7 @@ def tap(wants, *, any_match=False, bottom=False, record=True):
     return False
 def dismiss():
     for _ in range(3):
-        if not tap(["知道了，开始整理","知道了","Got it","Allow all","允许所有照片和视频","允许管理所有照片和视频","Allow all photos and videos","允许"],record=False): break
+        if not tap(["跳过引导","知道了，开始整理","知道了","跳过","Got it","Allow all","允许所有照片和视频","允许管理所有照片和视频","Allow all photos and videos","允许"],record=False): break
 def back():
     shell("input","keyevent","KEYCODE_BACK")
     time.sleep(1)
@@ -75,7 +75,7 @@ def find_then_scroll(labels,attempts=2):
         w,h=wmh()
         swipe(w//2,int(h*.77),w//2,int(h*.42))
     return tap(labels,any_match=True)
-def tab(name): return tap(name,bottom=True)
+def tab(name): return tap(name,bottom=True) or tap(name,any_match=True,bottom=True)
 def year_open():
     tree=snap("06-bookshelf-open","Before opening the active year")
     if tap("年度影集封面",any_match=True): return True
@@ -107,7 +107,7 @@ def assess(mode_name):
             if tap("查看年度珍藏",any_match=True):
                 snap("08-annual-treasures","Before changing any sample favorite")
                 back()
-            if find_then_scroll(["整理本月","整理一月","整理二月","整理三月","整理四月","整理五月","整理六月","整理七月","整理八月","整理九月","整理十月","整理十一月","整理十二月"],2):
+            if find_then_scroll(["进入整理","整理本月","整理一月","整理二月","整理三月","整理四月","整理五月","整理六月","整理七月","整理八月","整理九月","整理十月","整理十一月","整理十二月"],2):
                 dismiss()
                 snap("09-cleaner")
                 if tap(["收入珍藏","珍藏"],record=False):
@@ -164,6 +164,7 @@ def main():
         snap("01b-demo-loaded")
     else:
         snap("01b-demo-entry-not-found")
+    dismiss()
     assess(mode)
 if __name__=="__main__":
     main()
