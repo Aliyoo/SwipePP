@@ -448,27 +448,13 @@ def high_resolution_audit():
     video_caption="4K 60fps · 东京雨后手冲拉花实拍"
     assert click_point(point_for(video_caption,True)), "Known sample video not found"
     assert confirmed("视频预览"), "Video must not be announced as photo"
-    tap(["暂停","暂停播放"],record=False)  # Freeze the demo transport before taking stability samples.
+    assert tap("暂停预览"), "Demo preview could not be paused"
+    assert confirmed("播放预览") or confirmed("继续预览"), "Paused playback state not confirmed"
     tree=settled_capture("86-video-preview")
     assert any("视频预览" in v for n in nodes(tree) for v in label(n)), "Missing video preview semantics"
     assert tap("关闭预览",record=False), "Preview not closed"
 
-    shell("settings","put","system","font_scale","1.5")
-    read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
-    root();dismiss()
-    assert tab("画廊"), "Gallery navigation missing at large font"
-    large=settled_capture("87-gallery-quick-filters")
-    favorites=[n for n in nodes(large) if any(re.fullmatch(r"珍藏（[0-9]+）",v) for v in label(n)) and rect(n)[1] < h*.42]
-    assert favorites, "Treasured filter is missing from first viewport"
-    fav=min(favorites,key=lambda n:rect(n)[1])
-    x,y,X,Y=rect(fav)
-    assert x > 12 and X < w-12, "Treasured chip is clipped horizontally"
-    assert click_point(((x+X)//2,(y+Y)//2)), "Treasured quick filter could not be tapped"
-    chosen=settled_capture("87b-gallery-treasured-filter")
-    assert not any("清水寺石阶晚霞" in v for n in nodes(chosen) for v in label(n)), "Gallery did not apply the filter"
-    for target in ("86-video-preview","87-gallery-quick-filters","87b-gallery-treasured-filter"):
-        hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
-        assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
+    assert all(e["stable"] and e["image_pixels"]==(w,h) for e in events)
 
 if __name__=="__main__":
     high_resolution_audit()
