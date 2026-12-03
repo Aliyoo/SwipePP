@@ -125,6 +125,8 @@ import com.example.ui.components.TimelineGlobalSearchBar
 import com.example.ui.domain.defaultSimilarityCleanupTargets
 import com.example.ui.components.TimelineSearchFilterSheet
 import com.example.ui.components.defaultGalleryZoomTier
+import com.example.ui.GallerySearchNotice
+import com.example.ui.gallerySearchNotice
 import com.example.ui.buildSearchHitExplanation
 import com.example.ui.countDescriptiveTagMatches
 import com.example.ui.extractDescriptiveKeywordTags
@@ -341,7 +343,6 @@ fun GalleryScreen(
     semanticIndexRowsRevision: Flow<Long> = flowOf(0L),
     isGalleryActive: Boolean = true,
     onComputeSemanticSearchResult: suspend (String, SemanticIndexScope) -> SemanticSearchResult = { _, _ -> SemanticSearchResult() },
-    onRetryPictureIndex: () -> Unit = {},
     onContinuePictureIndex: () -> Unit = {},
     onGalleryExit: () -> Unit = {},
     onSelectionModeChanged: (Boolean) -> Unit = {},
@@ -664,8 +665,8 @@ fun GalleryScreen(
             searchResultSplit.primary
         }
     }
-    val searchHitExplanation = remember(fullSearchEntries, parsedSearchKeyword, semanticScores) {
-        buildSearchHitExplanation(fullSearchEntries, parsedSearchKeyword, semanticScores)
+    val searchHitExplanation = remember(displayedEntries, parsedSearchKeyword, semanticScores) {
+        buildSearchHitExplanation(displayedEntries, parsedSearchKeyword, semanticScores)
     }
 
     val isRelevanceRanked = searchQuery.keyword.isNotBlank() &&
@@ -1122,9 +1123,7 @@ fun GalleryScreen(
                                         result = semanticSearchResult,
                                         isIndexing = uiState.isIndexingSmartTags,
                                         failedPictureCount = uiState.smartTagFailedCount,
-                                        pictureIndexError = uiState.smartTagLastError,
                                         onRetryQuery = { semanticRetryNonce++ },
-                                        onRetryPictureIndex = onRetryPictureIndex,
                                         onContinuePictureIndex = onContinuePictureIndex
                                     )
                                 }
@@ -1886,15 +1885,37 @@ private fun SemanticSearchFeedback(
     result: SemanticSearchResult,
     isIndexing: Boolean,
     failedPictureCount: Int,
-    pictureIndexError: String?,
     onRetryQuery: () -> Unit,
-    onRetryPictureIndex: () -> Unit,
     onContinuePictureIndex: () -> Unit
 ) {
-    val lookupFailed = result.status == SemanticSearchStatus.INDEX_FAILED
-    val pictureFailed = !isIndexing && (failedPictureCount > 0 || pictureIndexError != null)
-    val error = lookupFailed || result.textModelUnavailable || pictureFailed
-    val accent = if (error) DecoVerm else DecoGold
+    val notice = gallerySearchNotice(result)
+    if (notice == GallerySearchNotice.NONE) return
+
+    val label = when (notice) {
+        GallerySearchNotice.NONE -> return
+        GallerySearchNotice.SEARCHING -> R.string.gallery_semantic_searching
+        GallerySearchNotice.CHECKING_ACCESS -> R.string.gallery_semantic_checking_access
+        GallerySearchNotice.PARTIAL_NO_MATCH -> R.string.gallery_semantic_partial_no_match
+        GallerySearchNotice.NO_INDEX -> R.string.gallery_semantic_no_index
+        GallerySearchNotice.QUERY_UNAVAILABLE ->
+            if (result.status == SemanticSearchStatus.INDEX_FAILED) R.string.gallery_semantic_index_read_failed
+            else R.string.gallery_semantic_text_unavailable
+    }
+    val canRetryQuery = notice == GallerySearchNotice.QUERY_UNAVAILABLE
+    // Pending includes failures. Never offer to repeat a pass with only known failed items.
+    val canStartIndex = notice == GallerySearchNotice.NO_INDEX &&
+        !isIndexing && result.pendingCount > failedPictureCount
+    if (!canRetryQuery && !canStartIndex) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 7.dp)
+                .testTag("semantic_search_inline_status")
+        ) {
+            SemanticSearchFeedbackText(stringResource(label))
+        }
+        return
+    }
+
+    val accent = if (canRetryQuery) DecoVerm else DecoGold
     Surface(
         shape = GalleryTileOutline,
         color = accent.copy(alpha = 0.08f),
@@ -1902,43 +1923,13 @@ private fun SemanticSearchFeedback(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp)
             .testTag("semantic_search_state_banner")
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val statusText = when (result.status) {
-                SemanticSearchStatus.SEARCHING -> stringResource(R.string.gallery_semantic_searching)
-                SemanticSearchStatus.CHECKING_ACCESS -> stringResource(R.string.gallery_semantic_checking_access)
-                SemanticSearchStatus.INDEX_FAILED -> stringResource(R.string.gallery_semantic_index_read_failed)
-                SemanticSearchStatus.NO_INDEX -> stringResource(R.string.gallery_semantic_no_index)
-                SemanticSearchStatus.READY, SemanticSearchStatus.EMPTY_NO_MATCH ->
-                    if (result.indexedCount < result.totalCount) {
-                        stringResource(R.string.gallery_semantic_partial)
-                    } else null
-                SemanticSearchStatus.INACTIVE -> null
-            }
-            if (statusText != null) SemanticSearchFeedbackText(statusText)
-            if (result.totalCount > 0) {
-                SemanticSearchFeedbackText(
-                    stringResource(R.string.gallery_semantic_coverage, result.indexedCount, result.totalCount)
-                )
-            }
-            if (result.textModelUnavailable) {
-                SemanticSearchFeedbackText(stringResource(R.string.gallery_semantic_text_unavailable))
-            }
-            if (pictureFailed) {
-                SemanticSearchFeedbackText(
-                    if (failedPictureCount > 0) stringResource(R.string.gallery_semantic_picture_failures, failedPictureCount)
-                    else stringResource(R.string.gallery_semantic_picture_failure)
-                )
-            }
-            if (result.textModelUnavailable || lookupFailed) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            SemanticSearchFeedbackText(stringResource(label))
+            if (canRetryQuery) {
                 TextButton(onClick = onRetryQuery, modifier = Modifier.testTag("semantic_search_retry_button")) {
                     Text(stringResource(R.string.gallery_semantic_retry_query), color = DecoVerm)
                 }
-            }
-            if (pictureFailed && failedPictureCount > 0) {
-                TextButton(onClick = onRetryPictureIndex, modifier = Modifier.testTag("semantic_index_retry_button")) {
-                    Text(stringResource(R.string.gallery_semantic_retry_pictures), color = DecoVerm)
-                }
-            } else if (!isIndexing && result.pendingCount > 0 && result.status != SemanticSearchStatus.CHECKING_ACCESS) {
+            } else {
                 TextButton(onClick = onContinuePictureIndex) {
                     Text(stringResource(R.string.gallery_semantic_continue_index), color = DecoInkOnGround)
                 }

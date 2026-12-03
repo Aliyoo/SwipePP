@@ -103,6 +103,8 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.LocalDockTopYPx
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
+import com.example.ui.OnlineMapRecovery
+import com.example.ui.onlineMapRecovery
 import com.example.ui.UNLOCATED_LOCATION_KEY
 import com.example.ui.components.BatchLocationEditorSheet
 import com.example.ui.components.DecoIcon
@@ -715,14 +717,17 @@ fun FootprintMapScreen(
                 }
             }
 
-            val tileIssue = when {
-                mapStyle == FootprintMapStyle.VECTOR -> null
-                !networkAvailable && (tileStatus.loaded == 0 || tileStatus.failed + tileStatus.pending > 0) ->
-                    stringResource(R.string.map_tile_network_unavailable)
-                tileStatus.failed > 0 && tileStatus.loaded == 0 && tileStatus.pending == 0 ->
-                    stringResource(R.string.map_tile_all_failed)
-                tileStatus.failed > 0 -> stringResource(R.string.map_tile_partial_failure, tileStatus.failed)
-                else -> null
+            val tileRecovery = onlineMapRecovery(
+                usesOnlineTiles = mapStyle != FootprintMapStyle.VECTOR,
+                networkAvailable = networkAvailable,
+                loaded = tileStatus.loaded,
+                failed = tileStatus.failed,
+                pending = tileStatus.pending
+            )
+            val tileIssue = when (tileRecovery) {
+                OnlineMapRecovery.NONE -> null
+                OnlineMapRecovery.OFFLINE -> stringResource(R.string.map_tile_network_unavailable)
+                OnlineMapRecovery.ALL_FAILED -> stringResource(R.string.map_tile_all_failed)
             }
             if (tileIssue != null) {
                 DecoPosterPanel(
@@ -754,12 +759,13 @@ fun FootprintMapScreen(
                                 color = ink.copy(alpha = 0.68f)
                             )
                         }
-                        TextButton(
-                            onClick = { tileRetryTrigger++ },
-                            enabled = tileStatus.failed > 0 && networkAvailable,
-                            modifier = Modifier.testTag("map_tile_reload_button")
-                        ) {
-                            Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold)
+                        if (tileRecovery == OnlineMapRecovery.ALL_FAILED) {
+                            TextButton(
+                                onClick = { tileRetryTrigger++ },
+                                modifier = Modifier.testTag("map_tile_reload_button")
+                            ) {
+                                Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold)
+                            }
                         }
                         TextButton(
                             onClick = { mapStyleName = FootprintMapStyle.VECTOR.name },

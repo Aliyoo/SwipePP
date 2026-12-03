@@ -752,7 +752,6 @@ fun FlipYearApp(
                                 semanticIndexRowsRevision = viewModel.semanticIndexRowsRevision,
                                 isGalleryActive = activeEntry == galleryEntry,
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
-                                onRetryPictureIndex = viewModel::retryFailedSmartTags,
                                 onContinuePictureIndex = viewModel::startSmartTagBackfill,
                                 onGalleryExit = viewModel::onGalleryExit,
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
