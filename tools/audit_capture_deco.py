@@ -166,5 +166,75 @@ def main():
         snap("01b-demo-entry-not-found")
     dismiss()
     assess(mode)
+def coords():
+    import struct
+    png=adb("exec-out","screencap","-p")
+    assert png.startswith(b"\x89PNG")
+    return struct.unpack(">II",png[16:24])
+def fraction_tap(x,y):
+    w,h=coords()
+    shell("input","tap",str(int(w*x)),str(int(h*y)))
+    time.sleep(1.2)
+def confirmed(word):
+    tree,_=dump()
+    return any(word in a for n in nodes(tree) for a in label(n))
+def targeted():
+    global mode
+    mode=os.environ["AUDIT_LABEL"]
+    w=int(os.environ["AUDIT_WIDTH"])
+    shell("wm","size",f"{w}x{w*2}")
+    shell("wm","density","480")
+    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
+    shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
+    for scale in ["window_animation_scale","transition_animation_scale","animator_duration_scale"]:
+        shell("settings","put","global",scale,"0")
+    launch();dismiss()
+    for perm in ["android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"]:
+        adb("shell","pm","grant",package,perm,check=False)
+    root();dismiss()
+    if find_then_scroll(["加载示例影集","先加载示例影集体验"],2):
+        time.sleep(3)
+    root();dismiss()
+    # Centers of the bottom nav buttons confirmed in the prior visual run for both viewports.
+    snap("25-root")
+    fraction_tap(.375,.94)
+    snap("26-gallery")
+    if confirmed("轻松回顾") or confirmed("滑动整理"):
+        if tap(["打开日期、地点与标签筛选面板","高级筛选","筛选"],any_match=True,record=False):
+            snap("27-gallery-filter")
+            back()
+        if tap(["轻松回顾"],any_match=True,record=False):
+            snap("28-review-modes")
+            if tap("随机回顾",any_match=True,record=False):
+                snap("29-review-active")
+            root();dismiss();fraction_tap(.375,.94)
+        tree,_=dump()
+        w,h=coords()
+        choices=[]
+        for n in nodes(tree):
+            x1,y1,x2,y2=rect(n)
+            if y1<h*.34 or y2>h*.88 or x2-x1<w*.13 or y2-y1<h*.055: continue
+            desc=n.get("content-desc","")
+            if not desc or not re.search(r"照片|图片|视频|\.jpg|\.heic|\.mp4|20[0-3][0-9]|[0-9]+月",desc,re.I): continue
+            if abs((x2-x1)-(y2-y1))>max(x2-x1,y2-y1)*.7: continue
+            choices.append((x1,y1,x2,y2))
+        if choices:
+            x1,y1,x2,y2=sorted(choices,key=lambda q:(q[1],q[0]))[0]
+            x,y=(x1+x2)//2,(y1+y2)//2
+            shell("input","tap",str(x),str(y)); snap("30-gallery-detail")
+            back()
+            shell("input","swipe",str(x),str(y),str(x),str(y),"650"); snap("31-gallery-multiselect")
+    root();dismiss()
+    if tap(["进入整理"],any_match=True,record=False):
+        dismiss()
+        snap("32-cleaner")
+        w,h=coords()
+        for i in range(2):
+            swipe(int(w*.72),int(h*.46),int(w*.23),int(h*.46))
+            snap(f"33-cleaner-card-{i+1}")
+        if tap(["移入回收站","舍弃"],any_match=False,record=False):
+            snap("34-cleaner-staged")
+            root();dismiss();fraction_tap(.86,.94)
+            snap("35-vault-after-staging")
 if __name__=="__main__":
-    main()
+    targeted()
