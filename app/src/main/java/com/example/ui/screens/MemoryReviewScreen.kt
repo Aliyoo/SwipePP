@@ -681,7 +681,7 @@ private fun MemoryReviewCard(
             MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f).fillMaxHeight()) {
                 onAction(MemoryAction.KEEP)
             }
-            MemoryActionButton(stringResource(R.string.action_add_treasure), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight()) {
+            MemoryActionButton(stringResource(R.string.action_favorite), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight()) {
                 onAction(MemoryAction.TREASURE)
             }
         }

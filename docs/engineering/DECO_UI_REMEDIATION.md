@@ -91,3 +91,11 @@ physical-device or TalkBack validation.
   treasured. Keep the recommendation actions, Undo, and month jumps.
 - Feather the end of the photo-header scrim without weakening its coverage
   behind metadata. Expose the correct preview type for video accessibility.
+
+## Final visual pass
+
+- On large text in Gallery, keep the density control with the header and give
+  quick filters a full row, single-line labels and 48 dp minimum touch targets.
+- Refer to mixed photo/video navigation as items when a video is involved.
+- Use the same short “珍藏” action label in large-text review as in the
+  main gallery and media viewer; keep the existing operation and order.
