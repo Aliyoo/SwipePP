@@ -391,72 +391,35 @@ def high_resolution_audit():
     shell("wm","density",str(density))
     actual = coords()
     assert actual == (w, h) and w >= 720 and h >= 1280, f"Actual screenshot pixels {actual}, expected {w}x{h} at 720p or higher"
-    shell("settings","put","system","font_scale","1.0")
+    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
     shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
     for scale in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
         shell("settings","put","global",scale,"0")
-    read_settings={ "wmSize":shell("wm","size").decode().strip(),"wmDensity":shell("wm","density").decode().strip(),
-                    "fontScale":shell("settings","get","system","font_scale").decode().strip()}
-    launch();dismiss()
+    read_settings={"wmSize":shell("wm","size").decode().strip(),"wmDensity":shell("wm","density").decode().strip(),
+                   "fontScale":shell("settings","get","system","font_scale").decode().strip()}
     for perm in ("android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO"):
         adb("shell","pm","grant",package,perm,check=False)
-    if mode == "hd720-large":
-        shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
-        read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
-        root();dismiss()
-        settled_capture("60-bookshelf-empty")
-        w,h=coords()
-        swipe(w//2,int(h*.73),w//2,int(h*.39))
-        settled_capture("60b-bookshelf-empty-scrolled")
-        shell("settings","put","system","font_scale","1.0")
-        read_settings["fontScale"]="1.0"
-    demo_labels = ["加载示例影集","先加载示例影集体验"]
-    for attempt in range(4):
-        root();dismiss()
-        if confirmed("当前包含内置示例影集"):
-            break
-        if not find_then_scroll(demo_labels, 2):
-            root();dismiss()
-            fraction_tap(.375,.94)
-            dismiss()
-            tap(demo_labels,any_match=True,record=False)
-        time.sleep(3)
-    root();dismiss()
-    assert confirmed("当前包含内置示例影集"), "Demo fixture not loaded; no valid retake"
-    shell("settings","put","system","font_scale",os.environ["AUDIT_FONT"])
-    read_settings["fontScale"]=shell("settings","get","system","font_scale").decode().strip()
-    root();dismiss()
-    time.sleep(4)  # Do not capture the transient indexing notice with the shelf.
-    def require(tree, wording):
-        assert any(wording in value for node in nodes(tree) for value in label(node)), f"Missing {wording}"
-
-    assert tab("回收站"), "Trash navigation missing"
-    empty = settled_capture("73-vault-empty")
-    require(empty, "回收站很干净")
-    require(empty, "去整理相册")
-    pos=point_for("去整理相册",tree=empty)
-    assert pos and pos[1] < h*.91, "Empty Trash action obscured by the dock"
-    assert click_point(pos), "Empty Trash action cannot be clicked"
-    assert confirmed("翻阅月历") or confirmed("整理"), "Organize destination did not open"
-    assert tab("画廊"), "Gallery navigation missing"
-    assert click_point(point_for("清水寺石阶晚霞", True), hold=True), "Could not long-press sample photo"
-    selection = settled_capture("74-gallery-selection")
-    for wording in ("已选 1 项","选本月","移入回收站","更多"):
-        require(selection, wording)
-    pos=point_for("移入回收站",tree=selection)
-    assert pos and pos[1] > h*.85 and click_point(pos), "Move sample to Trash action missing"
-    assert tab("回收站"), "Trash navigation missing after multi-select action"
-    time.sleep(5)  # Allow Undo snackbar to expire before accepting settled evidence.
-    vault = settled_capture("75-vault-sample")
-    require(vault, "1 项示例 · 不计入设备空间")
-    assert not any("0 MB" in v for n in nodes(vault) for v in label(n)), "Misleading sample 0 MB"
-    assert tap("确认清理",any_match=True,bottom=True,record=False), "Could not open confirmation for sample"
-    sheet=settled_capture("76-vault-confirmation")
-    require(sheet, "1 项示例 · 不计入设备空间")
-    require(sheet, "不会进入 Android 系统回收站")
-    assert tap("取消",bottom=True,record=False), "Cancel action missing"
-    assert confirmed("1 项示例 · 不计入设备空间"), "Cancel unexpectedly removed sample"
-    for target in ("73-vault-empty","74-gallery-selection","75-vault-sample","76-vault-confirmation"):
+    launch()
+    for _ in range(4):
+        if confirmed("快速上手"): break
+        tap(["Allow all","Allow all photos and videos","允许所有照片和视频","允许"],record=False)
+        time.sleep(1)
+    guide=settled_capture("77-guide-initial")
+    cta=point_for("知道了",tree=guide)
+    assert cta and point_for("跳过",tree=guide) and any("快速上手" in v for n in nodes(guide) for v in label(n)), "Guide heading and actions must appear before any scroll"
+    swipe(w//2,int(cta[1]*.81),w//2,int(h*.45))
+    after=settled_capture("77b-guide-scroll")
+    assert point_for("知道了",tree=after)==cta, "Guide action moved when explanations scrolled"
+    assert click_point(cta), "Guide primary action not reachable"
+    assert not confirmed("快速上手"), "Guide did not close"
+    assert tap("打开偏好设置",any_match=True,record=False), "Could not open Settings"
+    prefs=settled_capture("78-settings")
+    new=point_for("最新在前",tree=prefs); old=point_for("最早在前",tree=prefs)
+    assert new and old and old[1]>new[1], "Expected large-text vertical timeline choices"
+    assert click_point(old), "Could not choose earliest first"
+    updated=settled_capture("78b-settings-oldest")
+    assert any("旧图在前" in v for n in nodes(updated) for v in label(n)), "Timeline preview did not update"
+    for target in ("77-guide-initial","77b-guide-scroll","78-settings","78b-settings-oldest"):
         hits=[e for e in events if e["file"]==f"{mode}-{target}.png"]
         assert len(hits)==1 and hits[0]["stable"] and hits[0]["image_pixels"]==(w,h), f"Missing native stable {target}"
 
