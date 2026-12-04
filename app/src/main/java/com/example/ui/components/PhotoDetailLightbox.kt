@@ -112,6 +112,8 @@ import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.DecoInkDeep
+import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
@@ -1146,7 +1148,12 @@ private fun FootprintViewerAction(
     danger: Boolean = false,
     selected: Boolean = false
 ) {
-    val ink = if (selected) DecoGroundDeep else DecoPaperCream
+    val palette = LocalFlipYearPalette.current
+    val ink = when {
+        selected -> DecoInkDeep
+        danger -> DecoPaperCream
+        else -> palette.decoInkOnGround
+    }
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp).then(
@@ -1158,7 +1165,7 @@ private fun FootprintViewerAction(
             danger -> DecoVerm
             else -> Color.Transparent
         },
-        border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f))
+        border = BorderStroke(1.dp, palette.decoGold.copy(alpha = 0.68f))
     ) {
         Column(Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
