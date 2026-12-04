@@ -19,14 +19,15 @@ import com.example.ui.screens.FootprintCardActions
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.FlipYearTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "zh-rCN-w411dp-h890dp-xxhdpi")
 class FootprintActionLabelsRobolectricTest {
     @get:Rule val compose = createComposeRule()
@@ -58,11 +59,17 @@ class FootprintActionLabelsRobolectricTest {
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
             assertEquals(tag, 1, layout.lineCount)
-            assertFalse(
-                "$tag: widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
-                    "bounds=${layout.size} constraints=${layout.layoutInput.constraints}",
-                layout.hasVisualOverflow
-            )
+            val rendered = layout.layoutInput.text.text
+            if (tag == "footprint_organize_quantity") assertEquals("6678", rendered.filter(Char::isDigit))
+            assertEquals(tag, rendered.length, layout.getLineEnd(0, visibleEnd = true))
+            check(!layout.isLineEllipsized(0)) { "$tag unexpectedly ellipsized: $rendered" }
+            // Native text bounds can exceed integer layout bounds by subpixel rounding.
+            rendered.indices.filterNot { rendered[it].isWhitespace() }.forEach { index ->
+                val rect = layout.getBoundingBox(index)
+                check(rect.left >= -1f && rect.top >= -1f &&
+                    rect.right <= layout.size.width + 1f && rect.bottom <= layout.size.height + 1f
+                ) { "$tag clipped ${rendered[index]}: $rect, measured=${layout.size}" }
+            }
             if (tag != "footprint_organize_quantity") {
                 assertEquals(tag, DecoDisplayFontFamily, layout.layoutInput.style.fontFamily)
             }
