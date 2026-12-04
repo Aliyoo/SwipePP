@@ -1,4 +1,4 @@
-name: SwipePP Footprint editorial flow evidence
+name: SwipePP Footprint unlocated editor follow-up
 on:
   push:
     branches: [audit/footprint-detail-6d68dc6]
@@ -6,52 +6,20 @@ permissions:
   contents: read
   actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 6d68dc690329aefb62e20ac88b88c2714a75205d
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build exact release candidate unsigned for private signing
-        run: |
-          test "$(git rev-parse HEAD)" = '6d68dc690329aefb62e20ac88b88c2714a75205d'
-          cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
-          gradle.beforeProject { p ->
-              p.pluginManager.withPlugin('com.android.application') {
-                  p.extensions.getByName('androidComponents').finalizeDsl { cfg ->
-                      cfg.buildTypes.getByName('release').signingConfig = null
-                  }
-              }
-          }
-          EOF
-          bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-release-6d68dc6-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 3
   capture:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: fhd2340-footprint-detail
+          - label: fhd2340-footprint-detail-fix
             width: 1080
             height: 2340
             density: 420
             font: '1.0'
             night: 'no'
-          - label: fhd2340-footprint-detail-dense
+          - label: fhd2340-footprint-detail-fix-dense
             width: 1080
             height: 2340
             density: 420
@@ -63,6 +31,8 @@ jobs:
         with:
           name: swipepp-release-6d68dc6-unsigned
           path: audit-apk
+          run-id: 47268339714
+          github-token: ${{ github.token }}
       - name: Provision Android 14 emulator
         run: |
           test -c /dev/kvm
