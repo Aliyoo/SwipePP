@@ -40,7 +40,9 @@ class FootprintCompactMapRobolectricTest {
 
         compose.onNodeWithTag("map_stats_pill").performClick()
         compose.onNodeWithTag("footprint_browse_place_fixture place").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("footprint_place_cover").assertIsDisplayed()
+        compose.onNodeWithTag("location_detail_card").assertIsDisplayed()
+        // Decorative artwork has no spoken description. Assert composition here; native capture checks rendering.
+        compose.onNodeWithTag("footprint_place_cover", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("view_location_media_button").assertDoesNotExist()
         compose.onNodeWithTag("footprint_location_expand").performClick()
         compose.onNodeWithTag("view_location_media_button").assertIsDisplayed()
