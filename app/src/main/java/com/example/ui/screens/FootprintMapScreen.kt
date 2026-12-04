@@ -465,7 +465,7 @@ fun FootprintMapScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             DecoPosterPanel(
-                radius = 10.dp, borderColor = ink, borderAlpha = 0.12f, shadowElevation = 3.dp,
+                radius = 3.dp, borderAlpha = 0.26f, shadowElevation = 2.dp,
                 modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("footprint_compact_toolbar")
             ) {
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
@@ -476,36 +476,42 @@ fun FootprintMapScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
-                            Modifier.weight(1f).padding(vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                            Modifier.weight(1f).padding(vertical = 6.dp).padding(start = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 stringResource(R.string.footprint_atlas_title), color = ink,
                                 fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 21.sp,
                                 lineHeight = 24.sp
                             )
-                            Text(stringResource(R.string.footprint_atlas_place_count, clusters.size),
-                                color = ink.copy(alpha = 0.78f), fontSize = 12.sp, lineHeight = 15.sp)
+                            Text(
+                                stringResource(R.string.footprint_atlas_place_count, clusters.size),
+                                color = ink.copy(alpha = 0.78f), fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp, lineHeight = 15.sp
+                            )
                         }
                         if (showSegments) {
                             Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(ink.copy(alpha = 0.055f))
-                                    .selectableGroup(),
+                                modifier = Modifier.selectableGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 filterOptions.forEach { (filter, label) ->
                                     val active = filter == uiState.mediaFilter
+                                    val segmentShape = RoundedCornerShape(3.dp)
                                     Box(
                                         Modifier.sizeIn(minWidth = 52.dp, minHeight = 48.dp)
-                                            .padding(horizontal = 2.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(if (active) gold.copy(alpha = 0.20f) else Color.Transparent)
+                                            .clip(segmentShape)
                                             .selectable(active, role = Role.Tab) { changeFilter(filter) }
                                             .testTag("map_filter_${filter.name.lowercase(Locale.ROOT)}"),
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        Box(
+                                            Modifier.matchParentSize().padding(vertical = 7.dp)
+                                                .clip(segmentShape)
+                                                .background(if (active) gold.copy(alpha = 0.22f) else Color.Transparent)
+                                                .border(1.dp, gold.copy(alpha = if (active) 0.70f else 0.32f), segmentShape)
+                                        )
                                         Text(stringResource(label), color = ink, fontSize = 13.sp,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                                     }
@@ -520,8 +526,9 @@ fun FootprintMapScreen(
                                 })
                                 Row(
                                     Modifier.heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(ink.copy(alpha = 0.07f))
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(gold.copy(alpha = 0.16f))
+                                        .border(1.dp, gold.copy(alpha = 0.56f), RoundedCornerShape(3.dp))
                                         .clickable(role = Role.Button) { showMediaFilterMenu = true }
                                         .padding(horizontal = 9.dp).testTag("footprint_filter_menu"),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -726,7 +733,7 @@ fun FootprintMapScreen(
 
         // Map utilities stay separate from the media filter and above the bottom surface.
         DecoPosterPanel(
-            radius = 15.dp, borderColor = ink, borderAlpha = 0.13f, shadowElevation = 3.dp,
+            radius = 3.dp, borderAlpha = 0.32f, shadowElevation = 2.dp,
             modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                 .padding(end = 16.dp, bottom = 14.dp + floatingDockInset)
                 .graphicsLayer { translationY = controlsShiftYState.value }
@@ -750,7 +757,7 @@ fun FootprintMapScreen(
                     }
                 }
                 if (clusters.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).width(24.dp).height(1.dp).background(ink.copy(alpha = 0.13f)))
+                    Box(Modifier.align(Alignment.CenterHorizontally).width(26.dp).height(1.dp).background(gold.copy(alpha = 0.28f)))
                     IconButton(onClick = fitFootprints, modifier = Modifier.size(48.dp).testTag("map_fit_all_button")) {
                         DecoIcon(DecoIconKind.CENTER_FOCUS, ink, contentDescription = stringResource(R.string.cd_map_fit_all))
                     }
@@ -853,7 +860,7 @@ fun FootprintMapScreen(
 
         if (!hasBottomCard) {
             DecoPosterPanel(
-                radius = 11.dp, borderColor = ink, borderAlpha = 0.13f, shadowElevation = 4.dp,
+                radius = 3.dp, borderAlpha = 0.28f, shadowElevation = 3.dp,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                     .widthIn(max = 600.dp).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 10.dp + floatingDockInset)
@@ -944,7 +951,7 @@ fun FootprintMapScreen(
             }
 
             DecoPosterPanel(
-                radius = 11.dp, borderColor = ink, borderAlpha = 0.14f, shadowElevation = 4.dp,
+                radius = 3.dp, borderAlpha = 0.30f, shadowElevation = 3.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { cardHeightPx = it.height }
@@ -1089,7 +1096,9 @@ fun FootprintMapScreen(
                                     if (!isCardExpanded) {
                                         PhotoArtwork(
                                             photo = cluster.coverPhoto, contentDescription = null,
-                                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).testTag("footprint_place_cover"),
+                                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(3.dp))
+                                                .border(1.dp, gold.copy(alpha = 0.42f), RoundedCornerShape(3.dp))
+                                                .padding(1.dp).testTag("footprint_place_cover"),
                                             showVideoBadge = false, showFormatBadge = false,
                                             downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 144
                                         )

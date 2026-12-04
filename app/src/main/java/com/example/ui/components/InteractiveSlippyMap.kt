@@ -14,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,8 +60,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -883,8 +880,7 @@ internal fun InteractiveSlippyMap(
                             cluster = pin.primaryCluster,
                             totalPhotosCount = pin.totalPhotosCount,
                             mergedClustersCount = pin.mergedClustersCount,
-                            isSelected = pin.isSelected,
-                            showAggregate = pin.mergedClustersCount > 1 && !pin.isSelected && cameraState.zoom < 11.5f
+                            isSelected = pin.isSelected
                         )
                     }
                 }
@@ -1044,8 +1040,7 @@ private fun FootprintPinMarker(
     cluster: LocationCluster,
     totalPhotosCount: Int,
     mergedClustersCount: Int,
-    isSelected: Boolean,
-    showAggregate: Boolean
+    isSelected: Boolean
 ) {
     val palette = LocalFlipYearPalette.current
     val gold = palette.decoGold
@@ -1057,25 +1052,7 @@ private fun FootprintPinMarker(
     } else {
         stringResource(com.example.R.string.footprint_single_pin_a11y, cluster.locationName, totalPhotosCount)
     }
-    if (showAggregate) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(bottom = 1.dp)
-                .heightIn(min = 28.dp)
-                .clip(CircleShape)
-                .background(DecoScrimInk.copy(alpha = 0.92f))
-                .border(1.dp, cream.copy(alpha = 0.45f), CircleShape)
-                .semantics { contentDescription = markerDescription }
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        ) {
-            Text(
-                formatCompactPinCount(mergedClustersCount), color = cream,
-                fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clearAndSetSemantics { }
-            )
-        }
-        return
-    }
+    val isGroup = mergedClustersCount > 1
 
     val thumbSize by animateDpAsState(
         targetValue = if (isSelected) 42.dp else 32.dp,
@@ -1096,7 +1073,7 @@ private fun FootprintPinMarker(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(thumbSize + 8.dp)
+                .size(width = PIN_HIT_WIDTH_DP.dp, height = thumbSize + 8.dp)
                 .then(
                     if (isSelected) {
                         // 选中印记：金 0.30 晕圈（deco-app.html 0 0 0 4px goldDim(0.3)）
@@ -1110,7 +1087,15 @@ private fun FootprintPinMarker(
                     }
                 )
         ) {
-            // 画片式照片印记：金双线感外框（金 1.5dp 描边 + mat 内衬），选中换主题墨色描边
+            // One offset paper edge says "stack" without loading a second image.
+            if (isGroup) {
+                val backPrint = RoundedCornerShape(cornerRadius)
+                Box(
+                    Modifier.size(thumbSize).offset(x = 3.dp, y = (-3).dp)
+                        .clip(backPrint).background(mat)
+                        .border(1.dp, gold.copy(alpha = 0.65f), backPrint)
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(thumbSize)
@@ -1133,6 +1118,7 @@ private fun FootprintPinMarker(
                     photo = cluster.coverPhoto,
                     contentDescription = markerDescription,
                     showVideoBadge = false,
+                    showFormatBadge = false,
                     downsampleTier = ImageDownsampleTier.MICRO_THUMB,
                     targetSizePx = 112,
                     modifier = Modifier
@@ -1141,25 +1127,29 @@ private fun FootprintPinMarker(
                 )
             }
 
-            // 朱红计数徽：压在印记右上角，纸黄描边 + 纸黄数字（原型 11px/17px 比例）
+            // The group label counts places, never photos. TalkBack retains the exact counts.
+            val countShape = if (isGroup) RoundedCornerShape(3.dp) else CircleShape
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 1.dp, y = 1.dp)
-                    .clip(CircleShape)
-                    .background(DecoScrimInk.copy(alpha = 0.90f))
-                    .border(1.dp, cream.copy(alpha = 0.55f), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .clip(countShape)
+                    .background(DecoScrimInk.copy(alpha = 0.94f))
+                    .border(1.dp, cream.copy(alpha = 0.64f), countShape)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
                 Text(
-                    text = if (mergedClustersCount > 1) {
-                        stringResource(com.example.R.string.footprint_cluster_pin_count, mergedClustersCount)
+                    text = if (isGroup) {
+                        stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(mergedClustersCount))
                     } else formatCompactPinCount(totalPhotosCount),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 9.5.sp,
                     lineHeight = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
                     fontWeight = FontWeight.Bold,
-                    color = cream
+                    color = cream,
+                    modifier = Modifier.clearAndSetSemantics { }
                 )
             }
         }

@@ -521,7 +521,7 @@
     <string name="footprint_grid_empty">当前筛选下没有媒体</string>
     <string name="footprint_expand_card">展开地点详情</string>
     <string name="footprint_collapse_card">收起地点详情</string>
-    <string name="footprint_cluster_pin_count">%1$d 地</string>
+    <string name="footprint_cluster_pin_compact_count">%1$s 地</string>
     <string name="footprint_cluster_pin_a11y">%1$d 个地点，共 %2$d 项媒体，点击放大</string>
     <string name="footprint_single_pin_a11y">%1$s，%2$d 项媒体</string>
     <string name="footprint_empty_no_gps">暂无带定位信息的照片</string>
