@@ -59,20 +59,25 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+// Material and direct editorial styles share these values without depending on the
+// order in which the TypeKt file and DecoType singleton are first initialized.
+private fun xiaowei(size: Int, leading: Int, tracking: Float = 0f) = TextStyle(
+    fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Normal,
+    fontSize = size.sp, lineHeight = leading.sp, letterSpacing = tracking.sp
+)
+private val editorialHero = xiaowei(30, 37, 0.3f)
+private val editorialPage = xiaowei(21, 27, 0.2f)
+private val editorialHeading = xiaowei(17, 22)
+
 /**
  * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；小字操作、正文、输入用清晰的功能字。
  * 印刷封面、月份印章允许艺术字号，语义文本优先用这些字阶。
  */
 object DecoType {
-    private fun xiaowei(size: Int, leading: Int, tracking: Float = 0f) = TextStyle(
-        fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Normal,
-        fontSize = size.sp, lineHeight = leading.sp, letterSpacing = tracking.sp
-    )
-
-    val Hero = xiaowei(30, 37, 0.3f)
-    val Page = xiaowei(21, 27, 0.2f)
+    val Hero get() = editorialHero
+    val Page get() = editorialPage
     val Sheet = xiaowei(24, 30, 0.2f)
-    val Heading = xiaowei(17, 22)
+    val Heading get() = editorialHeading
     val Section = xiaowei(15, 20)
     val Navigation = xiaowei(13, 17, 0.25f)
     val Action get() = FlipYearTypography.labelLarge
@@ -99,10 +104,10 @@ val FlipYearTypography = Typography(
         letterSpacing = (-0.6).sp
     ),
     // Editorial headings include real CJK glyphs; Material body/control roles stay neutral.
-    headlineLarge = DecoType.Hero.copy(fontSize = 26.sp, lineHeight = 32.sp),
-    headlineMedium = DecoType.Page,
-    headlineSmall = DecoType.Heading,
-    titleLarge = DecoType.Heading,
+    headlineLarge = editorialHero.copy(fontSize = 26.sp, lineHeight = 32.sp),
+    headlineMedium = editorialPage,
+    headlineSmall = editorialHeading,
+    titleLarge = editorialHeading,
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,
