@@ -234,22 +234,43 @@ def audit():
         for k in required: assert any(k in v for v in flat),(name,k,flat)
         for k in excluded: assert not any(k in v for v in flat),(name,k,flat)
         return flat
-    shot("01-gallery-home",("轻松回顾","全部","相似照片","更多"),("共 0 项",))
-    assert tap("更多")
-    shot("02-more-views",("连拍","大图"))
-    back()
+    tree,_=dump()
+    def row_y():
+        data,_=dump()
+        candidates=[rect(n) for n in nodes(data) if any(v in {"全部","相似照片","连拍组","HEIC/RAW","截屏","珍藏"} for v in label(n))]
+        if candidates:
+            bounds=min(candidates,key=lambda r:r[1])
+            return (bounds[1]+bounds[3])//2
+        return tab_y
+
+    shot("01-gallery-home",("轻松回顾","全部","相似照片"),("共 0 项","更多"))
+    initial=point_for("相似照片",tree=tree)
+    assert initial is not None
+    tab_y=initial[1]
+    for _ in range(4):
+        swipe(int(width*0.81),row_y(),int(width*0.15),row_y())
+        if confirmed("HEIC/RAW"): break
+    shot("02-horizontal-tabs",("HEIC/RAW",),("更多",))
+    assert tap("HEIC/RAW")
+    shot("02b-hidden-tab-selected",("HEIC/RAW","暂未识别到"),("更多",))
+    for _ in range(5):
+        if point_for("相似照片") is not None: break
+        swipe(int(width*0.15),row_y(),int(width*0.81),row_y())
     assert tap("相似照片")
     shot("03-similar-list",("3 组 / 9 张","对比"),("共 0 项","双指缩放","切换布局"))
     assert tap("对比")
-    shot("04-compare",("对比相似照片","保留基准","待移入","将 1 张移入回收站"))
+    shot("04-compare",("对比相似照片","关闭面板","保留基准","待移入","将 1 张移入回收站"))
     assert tap("取消移入")
     shot("05-compare-mark-withdrawn",("未选待移入照片","保留基准"),("将 1 张移入回收站",))
     assert tap("查看大图，保留基准",any_match=True)
     shot("06-photo-inspect",("保留",))
     back()
     shot("07-compare-draft-restored",("对比相似照片","未选待移入照片"))
-    back()
-    shot("08-list-returned",("3 组 / 9 张","对比"))
+    title=point_for("对比相似照片")
+    assert title is not None
+    # Drag the drawer header down; no Back event for this step.
+    swipe(width//2,title[1],width//2,min(int(height*.93),title[1]+int(height*.5)))
+    shot("08-list-returned",("3 组 / 9 张","对比"),("对比相似照片",))
     tree,_=dump()
     field=next((n for n in tree.iter("node") if n.get("class")=="android.widget.EditText"),None)
     assert field is not None
