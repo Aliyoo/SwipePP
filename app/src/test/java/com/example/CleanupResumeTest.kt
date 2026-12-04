@@ -1,9 +1,5 @@
 package com.example
 
-import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,7 +13,7 @@ import com.example.ui.CleanerSessionSpec
 import com.example.ui.FlipYearUiState
 import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.cleanupPausedAfter
-import com.example.ui.rememberCleanupResumeExpanded
+import com.example.ui.cleanupPreviewDeadline
 import com.example.ui.resumableCleanup
 import com.example.ui.screens.BookshelfScreen
 import com.example.ui.screens.GalleryScreen
@@ -53,30 +49,12 @@ class CleanupResumeTest {
         assertNull(session.copy(entity = session.entity.copy(state = CleanupSessionState.ABANDONED.name)).resumableCleanup())
     }
 
-    @Test fun previewStartsOnlyOnHomeAndDoesNotRestartAfterTabSwitch() {
-        val home = mutableStateOf(false)
-        val id = mutableStateOf("resume")
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            val expanded = rememberCleanupResumeExpanded(id.value, home.value)
-            if (home.value) Text("Resume", Modifier.testTag(if (expanded) "expanded" else "compact"))
-        }
-        compose.mainClock.advanceTimeBy(6_000L)
-        compose.runOnIdle { home.value = true }
-        compose.mainClock.advanceTimeBy(100L)
-        compose.onNodeWithTag("expanded").assertExists()
-        compose.mainClock.advanceTimeBy(4_800L)
-        compose.onNodeWithTag("expanded").assertExists()
-        compose.mainClock.advanceTimeBy(400L)
-        compose.onNodeWithTag("compact").assertExists()
-        compose.runOnIdle { home.value = false }
-        compose.mainClock.advanceTimeBy(100L)
-        compose.runOnIdle { home.value = true }
-        compose.mainClock.advanceTimeBy(100L)
-        compose.onNodeWithTag("compact").assertExists()
-        compose.runOnIdle { id.value = "new-session" }
-        compose.mainClock.advanceTimeBy(100L)
-        compose.onNodeWithTag("expanded").assertExists()
+    @Test fun previewStartsOnlyOnHomeAndKeepsTheOriginalFiveSecondDeadline() {
+        assertEquals(0L, cleanupPreviewDeadline("resume", false, null, 0L, 6_000L))
+        assertEquals(11_000L, cleanupPreviewDeadline("resume", true, null, 0L, 6_000L))
+        assertEquals(11_000L, cleanupPreviewDeadline("resume", false, "resume", 11_000L, 8_000L))
+        assertEquals(11_000L, cleanupPreviewDeadline("resume", true, "resume", 11_000L, 12_000L))
+        assertEquals(17_000L, cleanupPreviewDeadline("new-session", true, "resume", 11_000L, 12_000L))
     }
 
     @Test fun compactEntryLivesAtStartOfBookshelfHeaderAndOpensTheSameCleanup() {

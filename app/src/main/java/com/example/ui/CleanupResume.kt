@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,19 +26,38 @@ internal fun ActiveCleanerSession?.cleanupPausedAfter(
     }
 }
 
+internal fun cleanupPreviewDeadline(
+    sessionId: String?,
+    visibleOnHome: Boolean,
+    previousSessionId: String?,
+    previousDeadline: Long,
+    now: Long
+): Long = when {
+    sessionId == null || !visibleOnHome -> previousDeadline
+    sessionId == previousSessionId -> previousDeadline
+    else -> now + CLEANUP_RESUME_PREVIEW_MILLIS
+}
+
 @Composable
 internal fun rememberCleanupResumeExpanded(sessionId: String?, homeVisible: Boolean): Boolean {
     var previewSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var previewDeadline by rememberSaveable { mutableStateOf(0L) }
     var compactSessionId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(sessionId, homeVisible) {
-        if (homeVisible && sessionId != null) previewSessionId = sessionId
+        if (homeVisible && sessionId != null && sessionId != previewSessionId) {
+            previewDeadline = cleanupPreviewDeadline(
+                sessionId, homeVisible, previewSessionId, previewDeadline, SystemClock.elapsedRealtime()
+            )
+            previewSessionId = sessionId
+        }
     }
-    // Stay on the same timer across tab changes; returning won't expand the same session again.
-    LaunchedEffect(sessionId, previewSessionId, compactSessionId) {
+    // Preserve the original deadline across navigation and configuration changes.
+    LaunchedEffect(sessionId, previewSessionId, previewDeadline, compactSessionId) {
         if (sessionId != null && sessionId == previewSessionId && sessionId != compactSessionId) {
-            delay(CLEANUP_RESUME_PREVIEW_MILLIS)
+            delay((previewDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             compactSessionId = sessionId
         }
     }
-    return sessionId != null && sessionId != compactSessionId
+    return sessionId != null && sessionId != compactSessionId &&
+        (sessionId != previewSessionId || SystemClock.elapsedRealtime() < previewDeadline)
 }
