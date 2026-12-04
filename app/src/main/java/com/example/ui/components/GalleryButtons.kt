@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -48,7 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CobaltDark
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoPaperCream
@@ -277,9 +276,7 @@ fun GalleryActionButton(
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.SemiBold,
+                style = DecoType.Action,
                 color = contentColor,
                 maxLines = 2,
                 overflow = TextOverflow.Clip,
@@ -477,10 +474,7 @@ fun GalleryTactileOrbButton(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            style = DecoType.Action,
             color = InkSecondary
         )
     }
@@ -624,10 +618,7 @@ fun GallerySculptedHeroButton(
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
+                style = DecoType.Section,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

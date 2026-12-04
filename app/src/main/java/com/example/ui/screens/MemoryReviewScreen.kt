@@ -88,7 +88,10 @@ import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.memoryReviewNeighbor
 import com.example.ui.memoryReviewSessionPreferenceName
 import com.example.ui.selectMemoryReviewCandidates
+import com.example.ui.components.DecoIconControl
+import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
@@ -327,12 +330,8 @@ fun MemoryReviewScreen(
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             @Composable fun backControl() {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("memory_review_back_button")
-                ) {
-                    Text(stringResource(R.string.cd_back), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
-                }
+                DecoIconControl(DecoIconKind.ARROW_BACK, stringResource(R.string.cd_back), DecoInkOnGround, onBack,
+                    modifier = Modifier.testTag("memory_review_back_button"))
             }
             @Composable fun reviewTitle() {
                 Text(
@@ -343,9 +342,7 @@ fun MemoryReviewScreen(
                         MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
                         null -> stringResource(R.string.memory_review_title)
                     },
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
+                    style = DecoType.Page,
                     color = DecoInkOnGround
                 )
             }
@@ -378,13 +375,13 @@ fun MemoryReviewScreen(
                         enabled = canUndo,
                         modifier = Modifier.testTag("memory_review_undo_button")
                     ) {
-                        Text(stringResource(R.string.action_undo), fontFamily = DecoDisplayFontFamily, color = if (canUndo) DecoGold else DecoInkOnGround.copy(alpha = 0.36f), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_undo), style = DecoType.Action, color = if (canUndo) DecoGold else DecoInkOnGround.copy(alpha = 0.36f))
                     }
                     TextButton(
                         onClick = { showSettings = !showSettings },
                         modifier = Modifier.testTag("memory_review_settings_button")
                     ) {
-                        Text(stringResource(R.string.memory_review_block_rules), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.memory_review_block_rules), style = DecoType.Action, color = DecoGold)
                     }
                 }
             }
@@ -551,9 +548,7 @@ private fun MemoryReviewModeSelection(
     ) {
         Text(
             text = stringResource(R.string.memory_review_intro_title),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
+            style = DecoType.Hero,
             color = DecoInkOnGround,
             textAlign = TextAlign.Center
         )
@@ -627,7 +622,7 @@ private fun MemoryReviewModeButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Text(title, fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = DecoInkOnGround)
+            Text(title, style = DecoType.Heading, color = DecoInkOnGround)
             Spacer(modifier = Modifier.height(4.dp))
             Text(subtitle, fontSize = 12.sp, color = DecoInkOnGround.copy(alpha = 0.64f), textAlign = TextAlign.Center)
         }
@@ -838,9 +833,8 @@ private fun MemoryReviewCard(
                         } else {
                             stringResource(R.string.memory_review_photo_date_location, photo.year, photo.month, photo.day, photo.locationName)
                         },
-            fontFamily = DecoDisplayFontFamily,
+            style = DecoType.Meta,
             color = DecoInkOnGround.copy(alpha = 0.68f),
-            fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -855,7 +849,7 @@ private fun MemoryReviewCard(
                 onClick = { settle(pageStep, -1) },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_previous_button")
             ) {
-                Text(stringResource(R.string.memory_review_previous), fontFamily = DecoDisplayFontFamily)
+                Text(stringResource(R.string.memory_review_previous), style = DecoType.Action)
             }
             TextButton(
                 enabled = canAct && !settling,
@@ -1018,9 +1012,7 @@ private fun MemoryReviewCompletion(
     ) {
         Text(
             stringResource(R.string.memory_review_round_finished),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
+            style = DecoType.Hero,
             color = DecoInkOnGround
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -1036,7 +1028,7 @@ private fun MemoryReviewCompletion(
         MemoryReviewModeButton(stringResource(R.string.memory_review_open_vault), stringResource(R.string.memory_review_open_vault_subtitle), true, "memory_review_open_vault_button", onOpenVault)
         Spacer(modifier = Modifier.height(10.dp))
         TextButton(onClick = onBack, modifier = Modifier.testTag("memory_review_done_back_button")) {
-            Text(stringResource(R.string.cd_back), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.cd_back), style = DecoType.Action, color = DecoGold)
         }
     }
 }
@@ -1050,9 +1042,7 @@ private fun MemoryReviewWaitingForMedia() {
     ) {
         Text(
             text = stringResource(R.string.memory_review_photo_unavailable),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
+            style = DecoType.Sheet,
             color = DecoInkOnGround,
             textAlign = TextAlign.Center
         )
@@ -1074,9 +1064,7 @@ private fun MemoryReviewEmptySession(onRestart: () -> Unit) {
     ) {
         Text(
             stringResource(R.string.review_access_paused),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
+            style = DecoType.Page,
             color = DecoInkOnGround,
             textAlign = TextAlign.Center
         )
@@ -1088,7 +1076,7 @@ private fun MemoryReviewEmptySession(onRestart: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(18.dp))
         TextButton(onClick = onRestart, modifier = Modifier.testTag("memory_review_restart_button")) {
-            Text(stringResource(R.string.memory_review_restart), fontFamily = DecoDisplayFontFamily, color = DecoGold, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.memory_review_restart), style = DecoType.Action, color = DecoGold)
         }
     }
 }
@@ -1110,7 +1098,7 @@ private fun MemoryReviewExclusionPanel(
             .padding(12.dp)
             .testTag("memory_review_exclusion_panel")
     ) {
-        Text(stringResource(R.string.memory_review_block_rules), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround)
+        Text(stringResource(R.string.memory_review_block_rules), style = DecoType.Section, color = DecoInkOnGround)
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MemoryReviewToggle(stringResource(R.string.memory_review_media_video), exclusions.excludeVideos, Modifier.weight(1f), "memory_review_exclude_videos") {

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.DecoIconSize
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -132,7 +133,7 @@ import com.example.ui.components.rememberSlippyMapCameraState
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
-import com.example.ui.theme.FootprintType
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.launch
 import com.example.ui.theme.LocalFlipYearPalette
@@ -475,11 +476,11 @@ fun FootprintMapScreen(
                         ) {
                             Text(
                                 stringResource(R.string.footprint_atlas_title), color = ink,
-                                style = FootprintType.Masthead
+                                style = DecoType.Page
                             )
                             Text(
                                 stringResource(R.string.footprint_atlas_place_count, clusters.size),
-                                color = ink.copy(alpha = 0.82f), style = FootprintType.Secondary
+                                color = ink.copy(alpha = 0.82f), style = DecoType.Meta
                             )
                         }
                         if (showSegments) {
@@ -504,7 +505,7 @@ fun FootprintMapScreen(
                                                 .background(if (active) gold.copy(alpha = 0.22f) else Color.Transparent)
                                                 .border(1.dp, gold.copy(alpha = if (active) 0.70f else 0.32f), segmentShape)
                                         )
-                                        Text(stringResource(label), color = ink, style = FootprintType.Action,
+                                        Text(stringResource(label), color = ink, style = DecoType.Action,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                                     }
                                 }
@@ -526,14 +527,14 @@ fun FootprintMapScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(filterLabel, style = FootprintType.Action, color = ink)
+                                    Text(filterLabel, style = DecoType.Action, color = ink)
                                     DecoIcon(DecoIconKind.CHEVRON_DOWN, ink, iconSize = 16.dp)
                                 }
                                 DropdownMenu(expanded = showMediaFilterMenu, onDismissRequest = { showMediaFilterMenu = false }) {
                                     filterOptions.forEach { (filter, label) ->
                                         val active = filter == uiState.mediaFilter
                                         DropdownMenuItem(
-                                            text = { Text(stringResource(label), style = FootprintType.Action) },
+                                            text = { Text(stringResource(label), style = DecoType.Action) },
                                             trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
                                             onClick = { changeFilter(filter) },
                                             modifier = Modifier.semantics { selected = active }
@@ -740,7 +741,7 @@ fun FootprintMapScreen(
                         FootprintMapStyle.entries.forEach { style ->
                             val active = mapStyle == style
                             DropdownMenuItem(
-                                text = { Text(style.label, style = FootprintType.Action) },
+                                text = { Text(style.label, style = DecoType.Action) },
                                 trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
                                 onClick = { mapStyleName = style.name; showMapLayerMenu = false },
                                 modifier = Modifier.semantics { selected = active }
@@ -793,9 +794,7 @@ fun FootprintMapScreen(
                             } else {
                                 stringResource(R.string.footprint_no_located_media)
                             },
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            style = DecoType.Heading,
                             color = ink,
                             textAlign = TextAlign.Center
                         )
@@ -867,8 +866,8 @@ fun FootprintMapScreen(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DecoIcon(DecoIconKind.ALBUM, ink, iconSize = 18.dp)
-                        Text(stringResource(R.string.footprint_atlas_browse), color = ink, style = FootprintType.PlaceRow)
+                        DecoIcon(DecoIconKind.PLACE_BOOK, ink, iconSize = DecoIconSize.Field)
+                        Text(stringResource(R.string.footprint_atlas_browse), color = ink, style = DecoType.RowTitle)
                     }
                     if (unlocatedPhotos.isNotEmpty()) {
                         Box(Modifier.width(1.dp).height(22.dp).background(ink.copy(alpha = 0.14f)))
@@ -880,7 +879,7 @@ fun FootprintMapScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(stringResource(R.string.footprint_atlas_unlocated, unlocatedPhotos.size),
-                                modifier = Modifier.weight(1f, fill = false), color = ink, style = FootprintType.Action)
+                                modifier = Modifier.weight(1f, fill = false), color = ink, style = DecoType.Action)
                             DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
                         }
                     }
@@ -1008,14 +1007,14 @@ fun FootprintMapScreen(
                         ) {
                             Text(
                                 text = unlocatedTitle,
-                                style = FootprintType.PlaceTitle,
+                                style = DecoType.Heading,
                                 color = ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (isCardExpanded) Text(
                                 text = stringResource(R.string.footprint_unlocated_summary, unlocatedPhotos.size, formatStorageSize(totalBytes)),
-                                style = FootprintType.Secondary,
+                                style = DecoType.Meta,
                                 color = ink.copy(alpha = 0.82f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1094,7 +1093,7 @@ fun FootprintMapScreen(
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            cluster.locationName, style = FootprintType.PlaceTitle, color = ink,
+                                            cluster.locationName, style = DecoType.Heading, color = ink,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.testTag("footprint_selected_location_name")
                                         )
@@ -1102,7 +1101,7 @@ fun FootprintMapScreen(
                                             if (isCardExpanded) stringResource(
                                                 R.string.footprint_atlas_expanded_count, mediaSummary, formatStorageSize(cluster.totalBytes)
                                             ) else mediaSummary,
-                                            style = FootprintType.Secondary, color = ink.copy(alpha = 0.82f)
+                                            style = DecoType.Meta, color = ink.copy(alpha = 0.82f)
                                         )
                                     }
                                     if (isCardExpanded) FootprintCompactPending(cluster.unreviewedCount)
@@ -1234,7 +1233,7 @@ private fun FootprintCompactPending(count: Int) {
         text = if (count > 0) stringResource(R.string.footprint_pending_count, count)
         else stringResource(R.string.footprint_cleaned_label),
         color = if (count > 0) palette.decoGold else palette.decoInkOnGround.copy(alpha = 0.62f),
-        style = FootprintType.Secondary,
+        style = DecoType.Meta,
         maxLines = 1
     )
 }
@@ -1265,7 +1264,7 @@ private fun FootprintCardActions(
     ) {
         TextButton(onClick = onBrowse, modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
             .testTag("view_location_media_button")) {
-            Text(stringResource(R.string.action_view_all), color = ink, style = FootprintType.Action, textAlign = TextAlign.Center)
+            Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action, textAlign = TextAlign.Center)
         }
         if (pending > 0) {
             TextButton(
@@ -1273,7 +1272,7 @@ private fun FootprintCardActions(
                 modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.18f)).testTag(cleanerTag)
-            ) { Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink, style = FootprintType.Action, textAlign = TextAlign.Center) }
+            ) { Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink, style = DecoType.Action, textAlign = TextAlign.Center) }
         }
     }
 }
@@ -1301,9 +1300,7 @@ private fun DecoSealTag(
     ) {
         Text(
             text = if (hasPending) stringResource(R.string.footprint_pending_count, pendingCount) else stringResource(R.string.footprint_cleaned_label),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            style = DecoType.Meta,
             color = if (hasPending) DecoPaperCream else ink,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
@@ -1370,9 +1367,7 @@ private fun DecoThumbRail(
                 ) {
                     Text(
                         text = showAllLabel,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        style = DecoType.Action,
                         color = gold,
                         textAlign = TextAlign.Center
                     )

@@ -47,7 +47,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -119,6 +118,7 @@ import com.example.ui.screens.cleaner.CleanupCompletedCelebration
 import com.example.ui.screens.cleaner.DecoVermStripButton
 import com.example.ui.screens.cleaner.ModernArcSwipeCard
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
@@ -501,11 +501,8 @@ fun ArcCleanerScreen(
                 Column(modifier = modifier) {
                     Text(
                         text = title,
-                        fontSize = if (stackedHeader) 18.sp else 22.sp,
-                        lineHeight = if (stackedHeader) 24.sp else 28.sp,
                         modifier = Modifier.testTag("cleaner_header_title"),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        style = if (stackedHeader) DecoType.Heading else DecoType.Page,
                         color = DecoInkOnGround,
                         maxLines = if (stackedHeader) 2 else 1,
                         overflow = TextOverflow.Ellipsis
@@ -519,9 +516,7 @@ fun ArcCleanerScreen(
                             restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_pending, displayedQueue.size)
                             else -> stringResource(R.string.cleaner_remaining_pending, displayedQueue.size)
                         },
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        letterSpacing = 0.5.sp,
+                        style = DecoType.Meta,
                         color = DecoGold,
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
@@ -669,8 +664,7 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = stringResource(R.string.shake_undo_toast),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = DecoDisplayFontFamily,
+                            style = DecoType.Action,
                             color = DecoPaperCream
                         )
                     }
@@ -813,9 +807,7 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = stringResource(R.string.cleaner_active_date_progress, activeItem.primaryPhoto.month, activeItem.primaryPhoto.day, safePage + 1, displayedQueue.size),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
+                            style = DecoType.Meta,
                             color = DecoInkOnGround
                         )
                     }
@@ -989,9 +981,7 @@ fun ArcCleanerScreen(
                         ) {
                             Text(
                                 text = formatPhotoDateTime(photo.takenAtMillis),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                style = DecoType.Data,
                                 color = DecoInkOnGround,
                                 maxLines = 1,
                                 softWrap = false,
@@ -1028,8 +1018,7 @@ fun ArcCleanerScreen(
                                 if (location.isNotEmpty()) {
                                     Text(
                                         text = location,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontSize = 12.sp,
+                                        style = DecoType.Reading,
                                         color = DecoInkOnGround.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         softWrap = false,
@@ -1153,9 +1142,7 @@ fun ArcCleanerScreen(
                                             ) {
                                                 Text(
                                                     text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 12.sp,
+                                                    style = DecoType.Meta,
                                                     color = DecoPaperCream,
                                                     maxLines = 1,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)

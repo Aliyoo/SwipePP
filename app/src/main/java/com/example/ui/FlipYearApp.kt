@@ -111,8 +111,9 @@ import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.ui.components.DecoPosterPanel
-import com.example.ui.components.DecoTabIcon
-import com.example.ui.components.DecoTabIconKind
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconSize
+import com.example.ui.components.DecoIconKind
 import com.example.ui.components.FullScreenOverlayHost
 import com.example.ui.components.FullScreenOverlayLayer
 import com.example.ui.components.LocalFullScreenOverlayHost
@@ -133,6 +134,7 @@ import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.launch
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -193,7 +195,7 @@ private fun topLevelRouteIndex(route: String?): Int = TOP_LEVEL_ROUTE_ORDER.inde
 private data class TopLevelTab(
     val route: String,
     val labelRes: Int,
-    val iconKind: DecoTabIconKind,
+    val iconKind: DecoIconKind,
     val testTag: String
 )
 
@@ -370,25 +372,25 @@ fun FlipYearApp(
             TopLevelTab(
                 route = FlipYearRoutes.BOOKSHELF,
                 labelRes = R.string.nav_bookshelf,
-                iconKind = DecoTabIconKind.ALBUM,
+                iconKind = DecoIconKind.ALBUM,
                 testTag = "nav_tab_bookshelf"
             ),
             TopLevelTab(
                 route = FlipYearRoutes.GALLERY,
                 labelRes = R.string.nav_gallery,
-                iconKind = DecoTabIconKind.GALLERY,
+                iconKind = DecoIconKind.GALLERY,
                 testTag = "nav_tab_gallery"
             ),
             TopLevelTab(
                 route = FlipYearRoutes.MAP,
                 labelRes = R.string.nav_map,
-                iconKind = DecoTabIconKind.FOOTPRINT,
+                iconKind = DecoIconKind.FOOTPRINT,
                 testTag = "nav_tab_map"
             ),
             TopLevelTab(
                 route = FlipYearRoutes.VAULT,
                 labelRes = R.string.nav_vault,
-                iconKind = DecoTabIconKind.VAULT,
+                iconKind = DecoIconKind.VAULT,
                 testTag = "nav_tab_vault"
             )
         )
@@ -523,10 +525,7 @@ fun FlipYearApp(
                                 label = {
                                     Text(
                                         text = tabLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        letterSpacing = 1.5.sp
-                                    )
+                                        style = DecoType.Navigation)
                                 },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = DecoGold,
@@ -1356,9 +1355,7 @@ fun FlipYearApp(
                                     ) {
                                         Text(
                                             text = snack.undoLabel ?: stringResource(R.string.action_undo),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold,
+                                            style = DecoType.Action,
                                             color = DecoVermInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1544,16 +1541,11 @@ private fun FloatingGalleryDock(
                         ) {
                             @Composable fun tabIcon() {
                                 Box(contentAlignment = Alignment.Center) {
-                                    DecoTabIcon(
-                                        kind = when (tab.route) {
-                                            FlipYearRoutes.BOOKSHELF -> DecoTabIconKind.ALBUM
-                                            FlipYearRoutes.GALLERY -> DecoTabIconKind.GALLERY
-                                            FlipYearRoutes.MAP -> DecoTabIconKind.FOOTPRINT
-                                            else -> DecoTabIconKind.VAULT
-                                        },
+                                    DecoIcon(
+                                        kind = tab.iconKind,
                                         color = if (isSelected) gold else ink.copy(alpha = 0.72f),
                                         selected = isSelected,
-                                        modifier = Modifier.size(22.dp)
+                                        iconSize = DecoIconSize.Navigation
                                     )
                                     if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
                                         Box(
@@ -1567,10 +1559,7 @@ private fun FloatingGalleryDock(
                             @Composable fun tabTitle() {
                                 Text(
                                     text = tabLabel,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    letterSpacing = if (stackLabel) 0.25.sp else 0.8.sp,
+                                    style = DecoType.Navigation,
                                     color = if (isSelected) gold else ink.copy(alpha = 0.72f),
                                     maxLines = if (stackLabel) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1651,11 +1640,11 @@ private fun TabIconWithBadge(
         Modifier
     }
     val decoIcon: @Composable () -> Unit = {
-        DecoTabIcon(
+        DecoIcon(
             kind = tab.iconKind,
             color = tint,
             selected = selected,
-            iconSize = 22.dp,
+            iconSize = DecoIconSize.Navigation,
             modifier = iconModifier
         )
     }

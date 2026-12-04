@@ -76,6 +76,7 @@ import com.example.ui.LocationCluster
 import com.example.ui.SEARCH_UNLOCATED_TOKEN
 import com.example.ui.TimelineSearchQuery
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -299,10 +300,7 @@ fun TimelineGlobalSearchBar(
                         )
                         Text(
                             text = if (filterCount > 0) stringResource(R.string.timeline_filter_count, filterCount) else stringResource(R.string.timeline_filter_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Meta,
                             color = if (filterCount > 0) DecoMat else DecoGold
                         )
                     }
@@ -331,8 +329,7 @@ fun TimelineGlobalSearchBar(
                 )
                 Text(
                     text = stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = DecoDisplayFontFamily,
+                    style = DecoType.Meta,
                     color = DecoInkOnGround.copy(alpha = 0.68f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -362,9 +359,7 @@ fun TimelineGlobalSearchBar(
                     ) {
                         Text(
                             text = stringResource(R.string.timeline_match_count, resultCount),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
+                            style = DecoType.Meta,
                             color = DecoInkOnGround,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
@@ -471,10 +466,7 @@ fun TimelineGlobalSearchBar(
                         ) {
                             Text(
                                 text = stringResource(R.string.timeline_search_clear_all),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = DecoType.Action,
                                 color = DecoInkOnGround.copy(alpha = 0.72f)
                             )
                         }
@@ -633,9 +625,7 @@ fun TimelineSearchFilterSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.timeline_search_filter_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        style = DecoType.Sheet,
                         color = DecoInkOnGround
                     )
                     Text(
@@ -711,9 +701,7 @@ fun TimelineSearchFilterSheet(
                         )
                         Text(
                             text = stringResource(R.string.timeline_smart_view),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Section,
                             color = DecoInkOnGround
                         )
                     }
@@ -741,10 +729,7 @@ fun TimelineSearchFilterSheet(
                                     text = stringResource(
                                         if (allBurstsExpanded) R.string.burst_collapse_all else R.string.burst_expand_all
                                     ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = DecoType.Action,
                                     color = if (allBurstsExpanded) DecoMat else DecoGold
                                 )
                             }
@@ -804,9 +789,7 @@ fun TimelineSearchFilterSheet(
                         )
                         Text(
                             text = stringResource(R.string.timeline_album_category),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Section,
                             color = DecoInkOnGround
                         )
                     }
@@ -859,9 +842,7 @@ fun TimelineSearchFilterSheet(
                         )
                         Text(
                             text = stringResource(R.string.timeline_search_date_range),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Section,
                             color = DecoInkOnGround
                         )
                     }
@@ -934,9 +915,7 @@ fun TimelineSearchFilterSheet(
                         )
                         Text(
                             text = stringResource(R.string.timeline_search_locations),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Section,
                             color = DecoInkOnGround
                         )
                     }
@@ -1020,9 +999,7 @@ fun TimelineSearchFilterSheet(
                     )
                     Text(
                         text = stringResource(R.string.timeline_search_tags),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        style = DecoType.Section,
                         color = DecoInkOnGround
                     )
                 }
@@ -1195,9 +1172,7 @@ fun TimelineDateRangePickerDialog(
             title = {
                 Text(
                     text = titleText,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    style = DecoType.Heading,
                     color = DecoInkOnGround,
                     modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp)
                 )

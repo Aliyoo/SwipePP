@@ -59,16 +59,27 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-/** 足迹的编辑层级。小薇只用于题头，操作和中英文混排沿用全局字体系。 */
-internal object FootprintType {
-    val Masthead = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
-        fontSize = 21.sp, lineHeight = 26.sp)
-    val PlaceTitle = Masthead.copy(fontSize = 17.sp, lineHeight = 22.sp)
-    val Section = Masthead.copy(fontSize = 15.sp, lineHeight = 20.sp)
+/**
+ * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；小字操作、正文、输入用清晰的功能字。
+ * 印刷封面、月份印章允许艺术字号，语义文本优先用这些字阶。
+ */
+object DecoType {
+    private fun xiaowei(size: Int, leading: Int, tracking: Float = 0f) = TextStyle(
+        fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Normal,
+        fontSize = size.sp, lineHeight = leading.sp, letterSpacing = tracking.sp
+    )
+
+    val Hero = xiaowei(30, 37, 0.3f)
+    val Page = xiaowei(21, 27, 0.2f)
+    val Sheet = xiaowei(24, 30, 0.2f)
+    val Heading = xiaowei(17, 22)
+    val Section = xiaowei(15, 20)
+    val Navigation = xiaowei(13, 17, 0.25f)
     val Action get() = FlipYearTypography.labelLarge
-    val Secondary get() = FlipYearTypography.labelMedium
-    val PlaceRow get() = FlipYearTypography.titleSmall
-    val Coordinates = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
+    val Meta get() = FlipYearTypography.labelMedium
+    val Reading get() = FlipYearTypography.bodyMedium
+    val RowTitle get() = FlipYearTypography.titleSmall
+    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
 }
 
 val FlipYearTypography = Typography(
@@ -87,28 +98,11 @@ val FlipYearTypography = Typography(
         lineHeight = 40.sp,
         letterSpacing = (-0.6).sp
     ),
-    // Unified modern geometric headings (harmonious with CJK titles)
-    headlineLarge = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
-        letterSpacing = (-0.1).sp
-    ),
+    // Editorial headings include real CJK glyphs; Material body/control roles stay neutral.
+    headlineLarge = DecoType.Hero.copy(fontSize = 26.sp, lineHeight = 32.sp),
+    headlineMedium = DecoType.Page,
+    headlineSmall = DecoType.Heading,
+    titleLarge = DecoType.Heading,
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,

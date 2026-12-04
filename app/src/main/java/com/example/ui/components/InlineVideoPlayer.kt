@@ -74,7 +74,7 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
@@ -363,8 +363,7 @@ fun InlineVideoPlayer(
                     )
                     Text(
                         text = stringResource(R.string.video_error_retry_text, playbackError.orEmpty()),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = DecoDisplayFontFamily,
+                        style = DecoType.Action,
                         color = DecoPaperCream
                     )
                 }

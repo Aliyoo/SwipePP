@@ -50,6 +50,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
@@ -99,9 +100,7 @@ internal fun BookshelfStorageLedgerSheet(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = stringResource(R.string.ledger_title),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
+                    style = DecoType.Page,
                     color = DecoInkOnGround
                 )
                 Text(
@@ -186,9 +185,7 @@ internal fun BookshelfStorageLedgerSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.ledger_streak_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                style = DecoType.Section,
                                 color = DecoInkOnGround
                             )
                             Text(
@@ -396,10 +393,7 @@ internal fun EmptyLibraryPermissionCard(
 
                 Text(
                     text = title,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 21.sp,
-                    lineHeight = 27.sp,
+                    style = DecoType.Page,
                     color = DecoInkOnGround,
                     textAlign = TextAlign.Center
                 )

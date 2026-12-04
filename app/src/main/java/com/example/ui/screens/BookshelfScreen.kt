@@ -98,6 +98,7 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DefaultStartTab
@@ -275,9 +276,7 @@ fun BookshelfScreen(
                                 )
                                 Text(
                                     text = summaryText,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = DecoType.Meta,
                                     color = groundInk.copy(alpha = 0.82f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -380,10 +379,7 @@ fun BookshelfScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.action_remove_sample),
-                                fontSize = 14.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.14.sp,
+                                style = DecoType.Action,
                                 color = DecoPaperCream
                             )
                         }
@@ -513,10 +509,7 @@ fun BookshelfScreen(
                                 ) {
                                     Text(
                                         text = filter.label,
-                                        fontSize = if (isSelected) 14.5.sp else 13.5.sp,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        letterSpacing = 0.14.sp,
+                                        style = DecoType.Action,
                                         color = labelColor
                                     )
                                     Text(

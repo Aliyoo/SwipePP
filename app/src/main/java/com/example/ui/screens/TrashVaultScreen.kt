@@ -115,6 +115,7 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
@@ -428,11 +429,8 @@ fun TrashVaultScreen(
                             ) {
                                 Text(
                                     text = stringResource(if (allSelected) R.string.vault_unselect_all else R.string.vault_select_all),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    color = DecoGold,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                    style = DecoType.Action,
+                                    color = DecoGold)
                             }
                         }
                     }
@@ -690,9 +688,7 @@ private fun VaultPurgeConfirmationSheet(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(if (isLegacyPermanentDelete) R.string.vault_confirm_permanent_delete else R.string.vault_confirm_purge),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
+                        style = DecoType.Sheet,
                         color = DecoInkOnGround
                     )
                 }
@@ -735,9 +731,7 @@ private fun VaultPurgeConfirmationSheet(
                     item(key = "purge_group_${group.name}") {
                         Text(
                             text = stringResource(R.string.vault_purge_group_count, group.displayLabel(), groupItems.size),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            style = DecoType.Meta,
                             color = DecoGold,
                             modifier = Modifier.padding(top = 6.dp, bottom = 3.dp)
                         )
@@ -842,9 +836,7 @@ private fun VaultPurgeConfirmationRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                style = DecoType.Heading,
                 color = DecoInkOnGround.copy(alpha = if (isSelected) 1f else 0.56f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -866,11 +858,8 @@ private fun VaultPurgeConfirmationRow(
         ) {
             Text(
                 text = stringResource(R.string.action_preview),
-                fontFamily = DecoDisplayFontFamily,
-                color = DecoGold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
+                style = DecoType.Action,
+                color = DecoGold)
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -914,9 +903,7 @@ private fun VaultCompactSummaryContent(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.vault_pending_confirm_count, targetsCount),
-            fontFamily = DecoDisplayFontFamily,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
+            style = DecoType.Page,
             color = DecoInkOnGround
         )
         if (sampleCount > 0) {
@@ -1419,10 +1406,7 @@ private fun VaultDecoVermilionButton(
                     }
                     Text(
                         text = title,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        style = DecoType.Heading,
                         color = cream,
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
@@ -1463,10 +1447,7 @@ private fun VaultDecoVermilionButton(
                 }
                 Text(
                     text = title,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
+                    style = DecoType.Heading,
                     color = cream,
                     maxLines = 2,
                     overflow = TextOverflow.Clip,

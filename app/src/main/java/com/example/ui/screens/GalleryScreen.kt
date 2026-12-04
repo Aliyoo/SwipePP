@@ -146,6 +146,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -857,10 +858,7 @@ fun GalleryScreen(
                                             ) {
                                                 Text(
                                                     text = stringResource(R.string.gallery_easy_review),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = DecoType.Action,
                                                     color = DecoGold
                                                 )
                                             }
@@ -912,10 +910,7 @@ fun GalleryScreen(
                                                 )
                                                 Text(
                                                     text = if (isFilteredView) stringResource(R.string.gallery_cleanup_current) else stringResource(R.string.gallery_cleanup_swipe),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = DecoType.Action,
                                                     color = DecoGold
                                                 )
                                             }
@@ -945,10 +940,7 @@ fun GalleryScreen(
                                             ) {
                                                 Text(
                                                     text = stringResource(R.string.gallery_multiselect),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    style = DecoType.Action,
                                                     color = DecoGold
                                                 )
                                             }
@@ -966,8 +958,7 @@ fun GalleryScreen(
                                     ) {
                                         Text(
                                             text = stringResource(R.string.gallery_easy_review),
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold,
+                                            style = DecoType.Action,
                                             color = DecoGold
                                         )
                                     }
@@ -1045,9 +1036,7 @@ fun GalleryScreen(
                                                         MediaFilter.ALL -> stringResource(R.string.gallery_filter_all)
                                                     }
                                                 ),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontFamily = DecoDisplayFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
+                                                style = DecoType.Action,
                                                 color = DecoInkOnGround
                                             )
                                         }
@@ -1059,10 +1048,8 @@ fun GalleryScreen(
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.gallery_show_all),
-                                                fontFamily = DecoDisplayFontFamily,
-                                                color = DecoVerm,
-                                                fontWeight = FontWeight.Bold
-                                            )
+                                                style = DecoType.Action,
+                                                color = DecoVerm)
                                         }
                                     }
                                 }
@@ -1131,8 +1118,7 @@ fun GalleryScreen(
                                 if (searchHitExplanation != null) {
                                     Text(
                                         text = stringResource(R.string.gallery_search_hit_prefix, searchHitExplanation),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = DecoDisplayFontFamily,
+                                        style = DecoType.Meta,
                                         color = DecoInkOnGround.copy(alpha = 0.64f),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -1166,9 +1152,7 @@ fun GalleryScreen(
                                                 } else {
                                                     stringResource(R.string.gallery_weak_results_expand, searchResultSplit.weakSemantic.size)
                                                 },
-                                                fontFamily = DecoDisplayFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
+                                                style = DecoType.Action,
                                                 color = DecoInkOnGround
                                             )
                                         }
@@ -1357,8 +1341,7 @@ fun GalleryScreen(
                                 smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> stringResource(R.string.gallery_empty_special_formats)
                                 else -> stringResource(R.string.gallery_empty_all)
                             },
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontFamily = DecoDisplayFontFamily,
+                            style = DecoType.Heading,
                             color = DecoInkOnGround,
                             textAlign = TextAlign.Center
                         )

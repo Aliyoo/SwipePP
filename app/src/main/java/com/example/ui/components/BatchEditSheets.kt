@@ -61,6 +61,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
@@ -113,9 +114,7 @@ fun BatchCompressBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.batch_compress_title),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
+                        style = DecoType.Sheet,
                         color = InkPrimary
                     )
                     Text(
@@ -373,9 +372,7 @@ fun BatchLocationEditorSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.batch_location_title),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
+                        style = DecoType.Sheet,
                         color = InkPrimary
                     )
                     Text(
@@ -426,9 +423,7 @@ fun BatchLocationEditorSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "智能按同日照片推断定位",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
+                                    style = DecoType.Section,
                                     color = InkPrimary
                                 )
                                 val previewCities = sameDayMatches
@@ -462,8 +457,7 @@ fun BatchLocationEditorSheet(
             // Quick-Pick Existing Footprints + Curated Cities
             Text(
                 text = "快速选择地点（已有足迹与常用城市）",
-                style = MaterialTheme.typography.labelLarge,
-                fontFamily = DecoDisplayFontFamily,
+                style = DecoType.Section,
                 color = InkSecondary
             )
 
@@ -624,8 +618,7 @@ fun BatchLocationEditorSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "同步写入照片 EXIF 定位信息",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontFamily = DecoDisplayFontFamily,
+                                style = DecoType.RowTitle,
                                 color = InkPrimary
                             )
                             Text(

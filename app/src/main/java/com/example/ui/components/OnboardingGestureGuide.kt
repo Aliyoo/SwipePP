@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -50,7 +49,7 @@ import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DecoVermShadowInk
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.LocalIsDarkTheme
@@ -159,10 +158,7 @@ fun OnboardingGestureGuideOverlay(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.onboarding_gesture_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 22.sp,
-                                letterSpacing = 1.2.sp,
+                                style = DecoType.Page,
                                 color = InkPrimary,
                                 modifier = Modifier.semantics { heading() }
                             )
@@ -241,10 +237,7 @@ fun OnboardingGestureGuideOverlay(
                                     ) {
                                         Text(
                                             text = stringResource(row.title),
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 1.sp,
+                                            style = DecoType.Section,
                                             color = InkPrimary
                                         )
                                         Text(
@@ -279,10 +272,7 @@ fun OnboardingGestureGuideOverlay(
                         ) {
                             Text(
                                 text = stringResource(R.string.onboarding_gesture_skip),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                letterSpacing = 2.sp,
+                                style = DecoType.Action,
                                 color = DecoGold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                             )
@@ -314,10 +304,7 @@ fun OnboardingGestureGuideOverlay(
                         ) {
                             Text(
                                 text = stringResource(R.string.onboarding_gesture_done),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                                letterSpacing = 1.5.sp,
+                                style = DecoType.Action,
                                 color = DecoPaperCream,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
                             )

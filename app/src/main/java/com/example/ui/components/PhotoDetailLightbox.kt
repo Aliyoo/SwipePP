@@ -108,7 +108,7 @@ import com.example.data.PhotoStatus
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.DecoDisplayFontFamily
-import com.example.ui.theme.FootprintType
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
@@ -381,7 +381,6 @@ private fun PhotoDetailLightboxContent(
                 visible = showChrome,
                 zoomScale = if (targetPhoto.id == currentPhoto.id) scale else 1f,
                 videoScrubber = videoScrubber,
-                nestedNavigation = nestedNavigation,
                 onRestore = if (targetPhoto.photoStatus == PhotoStatus.TRASHED && onRestore != null) {
                     {
                         haptics.undoPulse()
@@ -771,10 +770,7 @@ private fun PhotoDetailLightboxContent(
                                 )
                                 Text(
                                     text = stringResource(R.string.lightbox_treasured_state),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    style = DecoType.Meta,
                                     color = DecoGroundDeep
                                 )
                             }
@@ -888,7 +884,6 @@ private fun LightboxBottomHud(
     visible: Boolean,
     zoomScale: Float,
     videoScrubber: (@Composable () -> Unit)?,
-    nestedNavigation: Boolean,
     onRestore: (() -> Unit)?,
     onTrash: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
@@ -956,10 +951,7 @@ private fun LightboxBottomHud(
                                 )
                                 Text(
                                     text = photo.locationName.orEmpty(),
-                                    style = if (nestedNavigation) FootprintType.PlaceTitle else MaterialTheme.typography.titleMedium,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = if (nestedNavigation) 0.sp else 1.2.sp,
+                                    style = DecoType.Heading,
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -979,10 +971,7 @@ private fun LightboxBottomHud(
                         } else {
                             Text(
                                 text = editorialTitle,
-                                style = if (nestedNavigation) FootprintType.PlaceTitle else MaterialTheme.typography.titleMedium,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = if (nestedNavigation) 0.sp else 1.2.sp,
+                                style = DecoType.Heading,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

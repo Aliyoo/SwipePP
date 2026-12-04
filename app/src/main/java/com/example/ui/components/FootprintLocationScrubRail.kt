@@ -71,6 +71,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -483,10 +484,7 @@ private fun ExpandedFootprintScrubFlag(
                     ) {
                         Text(
                             text = activeStop.displayName,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp,
-                            letterSpacing = 1.2.sp,
+                            style = DecoType.Section,
                             color = ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -508,10 +506,7 @@ private fun ExpandedFootprintScrubFlag(
                     ) {
                         Text(
                             text = "${activeStop.mediaCount} 项 · ${formatStorageSize(activeStop.totalBytes)}",
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.sp,
+                            style = DecoType.Meta,
                             color = ink.copy(alpha = 0.62f),
                             maxLines = 1
                         )
@@ -550,10 +545,7 @@ private fun ExpandedFootprintScrubFlag(
                             ) {
                                 Text(
                                     text = "${activeStop.unreviewedCount} 待清",
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    style = DecoType.Meta,
                                     color = cream
                                 )
                             }

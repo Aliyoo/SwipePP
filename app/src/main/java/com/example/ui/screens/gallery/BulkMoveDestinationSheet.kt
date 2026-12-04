@@ -58,6 +58,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 
 private val CURATED_ALBUM_PRESETS = listOf("精选珍藏", "旅行日记", "家庭相册", "灵感素材")
 
@@ -117,15 +118,12 @@ internal fun BulkMoveDestinationSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.bulk_move_title),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
+                        style = DecoType.Page,
                         color = DecoInkOnGround
                     )
                     Text(
                         text = "已选 $selectedCount 项媒体 · 共 ${formatStorageSize(selectedBytes)}",
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 12.sp,
+                        style = DecoType.Meta,
                         color = DecoInkOnGround.copy(alpha = 0.62f)
                     )
                 }
@@ -148,9 +146,7 @@ internal fun BulkMoveDestinationSheet(
 
             Text(
                 text = "快速选择目标相册",
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                style = DecoType.Section,
                 color = DecoInkOnGround.copy(alpha = 0.72f)
             )
 

@@ -29,6 +29,7 @@
     <string name="stamp_cleaned">已整理</string>
     <string name="vault_retention_note">已移入应用回收站的项目可还原。系统确认回收后仍待释放。</string>
     <string name="cd_back">返回</string>
+    <string name="cd_close_sheet">关闭面板</string>
     <string name="cd_scan_media">重新扫描设备全部照片和视频</string>
     <string name="cd_undo">撤销上一步清理操作</string>
     <string name="cd_yearbook_cover">年度影集封面</string>

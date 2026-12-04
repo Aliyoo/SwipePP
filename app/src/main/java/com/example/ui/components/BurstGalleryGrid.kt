@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
@@ -1184,18 +1185,12 @@ internal fun ExpandedBurstStackTray(
                     Column {
                         Text(
                             text = stringResource(R.string.burst_quick_group_title, burst.photos.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
+                            style = DecoType.Section,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                         Text(
                             text = headerSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.sp,
+                            style = DecoType.Meta,
                             color = LocalFlipYearPalette.current.decoInkOnGround.copy(alpha = 0.65f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1224,10 +1219,7 @@ internal fun ExpandedBurstStackTray(
                         )
                         Text(
                             text = stringResource(R.string.action_collapse_text),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Action,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                     }
@@ -1396,11 +1388,7 @@ private fun BurstFrameCard(
                     )
                     Text(
                         text = stringResource(R.string.burst_best_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Meta,
                         color = DecoPaperCream
                     )
                 }
@@ -1464,11 +1452,7 @@ private fun BurstFrameCard(
             ) {
                 Text(
                     text = stringResource(if (isBest) R.string.burst_best_selected else R.string.burst_set_best),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
+                    style = DecoType.Action,
                     color = if (isBest) deco.decoMat else deco.decoInkOnGround
                 )
             }

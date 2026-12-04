@@ -69,6 +69,7 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.InkPrimary
@@ -136,14 +137,7 @@ fun AppSettingsSheet(
                     .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.settings_sheet_title),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    letterSpacing = 1.2.sp,
-                    color = InkPrimary
-                )
+                DecoSheetHeading(stringResource(R.string.settings_sheet_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.settings_sheet_subtitle),
                     fontFamily = JetBrainsMonoFontFamily,
@@ -180,9 +174,7 @@ fun AppSettingsSheet(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = stringResource(R.string.settings_timeline_order),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -258,9 +250,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cover_style_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -338,10 +328,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_show_empty_months),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -395,10 +382,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_shake_undo_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -451,10 +435,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cleanup_streak_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -489,10 +470,7 @@ fun AppSettingsSheet(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_flipbook_default_view),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Section,
                         color = InkPrimary
                     )
                     SettingsSegmentedCapsule(
@@ -535,10 +513,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_default_start_tab),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -589,10 +564,7 @@ fun AppSettingsSheet(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_gallery_density),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Section,
                         color = InkPrimary
                     )
                     SettingsSegmentedCapsule(

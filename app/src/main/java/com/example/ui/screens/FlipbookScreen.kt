@@ -48,7 +48,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -145,6 +144,7 @@ import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
@@ -436,10 +436,7 @@ fun FlipbookScreen(
                         Column(modifier = Modifier.weight(1f).testTag("flipbook_header_identity")) {
                             Text(
                                 text = stringResource(R.string.flipbook_yearbook_title, ganzhiOfYear(year)),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp,
-                                letterSpacing = 1.2.sp,
+                                style = DecoType.Page,
                                 color = DecoInkOnGround,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -786,9 +783,7 @@ fun FlipbookScreen(
                                     } else {
                                         stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
                                     },
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = DecoType.Meta,
                                     color = DecoInkOnGround.copy(alpha = 0.66f),
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
@@ -1059,9 +1054,7 @@ private fun TreasureRecommendationActions(
             ) {
                 Text(
                     text = stringResource(R.string.action_favorite),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
+                    style = DecoType.Action,
                     color = DecoInkOnGround,
                     maxLines = 2,
                     textAlign = TextAlign.Center,
@@ -1167,10 +1160,7 @@ private fun AnnualTreasureOverview(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.annual_treasure_title, ganzhiOfYear(year)),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp,
-                        letterSpacing = 1.2.sp,
+                        style = DecoType.Page,
                         color = DecoInkOnGround,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1267,9 +1257,7 @@ private fun AnnualTreasureOverview(
                             } else {
                                 Text(
                                     text = stringResource(R.string.recommendations_title),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                                    style = DecoType.Section,
                                     color = DecoInkOnGround
                                 )
                             }
@@ -1314,9 +1302,7 @@ private fun AnnualTreasureOverview(
                                             ) {
                                                 Text(
                                                     text = recommendation.reason,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 13.sp,
+                                                    style = DecoType.Reading,
                                                     color = DecoInkOnGround,
                                                     maxLines = 3,
                                                     overflow = TextOverflow.Ellipsis
@@ -1369,8 +1355,7 @@ private fun AnnualTreasureOverview(
                                                     }
                                                     Text(
                                                         text = recommendation.reason,
-                                                        fontFamily = DecoDisplayFontFamily,
-                                                        fontSize = 11.sp,
+                                                        style = DecoType.Reading,
                                                         color = DecoInkOnGround.copy(alpha = 0.72f),
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1409,9 +1394,7 @@ private fun AnnualTreasureOverview(
                                     else -> R.string.recommendations_empty_unavailable
                                 }
                             ),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                style = DecoType.Heading,
                                 color = DecoInkOnGround,
                                 textAlign = TextAlign.Center
                             )
@@ -1424,8 +1407,7 @@ private fun AnnualTreasureOverview(
                                         else -> R.string.recommendations_empty_hint_unavailable
                                     }
                                 ),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 13.sp,
+                                style = DecoType.Reading,
                                 color = DecoInkOnGround.copy(alpha = 0.68f),
                                 textAlign = TextAlign.Center
                             )
@@ -1443,9 +1425,7 @@ private fun AnnualTreasureOverview(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.annual_treasure_organize),
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        style = DecoType.Action,
                                         color = DecoInkOnGround
                                     )
                                 }
@@ -1463,10 +1443,7 @@ private fun AnnualTreasureOverview(
                         ) {
                             Text(
                                 text = monthChineseName(group.month),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                letterSpacing = 0.8.sp,
+                                style = DecoType.Section,
                                 color = DecoInkOnGround
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1538,16 +1515,13 @@ private fun AnnualTreasureOverview(
             ) {
                 Text(
                     text = stringResource(R.string.recommendations_dismissed),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 11.sp,
+                    style = DecoType.Meta,
                     color = DecoInkOnGround.copy(alpha = 0.72f),
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = stringResource(R.string.action_undo),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    style = DecoType.Action,
                     color = DecoGold,
                     modifier = Modifier
                         .heightIn(min = 48.dp)

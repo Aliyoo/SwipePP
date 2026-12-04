@@ -51,6 +51,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 
 /* ---- 摩登画报 · 多选工具：纸色底，朱红只标记回收动作 ---- */
 private val SelectionBarShape = RoundedCornerShape(3.dp)
@@ -89,9 +90,7 @@ internal fun GalleryMoreBatchActionsSheet(
         ) {
             Text(
                 text = "更多批量操作（已选 $selectedCount 项）",
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
+                style = DecoType.Heading,
                 color = DecoInkOnGround
             )
 
@@ -276,8 +275,7 @@ internal fun GallerySelectionTopBar(
                 )
                 Text(
                     text = "合计 ${formatStorageSize(selectedBytes)} · 点击可增减项目",
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 12.sp,
+                    style = DecoType.Meta,
                     color = DecoInkOnGround.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -308,9 +306,7 @@ internal fun GallerySelectionTopBar(
                         text = stringResource(
                             if (allSelected) R.string.action_deselect_all else R.string.action_select_all
                         ),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 12.sp,
+                        style = DecoType.Action,
                         color = if (allSelected) DecoMat else DecoInkOnGround.copy(alpha = 0.78f)
                     )
                 }
