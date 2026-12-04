@@ -253,7 +253,9 @@ internal fun computeChinaFocusTarget(clusters: List<LocationCluster>): MapCamera
 
     val spanX = (maxX - minX).coerceAtLeast(0.01)
     val spanY = (maxY - minY).coerceAtLeast(0.01)
-    val maxSpan = max(spanX * 1.48, spanY * 1.9)
+    // The old overview used at most ~173 dp of horizontal map width at 256 dp/tile.
+    // Give regional stops more room before screen-space collision grouping.
+    val maxSpan = max(spanX * 1.08, spanY * 1.45)
     val computedZoom = (ln(1.0 / maxSpan) / ln(2.0)).toFloat().coerceIn(CHINA_MIN_FIT_ZOOM, CHINA_MAX_FIT_ZOOM)
     val centerLat = (chinaClusters.minOf { it.latitude } + chinaClusters.maxOf { it.latitude }) / 2.0
     val centerLon = (chinaClusters.minOf { it.longitude } + chinaClusters.maxOf { it.longitude }) / 2.0
@@ -603,14 +605,10 @@ internal fun InteractiveSlippyMap(
 
         val zoom = cameraState.zoom
         val minPinSeparationPx = with(density) {
-            (if (zoom < 4.5f) 48.dp else 42.dp).toPx()
-        }.coerceAtLeast(40f)
-        val selectedSeparationPx = with(density) { 54.dp.toPx() }.coerceAtLeast(50f)
-        val maxVisiblePins = when {
-            zoom < 4.5f -> 12
-            zoom < 7.5f -> 16
-            else -> 22
+            footprintPinSpacing(zoom, fontScale).dp.toPx()
         }
+        val selectedSeparationPx = with(density) { 54.dp.toPx() }.coerceAtLeast(50f)
+        val maxVisiblePins = footprintPinBudget(zoom)
         val centerX = cameraState.centerX
         val centerY = cameraState.centerY
         val worldPx = baseTilePx * 2.0.pow(zoom.toDouble())
@@ -903,18 +901,32 @@ private class RadialPinClusterAcc(
     var containsSelected: Boolean
 )
 
+internal fun footprintPinSpacing(zoom: Float, fontScale: Float): Float =
+    if (fontScale >= 1.3f) {
+        if (zoom < 4.5f) 45f else 43f
+    } else {
+        if (zoom < 4.5f) 42f else 40f
+    }
+
+internal fun footprintPinBudget(zoom: Float): Int = when {
+    zoom < 4.5f -> 18
+    zoom < 7.5f -> 26
+    else -> 34
+}
+
 private data class VisibleProjectedCandidate(
     val cluster: LocationCluster,
     val screenX: Float,
     val screenY: Float,
-    val isSelected: Boolean
+    val isSelected: Boolean,
+    val intersectsViewport: Boolean
 )
 
 /**
- * Overlap-free greedy Euclidean screen-space clustering:
- * Guarantees every rendered pin maintains at least [minSeparationPx] (or [selectedSeparationPx]
- * around the active pin) so adjacent locations across grid boundaries never collide or stack messily.
- * Anchors remain locked to the primary cluster's true coordinate rather than drifting into open water.
+ * Greedy Euclidean screen-space clustering:
+ * Clusters only actual nearby anchors. Prefer on-screen pins so a just-offscreen location cannot
+ * swallow a visible one; do not add a distant place to a count merely because the budget is full.
+ * Anchors stay at the primary cluster's real location.
  */
 internal fun buildVisibleAggregatedPins(
     metas: List<ProjectedClusterMeta>,
@@ -941,15 +953,17 @@ internal fun buildVisibleAggregatedPins(
                 cluster = cluster,
                 screenX = pos.x,
                 screenY = pos.y,
-                isSelected = cluster.locationName == selectedLocationName
+                isSelected = cluster.locationName == selectedLocationName,
+                intersectsViewport = pos.x in 0f..viewportWidthPx && pos.y in 0f..viewportHeightPx
             )
         )
     }
     if (candidates.isEmpty()) return emptyList()
 
-    // Deterministic priority: active selection first, then largest photo footprint, then name
+    // Active selection first; prefer visible anchors, then break ties by size and name.
     candidates.sortWith(
         compareByDescending<VisibleProjectedCandidate> { it.isSelected }
+            .thenByDescending { it.intersectsViewport }
             .thenByDescending { it.cluster.photos.size }
             .thenBy { it.cluster.locationName }
     )
@@ -990,26 +1004,7 @@ internal fun buildVisibleAggregatedPins(
                     containsSelected = cand.isSelected
                 )
             )
-        } else {
-            // Once visual cap is reached, fold remaining distant minor points into the closest visible stack
-            // only if reasonably nearby (within 2.2x separation) so counts stay honest without distorting distant cities
-            val softFoldSq = minSepSq * 4.84f
-            var foldTarget: RadialPinClusterAcc? = null
-            var foldDistSq = softFoldSq
-            for (acc in accepted) {
-                val dx = cand.screenX - acc.anchorX
-                val dy = cand.screenY - acc.anchorY
-                val distSq = dx * dx + dy * dy
-                if (distSq < foldDistSq) {
-                    foldDistSq = distSq
-                    foldTarget = acc
-                }
-            }
-            if (foldTarget != null) {
-                foldTarget.mergedCount++
-                foldTarget.totalPhotos += cand.cluster.photos.size
-                foldTarget.totalUnreviewed += cand.cluster.unreviewedCount
-            }
+
         }
     }
 

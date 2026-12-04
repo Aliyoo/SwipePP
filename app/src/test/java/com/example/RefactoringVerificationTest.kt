@@ -23,6 +23,8 @@ import com.example.ui.components.CHINA_DEFAULT_ZOOM
 import com.example.ui.components.ProjectedClusterMeta
 import com.example.ui.components.buildVisibleAggregatedPins
 import com.example.ui.components.computeChinaFocusTarget
+import com.example.ui.components.footprintPinBudget
+import com.example.ui.components.footprintPinSpacing
 import com.example.ui.components.formatEditorialPhotoTitle
 import com.example.ui.components.isInsideChinaMainland
 import com.example.ui.components.isMachineGeneratedFilename
@@ -435,4 +437,31 @@ class RefactoringVerificationTest {
             }
         }
     }
+    @Test
+    fun footprintMap_densityLeavesNearbyGroupsButNeverFoldsDistantPins() {
+        fun fixture(name: String, x: Double): ProjectedClusterMeta {
+            val img = photo(name.hashCode().toLong(), locationName = name)
+            return ProjectedClusterMeta(LocationCluster(name, 31.0, 121.0, listOf(img), img, 1, 1024), x, 100.0)
+        }
+        fun pins(entries: List<ProjectedClusterMeta>, cap: Int, size: Float) =
+            buildVisibleAggregatedPins(
+                metas = entries, selectedLocationName = null,
+                viewportWidthPx = 400f, viewportHeightPx = 500f,
+                minSeparationPx = size, maxVisiblePins = cap,
+                project = { x, y -> Offset(x.toFloat(), y.toFloat()) }
+            )
+
+        val spacing = footprintPinSpacing(3.9f, 1f)
+        assertTrue(spacing < 48f)
+        assertTrue(footprintPinSpacing(3.9f, 1.5f) > spacing)
+        assertTrue(footprintPinBudget(3.9f) > 12)
+        val places = listOf(fixture("A", 80.0), fixture("B", 85.0), fixture("C", 125.0))
+        assertEquals(1, pins(places, 18, 48f).size)
+        assertEquals(listOf(2, 1), pins(places, 18, spacing).map { it.mergedClustersCount })
+        assertEquals(2, pins(places, 1, spacing).single().mergedClustersCount)
+        val edge = pins(listOf(fixture("A outside", -4.0), fixture("B visible", 16.0)), 18, spacing).single()
+        assertEquals("B visible", edge.stableKey)
+        assertEquals(2, edge.mergedClustersCount)
+    }
+
 }
