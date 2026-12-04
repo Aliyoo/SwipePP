@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -61,7 +60,6 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.DecoVerm
 
 internal data class SimilarityDraft(
     val baselineId: Long? = null,
@@ -162,7 +160,7 @@ internal fun GallerySimilarityCompare(
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("similarity_toggle_target")) {
                             Text(stringResource(if (candidateTargeted) R.string.gallery_similarity_unmark
                                 else R.string.gallery_similarity_mark), style = DecoType.Action,
-                                color = if (candidateTargeted) DecoInkOnGround else DecoVerm)
+                                color = DecoInkOnGround)
                         }
                     }
                 }
@@ -256,8 +254,7 @@ private fun CompareArtwork(
             border = BorderStroke(if (baseline) 1.5.dp else 0.8.dp, DecoGold.copy(alpha = if (baseline) 0.85f else 0.35f)),
             modifier = Modifier.fillMaxWidth().height(207.dp)) {
             Box(Modifier.padding(2.dp)) {
-                PhotoArtwork(photo, stringResource(R.string.gallery_similarity_inspect, label),
-                    Modifier.fillMaxSize(), contentScale = ContentScale.Fit, showFormatBadge = false)
+                PhotoArtwork(photo, stringResource(R.string.gallery_similarity_inspect, label), Modifier.fillMaxSize())
                 Text(label, style = DecoType.Stamp, color = if (baseline) DecoGold else DecoPaperCream,
                     modifier = Modifier.align(Alignment.TopStart).padding(5.dp).clip(compareCorner)
                         .background(DecoScrimInk).padding(horizontal = 6.dp, vertical = 4.dp))
