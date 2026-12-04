@@ -57,7 +57,7 @@ class CleanupResumeTest {
         assertEquals(17_000L, cleanupPreviewDeadline("new-session", true, "resume", 11_000L, 12_000L))
     }
 
-    @Test fun compactEntryLivesAtStartOfBookshelfHeaderAndOpensTheSameCleanup() {
+    @Test fun compactEntrySitsBetweenBrandAndThemeAndOpensTheSameCleanup() {
         var clicks = 0
         compose.setContent {
             FlipYearTheme {
@@ -78,8 +78,12 @@ class CleanupResumeTest {
         }
         compose.onNodeWithTag("continue_cleanup_entry").assertDoesNotExist()
         val icon = compose.onNodeWithTag("continue_cleanup_icon").assertIsDisplayed()
+        val brand = compose.onNodeWithTag("bookshelf_brand_title").fetchSemanticsNode().boundsInRoot
         val theme = compose.onNodeWithTag("bookshelf_theme_button").fetchSemanticsNode().boundsInRoot
-        assertTrue(icon.fetchSemanticsNode().boundsInRoot.right < theme.left)
+        val bounds = icon.fetchSemanticsNode().boundsInRoot
+        assertTrue(brand.right < bounds.left)
+        assertTrue(bounds.right < theme.left)
+        assertEquals(theme.center.y, bounds.center.y, 1f)
         icon.performClick()
         assertEquals(1, clicks)
     }

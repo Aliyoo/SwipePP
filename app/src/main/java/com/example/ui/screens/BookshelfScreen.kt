@@ -233,21 +233,6 @@ fun BookshelfScreen(
                     else -> gold.copy(alpha = 0.62f)
                 }
 
-                if (resumableCleanup != null && !expandContinueCleanup) {
-                    DecoHeaderSquareSeal(
-                        onClick = onContinueCleanup,
-                        modifier = Modifier.testTag("continue_cleanup_icon"),
-                        targetSize = 48.dp
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.CLEAN,
-                            color = gold,
-                            iconSize = 19.dp,
-                            contentDescription = stringResource(R.string.cleanup_resume_action)
-                        )
-                    }
-                }
-
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -256,6 +241,7 @@ fun BookshelfScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
+                        modifier = Modifier.testTag("bookshelf_brand_title"),
                         fontFamily = EditorialSerifFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 23.sp,
@@ -318,6 +304,21 @@ fun BookshelfScreen(
                                 .padding(end = 6.dp)
                                 .size(18.dp)
                         )
+                    }
+
+                    if (resumableCleanup != null && !expandContinueCleanup) {
+                        DecoHeaderSquareSeal(
+                            onClick = onContinueCleanup,
+                            modifier = Modifier.testTag("continue_cleanup_icon"),
+                            targetSize = 48.dp
+                        ) {
+                            DecoIcon(
+                                kind = DecoIconKind.RESUME_CLEANUP,
+                                color = groundInk,
+                                iconSize = 20.dp,
+                                contentDescription = stringResource(R.string.cleanup_resume_action)
+                            )
+                        }
                     }
 
                     // 画报方形双章：纸底墨字 + 1dp 金发线 + 3dp 方角（与封面 seal/sheet 圆角同语法），

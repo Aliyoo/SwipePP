@@ -54,7 +54,7 @@ enum class DecoIconKind {
     SEARCH, FILTER, SETTINGS, EDIT, EDIT_LOCATION, LOCATION, LOCATION_OFF, GPS, COMPASS,
 
     // 动作
-    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, CLEAN,
+    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, CLEAN, RESUME_CLEANUP,
     LOCK, UNLOCK, BOLT, SPARKLE,
 
     // 收藏/徽记
@@ -91,7 +91,8 @@ internal fun decoOpticalStroke(glyphSizeDp: Float): Float = when {
 
 private fun Stroke.atWidth(width: Float) = Stroke(width = width, cap = cap, join = join)
 
-internal fun DecoIconKind.mirrorsInRtl(): Boolean = this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO
+internal fun DecoIconKind.mirrorsInRtl(): Boolean =
+    this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO || this == DecoIconKind.RESUME_CLEANUP
 
 /** An icon-only control owns one accessible label and a 48dp press target. */
 @Composable
@@ -209,6 +210,7 @@ private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: B
         DecoIconKind.SHARE -> drawShare(color, strokeStyle)
         DecoIconKind.SEND -> drawSend(color, strokeStyle)
         DecoIconKind.CLEAN -> drawClean(color, strokeStyle)
+        DecoIconKind.RESUME_CLEANUP -> drawResumeCleanup(color, strokeStyle)
         DecoIconKind.LOCK -> drawLock(color, open = false, strokeStyle)
         DecoIconKind.UNLOCK -> drawLock(color, open = true, strokeStyle)
         DecoIconKind.BOLT -> drawBolt(color, strokeStyle)
@@ -611,6 +613,27 @@ private fun DrawScope.drawSend(color: Color, strokeStyle: Stroke) {
         style = strokeStyle
     )
     drawLine(color, Offset(17f, 3f), Offset(9.2f, 12.2f), strokeWidth = 1.2f, cap = StrokeCap.Round)
+}
+
+/** Open page on the active line, with a forward arrow rather than a cleaning tool. */
+private fun DrawScope.drawResumeCleanup(color: Color, strokeStyle: Stroke) {
+    val page = Path().apply {
+        moveTo(12.4f, 6f)
+        lineTo(12.4f, 4.8f)
+        quadraticTo(12.4f, 3.6f, 11.2f, 3.6f)
+        lineTo(4.1f, 3.6f)
+        quadraticTo(2.9f, 3.6f, 2.9f, 4.8f)
+        lineTo(2.9f, 15.2f)
+        quadraticTo(2.9f, 16.4f, 4.1f, 16.4f)
+        lineTo(11.2f, 16.4f)
+        quadraticTo(12.4f, 16.4f, 12.4f, 15.2f)
+        lineTo(12.4f, 14f)
+    }
+    drawPath(page, color, style = strokeStyle)
+    drawLine(color, Offset(5.7f, 7.1f), Offset(8.4f, 7.1f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(5.7f, 12.9f), Offset(8.4f, 12.9f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(6f, 10f), Offset(17.3f, 10f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawPath(decoPath(14.4f to 7.1f, 17.3f to 10f, 14.4f to 12.9f), color, style = strokeStyle)
 }
 
 private fun DrawScope.drawClean(color: Color, strokeStyle: Stroke) {
