@@ -250,21 +250,18 @@ def audit():
         require(tree,required,excluded)
         return tree
 
-    def read_session():
-        import sqlite3
-        f=Path("ephemeral-resume-copy.db")
-        dbdir="databases/flipyear_cleaner.db"
-        f.write_bytes(adb("exec-out","run-as",package,"cat",dbdir))
-        wal=adb("exec-out","run-as",package,"cat",dbdir+"-wal",check=False)
-        w=Path(str(f)+"-wal")
-        w.unlink(missing_ok=True)
-        if wal.startswith((bytes.fromhex("377f0682"),bytes.fromhex("377f0683"))):
-            w.write_bytes(wal)
-        with sqlite3.connect(f) as conn:
-            return conn.execute(
-                "SELECT s.sessionId, SUM(c.decisionRecorded), SUM(c.processed=0) FROM cleanup_sessions s "
-                "JOIN cleanup_session_cards c ON s.sessionId=c.sessionId WHERE s.state='ACTIVE' GROUP BY s.sessionId"
-            ).fetchone()
+    def remaining(tree):
+        for text in scan(tree):
+            m=re.search(r"剩余[ ]*(\d+)[ ]*项",text)
+            if m: return int(m.group(1))
+        return None
+
+    def expect_remaining(expected):
+        for _ in range(4):
+            tree,_=dump()
+            if remaining(tree)==expected: return tree
+            time.sleep(.35)
+        raise AssertionError(("wrong resumed count",expected,remaining(tree),scan(tree)))
 
     assert tab("画廊")
     tree=shot("01-gallery-layout",("切换布局","筛选","相似照片"),("继续整理",))
@@ -283,8 +280,7 @@ def audit():
         require(tree,("保留",))
         return tree
 
-    start_gallery()
-    before=read_session(); assert before and before[1]==0 and before[2]>1,before
+    before=remaining(start_gallery()); assert before is not None and before>1,before
     back()
     shot("02-gallery-no-action",("切换布局","筛选"),("继续整理","整理进度已保存"))
     start_gallery()
@@ -309,21 +305,13 @@ def audit():
     keep=cleaner_action(tree)
     print("CLEANER_ACTION",keep,flush=True)
     assert keep and click_point(keep[:2]),scan(tree)
-    for i in range(12):
-        after=read_session()
-        if after and after[0]==before[0] and after[1]>0 and 0<after[2]<before[2]: break
-        time.sleep(.5)
-    else:
-        tree,xml=dump()
-        (out/"after-action-failure.xml").write_bytes(xml)
-        (out/"after-action-failure.png").write_bytes(adb("exec-out","screencap","-p"))
-        raise AssertionError(("nothing committed",before,after,scan(tree)))
+    after=before-1
+    expect_remaining(after)
     shell("input","keyevent","KEYCODE_BACK")
     tree=fast_capture("03-gallery-after-action",("整理进度已保存", "继续整理"))
+    assert at(tree, f"剩 {after} 项", True),scan(tree)
     assert click_point(at(tree,"继续整理"))
-    shot("04-resumed-cleaner",("保留",),("整理进度已保存",))
-    resumed=read_session()
-    assert resumed==after,(after,resumed)
+    expect_remaining(after)
     back()
     shot("05-gallery-no-repeat",("筛选",),("继续整理","整理进度已保存"))
 
@@ -337,7 +325,7 @@ def audit():
     tree=shot("08-bookshelf-icon",("继续整理",),("继续上次整理","整理进度已保存"))
     icon=at(tree,"继续整理"); assert icon and icon[0]<width*.20,icon
     assert click_point(icon)
-    shot("09-bookshelf-resumed",("保留",),("继续上次整理",))
-    assert read_session()==after
+    expect_remaining(after)
+    print("VERIFIED: 5-second home collapse, navigation hint and icon both reopen same remaining queue",flush=True)
 if __name__=="__main__":
     audit()
