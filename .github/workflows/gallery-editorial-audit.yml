@@ -1,4 +1,4 @@
-name: SwipePP Gallery tabs and drawers evidence
+name: SwipePP Gallery layout and cleanup resume evidence
 on:
   push:
     branches: [audit/gallery-editorial-800d25b]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 296699c3a7d8efbd56833d937d51f84aa06916a8
+          ref: f09b8ada5f9ba1c644622adfd85fe2913f77816d
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build exact release candidate unsigned for private signing
         run: |
-          test "$(git rev-parse HEAD)" = '296699c3a7d8efbd56833d937d51f84aa06916a8'
+          test "$(git rev-parse HEAD)" = 'f09b8ada5f9ba1c644622adfd85fe2913f77816d'
           cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
           gradle.beforeProject { p ->
               p.pluginManager.withPlugin('com.android.application') {
@@ -30,20 +30,24 @@ jobs:
               }
           }
           EOF
-          bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
+          if ! bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease > >(tee "$RUNNER_TEMP/gallery-gradle.log") 2>&1; then
+            grep -Eq 'Plugin .*foojay-resolver-convention.*not found' "$RUNNER_TEMP/gallery-gradle.log"
+            sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+            bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
+          fi
       - name: Assemble a matching debuggable build for local synthetic fixtures
         run: |
           keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 365 -dname 'CN=SwipePP audit sandbox'
           bash ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-release-296699c-unsigned
+          name: swipepp-release-f09b8ad-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-debug-296699c-fixtures
+          name: swipepp-debug-f09b8ad-fixtures
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 3
@@ -55,13 +59,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: fhd2340-gallery-editorial-light
+          - label: fhd2340-cleanup-resume-light
             width: 1080
             height: 2340
             density: 420
             font: '1.0'
             night: 'no'
-          - label: fhd2340-gallery-editorial-dark
+          - label: fhd2340-cleanup-resume-dark
             width: 1080
             height: 2340
             density: 420
@@ -71,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: swipepp-debug-296699c-fixtures
+          name: swipepp-debug-f09b8ad-fixtures
           path: audit-apk
       - name: Provision Android 14 emulator
         run: |

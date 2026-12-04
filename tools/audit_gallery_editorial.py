@@ -164,7 +164,6 @@ def settled_capture(name):
 
 def audit():
     global mode, read_settings
-    import sqlite3
     mode=os.environ["AUDIT_LABEL"]
     width,height=int(os.environ["AUDIT_WIDTH"]),int(os.environ["AUDIT_HEIGHT"])
     font=os.environ["AUDIT_FONT"]
@@ -190,97 +189,133 @@ def audit():
     else:
         raise AssertionError("Built-in gallery samples not loaded")
 
-    # Seed only the ephemeral test app's Room DB, using its bundled sample images.
-    shell("am","force-stop",package)
-    dbdir="databases/flipyear_cleaner.db"
-    local=Path("synthetic-gallery.db")
-    local.write_bytes(adb("exec-out","run-as",package,"cat",dbdir))
-    wal=adb("exec-out","run-as",package,"cat",dbdir+"-wal",check=False)
-    if wal.startswith((bytes.fromhex("377f0682"),bytes.fromhex("377f0683"))):
-        Path(str(local)+"-wal").write_bytes(wal)
-    with sqlite3.connect(local) as conn:
-        rows=conn.execute(
-            "SELECT id,fileSizeBytes FROM photos WHERE isSample=1 AND mediaType='IMAGE' "
-            "AND status NOT IN ('TRASHED','PURGED') ORDER BY takenAtMillis DESC LIMIT 12"
-        ).fetchall()
-        assert len(rows)>=9,rows
-        conn.execute("DELETE FROM similarity_edges")
-        conn.execute("DELETE FROM similarity_groups")
-        for j in range(3):
-            group=rows[j*3:j*3+3]
-            ids=[p[0] for p in group]
-            key=f"gallery-audit-{j}"
-            conn.execute("INSERT INTO similarity_groups "
-                "(groupId,algorithmVersion,representativePhotoId,photoIdsCsv,photoCount,totalBytes,updatedAtMillis) "
-                "VALUES (?,1,?,?,3,?,0)",(key,ids[0],",".join(map(str,ids)),sum(p[1] for p in group)))
-            conn.execute("UPDATE photos SET status='UNREVIEWED',isFavorite=0 WHERE id IN (?,?,?)",ids)
-            conn.execute("UPDATE photos SET isFavorite=1 WHERE id=?", (ids[2],))
-            conn.executemany("INSERT INTO similarity_edges (groupId,firstPhotoId,secondPhotoId,score) VALUES (?,?,?,0.99)",
-                [(key,ids[0],ids[1]),(key,ids[0],ids[2])])
-        conn.commit()
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-    subprocess.run(["adb","shell","-T","run-as",package,"sh","-c",
-        "'cat > "+dbdir+"'"],input=local.read_bytes(),check=True,timeout=30)
-    shell("run-as",package,"rm","-f",dbdir+"-wal",dbdir+"-shm")
-
     shell("settings","put","system","font_scale",font)
     assert abs(float(shell("settings","get","system","font_scale").decode())-float(font))<.01
     launch();dismiss()
+    def scan(tree):
+        return [v for n in nodes(tree) for v in label(n) if v]
+
+    def at(tree, text, partial=False):
+        for n in nodes(tree):
+            if any((text in v if partial else text == v) for v in label(n)):
+                x,y,X,Y=rect(n)
+                return (x+(X-x)//2,y+(Y-y)//2)
+        return None
+
+    def require(tree, required=(), excluded=()):
+        flat=scan(tree)
+        for k in required: assert any(k in v for v in flat),(k,flat)
+        for k in excluded: assert not any(k in v for v in flat),(k,flat)
+        return flat
+
+    def fast_capture(name, required=(), excluded=()):
+        # Transient UX has a five-second budget. Check stable content in shorter pairs;
+        # read the UI tree concurrently with the later images, not before capturing.
+        from concurrent.futures import ThreadPoolExecutor
+        from PIL import Image,ImageChops
+        import io
+        time.sleep(.55)
+        prev=None; diffs=[]
+        with ThreadPoolExecutor() as io_pool:
+            pending=io_pool.submit(dump)
+            for i in range(8):
+                raw=adb("exec-out","screencap","-p")
+                image=Image.open(io.BytesIO(raw)).convert("RGB")
+                shape=image.size
+                image=image.crop((0,110,width,height-60))
+                image.thumbnail((270,580))
+                if prev:
+                    h=ImageChops.difference(prev,image).convert("L").histogram()
+                    diffs.append(round(sum(h[13:])/(image.width*image.height),6))
+                    if len(diffs)>=2 and max(diffs[-2:])<=.002: break
+                prev=image
+                time.sleep(.20)
+            tree,xml=pending.result()
+        stable=len(diffs)>=2 and max(diffs[-2:])<=.002
+        dest=out/f"{mode}-{name}"
+        dest.with_suffix(".png").write_bytes(raw)
+        if xml: dest.with_suffix(".xml").write_bytes(xml)
+        events.append({"file":dest.name+".png","stable":stable,"image_pixels":shape,
+            "settings":dict(read_settings),"difference_pairs":diffs,
+            "elements":[{"label":label(n),"bounds":rect(n)} for n in nodes(tree)]})
+        (out/"index.json").write_text(json.dumps(events,ensure_ascii=False,indent=2))
+        print("QUICK_SETTLED",name,stable,diffs,flush=True)
+        assert stable and shape==(1080,2340)
+        require(tree,required,excluded)
+        return tree
+
     def shot(name, required=(), excluded=()):
         tree=settled_capture(name)
-        assert events[-1]["stable"] and events[-1]["image_pixels"]==(width,height), name
-        flat=[v for n in nodes(tree) for v in label(n) if v]
-        for k in required: assert any(k in v for v in flat),(name,k,flat)
-        for k in excluded: assert not any(k in v for v in flat),(name,k,flat)
-        return flat
-    shot("00-bookshelf-reference",("全部","照片","视频"))
-    assert tab("画廊")
-    tree,_=dump()
-    def row_y():
-        data,_=dump()
-        candidates=[rect(n) for n in nodes(data) if any(v in {"全部","相似照片","连拍组","HEIC/RAW","截屏","珍藏"} for v in label(n))]
-        if candidates:
-            bounds=min(candidates,key=lambda r:r[1])
-            return (bounds[1]+bounds[3])//2
-        return tab_y
+        assert events[-1]["stable"] and events[-1]["image_pixels"]==(width,height),name
+        require(tree,required,excluded)
+        return tree
 
-    shot("01-gallery-home",("轻松回顾","全部","相似照片"),("共 0 项","更多"))
-    initial=point_for("相似照片",tree=tree)
-    assert initial is not None
-    tab_y=initial[1]
-    for _ in range(4):
-        swipe(int(width*0.81),row_y(),int(width*0.15),row_y())
-        if confirmed("HEIC/RAW"): break
-    shot("02-horizontal-tabs",("HEIC/RAW",),("更多",))
-    assert tap("HEIC/RAW")
-    shot("02b-hidden-tab-selected",("HEIC/RAW","暂未识别到"),("更多",))
-    for _ in range(5):
-        if point_for("相似照片") is not None: break
-        swipe(int(width*0.15),row_y(),int(width*0.81),row_y())
-    assert tap("相似照片")
-    shot("03-similar-list",("3 组 / 9 张","对比"),("共 0 项","双指缩放","切换布局"))
-    assert tap("对比")
-    shot("04-compare",("对比相似照片","关闭面板","保留基准","待移入","将 1 张移入回收站"))
-    assert tap("取消移入")
-    shot("05-compare-mark-withdrawn",("未选待移入照片","保留基准"),("将 1 张移入回收站",))
-    assert tap("查看大图，保留基准",any_match=True)
-    shot("06-photo-inspect",("保留",))
+    def read_session():
+        import sqlite3
+        f=Path("ephemeral-resume-copy.db")
+        dbdir="databases/flipyear_cleaner.db"
+        f.write_bytes(adb("exec-out","run-as",package,"cat",dbdir))
+        wal=adb("exec-out","run-as",package,"cat",dbdir+"-wal",check=False)
+        w=Path(str(f)+"-wal")
+        w.unlink(missing_ok=True)
+        if wal.startswith((bytes.fromhex("377f0682"),bytes.fromhex("377f0683"))):
+            w.write_bytes(wal)
+        with sqlite3.connect(f) as conn:
+            return conn.execute(
+                "SELECT s.sessionId, SUM(c.decisionRecorded), SUM(c.processed=0) FROM cleanup_sessions s "
+                "JOIN cleanup_session_cards c ON s.sessionId=c.sessionId WHERE s.state='ACTIVE' GROUP BY s.sessionId"
+            ).fetchone()
+
+    assert tab("画廊")
+    tree=shot("01-gallery-layout",("切换布局","筛选","相似照片"),("继续整理",))
+    layout=at(tree,"切换布局",True)
+    filtering=at(tree,"筛选")
+    assert layout and filtering and layout[0]>filtering[0] and abs(layout[1]-filtering[1])<18,(layout,filtering)
+    before=next(v for v in scan(tree) if "切换布局" in v)
+    assert click_point(layout)
+    changed,_=dump()
+    after=next(v for v in scan(changed) if "切换布局" in v)
+    assert before!=after,(before,after)
+    def start_gallery():
+        assert tap("画廊工具")
+        assert tap("滑动整理")
+        tree,_=dump()
+        require(tree,("保留",))
+        return tree
+
+    start_gallery()
+    before=read_session(); assert before and before[1]==0 and before[2]>1,before
     back()
-    shot("07-compare-draft-restored",("对比相似照片","未选待移入照片"))
-    title=point_for("对比相似照片")
-    assert title is not None
-    # Drag the drawer header down; no Back event for this step.
-    swipe(width//2,title[1],width//2,min(int(height*.93),title[1]+int(height*.5)))
-    shot("08-list-returned",("3 组 / 9 张","对比"),("对比相似照片",))
+    shot("02-gallery-no-action",("切换布局","筛选"),("继续整理","整理进度已保存"))
+    start_gallery()
     tree,_=dump()
-    field=next((n for n in tree.iter("node") if n.get("class")=="android.widget.EditText"),None)
-    assert field is not None
-    x,y,xx,yy=rect(field)
-    click_point(((x+xx)//2,(y+yy)//2))
-    shell("input","text","1999")
+    keep=at(tree,"保留") or at(tree,"全部保留") or at(tree,"整组保留")
+    assert click_point(keep),scan(tree)
+    for i in range(5):
+        after=read_session()
+        if after and after[0]==before[0] and after[1]>0 and 0<after[2]<before[2]: break
+        time.sleep(.35)
+    else: raise AssertionError(("nothing committed",before,after))
+    shell("input","keyevent","KEYCODE_BACK")
+    tree=fast_capture("03-gallery-after-action",("整理进度已保存", "继续整理"))
+    assert click_point(at(tree,"继续整理"))
+    shot("04-resumed-cleaner",("保留",),("整理进度已保存",))
+    resumed=read_session()
+    assert resumed==after,(after,resumed)
     back()
-    shot("09-filter-empty",("当前条件下没有相似照片组","清除条件"))
-    assert tap("清除条件")
-    shot("10-clear-stays-similar",("3 组 / 9 张","对比"),("共 0 项",))
+    shot("05-gallery-no-repeat",("筛选",),("继续整理","整理进度已保存"))
+
+    assert tab("足迹")
+    shot("06-map-no-default-resume",(),("继续整理","整理进度已保存"))
+    tree,_=dump()
+    start=time.monotonic()
+    assert click_point(at(tree,"影集"),pause=.20)
+    fast_capture("07-bookshelf-preview",("继续上次整理","还剩"),("整理进度已保存",))
+    time.sleep(max(0,5.7-(time.monotonic()-start)))
+    tree=shot("08-bookshelf-icon",("继续整理",),("继续上次整理","整理进度已保存"))
+    icon=at(tree,"继续整理"); assert icon and icon[0]<width*.20,icon
+    assert click_point(icon)
+    shot("09-bookshelf-resumed",("保留",),("继续上次整理",))
+    assert read_session()==after
 if __name__=="__main__":
     audit()
