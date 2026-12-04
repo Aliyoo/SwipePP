@@ -91,6 +91,8 @@ class CleanupResumeTest {
                     onOpenYearbook = {},
                     onRequestMediaPermission = {},
                     onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {},
                     onContinueCleanup = { clicks++ },
                     expandContinueCleanup = false
                 )
