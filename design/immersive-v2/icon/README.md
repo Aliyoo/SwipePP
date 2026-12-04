@@ -10,5 +10,8 @@ without rewriting them.
 
 API 24–25 uses the five-density square and round PNGs. API 26+ uses a
 transparent foreground and the existing ink-green gradient background;
-the central composition fits the round mask. No animation or change to
+the central composition fits the round mask. The adaptive frame is scaled
+to 97% and the card stack to 87.5% independently so tighter launcher viewports
+keep the spacing between the cinnabar card and the gold rules. The approved
+legacy PNG composition stays unaltered. No animation or change to
 in-app icons is involved.

@@ -48,8 +48,39 @@ def artworks():
     return square, circle, layer
 
 
+def adaptive_artwork(artwork):
+    # The One UI device capture displayed a larger share of the foreground
+    # than the nominal mask preview. Give the card breathing room inside
+    # the gold rules rather than shrinking the entire icon by the same amount.
+    card_box = (240, 220, 784, 798)
+    stack = artwork.crop(card_box)
+    frame = artwork.copy()
+    frame.paste((0, 0, 0, 0), card_box)
+    edge = np.asarray(stack.getchannel("A"))
+    if any(side.any() for side in (edge[0], edge[-1], edge[:, 0], edge[:, -1])):
+        raise ValueError("Card separation must not cut the artwork")
+
+    balanced = Image.new("RGBA", artwork.size)
+    frame_size = round(artwork.width * 0.97)
+    frame_offset = (artwork.width - frame_size) // 2
+    balanced.paste(
+        frame.resize((frame_size, frame_size), Image.Resampling.LANCZOS),
+        (frame_offset, frame_offset),
+    )
+    card_size = (round(stack.width * 0.875), round(stack.height * 0.875))
+    card_offset = (
+        card_box[0] + (stack.width - card_size[0]) // 2,
+        card_box[1] + (stack.height - card_size[1]) // 2,
+    )
+    balanced.alpha_composite(
+        stack.resize(card_size, Image.Resampling.LANCZOS), card_offset
+    )
+    return balanced
+
+
 def assets():
     square, circle, artwork = artworks()
+    artwork = adaptive_artwork(artwork)
     for density, scale in DENSITIES.items():
         for name, master in [("ic_launcher", square), ("ic_launcher_round", circle)]:
             path = RES / f"mipmap-{density}" / f"{name}.png"
