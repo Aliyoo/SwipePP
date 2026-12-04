@@ -33,10 +33,10 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1257,9 +1257,13 @@ internal fun FootprintCardActions(
     val ink = palette.decoInkOnGround
     val gold = palette.decoGold
     val shape = RoundedCornerShape(3.dp)
-    val stacked = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale >= 1.8f
+    val density = LocalDensity.current
+    val stacked = LocalConfiguration.current.screenWidthDp < 350 || density.fontScale >= 1.8f
+    val lineBudget = with(density) { DecoType.Action.lineHeight.toDp() + DecoType.Meta.lineHeight.toDp() }
+    val rowHeight = (lineBudget + 20.dp).coerceAtLeast(52.dp)
+    val contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     @Composable fun browse(modifier: Modifier) {
-        TextButton(onClick = onBrowse, shape = shape,
+        TextButton(onClick = onBrowse, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).testTag("view_location_media_button")) {
             DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = 16.dp)
             Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action,
@@ -1267,7 +1271,7 @@ internal fun FootprintCardActions(
         }
     }
     @Composable fun organize(modifier: Modifier) {
-        TextButton(onClick = onOrganize, shape = shape,
+        TextButton(onClick = onOrganize, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).clip(shape)
                 .background(gold.copy(alpha = 0.18f)).testTag(cleanerTag)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1289,7 +1293,7 @@ internal fun FootprintCardActions(
             if (pending > 0) organize(Modifier.fillMaxWidth())
         }
     } else {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        Row(Modifier.fillMaxWidth().height(rowHeight),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             browse(Modifier.weight(1f).fillMaxHeight())
             if (pending > 0) organize(Modifier.weight(1f).fillMaxHeight())

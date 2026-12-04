@@ -58,7 +58,11 @@ class FootprintActionLabelsRobolectricTest {
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
             assertEquals(tag, 1, layout.lineCount)
-            assertFalse(tag, layout.hasVisualOverflow)
+            assertFalse(
+                "$tag: widthOverflow=${layout.didOverflowWidth} heightOverflow=${layout.didOverflowHeight} " +
+                    "bounds=${layout.size} constraints=${layout.layoutInput.constraints}",
+                layout.hasVisualOverflow
+            )
             if (tag != "footprint_organize_quantity") {
                 assertEquals(tag, DecoDisplayFontFamily, layout.layoutInput.style.fontFamily)
             }
