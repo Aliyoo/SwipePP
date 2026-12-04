@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 88a5526a4966ad37557ea712f034287013c8896b
+          ref: 9d9b5cebaa489cacf2d18c0c167ec6880d472632
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build exact release candidate unsigned for private signing
         run: |
-          test "$(git rev-parse HEAD)" = '88a5526a4966ad37557ea712f034287013c8896b'
+          test "$(git rev-parse HEAD)" = '9d9b5cebaa489cacf2d18c0c167ec6880d472632'
           cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
           gradle.beforeProject { p ->
               p.pluginManager.withPlugin('com.android.application') {
@@ -37,13 +37,13 @@ jobs:
           bash ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-release-88a5526-unsigned
+          name: swipepp-release-9d9b5ce-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-debug-88a5526-fixtures
+          name: swipepp-debug-9d9b5ce-fixtures
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 3
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: swipepp-debug-88a5526-fixtures
+          name: swipepp-debug-9d9b5ce-fixtures
           path: audit-apk
       - name: Provision Android 14 emulator
         run: |
@@ -100,7 +100,9 @@ jobs:
           mkdir -p audit-captures
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd swipepp-audit -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on > audit-captures/boot.log 2>&1 &
+          render=()
+          if [ "$AUDIT_NIGHT" = "no" ]; then render=(-feature -Vulkan -memory 4096 -cores 2); fi
+          "$ANDROID_HOME/emulator/emulator" "${render[@]}" -avd swipepp-audit -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -accel on > audit-captures/boot.log 2>&1 &
           emulator_pid=$!
           trap 'timeout 20 adb logcat -d -t 1000 > audit-captures/logcat.txt 2>&1 || true; timeout 10 adb emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
           booted=0
