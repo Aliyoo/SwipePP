@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -201,8 +202,9 @@ internal fun GallerySimilarityCompare(
                 }
                 TextButton(onClick = onReviewIndividually, modifier = Modifier.heightIn(min = 48.dp)
                     .testTag("similarity_open_cleanup_button")) {
+                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold, iconSize = 16.dp)
+                    Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.similarity_review_individually), style = DecoType.Action, color = DecoGold)
-                    DecoIcon(DecoIconKind.CHEVRON_RIGHT, DecoGold, iconSize = 14.dp)
                 }
             }
 

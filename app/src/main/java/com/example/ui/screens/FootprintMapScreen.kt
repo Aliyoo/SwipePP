@@ -1276,7 +1276,7 @@ internal fun FootprintCardActions(
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    DecoIcon(DecoIconKind.CLEAN, ink, iconSize = 16.dp)
+                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, ink, iconSize = 16.dp)
                     Text(stringResource(R.string.footprint_organize_action), style = DecoType.Action,
                         color = ink, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).testTag("footprint_organize_label"))

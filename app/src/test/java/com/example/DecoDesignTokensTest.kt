@@ -31,6 +31,8 @@ class DecoDesignTokensTest {
         assertTrue(DecoIconSize.TouchTarget.value >= 48f)
         assertTrue(DecoIconKind.ARROW_BACK.mirrorsInRtl())
         assertTrue(DecoIconKind.UNDO.mirrorsInRtl())
+        assertTrue(DecoIconKind.SWIPE_CLEANUP.mirrorsInRtl())
+        assertFalse(DecoIconKind.DELETE_FOREVER.mirrorsInRtl())
         assertFalse(DecoIconKind.RESTORE.mirrorsInRtl())
         assertFalse(DecoIconKind.PLAY.mirrorsInRtl())
     }

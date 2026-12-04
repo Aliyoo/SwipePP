@@ -36,7 +36,7 @@ import kotlin.math.sin
  * 画报手绘图标全集：20 单位设计稿 + 1.4 细线圆头（圆角转折），
  * 导航与操作共用同一语汇（摩登画报：细线方章 + 印点实心点缀）。
  * 「选中/激活」语汇用实心点缀（日轮/心/星/方章印点填实），不整体加粗。
- * 复杂 Material 图标做语义等价简化（齿轮=六齿圆心、CleaningServices=画帚、
+ * 复杂 Material 图标做语义等价简化（齿轮=六齿圆心、
  * AutoAwesome=四芒星+印点、Verified=徽章圆环+芒点+勾）。
  */
 enum class DecoIconKind {
@@ -54,7 +54,7 @@ enum class DecoIconKind {
     SEARCH, FILTER, SETTINGS, EDIT, EDIT_LOCATION, LOCATION, LOCATION_OFF, GPS, COMPASS,
 
     // 动作
-    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, CLEAN, RESUME_CLEANUP,
+    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, SWIPE_CLEANUP,
     LOCK, UNLOCK, BOLT, SPARKLE,
 
     // 收藏/徽记
@@ -92,7 +92,7 @@ internal fun decoOpticalStroke(glyphSizeDp: Float): Float = when {
 private fun Stroke.atWidth(width: Float) = Stroke(width = width, cap = cap, join = join)
 
 internal fun DecoIconKind.mirrorsInRtl(): Boolean =
-    this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO || this == DecoIconKind.RESUME_CLEANUP
+    this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO || this == DecoIconKind.SWIPE_CLEANUP
 
 /** An icon-only control owns one accessible label and a 48dp press target. */
 @Composable
@@ -209,8 +209,7 @@ private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: B
         }
         DecoIconKind.SHARE -> drawShare(color, strokeStyle)
         DecoIconKind.SEND -> drawSend(color, strokeStyle)
-        DecoIconKind.CLEAN -> drawClean(color, strokeStyle)
-        DecoIconKind.RESUME_CLEANUP -> drawResumeCleanup(color, strokeStyle)
+        DecoIconKind.SWIPE_CLEANUP -> drawSwipeCleanup(color, strokeStyle)
         DecoIconKind.LOCK -> drawLock(color, open = false, strokeStyle)
         DecoIconKind.UNLOCK -> drawLock(color, open = true, strokeStyle)
         DecoIconKind.BOLT -> drawBolt(color, strokeStyle)
@@ -616,7 +615,7 @@ private fun DrawScope.drawSend(color: Color, strokeStyle: Stroke) {
 }
 
 /** Staggered photo cards and short motion marks; no arrow or open-door silhouette. */
-private fun DrawScope.drawResumeCleanup(color: Color, strokeStyle: Stroke) {
+private fun DrawScope.drawSwipeCleanup(color: Color, strokeStyle: Stroke) {
     // Only the exposed edges of the rear card are drawn, keeping the overlap clean.
     val rearCard = Path().apply {
         moveTo(8.1f, 3.5f)
@@ -645,18 +644,6 @@ private fun DrawScope.drawResumeCleanup(color: Color, strokeStyle: Stroke) {
     val motionWidth = strokeStyle.width * 0.88f
     drawLine(color, Offset(1.6f, 11.1f), Offset(3.9f, 10.4f), strokeWidth = motionWidth, cap = StrokeCap.Round)
     drawLine(color, Offset(2.4f, 14f), Offset(4f, 13.5f), strokeWidth = motionWidth, cap = StrokeCap.Round)
-}
-
-private fun DrawScope.drawClean(color: Color, strokeStyle: Stroke) {
-    // CleaningServices 语义等价简化：画帚（斜柄 + 撇刷 + 篾纹）
-    drawLine(color, Offset(14.2f, 3.4f), Offset(8.8f, 10.4f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
-    drawPath(
-        path = decoPath(8.8f to 10.4f, 4.6f to 16.6f, 12.4f to 16.6f, close = true),
-        color = color,
-        style = strokeStyle
-    )
-    drawLine(color, Offset(6.6f, 16.6f), Offset(7.6f, 13.6f), strokeWidth = 1.2f, cap = StrokeCap.Round)
-    drawLine(color, Offset(10.2f, 16.6f), Offset(9.6f, 13.6f), strokeWidth = 1.2f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawLock(color: Color, open: Boolean, strokeStyle: Stroke) {

@@ -394,7 +394,7 @@ internal fun CleanupCompletedCelebration(
             DecoVermStripButton(
                 title = stringResource(R.string.completion_continue_month_remaining),
                 badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
-                leadingIconKind = DecoIconKind.CLEAN,
+                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
                 onClick = onContinueFullMonth,
                 modifier = Modifier
                     .fillMaxWidth()

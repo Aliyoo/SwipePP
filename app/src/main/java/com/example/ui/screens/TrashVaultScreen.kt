@@ -681,7 +681,7 @@ private fun VaultPurgeConfirmationSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(
-                        kind = DecoIconKind.CLEAN,
+                        kind = DecoIconKind.DELETE_FOREVER,
                         color = DecoVerm,
                         iconSize = 24.dp
                     )

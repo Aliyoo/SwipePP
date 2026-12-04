@@ -815,7 +815,7 @@ fun GalleryScreen(
                                         ) {
                                             GalleryDrawerAction(
                                                 text = { Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround) },
-                                                leadingIcon = { DecoIcon(DecoIconKind.CLEAN, DecoGold) },
+                                                leadingIcon = { DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold) },
                                                 modifier = Modifier.testTag("gallery_swipe_clean_button"),
                                                 onClick = {
                                                     showTools = false

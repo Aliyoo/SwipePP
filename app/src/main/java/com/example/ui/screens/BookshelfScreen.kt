@@ -313,7 +313,7 @@ fun BookshelfScreen(
                             targetSize = 48.dp
                         ) {
                             DecoIcon(
-                                kind = DecoIconKind.RESUME_CLEANUP,
+                                kind = DecoIconKind.SWIPE_CLEANUP,
                                 color = groundInk,
                                 iconSize = 20.dp,
                                 contentDescription = stringResource(R.string.cleanup_resume_action)
