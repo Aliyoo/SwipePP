@@ -615,25 +615,36 @@ private fun DrawScope.drawSend(color: Color, strokeStyle: Stroke) {
     drawLine(color, Offset(17f, 3f), Offset(9.2f, 12.2f), strokeWidth = 1.2f, cap = StrokeCap.Round)
 }
 
-/** Open page on the active line, with a forward arrow rather than a cleaning tool. */
+/** Staggered photo cards and short motion marks; no arrow or open-door silhouette. */
 private fun DrawScope.drawResumeCleanup(color: Color, strokeStyle: Stroke) {
-    val page = Path().apply {
-        moveTo(12.4f, 6f)
-        lineTo(12.4f, 4.8f)
-        quadraticTo(12.4f, 3.6f, 11.2f, 3.6f)
-        lineTo(4.1f, 3.6f)
-        quadraticTo(2.9f, 3.6f, 2.9f, 4.8f)
-        lineTo(2.9f, 15.2f)
-        quadraticTo(2.9f, 16.4f, 4.1f, 16.4f)
-        lineTo(11.2f, 16.4f)
-        quadraticTo(12.4f, 16.4f, 12.4f, 15.2f)
-        lineTo(12.4f, 14f)
+    // Only the exposed edges of the rear card are drawn, keeping the overlap clean.
+    val rearCard = Path().apply {
+        moveTo(8.1f, 3.5f)
+        lineTo(14.3f, 2.4f)
+        quadraticTo(15.7f, 2.1f, 16f, 3.5f)
+        lineTo(17.7f, 11.5f)
+        quadraticTo(18f, 12.9f, 16.6f, 13.2f)
     }
-    drawPath(page, color, style = strokeStyle)
-    drawLine(color, Offset(5.7f, 7.1f), Offset(8.4f, 7.1f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
-    drawLine(color, Offset(5.7f, 12.9f), Offset(8.4f, 12.9f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
-    drawLine(color, Offset(6f, 10f), Offset(17.3f, 10f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
-    drawPath(decoPath(14.4f to 7.1f, 17.3f to 10f, 14.4f to 12.9f), color, style = strokeStyle)
+    drawPath(rearCard, color, style = strokeStyle)
+
+    withTransform({ rotate(8f, pivot = Offset(10.4f, 11f)) }) {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(5.8f, 5.4f),
+            size = Size(9.4f, 11.6f),
+            cornerRadius = CornerRadius(1.4f),
+            style = strokeStyle
+        )
+        drawPath(
+            decoPath(7.8f to 13.2f, 10.2f to 10.3f, 13.1f to 13.2f),
+            color,
+            style = strokeStyle
+        )
+    }
+
+    val motionWidth = strokeStyle.width * 0.88f
+    drawLine(color, Offset(1.6f, 11.1f), Offset(3.9f, 10.4f), strokeWidth = motionWidth, cap = StrokeCap.Round)
+    drawLine(color, Offset(2.4f, 14f), Offset(4f, 13.5f), strokeWidth = motionWidth, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawClean(color: Color, strokeStyle: Stroke) {
