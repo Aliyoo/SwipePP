@@ -74,7 +74,7 @@
     <string name="batch_location_resolve">定位</string>
     <string name="batch_location_resolved">已解析坐标</string>
     <string name="batch_location_resolve_failed">未解析到新坐标，将沿用当前坐标</string>
-    <string name="batch_location_exif">同步写入照片 EXIF 定位信息</string>
+    <string name="batch_location_exif">同步写入 EXIF 定位</string>
     <string name="batch_location_exif_hint">同时将定位写入相册原图，系统会请求一次授权。</string>
     <string name="batch_location_apply">应用至 %1$d 项媒体</string>
     <string name="batch_location_choose_place">请选择地点</string>
