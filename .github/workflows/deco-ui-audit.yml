@@ -1,4 +1,4 @@
-name: SwipePP Footprint unlocated editor follow-up
+name: SwipePP Footprint complete type and icon QA
 on:
   push:
     branches: [audit/footprint-detail-6d68dc6]
@@ -13,13 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: fhd2340-footprint-detail-fix
+          - label: fhd2340-footprint-detail-final
             width: 1080
             height: 2340
             density: 420
             font: '1.0'
             night: 'no'
-          - label: fhd2340-footprint-detail-fix-dense
+          - label: fhd2340-footprint-detail-final-dense
             width: 1080
             height: 2340
             density: 420

@@ -226,7 +226,7 @@ def atlas_audit():
     shell("wm","size",f"{w}x{h}")
     shell("wm","density",os.environ["AUDIT_DENSITY"])
     assert coords()==(w,h) and (w,h)==(1080,2340)
-    shell("settings","put","system","font_scale",font)
+    shell("settings","put","system","font_scale","1.0")
     shell("cmd","uimode","night",os.environ["AUDIT_NIGHT"])
     for k in ("window_animation_scale","transition_animation_scale","animator_duration_scale"):
         shell("settings","put","global",k,"1")
@@ -283,9 +283,11 @@ def atlas_audit():
             time.sleep(3)
         root();dismiss();assert confirmed("当前包含内置示例影集")
     else:
-        if not point_for("2025"):
-            tap(["重新扫描本地相册","扫描相册"],record=False)
-            time.sleep(4)
+        if not tap(["重新扫描本地相册","扫描相册"],record=False):
+            if tap("打开偏好设置",record=False):
+                if not find_then_scroll(["扫描相册"],5):
+                    back()
+        time.sleep(8)
     for attempt in range(4):
         dismiss()
         if tab("足迹"): break
@@ -299,8 +301,60 @@ def atlas_audit():
         tree,_=dump()
         if count(tree)>=30: break
         time.sleep(3)
+    if font != "1.0":
+        assert count(tree)>=30, nodes_values(tree)
+        shell("settings","put","system","font_scale",font)
+        time.sleep(3)
+        if not point_for("浏览地点"):
+            assert tab("足迹")
     first=shot("01-map")
     assert count(first)>=30, nodes_values(first)
+
+    # Layer chooser is a secondary screen; open and dismiss without changing basemap.
+    assert tap("底图 · 中文", any_match=True)
+    layers=shot("02-layers")
+    assert point_for("矢量",tree=layers), nodes_values(layers)
+    back()
+
+    assert tap("浏览地点")
+    book=shot("03-book")
+    assert point_for("地点册",tree=book), nodes_values(book)
+    assert tap("搜索地点")
+    shell("input","text","zzzz")
+    empty=shot("04-book-search-empty")
+    assert point_for("没有找到匹配的地点",tree=empty), nodes_values(empty)
+    assert tap("清空搜索")
+    back()  # dismiss IME, not the book
+    book,_=dump()
+    if not point_for("地点册",tree=book):
+        assert tap("浏览地点")
+        book,_=dump()
+    rows=[n for n in nodes(book) if n.get("text") and not n.get("clickable")=="true"]
+    name=next((v for v in ("China","Atlas36","Liangshan Yi Autonomous Prefecture") if point_for(v,tree=book)),None)
+    if not name:
+        for i,n in enumerate(rows[:-1]):
+            if i>4 and re.fullmatch(r"\d+ 项",rows[i+1].get("text","") or ""):
+                name=n.get("text"); break
+    assert name and tap(name), nodes_values(book)
+    card=shot("05-place-card")
+    if not point_for("查看全部",tree=card):
+        assert tap("展开地点详情")
+        card=shot("06-place-expanded")
+    assert tap("查看全部")
+    grid=shot("07-place-album")
+    assert point_for(name,tree=grid), nodes_values(grid)
+    candidates=[n for n in nodes(grid) if n.get("clickable")=="true" and rect(n)[0]>15 and
+                h*.07 <= rect(n)[1] < h*.45 and rect(n)[2]-rect(n)[0]>=125 and rect(n)[3]-rect(n)[1]>=105]
+    assert candidates, nodes_values(grid)
+    x,y,X,Y=rect(candidates[0]); click_point(((x+X)//2,(y+Y)//2))
+    viewer=shot("08-place-preview")
+    assert point_for("关闭预览",tree=viewer), nodes_values(viewer)
+    assert point_for("保留",tree=viewer), nodes_values(viewer)
+    assert tap("关闭预览")
+    returned=shot("09-back-to-album")
+    assert point_for(name,tree=returned) and not point_for("关闭预览",tree=returned), nodes_values(returned)
+    assert tap("返回")
+    assert tap("纵览全部足迹")
     assert tap("浏览地点")
     assert tap("无定位 ·",any_match=True)
     unlocated=shot("10-unlocated-card")
