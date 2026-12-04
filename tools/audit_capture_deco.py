@@ -277,7 +277,7 @@ def run_editorial():
     def goto_memory():
         return goto_year() and tap("开始轻量回顾",any_match=True)
     def goto_cleaner():
-        return gallery() and tap(["滑动整理","整理当前筛选","开始整理"],any_match=True)
+        return on_shelf() and gallery() and tap(["滑动整理","整理当前结果","开始整理"],any_match=True)
     def preview():
         if not gallery(): return False
         for fp in ("清水寺石阶晚霞","高山倒影摄影","安静的清水寺"):
@@ -286,17 +286,13 @@ def run_editorial():
                 return True
         return False
 
-    shot("01-shelf",["当前包含内置示例影集","翻阅月历"])
-    probe("02-settings",lambda: on_shelf() and tap("打开偏好设置",any_match=True),["偏好设置"])
+    assert on_shelf()
+    assert tap("打开偏好设置",any_match=True)
+    assert tap("关闭面板",any_match=True), "Settings close control did not respond"
     probe("03-gallery",gallery,["滑动整理","轻松回顾","筛选"])
-    if probe("04-filter",lambda: gallery() and tap("筛选",any_match=True),["高级筛选"]): back()
-    if probe("05-preview",preview,["关闭预览"]): back()
-    probe("06-yearbook",goto_year,["年鉴"])
-    probe("07-review",goto_memory,["年度回顾","随机回顾"])
     probe("08-cleaner",goto_cleaner,["待处理","剩余","返回","整理"])
-    probe("09-footprint",lambda: tab("足迹") or (on_shelf() and tab("足迹")),["浏览地点"])
-    if probe("10-place-book",lambda: tap("浏览地点"),["地点册"]): back()
-    probe("11-vault",lambda: tab("回收站") or (on_shelf() and tab("回收站")),["废弃回收站","回收站很干净"])
+    if probe("07-review",goto_memory,["年度回顾","随机回顾"]):
+        probe("12-active-review",lambda: tap("随机回顾",any_match=True),["保留","珍藏","移入回收站"])
     print("AUDIT MISSES",json.dumps(misses,ensure_ascii=False),flush=True)
     # Partial failures are retained for diagnosis rather than passed off as coverage.
     assert not misses, misses

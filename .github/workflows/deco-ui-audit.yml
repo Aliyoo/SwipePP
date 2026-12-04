@@ -6,40 +6,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 94ffb8bb793ec89afc3ea929fcc49e9b26a5a1cf
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build exact release candidate unsigned for private signing
-        run: |
-          test "$(git rev-parse HEAD)" = '94ffb8bb793ec89afc3ea929fcc49e9b26a5a1cf'
-          cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
-          gradle.beforeProject { p ->
-              p.pluginManager.withPlugin('com.android.application') {
-                  p.extensions.getByName('androidComponents').finalizeDsl { cfg ->
-                      cfg.buildTypes.getByName('release').signingConfig = null
-                  }
-              }
-          }
-          EOF
-          bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-release-94ffb8b-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 3
   capture:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -60,9 +27,20 @@ jobs:
             night: 'yes'
     steps:
       - uses: actions/checkout@v4
+      - name: Wait for the exact Release artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(seq 1 25); do
+            if gh api repos/${{ github.repository }}/actions/runs/47265239988/artifacts --jq '.artifacts[].name' | grep -Fx swipepp-release-94ffb8b-unsigned; then exit 0; fi
+            sleep 12
+          done
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: swipepp-release-94ffb8b-unsigned
+          run-id: 47265239988
+          github-token: ${{ github.token }}
           path: audit-apk
       - name: Provision Android 14 emulator
         run: |
