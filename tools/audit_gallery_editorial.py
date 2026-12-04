@@ -288,14 +288,36 @@ def audit():
     back()
     shot("02-gallery-no-action",("切换布局","筛选"),("继续整理","整理进度已保存"))
     start_gallery()
-    tree,_=dump()
-    keep=at(tree,"保留") or at(tree,"全部保留") or at(tree,"整组保留")
-    assert click_point(keep),scan(tree)
-    for i in range(5):
+    tree,xml=dump()
+    def cleaner_action(tree):
+        # The upper summary has the same "保留" label. Match a real clickable control,
+        # then use the lowest candidate for the bottom cleaner action row.
+        parents={child:parent for parent in tree.iter() for child in parent}
+        candidates=[]
+        for node in nodes(tree):
+            if not (set(label(node)) & {"保留","全部保留","整组保留"}): continue
+            clickable=node
+            while clickable is not None and clickable.get("clickable")!="true":
+                clickable=parents.get(clickable)
+            if clickable is not None and clickable.get("enabled")=="true":
+                x,y,X,Y=rect(clickable)
+                if Y-y>0 and X-x>0 and Y>height*.58:
+                    candidates.append(((x+X)//2,(y+Y)//2,rect(clickable)))
+        return max(candidates,key=lambda x:x[1]) if candidates else None
+    (out/"action-target.xml").write_bytes(xml)
+    (out/"action-target.png").write_bytes(adb("exec-out","screencap","-p"))
+    keep=cleaner_action(tree)
+    print("CLEANER_ACTION",keep,flush=True)
+    assert keep and click_point(keep[:2]),scan(tree)
+    for i in range(12):
         after=read_session()
         if after and after[0]==before[0] and after[1]>0 and 0<after[2]<before[2]: break
-        time.sleep(.35)
-    else: raise AssertionError(("nothing committed",before,after))
+        time.sleep(.5)
+    else:
+        tree,xml=dump()
+        (out/"after-action-failure.xml").write_bytes(xml)
+        (out/"after-action-failure.png").write_bytes(adb("exec-out","screencap","-p"))
+        raise AssertionError(("nothing committed",before,after,scan(tree)))
     shell("input","keyevent","KEYCODE_BACK")
     tree=fast_capture("03-gallery-after-action",("整理进度已保存", "继续整理"))
     assert click_point(at(tree,"继续整理"))

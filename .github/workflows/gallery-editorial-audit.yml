@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f09b8ada5f9ba1c644622adfd85fe2913f77816d
+          ref: 7ca6b89b1500d6283584fdf80a1aa3377d82dc72
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -20,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build exact release candidate unsigned for private signing
         run: |
-          test "$(git rev-parse HEAD)" = 'f09b8ada5f9ba1c644622adfd85fe2913f77816d'
+          test "$(git rev-parse HEAD)" = '7ca6b89b1500d6283584fdf80a1aa3377d82dc72'
           cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
           gradle.beforeProject { p ->
               p.pluginManager.withPlugin('com.android.application') {
@@ -41,13 +41,13 @@ jobs:
           bash ./gradlew :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-release-f09b8ad-unsigned
+          name: swipepp-release-7ca6b89-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v4
         with:
-          name: swipepp-debug-f09b8ad-fixtures
+          name: swipepp-debug-7ca6b89-fixtures
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 3
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: swipepp-debug-f09b8ad-fixtures
+          name: swipepp-debug-7ca6b89-fixtures
           path: audit-apk
       - name: Provision Android 14 emulator
         run: |
