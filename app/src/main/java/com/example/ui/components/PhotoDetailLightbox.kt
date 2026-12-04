@@ -108,6 +108,7 @@ import com.example.data.PhotoStatus
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.FootprintType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
@@ -139,7 +140,8 @@ fun PhotoDetailLightbox(
     photos: List<PhotoItemEntity> = listOf(photo),
     initialIndex: Int = 0,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
-    livePhotoSource: List<PhotoItemEntity>? = null
+    livePhotoSource: List<PhotoItemEntity>? = null,
+    nestedNavigation: Boolean = false
 ) {
     val overlayHost = LocalFullScreenOverlayHost.current
     if (overlayHost != null) {
@@ -153,6 +155,7 @@ fun PhotoDetailLightbox(
         val latestOnRestore by rememberUpdatedState(onRestore)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
         val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
+        val latestNestedNavigation by rememberUpdatedState(nestedNavigation)
 
         DisposableEffect(overlayHost, entryId) {
             overlayHost.upsert(entryId) {
@@ -165,7 +168,8 @@ fun PhotoDetailLightbox(
                     onTrash = latestOnTrash,
                     onRestore = latestOnRestore,
                     onToggleFavorite = latestOnToggleFavorite,
-                    livePhotoSource = latestLivePhotoSource
+                    livePhotoSource = latestLivePhotoSource,
+                    nestedNavigation = latestNestedNavigation
                 )
             }
             onDispose {
@@ -216,7 +220,8 @@ fun PhotoDetailLightbox(
             onTrash = onTrash,
             onRestore = onRestore,
             onToggleFavorite = onToggleFavorite,
-            livePhotoSource = livePhotoSource
+            livePhotoSource = livePhotoSource,
+            nestedNavigation = nestedNavigation
         )
     }
 }
@@ -232,7 +237,8 @@ private fun PhotoDetailLightboxContent(
     onTrash: ((PhotoItemEntity) -> Unit)?,
     onRestore: ((PhotoItemEntity) -> Unit)?,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
-    livePhotoSource: List<PhotoItemEntity>?
+    livePhotoSource: List<PhotoItemEntity>?,
+    nestedNavigation: Boolean
 ) {
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -375,6 +381,7 @@ private fun PhotoDetailLightboxContent(
                 visible = showChrome,
                 zoomScale = if (targetPhoto.id == currentPhoto.id) scale else 1f,
                 videoScrubber = videoScrubber,
+                nestedNavigation = nestedNavigation,
                 onRestore = if (targetPhoto.photoStatus == PhotoStatus.TRASHED && onRestore != null) {
                     {
                         haptics.undoPulse()
@@ -680,7 +687,18 @@ private fun PhotoDetailLightboxContent(
             val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f ||
                 currentPhoto.isFavorite || currentPhoto.isLivePhoto
             @Composable fun closeControl() {
-                ObsidianIconOrb(
+                if (nestedNavigation) {
+                    ObsidianIconOrb(
+                        iconKind = DecoIconKind.ARROW_BACK,
+                        contentDescription = closePreviewLabel,
+                        onClick = { requestAnimatedDismiss() },
+                        color = ObsidianOverlayGlass,
+                        borderColor = DecoGoldOnPhoto.copy(alpha = 0.60f),
+                        shape = RoundedCornerShape(3.dp),
+                        iconSize = 20.dp,
+                        modifier = Modifier.testTag("lightbox_close_button")
+                    )
+                } else ObsidianIconOrb(
                     iconKind = DecoIconKind.CLOSE,
                     contentDescription = closePreviewLabel,
                     onClick = { requestAnimatedDismiss() },
@@ -870,6 +888,7 @@ private fun LightboxBottomHud(
     visible: Boolean,
     zoomScale: Float,
     videoScrubber: (@Composable () -> Unit)?,
+    nestedNavigation: Boolean,
     onRestore: (() -> Unit)?,
     onTrash: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
@@ -937,10 +956,10 @@ private fun LightboxBottomHud(
                                 )
                                 Text(
                                     text = photo.locationName.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = if (nestedNavigation) FootprintType.PlaceTitle else MaterialTheme.typography.titleMedium,
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
+                                    letterSpacing = if (nestedNavigation) 0.sp else 1.2.sp,
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -960,10 +979,10 @@ private fun LightboxBottomHud(
                         } else {
                             Text(
                                 text = editorialTitle,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = if (nestedNavigation) FootprintType.PlaceTitle else MaterialTheme.typography.titleMedium,
                                 fontFamily = DecoDisplayFontFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
+                                letterSpacing = if (nestedNavigation) 0.sp else 1.2.sp,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

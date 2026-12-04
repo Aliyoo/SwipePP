@@ -59,6 +59,18 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+/** 足迹的编辑层级。小薇只用于题头，操作和中英文混排沿用全局字体系。 */
+internal object FootprintType {
+    val Masthead = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
+        fontSize = 21.sp, lineHeight = 26.sp)
+    val PlaceTitle = Masthead.copy(fontSize = 17.sp, lineHeight = 22.sp)
+    val Section = Masthead.copy(fontSize = 15.sp, lineHeight = 20.sp)
+    val Action get() = FlipYearTypography.labelLarge
+    val Secondary get() = FlipYearTypography.labelMedium
+    val PlaceRow get() = FlipYearTypography.titleSmall
+    val Coordinates = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
+}
+
 val FlipYearTypography = Typography(
     // Pure sculptural display numerals (Monograph Year 2026, Spread Month 01..12)
     displayLarge = TextStyle(

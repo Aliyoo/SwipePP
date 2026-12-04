@@ -421,7 +421,8 @@ fun ObsidianIconOrb(
     iconSize: Dp = 24.dp,
     tint: Color = Color.White,
     color: Color = ObsidianOverlayOrb,
-    borderColor: Color? = ObsidianOverlayBorder
+    borderColor: Color? = ObsidianOverlayBorder,
+    shape: Shape = CircleShape
 ) {
     val orbContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
@@ -437,7 +438,7 @@ fun ObsidianIconOrb(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            shape = CircleShape,
+            shape = shape,
             color = color,
             border = borderColor?.let { BorderStroke(1.dp, it) },
             modifier = orbModifier,
@@ -445,7 +446,7 @@ fun ObsidianIconOrb(
         )
     } else {
         Surface(
-            shape = CircleShape,
+            shape = shape,
             color = color,
             border = borderColor?.let { BorderStroke(1.dp, it) },
             modifier = orbModifier,

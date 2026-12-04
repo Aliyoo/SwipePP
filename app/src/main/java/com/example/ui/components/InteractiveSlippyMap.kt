@@ -78,6 +78,7 @@ import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
@@ -825,7 +826,7 @@ internal fun InteractiveSlippyMap(
                 }
             }
 
-            // Layer 4: Overlap-Free Radial Screen-Space Aggregated Photo Thumbnail Pins
+            // Layer 4: Radial screen-space aggregation of nearby photo pins.
             val hitWidthPx = with(density) { PIN_HIT_WIDTH_DP.dp.toPx() }
             val hitHeightPx = with(density) { PIN_HIT_HEIGHT_DP.dp.toPx() }
             val anchorOffsetYFromBottomPx = with(density) { PIN_ANCHOR_BOTTOM_OFFSET_DP.dp.toPx() }
@@ -903,15 +904,15 @@ private class RadialPinClusterAcc(
 
 internal fun footprintPinSpacing(zoom: Float, fontScale: Float): Float =
     if (fontScale >= 1.3f) {
-        if (zoom < 4.5f) 45f else 43f
+        if (zoom < 4.5f) 39f else 38f
     } else {
-        if (zoom < 4.5f) 42f else 40f
+        if (zoom < 4.5f) 36f else 35f
     }
 
 internal fun footprintPinBudget(zoom: Float): Int = when {
-    zoom < 4.5f -> 18
-    zoom < 7.5f -> 26
-    else -> 34
+    zoom < 4.5f -> 22
+    zoom < 7.5f -> 30
+    else -> 38
 }
 
 private data class VisibleProjectedCandidate(
@@ -1123,21 +1124,21 @@ private fun FootprintPinMarker(
             }
 
             // The group label counts places, never photos. TalkBack retains the exact counts.
-            val countShape = if (isGroup) RoundedCornerShape(3.dp) else CircleShape
+            val countShape = RoundedCornerShape(2.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 1.dp, y = 1.dp)
+                    .offset(x = (-2).dp, y = 1.dp)
                     .clip(countShape)
                     .background(DecoScrimInk.copy(alpha = 0.94f))
-                    .border(1.dp, cream.copy(alpha = 0.64f), countShape)
+                    .border(1.dp, (if (isGroup) cream else gold).copy(alpha = 0.66f), countShape)
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = if (isGroup) {
                         stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(mergedClustersCount))
                     } else formatCompactPinCount(totalPhotosCount),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = if (isGroup) PlusJakartaFontFamily else JetBrainsMonoFontFamily,
                     fontSize = 9.5.sp,
                     lineHeight = 11.sp,
                     maxLines = 1,

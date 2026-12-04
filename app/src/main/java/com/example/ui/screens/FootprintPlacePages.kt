@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,10 +53,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
@@ -68,9 +67,8 @@ import com.example.ui.components.FootprintScrubStop
 import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.modalSheetTopClearance
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.FootprintType
 import com.example.ui.theme.DecoMat
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
 private val PhotoPrint = RoundedCornerShape(3.dp)
@@ -128,15 +126,16 @@ internal fun FootprintLocationOverview(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         stringResource(R.string.footprint_book_title), color = ink,
-                        fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp
+                        style = FootprintType.Masthead
                     )
                     Text(
                         stringResource(R.string.footprint_book_summary, locations.size, locatedCount, scopeLabel),
-                        color = ink.copy(alpha = 0.78f), fontSize = 12.sp
+                        color = ink.copy(alpha = 0.82f), style = FootprintType.Secondary
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    DecoIcon(DecoIconKind.CLOSE, ink, contentDescription = stringResource(R.string.cd_back))
+                    DecoIcon(DecoIconKind.CLOSE, ink, iconSize = 20.dp,
+                        contentDescription = stringResource(R.string.footprint_book_close))
                 }
             }
             if (locations.isNotEmpty()) {
@@ -144,13 +143,14 @@ internal fun FootprintLocationOverview(
                     value = query,
                     onValueChange = { query = it },
                     label = { Text(stringResource(R.string.footprint_book_search)) },
+                    textStyle = MaterialTheme.typography.bodyLarge,
                     singleLine = true,
                     shape = PhotoPrint,
-                    leadingIcon = { DecoIcon(DecoIconKind.SEARCH, ink, iconSize = 17.dp) },
+                    leadingIcon = { DecoIcon(DecoIconKind.SEARCH, ink, iconSize = 18.dp) },
                     trailingIcon = if (query.isNotEmpty()) {
                         {
                             IconButton(onClick = { query = "" }) {
-                                DecoIcon(DecoIconKind.CLOSE, ink, iconSize = 17.dp,
+                                DecoIcon(DecoIconKind.CLOSE, ink, iconSize = 18.dp,
                                     contentDescription = stringResource(R.string.footprint_book_clear_search))
                             }
                         }
@@ -180,9 +180,9 @@ internal fun FootprintLocationOverview(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            DecoIcon(DecoIconKind.LOCATION_OFF, ink, iconSize = 17.dp)
+                            DecoIcon(DecoIconKind.LOCATION_OFF, ink, iconSize = 18.dp)
                             Text(stringResource(R.string.footprint_unlocated_access, unlocatedCount),
-                                modifier = Modifier.weight(1f), color = ink, fontSize = 14.sp)
+                                modifier = Modifier.weight(1f), color = ink, style = FootprintType.PlaceRow)
                             DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
                         }
                     }
@@ -191,14 +191,22 @@ internal fun FootprintLocationOverview(
                     item(key = "book.empty") {
                         Text(
                             stringResource(if (query.isBlank()) R.string.footprint_book_empty else R.string.footprint_book_no_match),
-                            color = ink.copy(alpha = 0.78f), modifier = Modifier.padding(vertical = 10.dp), fontSize = 14.sp
+                            color = ink.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 10.dp),
+                            style = MaterialTheme.typography.bodyLarge
                         )
                     }
                 }
                 groups.forEach { (city, places) ->
                     item(key = "city:$city") {
-                        Text(city, color = ink, fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp))
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(city, color = ink, style = FootprintType.Section,
+                                modifier = Modifier.weight(1f, fill = false))
+                            Box(Modifier.weight(0.6f).height(1.dp).background(gold.copy(alpha = 0.30f)))
+                        }
                     }
                     items(places, key = { "place:${it.id}" }) { place ->
                         Row(
@@ -218,10 +226,10 @@ internal fun FootprintLocationOverview(
                                     downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
                                 )
                             }
-                            Text(place.displayName, modifier = Modifier.weight(1f), color = ink, fontSize = 14.sp)
+                            Text(place.displayName, modifier = Modifier.weight(1f), color = ink, style = FootprintType.PlaceRow)
                             Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                color = ink.copy(alpha = 0.78f), fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp)
-                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 15.dp)
+                                color = ink.copy(alpha = 0.82f), style = FootprintType.Secondary)
+                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
                         }
                     }
                 }
@@ -229,15 +237,15 @@ internal fun FootprintLocationOverview(
             Box(Modifier.fillMaxWidth().height(1.dp).background(gold.copy(alpha = 0.25f)))
             if (indexingTotal > 0) {
                 Text(stringResource(R.string.footprint_gps_progress, indexingCount, indexingTotal),
-                    fontSize = 12.sp, color = ink, modifier = Modifier.padding(horizontal = 8.dp))
+                    style = FootprintType.Secondary, color = ink, modifier = Modifier.padding(horizontal = 8.dp))
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = onFitMap, modifier = Modifier.weight(1f).testTag("map_overview_fit_button")) {
-                    Text(stringResource(R.string.cd_map_fit_all), color = ink)
+                    Text(stringResource(R.string.cd_map_fit_all), color = ink, style = FootprintType.Action)
                 }
                 if (canRescan && indexingTotal == 0) {
                     TextButton(onClick = onRescan, modifier = Modifier.weight(1f).testTag("map_rescan_gps_button")) {
-                        Text(stringResource(R.string.action_reparse_location), color = ink)
+                        Text(stringResource(R.string.action_reparse_location), color = ink, style = FootprintType.Action)
                     }
                 }
             }
@@ -308,15 +316,15 @@ private fun FootprintMediaGridBody(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("footprint_grid_back")) {
-                    DecoIcon(DecoIconKind.ARROW_BACK, ink, contentDescription = stringResource(R.string.cd_back))
+                    DecoIcon(DecoIconKind.ARROW_BACK, ink, iconSize = 20.dp,
+                        contentDescription = stringResource(R.string.cd_back))
                 }
                 Column(Modifier.weight(1f).padding(top = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, color = ink, fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text(title, color = ink, style = FootprintType.Masthead)
                     Text(stringResource(R.string.footprint_grid_summary, photos.size, scopeLabel),
-                        fontSize = 13.sp, color = ink.copy(alpha = 0.83f))
+                        style = FootprintType.Secondary, color = ink.copy(alpha = 0.82f))
                     coordinates?.let {
-                        Text(it, fontSize = 11.sp, fontFamily = JetBrainsMonoFontFamily, color = ink.copy(alpha = 0.71f))
+                        Text(it, style = FootprintType.Coordinates, color = ink.copy(alpha = 0.82f))
                     }
                 }
             }

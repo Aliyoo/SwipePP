@@ -510,6 +510,7 @@
     <string name="footprint_filter_photos_active">仅照片</string>
     <string name="footprint_filter_videos_active">仅视频</string>
     <string name="footprint_book_title">地点册</string>
+    <string name="footprint_book_close">关闭地点册</string>
     <string name="footprint_book_summary">%1$d 个地点 · %2$d 项已定位%3$s</string>
     <string name="footprint_book_search">搜索地点</string>
     <string name="footprint_book_clear_search">清空搜索</string>
