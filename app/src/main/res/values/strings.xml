@@ -541,7 +541,8 @@
     <string name="footprint_unlocated_access">无定位 · %1$d 项</string>
     <string name="footprint_map_layer_label">底图 · %1$s</string>
     <string name="footprint_clean_title">整理 %1$s · %2$s</string>
-    <string name="footprint_organize_scope">整理 %1$d 项待处理%2$s</string>
+    <string name="footprint_organize_action">整理待处理</string>
+    <string name="footprint_organize_quantity">%1$s 项%2$s</string>
     <string name="footprint_grid_summary">%1$d 项%2$s</string>
     <string name="footprint_grid_empty">当前筛选下没有媒体</string>
     <string name="footprint_expand_card">展开地点详情</string>

@@ -15,13 +15,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DecoDesignTokensTest {
-    @Test fun editorialTitlesUseXiaoweiWhileControlsAndDataStayLegible() {
+    @Test fun editorialTitlesAndActionsUseXiaoweiWhileReadingAndDataStayLegible() {
         listOf(DecoType.Hero, DecoType.Sheet, DecoType.Page, DecoType.Heading,
-            DecoType.Section, DecoType.Place, DecoType.Stamp, DecoType.Navigation, FlipYearTypography.titleLarge).forEach {
+            DecoType.Section, DecoType.Place, DecoType.Stamp, DecoType.Action, DecoType.Navigation, FlipYearTypography.titleLarge).forEach {
             assertEquals(DecoDisplayFontFamily, it.fontFamily)
             assertTrue(it.lineHeight.value > it.fontSize.value)
         }
-        assertEquals(PlusJakartaFontFamily, DecoType.Action.fontFamily)
         assertEquals(PlusJakartaFontFamily, DecoType.Reading.fontFamily)
         assertEquals(JetBrainsMonoFontFamily, DecoType.Data.fontFamily)
     }

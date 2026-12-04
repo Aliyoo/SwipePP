@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -131,11 +134,11 @@ import com.example.ui.components.isInsideChinaMainland
 import com.example.ui.components.rememberSlippyMapCameraState
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.DecoPaperCream
-import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.launch
 import com.example.ui.theme.LocalFlipYearPalette
+import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 
@@ -1043,8 +1046,12 @@ fun FootprintMapScreen(
                             )
                             TextButton(
                                 onClick = { showBatchLocationSheet = true },
-                                modifier = Modifier.testTag("batch_tag_unlocated_button")
-                            ) { Text(stringResource(R.string.footprint_batch_fill_location), color = ink, style = DecoType.Action) }
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("batch_tag_unlocated_button")
+                            ) {
+                                DecoIcon(DecoIconKind.EDIT_LOCATION, ink, iconSize = 16.dp)
+                                Text(stringResource(R.string.footprint_batch_fill_location), color = ink,
+                                    style = DecoType.Action, modifier = Modifier.padding(start = 5.dp))
+                            }
                         }
                     }
                 }
@@ -1239,36 +1246,53 @@ private fun FootprintExpandCue(expanded: Boolean, tint: Color) {
 }
 
 @Composable
-private fun FootprintCardActions(
+internal fun FootprintCardActions(
     pending: Int,
     scopeLabel: String,
     onBrowse: () -> Unit,
     onOrganize: () -> Unit,
     cleanerTag: String = "clean_location_button"
 ) {
-    val ink = LocalFlipYearPalette.current.decoInkOnGround
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TextButton(onClick = onBrowse, modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
-            .testTag("view_location_media_button")) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val gold = palette.decoGold
+    val shape = RoundedCornerShape(3.dp)
+    val stacked = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale >= 1.8f
+    @Composable fun browse(modifier: Modifier) {
+        TextButton(onClick = onBrowse, shape = shape,
+            modifier = modifier.heightIn(min = 48.dp).testTag("view_location_media_button")) {
             DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = 16.dp)
             Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp))
+                textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp).testTag("footprint_browse_label"))
         }
-        if (pending > 0) {
-            TextButton(
-                onClick = onOrganize,
-                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.18f)).testTag(cleanerTag)
-            ) {
-                DecoIcon(DecoIconKind.CLEAN, ink, iconSize = 16.dp)
-                Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink,
-                    style = DecoType.Action, textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp))
+    }
+    @Composable fun organize(modifier: Modifier) {
+        TextButton(onClick = onOrganize, shape = shape,
+            modifier = modifier.heightIn(min = 48.dp).clip(shape)
+                .background(gold.copy(alpha = 0.18f)).testTag(cleanerTag)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DecoIcon(DecoIconKind.CLEAN, ink, iconSize = 16.dp)
+                    Text(stringResource(R.string.footprint_organize_action), style = DecoType.Action,
+                        color = ink, modifier = Modifier.testTag("footprint_organize_label"))
+                }
+                val amount = NumberFormat.getIntegerInstance().format(pending.toLong())
+                Text(stringResource(R.string.footprint_organize_quantity, amount, scopeLabel),
+                    color = ink.copy(alpha = 0.86f), style = DecoType.Meta,
+                    textAlign = TextAlign.Center, modifier = Modifier.testTag("footprint_organize_quantity"))
             }
+        }
+    }
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            browse(Modifier.fillMaxWidth())
+            if (pending > 0) organize(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            browse(Modifier.weight(1f).fillMaxHeight())
+            if (pending > 0) organize(Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
@@ -1387,20 +1411,18 @@ private fun DecoGhostButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(ink.copy(alpha = 0.05f))
             .border(1.5.dp, gold, shape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Text(
             text = text,
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            letterSpacing = 1.4.sp,
-            color = gold,
-            maxLines = 1
+            style = DecoType.Action,
+            color = ink,
+            textAlign = TextAlign.Center
         )
     }
 }

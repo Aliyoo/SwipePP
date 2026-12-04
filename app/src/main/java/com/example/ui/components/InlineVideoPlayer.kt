@@ -363,7 +363,7 @@ fun InlineVideoPlayer(
                     )
                     Text(
                         text = stringResource(R.string.video_error_retry_text, playbackError.orEmpty()),
-                        style = DecoType.Action,
+                        style = DecoType.Reading,
                         color = DecoPaperCream
                     )
                 }

@@ -664,7 +664,7 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = stringResource(R.string.shake_undo_toast),
-                            style = DecoType.Action,
+                            style = DecoType.Reading,
                             color = DecoPaperCream
                         )
                     }

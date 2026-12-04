@@ -1054,7 +1054,7 @@ private fun LightboxBottomHud(
                                 } else {
                                     onTrash?.let {
                                         FootprintViewerAction(DecoIconKind.DELETE,
-                                            stringResource(R.string.lightbox_move_to_trash_stamp), it,
+                                            stringResource(R.string.nav_vault), it,
                                             Modifier.weight(1f).testTag("lightbox_trash_button"),
                                             description = stringResource(R.string.action_trash), danger = true)
                                     }
@@ -1171,7 +1171,7 @@ private fun FootprintViewerAction(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             DecoIcon(icon, ink, selected = selected, iconSize = DecoIconSize.Field)
-            Text(label, style = DecoType.Stamp, color = ink,
+            Text(label, style = DecoType.Action, color = ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
