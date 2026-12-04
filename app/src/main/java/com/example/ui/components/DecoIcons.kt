@@ -89,6 +89,8 @@ internal fun decoOpticalStroke(glyphSizeDp: Float): Float = when {
     else -> 1.46f
 }
 
+private fun Stroke.atWidth(width: Float) = Stroke(width = width, cap = cap, join = join)
+
 internal fun DecoIconKind.mirrorsInRtl(): Boolean = this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO
 
 /** An icon-only control owns one accessible label and a 48dp press target. */
@@ -300,20 +302,20 @@ private fun DrawScope.arcArrow(
 // 四枚版签共用方角、近似笔画密度和印点做选中态，不靠整体加粗。
 private fun DrawScope.drawAlbum(color: Color, selected: Boolean, strokeStyle: Stroke) {
     drawPath(decoPath(5f to 5.5f, 5f to 3.5f, 16.5f to 3.5f, 16.5f to 12f),
-        color, style = strokeStyle.copy(width = strokeStyle.width * .66f))
+        color, style = strokeStyle.atWidth(strokeStyle.width * .66f))
     drawRoundRect(color, Offset(3.5f, 6f), Size(10.5f, 10.5f), CornerRadius(.8f), style = strokeStyle)
     val dot = Offset(8.75f, 11.25f)
     if (selected) drawCircle(color, 1.65f, dot)
-    else drawCircle(color, 1.35f, dot, style = strokeStyle.copy(width = .8f))
+    else drawCircle(color, 1.35f, dot, style = strokeStyle.atWidth(.8f))
 }
 
 private fun DrawScope.drawGallery(color: Color, selected: Boolean, strokeStyle: Stroke) {
     drawRoundRect(color, Offset(3.5f, 3.8f), Size(13f, 12.6f), CornerRadius(.8f), style = strokeStyle)
     drawPath(decoPath(4.2f to 14f, 8f to 9.8f, 11.4f to 13f, 13.3f to 11.2f, 16f to 14f), color,
-        style = strokeStyle.copy(width = strokeStyle.width * .80f))
+        style = strokeStyle.atWidth(strokeStyle.width * .80f))
     val sun = Offset(12.9f, 7.4f)
     if (selected) drawCircle(color, 1.5f, sun)
-    else drawCircle(color, 1.2f, sun, style = strokeStyle.copy(width = .78f))
+    else drawCircle(color, 1.2f, sun, style = strokeStyle.atWidth(.78f))
 }
 
 private fun DrawScope.drawFootprint(color: Color, selected: Boolean, strokeStyle: Stroke) {
@@ -332,7 +334,7 @@ private fun DrawScope.drawPlaceBook(color: Color, strokeStyle: Stroke) {
     drawRoundRect(color, Offset(4f, 3.5f), Size(12.5f, 13f), CornerRadius(.8f), style = strokeStyle)
     drawLine(color, Offset(7.3f, 4.1f), Offset(7.3f, 15.9f), strokeStyle.width * .72f, StrokeCap.Round)
     drawPath(decoPath(10f to 10f, 11.8f to 7.8f, 13.6f to 10f, 11.8f to 12.2f, close = true), color,
-        style = strokeStyle.copy(width = strokeStyle.width * .80f))
+        style = strokeStyle.atWidth(strokeStyle.width * .80f))
 }
 
 private fun DrawScope.drawRestore(color: Color, strokeStyle: Stroke) {
