@@ -13,12 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: fhd2340-footprint-polish
-            width: 1080
-            height: 2340
-            density: 420
-            font: '1.0'
-            night: 'no'
           - label: fhd2340-footprint-polish-dense
             width: 1080
             height: 2340

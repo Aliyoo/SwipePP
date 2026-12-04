@@ -319,8 +319,13 @@ def atlas_audit():
         assert point_for("没有找到匹配的地点"), "Search did not display the empty state"
         assert tap("清空搜索")
         assert not point_for("没有找到匹配的地点"), "Clearing the query did not restore the list"
-        back()  # dismiss the IME
-        assert tap("关闭地点册")
+        # Clearing can dismiss the IME on its own. Do not send an unconditional Back
+        # before trying the explicit close affordance, which would close the sheet.
+        if not tap("关闭地点册", record=False):
+            back()
+            if point_for("浏览地点"):
+                assert tap("浏览地点")
+            assert tap("关闭地点册")
         shell("settings","put","system","font_scale","1.5")
         read_settings["fontScale"]="1.5"
         time.sleep(2)
