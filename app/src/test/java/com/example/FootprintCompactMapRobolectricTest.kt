@@ -1,6 +1,8 @@
 package com.example
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -13,6 +15,9 @@ import com.example.data.MediaType
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocationCluster
 import com.example.ui.MediaFilter
+import com.example.ui.components.FullScreenOverlayHost
+import com.example.ui.components.FullScreenOverlayLayer
+import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.theme.FlipYearTheme
 import org.junit.Assert.assertEquals
@@ -55,6 +60,12 @@ class FootprintCompactMapRobolectricTest {
         compose.onNodeWithTag("unlocated_detail_card").assertIsDisplayed()
         compose.onNodeWithTag("view_location_media_button").assertIsDisplayed().performClick()
         compose.onNodeWithTag("footprint_media_grid").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_grid_media_2").performClick()
+        compose.onNodeWithTag("photo_detail_lightbox").assertIsDisplayed()
+        compose.onNodeWithTag("lightbox_close_button").performClick()
+        compose.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_grid_media_2").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(MediaFilter.ALL, state.value) }
     }
 
     @Test
@@ -70,27 +81,34 @@ class FootprintCompactMapRobolectricTest {
 
     private fun configure(fontScale: Float): androidx.compose.runtime.State<MediaFilter> {
         val located = fixture(1L).copy(locationName = "fixture place", latitude = 32.0, longitude = 118.0)
-        val unlocated = fixture(2L)
+        val unlocated = fixture(2L).copy(mediaType = MediaType.IMAGE.name)
         val cluster = LocationCluster("fixture place", 32.0, 118.0, listOf(located), located, 1, 1024)
         val filter = mutableStateOf(MediaFilter.ALL)
         compose.setContent {
             FlipYearTheme {
                 val baseDensity = LocalDensity.current.density
-                CompositionLocalProvider(LocalDensity provides Density(baseDensity, fontScale)) {
-                    val showVideos = filter.value != MediaFilter.PHOTOS
-                    FootprintMapScreen(
-                        uiState = FlipYearUiState(
-                            isLoading = false, mediaFilter = filter.value,
-                            locationClusters = if (showVideos) listOf(cluster) else emptyList(),
-                            unlocatedPhotos = if (showVideos) listOf(unlocated) else emptyList()
-                        ),
-                        onCleanLocation = { error("Browsing and filtering must not start cleanup") },
-                        onKeepPhoto = { _, _ -> },
-                        onTrashPhoto = {},
-                        onRequestMediaLocationPermission = {},
-                        onTriggerGpsBackfill = {},
-                        onMediaFilterChanged = { filter.value = it }
-                    )
+                val overlayHost = remember { FullScreenOverlayHost() }
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity, fontScale),
+                    LocalFullScreenOverlayHost provides overlayHost
+                ) {
+                    Box {
+                        val showVideos = filter.value != MediaFilter.PHOTOS
+                        FootprintMapScreen(
+                            uiState = FlipYearUiState(
+                                isLoading = false, mediaFilter = filter.value,
+                                locationClusters = if (showVideos) listOf(cluster) else emptyList(),
+                                unlocatedPhotos = if (showVideos) listOf(unlocated) else emptyList()
+                            ),
+                            onCleanLocation = { error("Browsing and filtering must not start cleanup") },
+                            onKeepPhoto = { _, _ -> },
+                            onTrashPhoto = {},
+                            onRequestMediaLocationPermission = {},
+                            onTriggerGpsBackfill = {},
+                            onMediaFilterChanged = { filter.value = it }
+                        )
+                        FullScreenOverlayLayer(overlayHost)
+                    }
                 }
             }
         }

@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,10 +47,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -97,8 +92,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
@@ -1166,6 +1159,7 @@ fun FootprintMapScreen(
             indexingTotal = if (uiState.isIndexingGps) uiState.gpsTotalCount else 0,
             onDismiss = { showLocationOverview = false },
             locations = scrubStops,
+            covers = remember(clusters) { clusters.associate { it.locationName to it.coverPhoto } },
             onFitMap = fitFootprints,
             onOpenUnlocated = openUnlocated,
             onOpenPlace = {
@@ -1212,6 +1206,7 @@ fun FootprintMapScreen(
             coordinates = cluster?.let { String.format(Locale.US, "%.2f° %s   %.2f° %s",
                 abs(it.latitude), if (it.latitude >= 0) "N" else "S",
                 abs(it.longitude), if (it.longitude >= 0) "E" else "W") },
+            previewOpen = lightboxPhoto != null,
             onDismiss = { browseLocationKey = null },
             onOpen = { photo -> lightboxPhotos = gridPhotos; lightboxPhoto = photo }
         )
@@ -1249,91 +1244,6 @@ private fun FootprintCompactPending(count: Int) {
 }
 
 @Composable
-private fun FootprintLocationOverview(
-    locatedCount: Int,
-    unlocatedCount: Int,
-    scopeLabel: String,
-    canRescan: Boolean,
-    indexingCount: Int,
-    indexingTotal: Int,
-    locations: List<FootprintScrubStop>,
-    onDismiss: () -> Unit,
-    onFitMap: () -> Unit,
-    onOpenUnlocated: () -> Unit,
-    onOpenPlace: (FootprintScrubStop) -> Unit,
-    onRescan: () -> Unit
-) {
-    val palette = LocalFlipYearPalette.current
-    val ink = palette.decoInkOnGround
-    val gold = palette.decoGold
-    Dialog(onDismissRequest = onDismiss) {
-        DecoPosterPanel(
-            modifier = Modifier.fillMaxWidth().testTag("footprint_location_overview")
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.footprint_overview_title),
-                        modifier = Modifier.weight(1f), color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss) {
-                        DecoIcon(DecoIconKind.CLOSE, gold, contentDescription = stringResource(R.string.cd_back))
-                    }
-                }
-                Text(stringResource(R.string.footprint_overview_located, locatedCount, scopeLabel), color = ink)
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(gold.copy(alpha = 0.10f))
-                        .clickable(enabled = unlocatedCount > 0, role = Role.Button, onClick = onOpenUnlocated)
-                        .padding(horizontal = 9.dp)
-                        .testTag("map_unlocated_entry"),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.footprint_unlocated_access, unlocatedCount),
-                        modifier = Modifier.weight(1f), color = ink
-                    )
-                    if (unlocatedCount > 0) DecoIcon(DecoIconKind.CHEVRON_RIGHT, gold, iconSize = 16.dp)
-                }
-                if (locations.isNotEmpty()) {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 248.dp).testTag("footprint_places_list")) {
-                        items(locations, key = { it.id }) { place ->
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button) { onOpenPlace(place) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .testTag("footprint_browse_place_${place.id}"),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(place.displayName, modifier = Modifier.weight(1f), color = ink, fontSize = 14.sp)
-                                Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                    color = ink.copy(alpha = 0.78f), fontSize = 12.sp)
-                                DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 15.dp)
-                            }
-                        }
-                    }
-                }
-                TextButton(onClick = onFitMap, modifier = Modifier.testTag("map_overview_fit_button")) {
-                    Text(stringResource(R.string.cd_map_fit_all), color = gold)
-                }
-                if (indexingTotal > 0) {
-                    Text(stringResource(R.string.footprint_gps_progress, indexingCount, indexingTotal), color = ink)
-                } else if (canRescan) {
-                    TextButton(onClick = onRescan, modifier = Modifier.testTag("map_rescan_gps_button")) {
-                        Text(stringResource(R.string.action_reparse_location), color = gold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun FootprintExpandCue(expanded: Boolean, tint: Color) {
     DecoIcon(
         if (expanded) DecoIconKind.CHEVRON_DOWN else DecoIconKind.CHEVRON_UP,
@@ -1368,54 +1278,6 @@ private fun FootprintCardActions(
                     .clip(RoundedCornerShape(3.dp))
                     .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.18f)).testTag(cleanerTag)
             ) { Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink, textAlign = TextAlign.Center) }
-        }
-    }
-}
-
-@Composable
-private fun FootprintMediaGrid(
-    title: String,
-    photos: List<PhotoItemEntity>,
-    scopeLabel: String,
-    coordinates: String?,
-    onDismiss: () -> Unit,
-    onOpen: (PhotoItemEntity) -> Unit
-) {
-    val palette = LocalFlipYearPalette.current
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        DecoPosterPanel(
-            modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 600.dp).fillMaxHeight(0.84f)
-                .testTag("footprint_media_grid")
-        ) {
-            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = palette.decoInkOnGround)
-                        Text(stringResource(R.string.footprint_grid_summary, photos.size, scopeLabel), color = palette.decoInkOnGround)
-                    }
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.cd_back), color = palette.decoInkOnGround) }
-                }
-                if (photos.isEmpty()) {
-                    Text(stringResource(R.string.footprint_grid_empty), color = palette.decoInkOnGround)
-                }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(84.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    gridItems(photos, key = { it.id }) { photo ->
-                        PhotoArtwork(
-                            photo = photo,
-                            contentDescription = photo.caption,
-                            downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                            modifier = Modifier.height(92.dp).clip(RoundedCornerShape(3.dp))
-                                .clickable(role = Role.Button) { onOpen(photo) }
-                        )
-                    }
-                }
-                coordinates?.let { Text(it, fontSize = 11.sp, color = palette.decoInkOnGround.copy(alpha = 0.72f)) }
-            }
         }
     }
 }
