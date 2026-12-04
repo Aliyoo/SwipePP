@@ -56,7 +56,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -431,12 +430,9 @@ fun FootprintMapScreen(
         // 足迹山河图 水印（deco-app.html MapScreen 左下题签）
         Text(
             text = stringResource(R.string.footprint_map_watermark),
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            letterSpacing = 2.1.sp,
             color = ink.copy(alpha = 0.62f),
-            style = MaterialTheme.typography.labelMedium.copy(
+            style = DecoType.Navigation.copy(
+                letterSpacing = 2.1.sp,
                 shadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(1f, 1f), blurRadius = 4f)
             ),
             modifier = Modifier
@@ -584,15 +580,13 @@ fun FootprintMapScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.map_location_permission_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = DecoType.Section,
                                 color = ink
                             )
                             Text(
                                 text = stringResource(R.string.map_location_permission_subtitle),
-                                fontSize = 12.sp,
-                                color = ink.copy(alpha = 0.72f)
+                                style = DecoType.Meta,
+                                color = ink.copy(alpha = 0.82f)
                             )
                         }
                         GalleryActionButton(
@@ -638,15 +632,13 @@ fun FootprintMapScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = tileIssue,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = DecoType.Section,
                                 color = ink
                             )
                             Text(
                                 text = stringResource(if (!networkAvailable) R.string.map_tile_network_hint else R.string.map_tile_source_hint),
-                                fontSize = 11.5.sp,
-                                color = ink.copy(alpha = 0.68f)
+                                style = DecoType.Meta,
+                                color = ink.copy(alpha = 0.82f)
                             )
                         }
                         if (tileRecovery == OnlineMapRecovery.ALL_FAILED) {
@@ -654,14 +646,14 @@ fun FootprintMapScreen(
                                 onClick = { tileRetryTrigger++ },
                                 modifier = Modifier.testTag("map_tile_reload_button")
                             ) {
-                                Text(stringResource(R.string.action_reload_short), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_reload_short), style = DecoType.Action)
                             }
                         }
                         TextButton(
                             onClick = { mapStyleName = FootprintMapStyle.VECTOR.name },
                             modifier = Modifier.testTag("map_tile_switch_layer_button")
                         ) {
-                            Text(stringResource(R.string.action_offline_vector), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = gold)
+                            Text(stringResource(R.string.action_offline_vector), style = DecoType.Action, color = gold)
                         }
                     }
                 }
@@ -684,9 +676,7 @@ fun FootprintMapScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.map_no_location_data),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = DecoType.Section,
                             color = ink,
                             modifier = Modifier.weight(1f)
                         )
@@ -694,7 +684,7 @@ fun FootprintMapScreen(
                             onClick = { onTriggerGpsBackfill(true) },
                             modifier = Modifier.testTag("map_reparse_location_button")
                         ) {
-                            Text(stringResource(R.string.action_reparse_location), fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = verm)
+                            Text(stringResource(R.string.action_reparse_location), style = DecoType.Action, color = verm)
                         }
                     }
                 }
@@ -804,8 +794,8 @@ fun FootprintMapScreen(
                             } else {
                                 stringResource(R.string.footprint_empty_explanation)
                             },
-                            fontSize = 14.sp,
-                            color = ink.copy(alpha = 0.75f),
+                            style = DecoType.Reading,
+                            color = ink.copy(alpha = 0.82f),
                             textAlign = TextAlign.Center
                         )
                         if (unlocatedPhotos.isNotEmpty()) {
@@ -867,7 +857,7 @@ fun FootprintMapScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         DecoIcon(DecoIconKind.PLACE_BOOK, ink, iconSize = DecoIconSize.Field)
-                        Text(stringResource(R.string.footprint_atlas_browse), color = ink, style = DecoType.RowTitle)
+                        Text(stringResource(R.string.footprint_atlas_browse), color = ink, style = DecoType.Place)
                     }
                     if (unlocatedPhotos.isNotEmpty()) {
                         Box(Modifier.width(1.dp).height(22.dp).background(ink.copy(alpha = 0.14f)))
@@ -1054,7 +1044,7 @@ fun FootprintMapScreen(
                             TextButton(
                                 onClick = { showBatchLocationSheet = true },
                                 modifier = Modifier.testTag("batch_tag_unlocated_button")
-                            ) { Text(stringResource(R.string.footprint_batch_fill_location), color = ink) }
+                            ) { Text(stringResource(R.string.footprint_batch_fill_location), color = ink, style = DecoType.Action) }
                         }
                     }
                 }
@@ -1093,7 +1083,7 @@ fun FootprintMapScreen(
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
-                                            cluster.locationName, style = DecoType.Heading, color = ink,
+                                            cluster.locationName, style = DecoType.Place, color = ink,
                                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.testTag("footprint_selected_location_name")
                                         )
@@ -1264,7 +1254,9 @@ private fun FootprintCardActions(
     ) {
         TextButton(onClick = onBrowse, modifier = Modifier.weight(0.9f).heightIn(min = 48.dp)
             .testTag("view_location_media_button")) {
-            Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action, textAlign = TextAlign.Center)
+            DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = 16.dp)
+            Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp))
         }
         if (pending > 0) {
             TextButton(
@@ -1272,7 +1264,11 @@ private fun FootprintCardActions(
                 modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.18f)).testTag(cleanerTag)
-            ) { Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink, style = DecoType.Action, textAlign = TextAlign.Center) }
+            ) {
+                DecoIcon(DecoIconKind.CLEAN, ink, iconSize = 16.dp)
+                Text(stringResource(R.string.footprint_organize_scope, pending, scopeLabel), color = ink,
+                    style = DecoType.Action, textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp))
+            }
         }
     }
 }
@@ -1300,7 +1296,7 @@ private fun DecoSealTag(
     ) {
         Text(
             text = if (hasPending) stringResource(R.string.footprint_pending_count, pendingCount) else stringResource(R.string.footprint_cleaned_label),
-            style = DecoType.Meta,
+            style = DecoType.Stamp,
             color = if (hasPending) DecoPaperCream else ink,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )

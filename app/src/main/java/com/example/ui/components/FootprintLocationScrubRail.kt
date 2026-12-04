@@ -57,7 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -70,9 +69,9 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.DecoDisplayFontFamily
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -484,7 +483,7 @@ private fun ExpandedFootprintScrubFlag(
                     ) {
                         Text(
                             text = activeStop.displayName,
-                            style = DecoType.Section,
+                            style = DecoType.Place,
                             color = ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -492,10 +491,7 @@ private fun ExpandedFootprintScrubFlag(
                         )
                         Text(
                             text = "${idx + 1}/$totalStops",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Data,
                             color = gold
                         )
                     }
@@ -505,10 +501,12 @@ private fun ExpandedFootprintScrubFlag(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "${activeStop.mediaCount} 项 · ${formatStorageSize(activeStop.totalBytes)}",
+                            text = stringResource(R.string.footprint_cluster_summary, activeStop.mediaCount,
+                                formatStorageSize(activeStop.totalBytes)),
                             style = DecoType.Meta,
-                            color = ink.copy(alpha = 0.62f),
-                            maxLines = 1
+                            color = ink.copy(alpha = 0.86f),
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (activeStop.isCleaned) {
                             // 已整理 = 金底徽（内衬字）
@@ -526,11 +524,8 @@ private fun ExpandedFootprintScrubFlag(
                                     iconSize = 11.dp
                                 )
                                 Text(
-                                    text = "已整理",
-                                    fontSize = 12.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    text = stringResource(R.string.footprint_cleaned_label),
+                                    style = DecoType.Stamp,
                                     color = mat
                                 )
                             }
@@ -544,7 +539,7 @@ private fun ExpandedFootprintScrubFlag(
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
-                                    text = "${activeStop.unreviewedCount} 待清",
+                                    text = stringResource(R.string.footprint_pending_count, activeStop.unreviewedCount),
                                     style = DecoType.Meta,
                                     color = cream
                                 )

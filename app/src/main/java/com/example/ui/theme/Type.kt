@@ -79,6 +79,9 @@ object DecoType {
     val Sheet = xiaowei(24, 30, 0.2f)
     val Heading get() = editorialHeading
     val Section = xiaowei(15, 20)
+    /** Place names need the same editorial voice on a map, in its index and in a photo. */
+    val Place = xiaowei(16, 22)
+    val Stamp = xiaowei(12, 16, 0.2f)
     val Navigation = xiaowei(13, 17, 0.25f)
     val Action get() = FlipYearTypography.labelLarge
     val Meta get() = FlipYearTypography.labelMedium

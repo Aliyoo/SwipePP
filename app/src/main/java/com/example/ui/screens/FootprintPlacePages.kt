@@ -54,7 +54,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -127,7 +130,7 @@ internal fun FootprintLocationOverview(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         stringResource(R.string.footprint_book_title), color = ink,
-                        style = DecoType.Page
+                        style = DecoType.Sheet, modifier = Modifier.semantics { heading() }
                     )
                     Text(
                         stringResource(R.string.footprint_book_summary, locations.size, locatedCount, scopeLabel),
@@ -140,7 +143,7 @@ internal fun FootprintLocationOverview(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.footprint_book_search)) },
+                    label = { Text(stringResource(R.string.footprint_book_search), style = DecoType.Stamp) },
                     textStyle = MaterialTheme.typography.bodyLarge,
                     singleLine = true,
                     shape = PhotoPrint,
@@ -178,7 +181,7 @@ internal fun FootprintLocationOverview(
                         ) {
                             DecoIcon(DecoIconKind.LOCATION_OFF, ink, iconSize = 18.dp)
                             Text(stringResource(R.string.footprint_unlocated_access, unlocatedCount),
-                                modifier = Modifier.weight(1f), color = ink, style = DecoType.RowTitle)
+                                modifier = Modifier.weight(1f), color = ink, style = DecoType.Place)
                             DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
                         }
                     }
@@ -188,7 +191,7 @@ internal fun FootprintLocationOverview(
                         Text(
                             stringResource(if (query.isBlank()) R.string.footprint_book_empty else R.string.footprint_book_no_match),
                             color = ink.copy(alpha = 0.82f), modifier = Modifier.padding(vertical = 10.dp),
-                            style = MaterialTheme.typography.bodyLarge
+                            style = DecoType.Reading
                         )
                     }
                 }
@@ -200,7 +203,7 @@ internal fun FootprintLocationOverview(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(city, color = ink, style = DecoType.Section,
-                                modifier = Modifier.weight(1f, fill = false))
+                                modifier = Modifier.weight(1f, fill = false).semantics { heading() })
                             Box(Modifier.weight(0.6f).height(1.dp).background(gold.copy(alpha = 0.30f)))
                         }
                     }
@@ -213,7 +216,8 @@ internal fun FootprintLocationOverview(
                             horizontalArrangement = Arrangement.spacedBy(9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            covers[place.id]?.let { cover ->
+                            val cover = covers[place.id]
+                            if (cover != null) {
                                 PhotoArtwork(
                                     cover, null,
                                     Modifier.size(38.dp).clip(PhotoPrint)
@@ -221,10 +225,18 @@ internal fun FootprintLocationOverview(
                                     showVideoBadge = false, showFormatBadge = false,
                                     downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
                                 )
+                            } else {
+                                Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
+                                    contentAlignment = Alignment.Center) {
+                                    DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
+                                }
                             }
-                            Text(place.displayName, modifier = Modifier.weight(1f), color = ink, style = DecoType.RowTitle)
-                            Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
+                            Column(Modifier.weight(1f)) {
+                                Text(place.displayName, color = ink, style = DecoType.Place,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
+                                    color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
+                            }
                             DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
                         }
                     }
@@ -237,11 +249,15 @@ internal fun FootprintLocationOverview(
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = onFitMap, modifier = Modifier.weight(1f).testTag("map_overview_fit_button")) {
-                    Text(stringResource(R.string.cd_map_fit_all), color = ink, style = DecoType.Action)
+                    DecoIcon(DecoIconKind.CENTER_FOCUS, ink, iconSize = 16.dp)
+                    Text(stringResource(R.string.cd_map_fit_all), color = ink, style = DecoType.Action,
+                        modifier = Modifier.padding(start = 5.dp))
                 }
                 if (canRescan && indexingTotal == 0) {
                     TextButton(onClick = onRescan, modifier = Modifier.weight(1f).testTag("map_rescan_gps_button")) {
-                        Text(stringResource(R.string.action_reparse_location), color = ink, style = DecoType.Action)
+                        DecoIcon(DecoIconKind.GPS, ink, iconSize = 16.dp)
+                        Text(stringResource(R.string.action_reparse_location), color = ink, style = DecoType.Action,
+                            modifier = Modifier.padding(start = 5.dp))
                     }
                 }
             }
@@ -314,18 +330,25 @@ private fun FootprintMediaGridBody(
                 DecoIconControl(DecoIconKind.ARROW_BACK, stringResource(R.string.cd_back), ink, onDismiss,
                     modifier = Modifier.testTag("footprint_grid_back"))
                 Column(Modifier.weight(1f).padding(top = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, color = ink, style = DecoType.Page)
+                    Text(title, color = ink, style = DecoType.Page, modifier = Modifier.semantics { heading() })
                     Text(stringResource(R.string.footprint_grid_summary, photos.size, scopeLabel),
                         style = DecoType.Meta, color = ink.copy(alpha = 0.82f))
                     coordinates?.let {
-                        Text(it, style = DecoType.Data, color = ink.copy(alpha = 0.82f))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            DecoIcon(DecoIconKind.LOCATION, ink, iconSize = 14.dp)
+                            Text(it, style = DecoType.Data, color = ink.copy(alpha = 0.82f))
+                        }
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(gold.copy(alpha = 0.35f)))
             if (photos.isEmpty()) {
-                Text(stringResource(R.string.footprint_grid_empty), color = ink,
-                    modifier = Modifier.padding(20.dp))
+                Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = DecoIconSize.Field)
+                    Text(stringResource(R.string.footprint_grid_empty), color = ink, style = DecoType.Reading)
+                }
             }
             LazyVerticalGrid(
                 columns = indexes,

@@ -61,7 +61,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -77,8 +76,7 @@ import com.example.data.ImageDownsampleTier
 import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
@@ -1138,12 +1136,10 @@ private fun FootprintPinMarker(
                     text = if (isGroup) {
                         stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(mergedClustersCount))
                     } else formatCompactPinCount(totalPhotosCount),
-                    fontFamily = if (isGroup) PlusJakartaFontFamily else JetBrainsMonoFontFamily,
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
+                    style = (if (isGroup) DecoType.Stamp else DecoType.Data)
+                        .copy(fontSize = 9.5.sp, lineHeight = 11.sp),
                     maxLines = 1,
                     softWrap = false,
-                    fontWeight = FontWeight.Bold,
                     color = cream,
                     modifier = Modifier.clearAndSetSemantics { }
                 )

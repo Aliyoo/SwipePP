@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -44,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -332,7 +335,9 @@ fun BatchLocationEditorSheet(
     var selectedLat by remember { mutableStateOf(defaultPreset.latitude) }
     var selectedLon by remember { mutableStateOf(defaultPreset.longitude) }
     var isResolving by remember { mutableStateOf(false) }
-    var geocodeHint by remember { mutableStateOf<String?>(null) }
+    var geocodeHint by remember { mutableStateOf<Int?>(null) }
+    val locationApplyName = locationInput.trim()
+    val paperShape = RoundedCornerShape(3.dp)
     var writeExifToFile by remember { mutableStateOf(true) }
 
     val missingLocationCount = remember(targetPhotos) {
@@ -364,37 +369,16 @@ fun BatchLocationEditorSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.batch_location_title),
-                        style = DecoType.Sheet,
-                        color = InkPrimary
-                    )
-                    Text(
-                        text = "共 ${targetPhotos.size} 项媒体 · 其中 $missingLocationCount 项缺失定位",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = InkSecondary
-                    )
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = DecoGold.copy(alpha = 0.16f),
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        DecoIcon(
-                            kind = DecoIconKind.EDIT_LOCATION,
-                            color = DecoGold,
-                            iconSize = 21.dp
-                        )
-                    }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DecoSheetHeading(
+                    stringResource(R.string.batch_location_title), InkPrimary,
+                    onDismiss = onDismiss
+                )
+                Text(
+                    text = stringResource(R.string.batch_location_summary, targetPhotos.size, missingLocationCount),
+                    style = DecoType.Meta,
+                    color = InkSecondary
+                )
             }
 
             // Smart Same-Day GPS Inference Card (one-tap fill from nearest geotagged photo within 24h)
@@ -422,7 +406,7 @@ fun BatchLocationEditorSheet(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "智能按同日照片推断定位",
+                                    text = stringResource(R.string.batch_location_infer_title),
                                     style = DecoType.Section,
                                     color = InkPrimary
                                 )
@@ -432,19 +416,16 @@ fun BatchLocationEditorSheet(
                                     .take(3)
                                     .joinToString("、")
                                 Text(
-                                    text = "可自动为 ${sameDayMatches.size} 项匹配邻近24小时内拍摄地点（$previewCities）",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = stringResource(R.string.batch_location_infer_hint, sameDayMatches.size, previewCities),
+                                    style = DecoType.Reading,
                                     color = InkSecondary
                                 )
                             }
                         }
 
-                        GalleryActionButton(
-                            text = "一键智能补全 ${sameDayMatches.size} 项定位",
-                            leadingIconKind = DecoIconKind.GPS,
-                            tone = GalleryButtonTone.IMMERSIVE,
-                            height = 44.dp,
-                            shape = RoundedCornerShape(3.dp),
+                        LocationSheetAction(
+                            label = stringResource(R.string.batch_location_infer_apply, sameDayMatches.size),
+                            icon = DecoIconKind.GPS,
                             onClick = { onApplySameDayInference(sameDayMatches, writeExifToFile) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -456,7 +437,7 @@ fun BatchLocationEditorSheet(
 
             // Quick-Pick Existing Footprints + Curated Cities
             Text(
-                text = "快速选择地点（已有足迹与常用城市）",
+                text = stringResource(R.string.batch_location_presets),
                 style = DecoType.Section,
                 color = InkSecondary
             )
@@ -494,13 +475,9 @@ fun BatchLocationEditorSheet(
                         geocodeHint = null
                     },
                     singleLine = true,
-                    label = {
-                        Text(
-                            text = "自定义地点或城市",
-                            fontFamily = DecoDisplayFontFamily
-                        )
-                    },
-                    placeholder = { Text("如：大理洱海、京都清水寺") },
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    label = { Text(stringResource(R.string.batch_location_custom), style = DecoType.Stamp) },
+                    placeholder = { Text(stringResource(R.string.batch_location_example), style = DecoType.Reading) },
                     leadingIcon = {
                         DecoIcon(
                             kind = DecoIconKind.LOCATION,
@@ -529,18 +506,19 @@ fun BatchLocationEditorSheet(
                                 if (resolved != null) {
                                     selectedLat = resolved.latitude
                                     selectedLon = resolved.longitude
-                                    geocodeHint = "已解析坐标"
+                                    geocodeHint = R.string.batch_location_resolved
                                 } else {
-                                    geocodeHint = "未联网解析到新坐标，将沿用当前选中经纬度"
+                                    geocodeHint = R.string.batch_location_resolve_failed
                                 }
                             }
                         }
                     },
-                    shape = RoundedCornerShape(3.dp),
+                    enabled = !isResolving && locationInput.isNotBlank(),
+                    shape = paperShape,
                     color = DecoGold.copy(alpha = 0.14f),
                     border = BorderStroke(1.5.dp, DecoGold),
                     modifier = Modifier
-                        .height(54.dp)
+                        .heightIn(min = 52.dp)
                         .testTag("batch_location_resolve_button")
                 ) {
                     Box(
@@ -561,14 +539,12 @@ fun BatchLocationEditorSheet(
                                 DecoIcon(
                                     kind = DecoIconKind.SEARCH,
                                     color = DecoGold,
-                                    iconSize = 16.dp,
-                                    contentDescription = "解析坐标"
+                                    iconSize = 16.dp
                                 )
                                 Text(
-                                    text = "定位",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    color = DecoGold
+                                    text = stringResource(R.string.batch_location_resolve),
+                                    style = DecoType.Action,
+                                    color = InkPrimary
                                 )
                             }
                         }
@@ -576,29 +552,19 @@ fun BatchLocationEditorSheet(
                 }
             }
 
-            // Coordinate readout
-            val latDir = if (selectedLat >= 0) "N" else "S"
-            val lonDir = if (selectedLon >= 0) "E" else "W"
-            Text(
-                text = buildString {
-                    append(
-                        String.format(
-                            Locale.US,
-                            "目标坐标：%.4f°%s, %.4f°%s",
-                            abs(selectedLat),
-                            latDir,
-                            abs(selectedLon),
-                            lonDir
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DecoIcon(DecoIconKind.COMPASS, InkSecondary, iconSize = 16.dp)
+                    Text(
+                        text = String.format(Locale.US, "%.4f°%s  %.4f°%s",
+                            abs(selectedLat), if (selectedLat >= 0) "N" else "S",
+                            abs(selectedLon), if (selectedLon >= 0) "E" else "W"),
+                        style = DecoType.Data, color = InkPrimary
                     )
-                    if (!geocodeHint.isNullOrBlank()) {
-                        append(" · $geocodeHint")
-                    }
-                },
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
-                color = InkSecondary
-            )
+                }
+                geocodeHint?.let { Text(stringResource(it), style = DecoType.Reading, color = InkSecondary) }
+            }
 
             if (hasRealDeviceImages) {
                 Surface(
@@ -617,13 +583,13 @@ fun BatchLocationEditorSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "同步写入照片 EXIF 定位信息",
-                                style = DecoType.RowTitle,
+                                text = stringResource(R.string.batch_location_exif),
+                                style = DecoType.Place,
                                 color = InkPrimary
                             )
                             Text(
-                                text = "EXIF 是照片自带的拍摄参数与经纬度信息；开启后会一并写入相册原图（系统将弹窗授权一次）",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = stringResource(R.string.batch_location_exif_hint),
+                                style = DecoType.Reading,
                                 color = InkSecondary
                             )
                         }
@@ -641,10 +607,10 @@ fun BatchLocationEditorSheet(
                 }
             }
 
-            GalleryActionButton(
-                text = "应用至 ${targetPhotos.size} 项媒体 (${locationInput.trim().ifBlank { "请选择地点" }})",
-                leadingIconKind = DecoIconKind.EDIT_LOCATION,
-                tone = GalleryButtonTone.IMMERSIVE,
+            LocationSheetAction(
+                label = stringResource(R.string.batch_location_apply, targetPhotos.size),
+                supporting = locationApplyName.ifBlank { stringResource(R.string.batch_location_choose_place) },
+                icon = DecoIconKind.CHECK,
                 enabled = locationInput.isNotBlank() && targetPhotos.isNotEmpty(),
                 onClick = {
                     val trimmed = locationInput.trim()
@@ -677,7 +643,7 @@ private fun DecoLocationPresetChip(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) DecoGold else DecoGold.copy(alpha = 0.50f)
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -685,18 +651,45 @@ private fun DecoLocationPresetChip(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
         ) {
             DecoIcon(
-                kind = DecoIconKind.LOCATION,
-                color = DecoGold,
+                kind = if (selected) DecoIconKind.CHECK else DecoIconKind.LOCATION,
+                color = InkPrimary,
                 iconSize = 14.dp
             )
             Text(
                 text = label,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                style = DecoType.Stamp,
                 color = if (selected) InkPrimary else InkPrimary.copy(alpha = 0.85f),
                 maxLines = 1
             )
+        }
+    }
+}
+
+
+@Composable
+private fun LocationSheetAction(
+    label: String,
+    icon: DecoIconKind,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    enabled: Boolean = true
+) {
+    val ink = if (enabled) InkPrimary else InkPrimary.copy(alpha = 0.55f)
+    Surface(
+        onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 48.dp),
+        color = DecoGold.copy(alpha = 0.14f), shape = RoundedCornerShape(3.dp),
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.62f))
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DecoIcon(icon, ink, iconSize = DecoIconSize.Field)
+            Column {
+                Text(label, style = DecoType.Action, color = ink)
+                supporting?.let { Text(it, style = DecoType.Place, color = ink, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis) }
+            }
         }
     }
 }
