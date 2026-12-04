@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -1258,7 +1257,6 @@ internal fun FootprintCardActions(
     val gold = palette.decoGold
     val shape = RoundedCornerShape(3.dp)
     val density = LocalDensity.current
-    val stacked = LocalConfiguration.current.screenWidthDp < 350 || density.fontScale >= 1.8f
     val lineBudget = with(density) { DecoType.Action.lineHeight.toDp() + DecoType.Meta.lineHeight.toDp() }
     val rowHeight = (lineBudget + 20.dp).coerceAtLeast(52.dp)
     val contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
@@ -1267,36 +1265,42 @@ internal fun FootprintCardActions(
             modifier = modifier.heightIn(min = 48.dp).testTag("view_location_media_button")) {
             DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = 16.dp)
             Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(start = 5.dp).testTag("footprint_browse_label"))
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(start = 5.dp)
+                    .testTag("footprint_browse_label"))
         }
     }
     @Composable fun organize(modifier: Modifier) {
         TextButton(onClick = onOrganize, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).clip(shape)
                 .background(gold.copy(alpha = 0.18f)).testTag(cleanerTag)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(DecoIconKind.CLEAN, ink, iconSize = 16.dp)
                     Text(stringResource(R.string.footprint_organize_action), style = DecoType.Action,
-                        color = ink, modifier = Modifier.testTag("footprint_organize_label"))
+                        color = ink, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).testTag("footprint_organize_label"))
                 }
                 val amount = NumberFormat.getIntegerInstance().format(pending.toLong())
                 Text(stringResource(R.string.footprint_organize_quantity, amount, scopeLabel),
                     color = ink.copy(alpha = 0.86f), style = DecoType.Meta,
-                    textAlign = TextAlign.Center, modifier = Modifier.testTag("footprint_organize_quantity"))
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("footprint_organize_quantity"))
             }
         }
     }
-    if (stacked) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            browse(Modifier.fillMaxWidth())
-            if (pending > 0) organize(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(Modifier.fillMaxWidth().height(rowHeight),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            browse(Modifier.weight(1f).fillMaxHeight())
-            if (pending > 0) organize(Modifier.weight(1f).fillMaxHeight())
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val minPairWidth = if (density.fontScale >= 1.3f) 360.dp else 290.dp
+        if (pending > 0 && (maxWidth < minPairWidth || density.fontScale >= 1.8f)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                browse(Modifier.fillMaxWidth().heightIn(min = rowHeight))
+                organize(Modifier.fillMaxWidth().heightIn(min = rowHeight))
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(rowHeight),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                browse(Modifier.weight(1f).fillMaxHeight())
+                if (pending > 0) organize(Modifier.weight(1f).fillMaxHeight())
+            }
         }
     }
 }
