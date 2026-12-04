@@ -405,12 +405,13 @@ if (!isSelectionMode && onCleanMonth != null) {
 fun TimelineMonthStampOverlay(
     gridState: LazyGridState,
     clusterLayout: TimelineClusterLayout,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingItemCount: Int = 0
 ) {
     TimelineMonthStampOverlayCore(
-        firstVisibleIndexProvider = { gridState.firstVisibleItemIndex },
+        firstVisibleIndexProvider = { (gridState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { gridState.isScrollInProgress },
-        onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex) },
+        onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         modifier = modifier
     )
@@ -420,12 +421,13 @@ fun TimelineMonthStampOverlay(
 fun TimelineMonthStampOverlay(
     listState: LazyListState,
     clusterLayout: TimelineClusterLayout,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingItemCount: Int = 0
 ) {
     TimelineMonthStampOverlayCore(
-        firstVisibleIndexProvider = { listState.firstVisibleItemIndex },
+        firstVisibleIndexProvider = { (listState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { listState.isScrollInProgress },
-        onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex) },
+        onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         modifier = modifier
     )

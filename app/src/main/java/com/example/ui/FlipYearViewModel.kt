@@ -365,7 +365,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val message: String? = null,
         val processed: Int = 0,
         val total: Int = 0,
-        val runId: Long = 0
+        val runId: Long = 0,
+        val completed: Boolean = false
     )
 
     private data class RecoveryMeta(
@@ -683,7 +684,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             isIndexingSimilarity = meta.similarityProgress.message != null,
             similarityIndexMessage = meta.similarityProgress.message,
             similarityIndexProcessed = meta.similarityProgress.processed,
-            similarityIndexTotal = meta.similarityProgress.total
+            similarityIndexTotal = meta.similarityProgress.total,
+            similarityScanCompleted = meta.similarityProgress.completed
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1363,12 +1365,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (similarityIndexJob?.isActive == true || semanticIndexScope.value.refreshingAccess) return
         val access = semanticIndexScope.value
         val runId = ++similarityRunId
+        val previouslyCompleted = similarityIndexProgress.value.completed
         similarityIndexProgress.value = BatchTaskProgress(
             message = getApplication<Application>().getString(R.string.gallery_similarity_reading),
-            runId = runId
+            runId = runId,
+            completed = previouslyCompleted
         )
         similarityIndexJob = viewModelScope.launch {
             val dao = database.flipYearDao()
+            var completed = previouslyCompleted
             try {
                 val (inputs, photoBytes) = kotlinx.coroutines.withContext(Dispatchers.Default) {
                     val inputs = ArrayList<SimilarityPhotoInput>()
@@ -1418,7 +1423,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         }
                         val message = getApplication<Application>().getString(label)
                         similarityIndexProgress.update { progress ->
-                            if (progress.runId == runId) BatchTaskProgress(message, processed, total, runId) else progress
+                            if (progress.runId == runId) progress.copy(message = message, processed = processed, total = total) else progress
                         }
                     }
                     val now = System.currentTimeMillis()
@@ -1453,23 +1458,25 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 ensureActive()
                 similarityIndexProgress.value = BatchTaskProgress(
                     message = getApplication<Application>().getString(R.string.gallery_similarity_writing),
-                    runId = runId
+                    runId = runId,
+                    completed = previouslyCompleted
                 )
                 dao.replaceSimilarityIndex(groups, edges)
                 ensureActive()
+                completed = true
                 showSnackbar("已发现 ${groups.size} 组相似照片")
             } catch (t: Exception) {
                 if (t is CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
                 showSnackbar("相似照片索引失败，请稍后重试")
             } finally {
-                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress() else it }
+                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress(completed = completed) else it }
             }
         }
     }
 
     fun cancelSimilarityIndex() {
-        similarityIndexProgress.value = BatchTaskProgress()
+        similarityIndexProgress.update { BatchTaskProgress(completed = it.completed) }
         similarityIndexJob?.cancel()
         similarityIndexJob = null
     }
@@ -1478,6 +1485,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         cancelSimilarityIndex()
         viewModelScope.launch {
             database.flipYearDao().replaceSimilarityIndex(emptyList(), emptyList())
+            similarityIndexProgress.update { it.copy(completed = false) }
             showSnackbar("已清除相似照片索引")
         }
     }

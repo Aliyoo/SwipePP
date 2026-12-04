@@ -285,12 +285,14 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
         assertTrue(resetGlobalFilterCalled)
 
-        // Quick smart filter strip lets user jump to Bursts in 1 tap
+        // Secondary gallery views stay discoverable under More
         composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_more_views_button").performClick()
         composeRule.onNodeWithTag("gallery_quick_bursts").performClick()
         composeRule.waitForIdle()
 
         // Swipe-clean button sends the filtered burst photos straight into ArcCleaner
+        composeRule.onNodeWithTag("gallery_tools_button").performClick()
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
         composeRule.waitForIdle()
         assertEquals("整理 · 连拍组", launchedCustomTitle)

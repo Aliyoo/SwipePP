@@ -471,6 +471,7 @@ internal fun GalleryJustifiedWaterfallList(
     onToggleSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onCleanMonth: ((year: Int, month: Int, isCleaned: Boolean) -> Unit)?,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -481,6 +482,7 @@ internal fun GalleryJustifiedWaterfallList(
             .fillMaxSize()
             .testTag("gallery_waterfall_list")
     ) {
+        if (leadingContent != null) item(key = "gallery_leading_content") { leadingContent() }
         items(
             items = layoutResult.rows,
             key = { it.stableKey },

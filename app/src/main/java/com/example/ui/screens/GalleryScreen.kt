@@ -40,13 +40,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -64,14 +59,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -107,9 +100,9 @@ import com.example.ui.TimelineSearchQuery
 import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
 import com.example.ui.components.BurstGalleryGrid
-import com.example.ui.components.ContinueCleanupCard
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
+import com.example.ui.components.DecoIconControl
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
@@ -117,12 +110,10 @@ import com.example.ui.components.GallerySmartFilter
 import com.example.ui.components.displayLabel
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
-import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
-import com.example.ui.domain.defaultSimilarityCleanupTargets
 import com.example.ui.components.TimelineSearchFilterSheet
 import com.example.ui.components.defaultGalleryZoomTier
 import com.example.ui.GallerySearchNotice
@@ -134,11 +125,16 @@ import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.filterTreasuredGalleryEntries
 import com.example.ui.parseTimelineKeywordForEntries
 import com.example.ui.splitWeakSemanticOnlyEntries
-import com.example.ui.screens.cleaner.PhotoComparisonSheet
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
 import com.example.ui.screens.gallery.GallerySelectionTopBar
+import com.example.ui.screens.gallery.GalleryEditorialTabs
+import com.example.ui.screens.gallery.GalleryDecoMenu
+import com.example.ui.screens.gallery.GalleryResumeLine
+import com.example.ui.screens.gallery.GallerySimilarityCompare
+import com.example.ui.screens.gallery.SimilarityDraft
+import com.example.ui.screens.gallery.SimilarityGalleryIndex
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
@@ -166,7 +162,6 @@ private fun galleryMonthRuleBrush(): Brush = Brush.horizontalGradient(
     )
 )
 private val GalleryTileOutline = RoundedCornerShape(3.dp)
-private val GallerySealShape = RoundedCornerShape(3.dp)
 private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
 
 /**
@@ -237,34 +232,6 @@ private fun DecoArtTitle(
 }
 
 /** 金边跳签（选中金底 + 内衬字，未选中金描边透明底） */
-@Composable
-private fun GalleryDecoJumpTag(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(3.dp),
-        color = if (selected) DecoGold else Color.Transparent,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) DecoGold else DecoGold.copy(alpha = 0.5f)
-        ),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            content = content
-        )
-    }
-}
-
-
-
 private inline fun GalleryEntry.anyPhoto(predicate: (PhotoItemEntity) -> Boolean): Boolean {
     return when (this) {
         is GalleryEntry.Single -> predicate(photo)
@@ -368,7 +335,7 @@ fun GalleryScreen(
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
-    var similaritySelectedPhotoId by remember { mutableStateOf<Long?>(null) }
+    var similarityDraft by remember { mutableStateOf(SimilarityDraft()) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var galleryZoomTier by rememberSaveable { mutableStateOf(defaultGalleryZoomTier(galleryColumns)) }
     LaunchedEffect(galleryColumns) {
@@ -419,11 +386,10 @@ fun GalleryScreen(
         onConsumeTreasureGalleryRequest()
     }
 
-    val resetSearchAndFilters = remember {
+    val clearConditions = remember {
         {
             rawSearchKeyword = ""
             searchQuery = TimelineSearchQuery()
-            smartFilter = GallerySmartFilter.ALL
             selectedAlbumFilter = null
         }
     }
@@ -448,7 +414,8 @@ fun GalleryScreen(
                 selectedAlbumFilter != null
             )
     ) {
-        resetSearchAndFilters()
+        if (searchQuery.isActive || selectedAlbumFilter != null) clearConditions()
+        else smartFilter = GallerySmartFilter.ALL
     }
 
     LaunchedEffect(isSelectionMode) {
@@ -553,25 +520,6 @@ fun GalleryScreen(
         }
     }
 
-    val livePhotoEntries = remember(allEntries) {
-        allEntries.filter { entry -> entry.anyPhoto { it.isLivePhoto } }
-    }
-    val animatedImageEntries = remember(allEntries) {
-        allEntries.filter { entry -> entry.anyPhoto { it.isAnimated } }
-    }
-    val screenshotEntries = remember(allEntries) {
-        allEntries.filter { entry ->
-            entry.anyPhoto {
-                it.mediaSubtypeKind in setOf(MediaSubtype.SCREENSHOT, MediaSubtype.LONG_SCREENSHOT, MediaSubtype.SCREEN_RECORD)
-            }
-        }
-    }
-    val specialFormatEntries = remember(allEntries) {
-        allEntries.filter { entry ->
-            entry.anyPhoto { it.imageFormatKind in setOf(ImageFormat.HEIC, ImageFormat.AVIF, ImageFormat.RAW) }
-        }
-    }
-
     val extractedKeywordTags = precomputed?.extractedKeywordTags ?: remember(allEntries) {
         extractDescriptiveKeywordTags(allEntries)
     }
@@ -631,23 +579,24 @@ fun GalleryScreen(
     val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds) {
         uiState.allAccessiblePhotos.filter(semanticIndexScope::canShowPhoto).associateBy { it.id }
     }
+    val similarScopePhotos = remember(similarityPhotosById, uiState.mediaFilter) {
+        if (uiState.mediaFilter == MediaFilter.VIDEOS) emptyMap()
+        else similarityPhotosById
+    }
     val visibleSimilarityGroups = remember(
         uiState.similarityGroups,
-        similarityPhotosById,
+        similarScopePhotos,
         searchQuery,
         semanticScores,
         selectedAlbumFilter
     ) {
         filterSimilarityGroupsForGallery(
             groups = uiState.similarityGroups,
-            photosById = similarityPhotosById,
+            photosById = similarScopePhotos,
             query = searchQuery,
             semanticScores = semanticScores,
             selectedAlbum = selectedAlbumFilter
         )
-    }
-    val visibleSimilarityPhotoCount = remember(visibleSimilarityGroups) {
-        visibleSimilarityGroups.sumOf { it.photoCount }
     }
 
     val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
@@ -766,9 +715,36 @@ fun GalleryScreen(
         burstEntries.all { it.groupId in expandedBurstIds }
     val floatingDockInset = LocalFloatingDockInset.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val configuration = LocalConfiguration.current
-    val galleryHeaderStacked = configuration.screenWidthDp <= 360 || LocalDensity.current.fontScale >= 1.25f
     val effectiveBottomInset = if (isSelectionMode) 96.dp else floatingDockInset
+    val similarityMode = smartFilter == GallerySmartFilter.SIMILAR_PHOTOS
+    val showResume = !isSelectionMode && smartFilter == GallerySmartFilter.ALL &&
+        !searchQuery.isActive && selectedAlbumFilter == null
+    val resumeSession = uiState.activeCleanerSession?.takeIf { showResume }
+    val resumeContent: (@Composable () -> Unit)? =
+        if (resumeSession == null) null else ({ GalleryResumeLine(resumeSession, onContinueCleanup) })
+    val tabs: @Composable () -> Unit = {
+        GalleryEditorialTabs(
+            selection = smartFilter,
+            onSelect = {
+                hapticEngine.pageFlipLift()
+                smartFilter = it
+            },
+            densityControl = {
+                if (!similarityMode && displayedEntries.isNotEmpty()) {
+                    GalleryZoomTierIconButton(
+                        currentTier = galleryZoomTier,
+                        onClick = {
+                            hapticEngine.pageFlipLift()
+                            galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
+                        },
+                        modifier = Modifier.testTag("gallery_zoom_tier_toggle")
+                    )
+                }
+            }
+        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp)
+            .background(galleryMonthRuleBrush()))
+    }
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
     DecoPaperGround(modifier = modifier) {
@@ -809,192 +785,93 @@ fun GalleryScreen(
                         )
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            @Composable fun galleryIdentity(modifier: Modifier) {
-                                Column(modifier = modifier.testTag("gallery_header_identity")) {
-                                    DecoArtTitle(
-                                        text = stringResource(R.string.nav_gallery),
-                                        fontSize = 30.sp
-                                    )
-                                    Text(
-                                        text = if (burstEntries.isNotEmpty()) {
-                                            stringResource(R.string.gallery_count_with_bursts, displayedEntries.size, burstEntries.size)
-                                        } else {
-                                            stringResource(R.string.gallery_count_plain, displayedEntries.size)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontSize = 12.sp,
-                                        color = DecoInkOnGround.copy(alpha = 0.66f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            @Composable fun galleryActions() {
-                                if (displayedEntries.isNotEmpty()) {
-                                    val isFilteredView = selectedAlbumFilter != null ||
-                                        smartFilter != GallerySmartFilter.ALL ||
-                                        searchQuery.isActive
-                                    val multiselectAccessibilityDesc = stringResource(R.string.action_enter_multiselect)
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.testTag("gallery_header_actions")
-                                    ) {
-                                        Surface(
-                                            onClick = {
-                                                hapticEngine.pageFlipLift()
-                                                onStartMemoryReview()
-                                            },
-                                            shape = GallerySealShape,
-                                            color = Color.Transparent,
-                                            border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.72f)),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("gallery_memory_review_button")
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(horizontal = if (galleryHeaderStacked) 8.dp else 12.dp, vertical = 8.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.gallery_easy_review),
-                                                    style = DecoType.Action,
-                                                    color = DecoGold
-                                                )
-                                            }
-                                        }
-
-                                        val cleanupAlbumTitleTemplate = stringResource(R.string.gallery_cleanup_album_title)
-                                        val cleanupFilterTitleTemplate = stringResource(R.string.gallery_cleanup_filter_title)
-                                        val cleanupSearchTitleTemplate = stringResource(R.string.gallery_cleanup_search_title)
-                                        val cleanupFilteredTitle = stringResource(R.string.gallery_cleanup_filtered_title)
-                                        val cleanupAllTitle = stringResource(R.string.gallery_cleanup_all_title)
-                                        val smartFilterLabel = smartFilter.displayLabel()
-
-                                        // One-tap Gallery -> ArcCleaner bridge with clear context-aware label
-                                        Surface(
-                                            onClick = {
-                                                hapticEngine.pageFlipLift()
-                                                val ids = LinkedHashSet<Long>(displayedEntries.size)
-                                                for (entry in displayedEntries) {
-                                                    when (entry) {
-                                                        is GalleryEntry.Single -> ids.add(entry.photo.id)
-                                                        is GalleryEntry.Burst -> entry.photos.forEach { ids.add(it.id) }
-                                                    }
-                                                }
-                                                val sessionTitle = when {
-                                                    selectedAlbumFilter != null -> cleanupAlbumTitleTemplate.replace("%1\$s", selectedAlbumFilter.orEmpty())
-                                                    smartFilter != GallerySmartFilter.ALL -> cleanupFilterTitleTemplate.replace("%1\$s", smartFilterLabel)
-                                                    searchQuery.keyword.isNotBlank() -> cleanupSearchTitleTemplate.replace("%1\$s", searchQuery.keyword.trim())
-                                                    searchQuery.isActive -> cleanupFilteredTitle
-                                                    else -> cleanupAllTitle
-                                                }
-                                                onStartCustomCleanup(sessionTitle, ids, true)
-                                            },
-                                            shape = GallerySealShape,
-                                            color = Color.Transparent,
-                                            border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.85f)),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .testTag("gallery_swipe_clean_button")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = if (galleryHeaderStacked) 8.dp else 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                if (!galleryHeaderStacked) DecoIcon(
-                                                    kind = DecoIconKind.CLEAN,
-                                                    color = DecoGold,
-                                                    iconSize = 14.dp
-                                                )
-                                                Text(
-                                                    text = if (isFilteredView) stringResource(R.string.gallery_cleanup_current) else stringResource(R.string.gallery_cleanup_swipe),
-                                                    style = DecoType.Action,
-                                                    color = DecoGold
-                                                )
-                                            }
-                                        }
-
-                                        Surface(
-                                            onClick = {
-                                                hapticEngine.bookshelfDetent()
-                                                explicitSelectionMode = true
-                                            },
-                                            shape = GallerySealShape,
-                                            color = Color.Transparent,
-                                            border = BorderStroke(1.5.dp, DecoGold.copy(alpha = 0.72f)),
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .semantics {
-                                                    contentDescription = multiselectAccessibilityDesc
-                                                }
-                                                .testTag("gallery_enter_multiselect_button")
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(
-                                                    horizontal = if (galleryHeaderStacked) 8.dp else 12.dp,
-                                                    vertical = 8.dp
-                                                ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.gallery_multiselect),
-                                                    style = DecoType.Action,
-                                                    color = DecoGold
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else if (allEntries.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp)
+                                    .testTag("gallery_header_actions"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                DecoArtTitle(
+                                    text = stringResource(R.string.nav_gallery),
+                                    fontSize = 30.sp,
+                                    modifier = Modifier.weight(1f).testTag("gallery_header_identity")
+                                )
+                                if (allEntries.isNotEmpty()) {
                                     TextButton(
                                         onClick = {
                                             hapticEngine.pageFlipLift()
                                             onStartMemoryReview()
                                         },
-                                        modifier = Modifier
-                                            .heightIn(min = 40.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                             .testTag("gallery_memory_review_button")
                                     ) {
-                                        Text(
-                                            text = stringResource(R.string.gallery_easy_review),
-                                            style = DecoType.Action,
-                                            color = DecoGold
+                                        Text(stringResource(R.string.gallery_easy_review),
+                                            style = DecoType.Action, color = DecoGold)
+                                    }
+                                }
+                                if (!similarityMode && displayedEntries.isNotEmpty()) {
+                                    var showTools by remember { mutableStateOf(false) }
+                                    val cleanupLabel = stringResource(if (selectedAlbumFilter != null ||
+                                        searchQuery.isActive || smartFilter != GallerySmartFilter.ALL
+                                    ) R.string.gallery_cleanup_current else R.string.gallery_cleanup_swipe)
+                                    val cleanupTitle = when {
+                                        selectedAlbumFilter != null -> stringResource(R.string.gallery_cleanup_album_title, selectedAlbumFilter.orEmpty())
+                                        smartFilter != GallerySmartFilter.ALL -> stringResource(R.string.gallery_cleanup_filter_title, smartFilter.displayLabel())
+                                        searchQuery.keyword.isNotBlank() -> stringResource(R.string.gallery_cleanup_search_title, searchQuery.keyword.trim())
+                                        searchQuery.isActive -> stringResource(R.string.gallery_cleanup_filtered_title)
+                                        else -> stringResource(R.string.gallery_cleanup_all_title)
+                                    }
+                                    Box {
+                                        DecoIconControl(
+                                            DecoIconKind.MORE_HORIZ, stringResource(R.string.gallery_tools),
+                                            DecoGold, { showTools = true },
+                                            Modifier.testTag("gallery_tools_button")
                                         )
+                                        GalleryDecoMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround) },
+                                                leadingIcon = { DecoIcon(DecoIconKind.CLEAN, DecoGold) },
+                                                modifier = Modifier.testTag("gallery_swipe_clean_button"),
+                                                onClick = {
+                                                    showTools = false
+                                                    hapticEngine.pageFlipLift()
+                                                    val ids = displayedEntries.flatMapTo(linkedSetOf()) { entry ->
+                                                        when (entry) {
+                                                            is GalleryEntry.Single -> listOf(entry.photo.id)
+                                                            is GalleryEntry.Burst -> entry.photos.map { it.id }
+                                                        }
+                                                    }
+                                                    onStartCustomCleanup(cleanupTitle, ids, true)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.gallery_multiselect),
+                                                    style = DecoType.Action, color = DecoInkOnGround) },
+                                                leadingIcon = { DecoIcon(DecoIconKind.SELECT_ALL, DecoGold) },
+                                                modifier = Modifier.testTag("gallery_enter_multiselect_button"),
+                                                onClick = {
+                                                    showTools = false
+                                                    hapticEngine.bookshelfDetent()
+                                                    explicitSelectionMode = true
+                                                }
+                                            )
+                                            if (burstEntries.isNotEmpty()) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(if (allBurstsExpanded)
+                                                        R.string.burst_collapse_all else R.string.burst_expand_all),
+                                                        style = DecoType.Action, color = DecoInkOnGround) },
+                                                    leadingIcon = { DecoIcon(if (allBurstsExpanded)
+                                                        DecoIconKind.UNFOLD_LESS else DecoIconKind.UNFOLD_MORE, DecoGold) },
+                                                    modifier = Modifier.testTag("gallery_toggle_all_bursts"),
+                                                    onClick = {
+                                                        showTools = false
+                                                        expandedBurstIds = if (allBurstsExpanded) emptySet()
+                                                            else burstEntries.mapTo(hashSetOf()) { it.groupId }
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                            }
-                            @Composable fun galleryDensityControl() {
-                                GalleryZoomTierIconButton(
-                                    currentTier = galleryZoomTier,
-                                    onClick = {
-                                        hapticEngine.pageFlipLift()
-                                        galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
-                                    },
-                                    modifier = Modifier.testTag("gallery_zoom_tier_toggle")
-                                )
-                            }
-                            val headerPadding = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                            if (galleryHeaderStacked) {
-                                Column(headerPadding, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        galleryIdentity(Modifier.weight(1f))
-                                        if (displayedEntries.isNotEmpty()) galleryDensityControl()
-                                    }
-                                    galleryActions()
-                                }
-                            } else {
-                                Row(
-                                    modifier = headerPadding,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    galleryIdentity(Modifier.weight(1f))
-                                    galleryActions()
                                 }
                             }
 
@@ -1055,22 +932,14 @@ fun GalleryScreen(
                                 }
                             }
 
-                            uiState.activeCleanerSession?.let { session ->
-                                ContinueCleanupCard(
-                                    session = session,
-                                    onClick = onContinueCleanup,
-                                    modifier = Modifier
-                                        .padding(horizontal = 20.dp)
-                                        .padding(bottom = 8.dp)
-                                )
-                            }
-
                             // Unified Search Bar + Filter Drawer trigger
-                            if (allEntries.isNotEmpty()) {
+                            if (allEntries.isNotEmpty() || similarityMode) {
                                 TimelineGlobalSearchBar(
                                     rawKeyword = rawSearchKeyword,
                                     searchQuery = searchQuery,
-                                    resultCount = if (smartFilter == GallerySmartFilter.SIMILAR_PHOTOS) visibleSimilarityPhotoCount else displayedEntries.size,
+                                    resultCount = displayedEntries.size,
+                                    showResultCount = !similarityMode,
+                                    belowSearch = tabs,
                                     onKeywordChange = { rawSearchKeyword = it },
                                     onOpenDateRangePicker = {
                                         pendingPickerInitialRange = searchQuery.dateRange
@@ -1095,10 +964,8 @@ fun GalleryScreen(
                                             selectedKeywordTags = searchQuery.selectedKeywordTags - kw
                                         )
                                     },
-                                    onResetAll = resetSearchAndFilters,
-                                    activeSmartFilter = smartFilter,
+                                    onResetAll = clearConditions,
                                     selectedAlbum = selectedAlbumFilter,
-                                    onClearSmartFilter = { smartFilter = GallerySmartFilter.ALL },
                                     onClearAlbum = { selectedAlbumFilter = null },
                                     isIndexingSmartTags = uiState.isIndexingSmartTags,
                                     smartTagAttemptedCount = uiState.smartTagAttemptedCount,
@@ -1115,7 +982,7 @@ fun GalleryScreen(
                                     )
                                 }
 
-                                if (searchHitExplanation != null) {
+                                if (!similarityMode && searchHitExplanation != null) {
                                     Text(
                                         text = stringResource(R.string.gallery_search_hit_prefix, searchHitExplanation),
                                         style = DecoType.Meta,
@@ -1130,7 +997,7 @@ fun GalleryScreen(
                                     )
                                 }
 
-                                if (searchResultSplit.weakSemantic.isNotEmpty()) {
+                                if (!similarityMode && searchResultSplit.weakSemantic.isNotEmpty()) {
                                     Surface(
                                         onClick = { showWeakSemanticResults = !showWeakSemanticResults },
                                         shape = GalleryTileOutline,
@@ -1159,111 +1026,8 @@ fun GalleryScreen(
                                     }
                                 }
 
-                                // One-tap Quick Smart Filter Strip right below Search Bar
-                                val allFilterLabel = GallerySmartFilter.ALL.displayLabel()
-                                val similarFilterLabel = GallerySmartFilter.SIMILAR_PHOTOS.displayLabel()
-                                val treasuredFilterLabel = GallerySmartFilter.TREASURED.displayLabel()
-                                val burstsFilterLabel = GallerySmartFilter.BURSTS.displayLabel()
-                                val largeFilterLabel = GallerySmartFilter.LARGE_PHOTOS.displayLabel()
-                                val missingLocationFilterLabel = GallerySmartFilter.MISSING_LOCATION.displayLabel()
-                                val liveFilterLabel = GallerySmartFilter.LIVE_PHOTOS.displayLabel()
-                                val animatedFilterLabel = GallerySmartFilter.ANIMATED_IMAGES.displayLabel()
-                                val screenshotsFilterLabel = GallerySmartFilter.SCREENSHOTS.displayLabel()
-                                val specialFormatsFilterLabel = GallerySmartFilter.SPECIAL_FORMATS.displayLabel()
-                                val filterCountTemplate = stringResource(R.string.gallery_filter_with_count)
-                                fun countedFilterLabel(label: String, count: Int): String =
-                                    filterCountTemplate.replace("%1\$s", label).replace("%2\$d", count.toString())
-                                val quickSmartChoices = remember(
-                                    burstEntries.size,
-                                    treasuredMediaCount,
-                                    largePhotoEntries.size,
-                                    missingLocationEntries.size,
-                                    livePhotoEntries.size,
-                                    animatedImageEntries.size,
-                                    screenshotEntries.size,
-                                    specialFormatEntries.size,
-                                    visibleSimilarityGroups.size
-                                ) {
-                                    buildList {
-                                        add(GallerySmartFilter.ALL to allFilterLabel)
-                                        add(GallerySmartFilter.SIMILAR_PHOTOS to if (visibleSimilarityGroups.isNotEmpty()) countedFilterLabel(similarFilterLabel, visibleSimilarityGroups.size) else similarFilterLabel)
-                                        add(GallerySmartFilter.TREASURED to if (treasuredMediaCount > 0) countedFilterLabel(treasuredFilterLabel, treasuredMediaCount) else treasuredFilterLabel)
-                                        if (burstEntries.isNotEmpty()) add(GallerySmartFilter.BURSTS to countedFilterLabel(burstsFilterLabel, burstEntries.size))
-                                        if (largePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LARGE_PHOTOS to countedFilterLabel(largeFilterLabel, largePhotoEntries.size))
-                                        if (missingLocationEntries.isNotEmpty()) add(GallerySmartFilter.MISSING_LOCATION to countedFilterLabel(missingLocationFilterLabel, missingLocationEntries.size))
-                                        if (livePhotoEntries.isNotEmpty()) add(GallerySmartFilter.LIVE_PHOTOS to countedFilterLabel(liveFilterLabel, livePhotoEntries.size))
-                                        if (animatedImageEntries.isNotEmpty()) add(GallerySmartFilter.ANIMATED_IMAGES to countedFilterLabel(animatedFilterLabel, animatedImageEntries.size))
-                                        if (screenshotEntries.isNotEmpty()) add(GallerySmartFilter.SCREENSHOTS to countedFilterLabel(screenshotsFilterLabel, screenshotEntries.size))
-                                        if (specialFormatEntries.isNotEmpty()) add(GallerySmartFilter.SPECIAL_FORMATS to countedFilterLabel(specialFormatsFilterLabel, specialFormatEntries.size))
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(end = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (quickSmartChoices.size > 1) {
-                                        val filterListState = rememberLazyListState()
-                                        LazyRow(
-                                            state = filterListState,
-                                            flingBehavior = rememberSnapFlingBehavior(filterListState, SnapPosition.Start),
-                                            contentPadding = PaddingValues(start = 20.dp, end = 8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("gallery_quick_smart_strip")
-                                        ) {
-                                            items(quickSmartChoices, key = { it.first.name }) { (filterOption, label) ->
-                                                val isSel = smartFilter == filterOption
-                                                GalleryDecoJumpTag(
-                                                    selected = isSel,
-                                                    onClick = {
-                                                        hapticEngine.pageFlipLift()
-                                                        smartFilter = filterOption
-                                                    },
-                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("gallery_quick_${filterOption.name.lowercase()}")
-                                                ) {
-                                                    Text(
-                                                        text = label,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontFamily = DecoDisplayFontFamily,
-                                                        fontSize = 12.sp,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        letterSpacing = 0.5.sp,
-                                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (isSel) DecoMat else DecoInkOnGround.copy(alpha = 0.78f)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (!galleryHeaderStacked) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(horizontal = 4.dp)
-                                                    .width(1.dp)
-                                                    .height(18.dp)
-                                                    .background(DecoGold.copy(alpha = 0.45f))
-                                            )
-                                        }
-                                    } else {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-
-                                    if (!galleryHeaderStacked) galleryDensityControl()
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                // 画报栏目线：通栏金渐变细线（deco-app.html 画廊屏 chips 与月头之间）
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .height(1.dp)
-                                        .background(galleryMonthRuleBrush())
-                                )
+                            } else {
+                                tabs()
                             }
                         }
                     }
@@ -1273,9 +1037,14 @@ fun GalleryScreen(
                     SimilarityGalleryIndex(
                         uiState = uiState,
                         groups = visibleSimilarityGroups,
-                        photosById = similarityPhotosById,
+                        photosById = similarScopePhotos,
+                        bottomInset = effectiveBottomInset + navBarBottom,
+                        hasConditions = searchQuery.isActive || selectedAlbumFilter != null,
+                        videosOnly = uiState.mediaFilter == MediaFilter.VIDEOS,
+                        onShowPhotos = onResetGlobalMediaFilter,
+                        onClearConditions = clearConditions,
                         onOpenGroup = { group ->
-                            similaritySelectedPhotoId = null
+                            similarityDraft = SimilarityDraft()
                             selectedSimilarityGroup = group
                         },
                         onRebuildIndex = onStartSimilarityIndex,
@@ -1386,9 +1155,8 @@ fun GalleryScreen(
                                 text = if (searchQuery.isActive) stringResource(R.string.gallery_clear_search_filters) else stringResource(R.string.gallery_view_all_media),
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = {
-                                    resetSearchAndFilters()
-                                    smartFilter = GallerySmartFilter.ALL
-                                    selectedAlbumFilter = null
+                                    if (searchQuery.isActive || selectedAlbumFilter != null) clearConditions()
+                                    else smartFilter = GallerySmartFilter.ALL
                                 },
                                 modifier = Modifier.testTag("timeline_search_empty_reset_button")
                             )
@@ -1436,6 +1204,7 @@ fun GalleryScreen(
                         } else {
                             null
                         },
+                        leadingContent = resumeContent,
                         zoomTier = galleryZoomTier,
                         onZoomTierChanged = { galleryZoomTier = it },
                         modifier = Modifier
@@ -1594,109 +1363,51 @@ fun GalleryScreen(
     }
 
     selectedSimilarityGroup?.let { group ->
-        val groupPhotoIds = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
-        val groupPhotos = groupPhotoIds.mapNotNull { similarityPhotosById[it] }
-            .filter { it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
+        val currentGroup = visibleSimilarityGroups.firstOrNull { it.groupId == group.groupId }
+        val groupPhotos = remember(currentGroup, similarityPhotosById) {
+            currentGroup?.photoIdsCsv.orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+                .mapNotNull { similarityPhotosById[it] }
+                .filter { it.photoStatus != PhotoStatus.TRASHED && it.photoStatus != PhotoStatus.PURGED }
+        }
+        val closeComparison = {
+            selectedSimilarityGroup = null
+            similarityDraft = SimilarityDraft()
+        }
         if (groupPhotos.size < 2) {
-            LaunchedEffect(group.groupId, groupPhotos.size) {
-                selectedSimilarityGroup = null
-            }
+            LaunchedEffect(group.groupId, groupPhotos.size) { closeComparison() }
         } else {
-            ModalBottomSheet(
-                onDismissRequest = { selectedSimilarityGroup = null },
-                containerColor = DecoMat
-            ) {
-                Column {
-                    val initialBaseline = groupPhotos.firstOrNull { it.id == similaritySelectedPhotoId }
-                        ?: groupPhotos.firstOrNull { it.id == group.representativePhotoId }
-                        ?: groupPhotos.first()
-                    val groupEdges = uiState.similarityEdges.filter { it.groupId == group.groupId }
-                    fun directlySimilar(left: PhotoItemEntity, right: PhotoItemEntity): Boolean = groupEdges.any { edge ->
-                        (edge.firstPhotoId == left.id && edge.secondPhotoId == right.id) ||
-                            (edge.firstPhotoId == right.id && edge.secondPhotoId == left.id)
-                    }
-                    val protectedPhotoIds = groupPhotos.filter { it.isFavorite || it.status == PhotoStatus.KEPT.name }
-                        .mapTo(HashSet()) { it.id }
-                    val initiallyIndirectIds = groupPhotos.filter { it.id != initialBaseline.id && !directlySimilar(it, initialBaseline) }
-                        .mapTo(HashSet()) { it.id }
-                    val similarityConfirmBadgeTemplate = stringResource(R.string.similarity_confirm_badge)
-                    val similarityCaptionTemplate = stringResource(R.string.similarity_caption_fallback)
-                    val directRelationLabel = stringResource(R.string.similarity_direct_relation)
-                    val indirectRelationLabel = stringResource(R.string.similarity_indirect_relation)
-                    val similarityCleanupTitleTemplate = stringResource(R.string.similarity_cleanup_title)
-                    PhotoComparisonSheet(
-                        photos = groupPhotos,
-                        initialSelectedPhoto = initialBaseline,
-                        title = stringResource(R.string.similarity_compare_title, groupPhotos.size),
-                        subtitle = stringResource(R.string.similarity_compare_subtitle),
-                        confirmBadgeText = { movedCount, freedBytes ->
-                            similarityConfirmBadgeTemplate
-                                .replace("%1\$d", movedCount.toString())
-                                .replace("%2\$s", formatStorageSize(freedBytes))
-                        },
-                        captionFallback = { _, index -> similarityCaptionTemplate.replace("%1\$d", (index + 1).toString()) },
-                        testTagPrefix = "similar",
-                        onConfirmKeepPhoto = { },
-                        protectedPhotoIds = protectedPhotoIds,
-                        initiallyUntargetedPhotoIds = initiallyIndirectIds,
-                        isDefaultTarget = { photo, selected ->
-                            photo.id in defaultSimilarityCleanupTargets(
-                                photoIds = groupPhotos.map { it.id },
-                                baselinePhotoId = selected.id,
-                                edges = groupEdges,
-                                protectedPhotoIds = protectedPhotoIds
-                            )
-                        },
-                        relationLabel = { photo, selected ->
-                            if (directlySimilar(photo, selected)) directRelationLabel else indirectRelationLabel
-                        },
-                        onConfirmSelection = { chosen, targetIds ->
-                            similaritySelectedPhotoId = null
-                            val targets = groupPhotos.filter { it.id == chosen.id || it.id in targetIds }
-                            if (targetIds.isNotEmpty()) onKeepOnlySimilarPhoto(targets, chosen)
-                            selectedSimilarityGroup = null
-                        },
-                        onPhotoSelected = { similaritySelectedPhotoId = it.id },
-                        onInspectPhoto = {
-                            similarityGroupToReopen = group
-                            similarityLightboxPhotos = groupPhotos
-                            selectedSimilarityGroup = null
-                            lightboxPhoto = it
-                        },
-                        trailingContent = {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                GalleryActionButton(
-                                    text = stringResource(R.string.similarity_keep_group),
-                                    tone = GalleryButtonTone.GLASS,
-                                    onClick = {
-                                        similaritySelectedPhotoId = null
-                                        onBulkKeepPhotos(groupPhotos, false)
-                                                selectedSimilarityGroup = null
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("similarity_keep_group_button")
-                                )
-                                GalleryActionButton(
-                                    text = stringResource(R.string.similarity_review_individually),
-                                    tone = GalleryButtonTone.GLASS,
-                                    onClick = {
-                                        similaritySelectedPhotoId = null
-                                        onStartCustomCleanup(
-                                            similarityCleanupTitleTemplate.replace("%1\$d", groupPhotos.size.toString()),
-                                            groupPhotos.map { it.id }.toSet(),
-                                            true
-                                        )
-                                        selectedSimilarityGroup = null
-                                    },
-                                    modifier = Modifier.weight(1f).testTag("similarity_open_cleanup_button")
-                                )
-                            }
-                        }
-                    )
-                }
+            val groupEdges = remember(uiState.similarityEdges, group.groupId) {
+                uiState.similarityEdges.filter { it.groupId == group.groupId }
             }
+            val similarityCleanupTitle = stringResource(R.string.similarity_cleanup_title, groupPhotos.size)
+            GallerySimilarityCompare(
+                photos = groupPhotos,
+                representativeId = currentGroup?.representativePhotoId ?: group.representativePhotoId,
+                edges = groupEdges,
+                draft = similarityDraft,
+                onDraftChange = { similarityDraft = it },
+                onDismiss = closeComparison,
+                onInspect = {
+                    similarityGroupToReopen = group
+                    similarityLightboxPhotos = groupPhotos
+                    selectedSimilarityGroup = null
+                    lightboxPhoto = it
+                },
+                onKeepGroup = {
+                    onBulkKeepPhotos(groupPhotos, false)
+                    closeComparison()
+                },
+                onReviewIndividually = {
+                    onStartCustomCleanup(similarityCleanupTitle,
+                        groupPhotos.mapTo(hashSetOf()) { it.id }, true)
+                    closeComparison()
+                },
+                onMove = { chosen, targetIds ->
+                    val targets = groupPhotos.filter { it.id == chosen.id || it.id in targetIds }
+                    if (targets.size > 1) onKeepOnlySimilarPhoto(targets, chosen)
+                    closeComparison()
+                }
+            )
         }
     }
 
@@ -1715,7 +1426,7 @@ fun GalleryScreen(
                     val previewSemantic = if (draftQuery.keyword == searchQuery.keyword) semanticScores else emptyMap()
                     filterSimilarityGroupsForGallery(
                         groups = uiState.similarityGroups,
-                        photosById = similarityPhotosById,
+                        photosById = similarScopePhotos,
                         query = draftQuery,
                         semanticScores = previewSemantic,
                         selectedAlbum = draftAlbum
@@ -1755,25 +1466,7 @@ fun GalleryScreen(
             currentSmartFilter = smartFilter,
             currentAlbum = selectedAlbumFilter,
             existingAlbums = existingAlbums,
-            burstCount = burstEntries.size,
-            treasuredCount = treasuredMediaCount,
-            largePhotoCount = largePhotoEntries.size,
-            missingLocationCount = missingLocationEntries.size,
-            livePhotoCount = livePhotoEntries.size,
-            animatedImageCount = animatedImageEntries.size,
-            screenshotCount = screenshotEntries.size,
-            specialFormatCount = specialFormatEntries.size,
-            similarityGroupCount = visibleSimilarityGroups.size,
-            allBurstsExpanded = allBurstsExpanded,
-            onSelectSmartFilter = { smartFilter = it },
             onSelectAlbum = { selectedAlbumFilter = it },
-            onToggleExpandAllBursts = {
-                expandedBurstIds = if (allBurstsExpanded) {
-                    emptySet()
-                } else {
-                    burstEntries.map { it.groupId }.toSet()
-                }
-            },
             availableTagCounts = descriptiveTagCounts
         )
     }
@@ -1795,6 +1488,7 @@ fun GalleryScreen(
         if (lightboxPhoto != null && visibleLightboxPhoto == null) {
             lightboxPhoto = null
             similarityLightboxPhotos = null
+            similarityGroupToReopen?.let { selectedSimilarityGroup = it }
             similarityGroupToReopen = null
         }
     }
@@ -1852,7 +1546,8 @@ private fun filterSimilarityGroupsForGallery(
         ).map { it.primaryPhoto }
         if (searchedPhotos.size < 2) return@mapNotNull null
         group.copy(
-            representativePhotoId = searchedPhotos.first().id,
+            representativePhotoId = group.representativePhotoId.takeIf { id -> searchedPhotos.any { it.id == id } }
+                ?: searchedPhotos.first().id,
             photoIdsCsv = searchedPhotos.joinToString(",") { it.id.toString() },
             photoCount = searchedPhotos.size,
             totalBytes = searchedPhotos.sumOf { it.fileSizeBytes }
@@ -1929,123 +1624,4 @@ private fun SemanticSearchFeedbackText(text: String) {
         fontFamily = DecoDisplayFontFamily,
         color = DecoInkOnGround.copy(alpha = 0.72f)
     )
-}
-
-@Composable
-private fun SimilarityGalleryIndex(
-    uiState: FlipYearUiState,
-    groups: List<SimilarityGroupEntity>,
-    photosById: Map<Long, PhotoItemEntity>,
-    onOpenGroup: (SimilarityGroupEntity) -> Unit,
-    onRebuildIndex: () -> Unit,
-    onCancelIndex: () -> Unit,
-    onClearIndex: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val visibleGroups = groups
-    LazyColumn(
-        modifier = modifier.testTag("similarity_gallery_index"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item(key = "similarity_status") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = when {
-                        uiState.isIndexingSimilarity -> {
-                            val message = uiState.similarityIndexMessage.orEmpty()
-                            if (uiState.similarityIndexTotal > 0) {
-                                stringResource(
-                                    R.string.gallery_similarity_progress,
-                                    message, uiState.similarityIndexProcessed, uiState.similarityIndexTotal
-                                )
-                            } else message
-                        }
-                        visibleGroups.isEmpty() && uiState.similarityGroups.isNotEmpty() -> stringResource(R.string.similarity_empty_filtered_explanation)
-                        visibleGroups.isEmpty() -> stringResource(R.string.similarity_empty_explanation)
-                        else -> stringResource(R.string.similarity_found_summary, visibleGroups.size, visibleGroups.sumOf { it.photoCount })
-                    },
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = DecoInkOnGround
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (uiState.isIndexingSimilarity) {
-                        GalleryActionButton(
-                            text = stringResource(R.string.gallery_similarity_cancel),
-                            tone = GalleryButtonTone.IMMERSIVE,
-                            onClick = onCancelIndex,
-                            modifier = Modifier.testTag("similarity_cancel_button")
-                        )
-                    } else {
-                        GalleryActionButton(
-                            text = if (visibleGroups.isEmpty()) stringResource(R.string.similarity_start_index) else stringResource(R.string.similarity_rebuild_index),
-                            tone = GalleryButtonTone.IMMERSIVE,
-                            onClick = onRebuildIndex,
-                            modifier = Modifier.testTag("similarity_rebuild_button")
-                        )
-                        if (visibleGroups.isNotEmpty()) {
-                            GalleryActionButton(
-                                text = stringResource(R.string.similarity_clear_index),
-                                tone = GalleryButtonTone.IMMERSIVE,
-                                onClick = onClearIndex,
-                                modifier = Modifier.testTag("similarity_clear_button")
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        items(visibleGroups, key = { it.groupId }) { group ->
-            val ids = group.photoIdsCsv.split(',').mapNotNull { it.toLongOrNull() }
-            val representative = photosById[group.representativePhotoId] ?: ids.firstNotNullOfOrNull { photosById[it] }
-            Surface(
-                onClick = { onOpenGroup(group) },
-                shape = RoundedCornerShape(3.dp),
-                color = DecoMat.copy(alpha = 0.44f),
-                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.36f)),
-                modifier = Modifier.fillMaxWidth().testTag("similarity_group_${group.groupId}")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(DecoGroundDeep)
-                    ) {
-                        if (representative != null) {
-                            PhotoArtwork(
-                                photo = representative,
-                                contentDescription = stringResource(R.string.similarity_group_representative_cd),
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.similarity_group_count, group.photoCount),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = DecoInkOnGround
-                        )
-                        Text(
-                            text = stringResource(R.string.similarity_group_size_hint, "%.1f".format(group.totalBytes / 1024f / 1024f)),
-                            fontSize = 12.sp,
-                            color = DecoInkOnGround.copy(alpha = 0.64f)
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.similarity_organize),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = DecoGold
-                    )
-                }
-            }
-        }
-    }
 }

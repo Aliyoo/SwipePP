@@ -458,5 +458,6 @@ data class FlipYearUiState(
     val isIndexingSimilarity: Boolean = false,
     val similarityIndexMessage: String? = null,
     val similarityIndexProcessed: Int = 0,
-    val similarityIndexTotal: Int = 0
+    val similarityIndexTotal: Int = 0,
+    val similarityScanCompleted: Boolean = false
 )

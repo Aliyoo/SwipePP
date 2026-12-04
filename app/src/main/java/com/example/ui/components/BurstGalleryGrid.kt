@@ -165,11 +165,13 @@ fun BurstGalleryGrid(
     zoomTier: GalleryZoomTier? = null,
     onZoomTierChanged: ((GalleryZoomTier) -> Unit)? = null,
     enablePinchZoom: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val leadingCount = if (leadingContent == null) 0 else 1
     val gridState = rememberLazyGridState()
     val waterfallListState = rememberLazyListState()
 
@@ -223,7 +225,7 @@ fun BurstGalleryGrid(
     fun captureCurrentAnchorKey(): String? {
         return if (activeZoomTier.isWaterfall) {
             val rows = waterfallLayout?.rows.orEmpty()
-            val startIdx = waterfallListState.firstVisibleItemIndex.coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
+            val startIdx = (waterfallListState.firstVisibleItemIndex - leadingCount).coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
             for (i in startIdx until rows.size) {
                 when (val r = rows[i]) {
                     is WaterfallRowItem.JustifiedPhotos -> return r.cells.firstOrNull()?.entry?.stableKey
@@ -234,14 +236,14 @@ fun BurstGalleryGrid(
             null
         } else if (clusterLayout != null) {
             val items = clusterLayout.gridItems
-            val startIdx = gridState.firstVisibleItemIndex.coerceIn(0, (items.lastIndex).coerceAtLeast(0))
+            val startIdx = (gridState.firstVisibleItemIndex - leadingCount).coerceIn(0, (items.lastIndex).coerceAtLeast(0))
             for (i in startIdx until items.size) {
                 val it = items[i]
                 if (it is TimelineGridItem.MediaEntry) return it.entry.stableKey
             }
             null
         } else {
-            entries.getOrNull(gridState.firstVisibleItemIndex)?.stableKey
+            entries.getOrNull((gridState.firstVisibleItemIndex - leadingCount).coerceAtLeast(0))?.stableKey
         }
     }
 
@@ -270,7 +272,7 @@ fun BurstGalleryGrid(
                 }
             }
             if (targetRowIdx >= 0) {
-                runCatching { waterfallListState.scrollToItem(targetRowIdx) }
+                runCatching { waterfallListState.scrollToItem(targetRowIdx + leadingCount) }
             }
         } else {
             val targetGridIdx = if (clusterLayout != null) {
@@ -279,7 +281,7 @@ fun BurstGalleryGrid(
                 entries.indexOfFirst { it.stableKey == anchorKey }
             }
             if (targetGridIdx >= 0) {
-                runCatching { gridState.scrollToItem(targetGridIdx) }
+                runCatching { gridState.scrollToItem(targetGridIdx + leadingCount) }
             }
         }
         pendingAnchorEntryKey = null
@@ -358,13 +360,15 @@ fun BurstGalleryGrid(
                         onPhotoClick = onPhotoClick,
                         onToggleSelectPhotos = onToggleSelectPhotos,
                         onLongPressSelectPhotos = onLongPressSelectPhotos,
-                        onCleanMonth = onCleanMonth
+                        onCleanMonth = onCleanMonth,
+                        leadingContent = leadingContent
                     )
 
                     if (showMonthStampOverlay) {
                         TimelineMonthStampOverlay(
                             listState = waterfallListState,
                             clusterLayout = waterfallLayout.clusterLayout,
+                            leadingItemCount = leadingCount,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -379,6 +383,11 @@ fun BurstGalleryGrid(
                         verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (leadingContent != null) {
+                            item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                                leadingContent()
+                            }
+                        }
                         items(
                             items = clusterLayout.gridItems,
                             key = { it.stableKey },
@@ -445,6 +454,7 @@ fun BurstGalleryGrid(
                     TimelineMonthStampOverlay(
                         gridState = gridState,
                         clusterLayout = clusterLayout,
+                        leadingItemCount = leadingCount,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -457,6 +467,11 @@ fun BurstGalleryGrid(
                     verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (leadingContent != null) {
+                        item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                            leadingContent()
+                        }
+                    }
                     items(
                         items = entries,
                         key = { it.stableKey },
