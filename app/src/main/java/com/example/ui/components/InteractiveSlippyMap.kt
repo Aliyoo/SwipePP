@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -60,6 +60,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -879,9 +882,9 @@ internal fun InteractiveSlippyMap(
                         FootprintPinMarker(
                             cluster = pin.primaryCluster,
                             totalPhotosCount = pin.totalPhotosCount,
-                            totalUnreviewedCount = pin.totalUnreviewedCount,
                             mergedClustersCount = pin.mergedClustersCount,
-                            isSelected = pin.isSelected
+                            isSelected = pin.isSelected,
+                            showAggregate = pin.mergedClustersCount > 1 && !pin.isSelected && cameraState.zoom < 11.5f
                         )
                     }
                 }
@@ -1040,17 +1043,39 @@ private fun formatCompactPinCount(count: Int): String {
 private fun FootprintPinMarker(
     cluster: LocationCluster,
     totalPhotosCount: Int,
-    totalUnreviewedCount: Int,
     mergedClustersCount: Int,
-    isSelected: Boolean
+    isSelected: Boolean,
+    showAggregate: Boolean
 ) {
     val palette = LocalFlipYearPalette.current
     val gold = palette.decoGold
     val mat = palette.decoMat
     val inkOnGround = palette.decoInkOnGround
-    val verm = palette.decoVerm
-    // 纸黄永远只压朱红底 / 照片暗部（可读性红线）
     val cream = DecoPaperCream
+    val markerDescription = if (mergedClustersCount > 1) {
+        stringResource(com.example.R.string.footprint_cluster_pin_a11y, mergedClustersCount, totalPhotosCount)
+    } else {
+        stringResource(com.example.R.string.footprint_single_pin_a11y, cluster.locationName, totalPhotosCount)
+    }
+    if (showAggregate) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(bottom = 1.dp)
+                .heightIn(min = 28.dp)
+                .clip(CircleShape)
+                .background(DecoScrimInk.copy(alpha = 0.92f))
+                .border(1.dp, cream.copy(alpha = 0.45f), CircleShape)
+                .semantics { contentDescription = markerDescription }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
+            Text(
+                formatCompactPinCount(mergedClustersCount), color = cream,
+                fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        }
+        return
+    }
 
     val thumbSize by animateDpAsState(
         targetValue = if (isSelected) 42.dp else 32.dp,
@@ -1085,23 +1110,6 @@ private fun FootprintPinMarker(
                     }
                 )
         ) {
-            // Subtle rotated back-card cue when multiple nearby footprints are stacked here
-            if (mergedClustersCount > 1) {
-                Box(
-                    modifier = Modifier
-                        .size(thumbSize - 2.dp)
-                        .offset(x = 3.dp, y = (-2).dp)
-                        .rotate(7f)
-                        .clip(RoundedCornerShape(cornerRadius))
-                        .background(mat.copy(alpha = 0.88f))
-                        .border(
-                            width = 1.dp,
-                            color = gold.copy(alpha = if (isSelected) 0.60f else 0.38f),
-                            shape = RoundedCornerShape(cornerRadius)
-                        )
-                )
-            }
-
             // 画片式照片印记：金双线感外框（金 1.5dp 描边 + mat 内衬），选中换主题墨色描边
             Box(
                 modifier = Modifier
@@ -1115,19 +1123,15 @@ private fun FootprintPinMarker(
                     .clip(RoundedCornerShape(cornerRadius))
                     .background(mat)
                     .border(
-                        width = if (isSelected) 2.dp else 1.5.dp,
-                        color = if (isSelected) inkOnGround else gold,
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) gold else inkOnGround.copy(alpha = 0.52f),
                         shape = RoundedCornerShape(cornerRadius)
                     )
                     .padding(2.dp)
             ) {
                 PhotoArtwork(
                     photo = cluster.coverPhoto,
-                    contentDescription = if (mergedClustersCount > 1) {
-                        stringResource(com.example.R.string.footprint_cluster_pin_a11y, mergedClustersCount, totalPhotosCount)
-                    } else {
-                        stringResource(com.example.R.string.footprint_single_pin_a11y, cluster.locationName, totalPhotosCount)
-                    },
+                    contentDescription = markerDescription,
                     showVideoBadge = false,
                     downsampleTier = ImageDownsampleTier.MICRO_THUMB,
                     targetSizePx = 112,

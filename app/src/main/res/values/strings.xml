@@ -496,6 +496,16 @@
     <string name="timeline_advanced_search_hint">按智能分类、相册、日期、拍摄地点与标签组合查找</string>
     <string name="footprint_gps_progress">解析定位 %1$d/%2$d</string>
     <string name="footprint_stats">%1$d 个足迹 · 已定位 %2$d/%3$d</string>
+    <string name="footprint_atlas_title">足迹</string>
+    <string name="footprint_atlas_place_count">%1$d 个地点</string>
+    <string name="footprint_atlas_filter_all">筛选：全部</string>
+    <string name="footprint_atlas_browse">浏览地点</string>
+    <string name="footprint_atlas_unlocated">无定位 · %1$d</string>
+    <string name="footprint_atlas_photo_count">%1$d 张照片</string>
+    <string name="footprint_atlas_video_count">%1$d 段视频</string>
+    <string name="footprint_atlas_mixed_count">%1$d 张照片 · %2$d 段视频</string>
+    <string name="footprint_atlas_expanded_count">%1$s · %2$s</string>
+    <string name="footprint_atlas_media_count">%1$d 项</string>
     <string name="footprint_toolbar_title">足迹 · %1$d 地</string>
     <string name="footprint_filter_photos_active">仅照片</string>
     <string name="footprint_filter_videos_active">仅视频</string>

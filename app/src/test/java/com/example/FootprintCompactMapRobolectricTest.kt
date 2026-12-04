@@ -1,8 +1,9 @@
 package com.example
 
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,43 +28,71 @@ class FootprintCompactMapRobolectricTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun mapStartsClearAndOverviewKeepsUnlocatedMediaReachable() {
-        val located = fixture(1L).copy(locationName = "fixture place", latitude = 32.0, longitude = 118.0)
-        val unlocated = fixture(2L)
-        val cluster = LocationCluster("fixture place", 32.0, 118.0, listOf(located), located, 1, 1024)
-        var filter by mutableStateOf(MediaFilter.ALL)
-        compose.setContent {
-            FlipYearTheme {
-                FootprintMapScreen(
-                    uiState = FlipYearUiState(
-                        isLoading = false, mediaFilter = filter,
-                        locationClusters = listOf(cluster), unlocatedPhotos = listOf(unlocated)
-                    ),
-                    onCleanLocation = { error("Browsing and filtering must not start cleanup") },
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onRequestMediaLocationPermission = {},
-                    onTriggerGpsBackfill = {},
-                    onMediaFilterChanged = { filter = it }
-                )
-            }
-        }
-
+    fun segmentsPlaceBrowseAndDirectUnlocatedHaveNoCleanupSideEffects() {
+        val state = configure(fontScale = 1f)
         compose.onNodeWithTag("footprint_compact_toolbar").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_place_dock").assertIsDisplayed()
         compose.onNodeWithTag("location_detail_card").assertDoesNotExist()
-        compose.onNodeWithTag("map_unlocated_entry").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_filter_menu").assertDoesNotExist()
 
-        compose.onNodeWithTag("footprint_filter_menu").performClick()
         compose.onNodeWithTag("map_filter_videos").performClick()
-        compose.waitForIdle()
-        assertEquals(MediaFilter.VIDEOS, filter)
-        compose.onNodeWithTag("location_detail_card").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(MediaFilter.VIDEOS, state.value) }
 
         compose.onNodeWithTag("map_stats_pill").performClick()
-        compose.onNodeWithTag("map_unlocated_entry").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_browse_place_fixture place").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_place_cover").assertIsDisplayed()
+        compose.onNodeWithTag("view_location_media_button").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_location_expand").performClick()
+        compose.onNodeWithTag("view_location_media_button").assertIsDisplayed()
+
+        compose.onNodeWithTag("map_filter_photos").performClick()
+        compose.onNodeWithTag("location_detail_card").assertDoesNotExist()
+        compose.onNodeWithTag("map_unlocated_direct").assertDoesNotExist()
+        compose.onNodeWithTag("map_filter_all").performClick()
+        compose.onNodeWithTag("map_unlocated_direct").assertIsDisplayed().performClick()
         compose.onNodeWithTag("unlocated_detail_card").assertIsDisplayed()
         compose.onNodeWithTag("view_location_media_button").assertIsDisplayed().performClick()
         compose.onNodeWithTag("footprint_media_grid").assertIsDisplayed()
+    }
+
+    @Test
+    fun largeFontKeepsTheFilterLabeledAndBothDockActionsReachable() {
+        val state = configure(fontScale = 1.5f)
+        compose.onNodeWithTag("map_stats_pill").assertIsDisplayed()
+        compose.onNodeWithTag("map_unlocated_direct").assertIsDisplayed()
+        compose.onNodeWithTag("map_filter_videos").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_filter_menu").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("map_filter_videos").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(MediaFilter.VIDEOS, state.value) }
+    }
+
+    private fun configure(fontScale: Float): androidx.compose.runtime.State<MediaFilter> {
+        val located = fixture(1L).copy(locationName = "fixture place", latitude = 32.0, longitude = 118.0)
+        val unlocated = fixture(2L)
+        val cluster = LocationCluster("fixture place", 32.0, 118.0, listOf(located), located, 1, 1024)
+        val filter = mutableStateOf(MediaFilter.ALL)
+        compose.setContent {
+            FlipYearTheme {
+                val baseDensity = LocalDensity.current.density
+                CompositionLocalProvider(LocalDensity provides Density(baseDensity, fontScale)) {
+                    val showVideos = filter.value != MediaFilter.PHOTOS
+                    FootprintMapScreen(
+                        uiState = FlipYearUiState(
+                            isLoading = false, mediaFilter = filter.value,
+                            locationClusters = if (showVideos) listOf(cluster) else emptyList(),
+                            unlocatedPhotos = if (showVideos) listOf(unlocated) else emptyList()
+                        ),
+                        onCleanLocation = { error("Browsing and filtering must not start cleanup") },
+                        onKeepPhoto = { _, _ -> },
+                        onTrashPhoto = {},
+                        onRequestMediaLocationPermission = {},
+                        onTriggerGpsBackfill = {},
+                        onMediaFilterChanged = { filter.value = it }
+                    )
+                }
+            }
+        }
+        return filter
     }
 
     private fun fixture(id: Long) = PhotoItemEntity(
