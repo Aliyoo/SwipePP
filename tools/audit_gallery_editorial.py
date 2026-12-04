@@ -226,7 +226,6 @@ def audit():
     shell("settings","put","system","font_scale",font)
     assert abs(float(shell("settings","get","system","font_scale").decode())-float(font))<.01
     launch();dismiss()
-    assert tab("画廊")
     def shot(name, required=(), excluded=()):
         tree=settled_capture(name)
         assert events[-1]["stable"] and events[-1]["image_pixels"]==(width,height), name
@@ -234,6 +233,8 @@ def audit():
         for k in required: assert any(k in v for v in flat),(name,k,flat)
         for k in excluded: assert not any(k in v for v in flat),(name,k,flat)
         return flat
+    shot("00-bookshelf-reference",("全部","照片","视频"))
+    assert tab("画廊")
     tree,_=dump()
     def row_y():
         data,_=dump()
