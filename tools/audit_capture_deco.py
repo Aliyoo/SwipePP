@@ -43,7 +43,7 @@ def snap(name, note=""):
     (out/"index.json").write_text(json.dumps(events,ensure_ascii=False,indent=2))
     print("CAPTURE",dest.name,flush=True)
     return tree
-def tap(wants, *, any_match=False, bottom=False, record=True):
+def tap_once(wants, *, any_match=False, bottom=False, record=True):
     if isinstance(wants,str): wants=[wants]
     tree,_=dump()
     for wanted in wants:
@@ -56,6 +56,13 @@ def tap(wants, *, any_match=False, bottom=False, record=True):
             time.sleep(1)
             return True
     if record: print("NOT FOUND",wants,flush=True)
+    return False
+def tap(wants, *, any_match=False, bottom=False, record=True):
+    for attempt in range(3):
+        if tap_once(wants, any_match=any_match, bottom=bottom, record=record and attempt == 2):
+            return True
+        if attempt < 2:
+            time.sleep(.5)
     return False
 def dismiss():
     for _ in range(3):
@@ -302,7 +309,9 @@ def atlas_audit():
         assert count(dense_default)>=30, nodes_values(dense_default)
         clear(dense_default)
         assert point_for("底图 · 中文",tree=dense_default)
-        assert tap("浏览地点")
+        browse = point_for("浏览地点", tree=dense_default)
+        assert browse
+        click_point(browse)
         places=shot("10-dense-places")
         assert "地点册" in nodes_values(places)
         assert tap("搜索地点")
