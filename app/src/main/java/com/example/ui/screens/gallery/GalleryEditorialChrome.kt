@@ -26,22 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.ui.ActiveCleanerSession
 import com.example.ui.components.DecoBottomDrawer
 import com.example.ui.components.DecoEditorialTab
 import com.example.ui.components.DecoEditorialTabDivider
 import com.example.ui.components.DecoSheetHeading
-import com.example.ui.components.DecoIcon
-import com.example.ui.components.DecoIconKind
 import com.example.ui.components.GallerySmartFilter
 import com.example.ui.components.displayLabel
-import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
-import com.example.ui.theme.DecoType
 import kotlinx.coroutines.flow.first
 
 private val galleryTabs = listOf(
@@ -54,8 +46,7 @@ private val galleryTabs = listOf(
 @Composable
 internal fun GalleryEditorialTabs(
     selection: GallerySmartFilter,
-    onSelect: (GallerySmartFilter) -> Unit,
-    densityControl: @Composable () -> Unit
+    onSelect: (GallerySmartFilter) -> Unit
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(selection) {
@@ -69,49 +60,25 @@ internal fun GalleryEditorialTabs(
         }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            LazyRow(
-                state = listState,
-                modifier = Modifier.weight(1f).selectableGroup().testTag("gallery_quick_smart_strip"),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(end = 10.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                items(galleryTabs, key = { it.name }) { filter ->
-                    DecoEditorialTab(
-                        label = filter.displayLabel(),
-                        selected = selection == filter,
-                        onClick = { onSelect(filter) },
-                        modifier = Modifier.widthIn(min = 48.dp).testTag("gallery_quick_${filter.name.lowercase()}")
-                    )
-                }
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().selectableGroup().testTag("gallery_quick_smart_strip"),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(end = 10.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            items(galleryTabs, key = { it.name }) { filter ->
+                DecoEditorialTab(
+                    label = filter.displayLabel(),
+                    selected = selection == filter,
+                    onClick = { onSelect(filter) },
+                    modifier = Modifier.widthIn(min = 48.dp).testTag("gallery_quick_${filter.name.lowercase()}")
+                )
             }
-            densityControl()
         }
         DecoEditorialTabDivider()
     }
 }
-
-@Composable
-internal fun GalleryResumeLine(session: ActiveCleanerSession, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick, color = Color.Transparent, shape = RoundedCornerShape(3.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("continue_cleanup_entry")
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(vertical = 4.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.gallery_resume_session, session.title),
-                    style = DecoType.Action, color = DecoInkOnGround,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Text(stringResource(R.string.gallery_resume_remaining, session.remainingCount),
-                style = DecoType.Meta, color = DecoGold)
-            DecoIcon(DecoIconKind.CHEVRON_RIGHT, DecoGold, iconSize = 14.dp)
-        }
-    }
-}
-
 
 @Composable
 internal fun GalleryActionsDrawer(

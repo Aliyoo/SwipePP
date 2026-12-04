@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -77,6 +78,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -1747,6 +1749,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 trashedPhotoIds = trashedPhotoIds,
                 processedAtMillis = System.currentTimeMillis()
             )
+        }
+    }
+
+    internal suspend fun cleanupPausedAfter(sessionId: String, openedAtMillis: Long): ActiveCleanerSession? {
+        // Let any queued decision/undo reach Room first. A media write already in flight
+        // can still commit just after back navigation, so allow one short observation window.
+        enqueueCleanerSessionMutation { }.await()
+        return withTimeoutOrNull(1_200L) {
+            activeCleanerSessionFlow
+                .map { it.cleanupPausedAfter(sessionId, openedAtMillis) }
+                .firstOrNull { it != null }
         }
     }
 

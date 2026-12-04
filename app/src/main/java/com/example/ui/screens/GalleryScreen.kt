@@ -130,7 +130,6 @@ import com.example.ui.screens.gallery.GallerySelectionTopBar
 import com.example.ui.screens.gallery.GalleryEditorialTabs
 import com.example.ui.screens.gallery.GalleryActionsDrawer
 import com.example.ui.screens.gallery.GalleryDrawerAction
-import com.example.ui.screens.gallery.GalleryResumeLine
 import com.example.ui.screens.gallery.GallerySimilarityCompare
 import com.example.ui.screens.gallery.SimilarityDraft
 import com.example.ui.screens.gallery.SimilarityGalleryIndex
@@ -310,7 +309,6 @@ fun GalleryScreen(
     onClearSimilarityIndex: () -> Unit = {},
     onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
-    onContinueCleanup: () -> Unit = {},
     onResetGlobalMediaFilter: () -> Unit = {},
     onConsumeTreasureGalleryRequest: () -> Unit = {},
     galleryColumns: Int = 3,
@@ -705,32 +703,29 @@ fun GalleryScreen(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val effectiveBottomInset = if (isSelectionMode) 96.dp else floatingDockInset
     val similarityMode = smartFilter == GallerySmartFilter.SIMILAR_PHOTOS
-    val showResume = !isSelectionMode && smartFilter == GallerySmartFilter.ALL &&
-        !searchQuery.isActive && selectedAlbumFilter == null
-    val resumeSession = uiState.activeCleanerSession?.takeIf { showResume }
-    val resumeContent: (@Composable () -> Unit)? =
-        if (resumeSession == null) null else ({ GalleryResumeLine(resumeSession, onContinueCleanup) })
     val tabs: @Composable () -> Unit = {
         GalleryEditorialTabs(
             selection = smartFilter,
             onSelect = {
                 hapticEngine.pageFlipLift()
                 smartFilter = it
-            },
-            densityControl = {
-                if (!similarityMode && displayedEntries.isNotEmpty()) {
-                    GalleryZoomTierIconButton(
-                        currentTier = galleryZoomTier,
-                        onClick = {
-                            hapticEngine.pageFlipLift()
-                            galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
-                        },
-                        modifier = Modifier.testTag("gallery_zoom_tier_toggle")
-                    )
-                }
             }
         )
     }
+    val layoutControl: (@Composable () -> Unit)? =
+        if (!similarityMode && displayedEntries.isNotEmpty()) {
+            {
+                GalleryZoomTierIconButton(
+                    currentTier = galleryZoomTier,
+                    onClick = {
+                        hapticEngine.pageFlipLift()
+                        galleryZoomTier = galleryZoomTier.nextByTap(galleryColumns)
+                    },
+                    modifier = Modifier.testTag("gallery_zoom_tier_toggle"),
+                    visualSize = 30.dp
+                )
+            }
+        } else null
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
     DecoPaperGround(modifier = modifier) {
@@ -930,6 +925,7 @@ fun GalleryScreen(
                                     resultCount = displayedEntries.size,
                                     showResultCount = !similarityMode,
                                     belowSearch = tabs,
+                                    trailingSearchAction = layoutControl,
                                     onKeywordChange = { rawSearchKeyword = it },
                                     onOpenDateRangePicker = {
                                         pendingPickerInitialRange = searchQuery.dateRange
@@ -1194,7 +1190,6 @@ fun GalleryScreen(
                         } else {
                             null
                         },
-                        leadingContent = resumeContent,
                         zoomTier = galleryZoomTier,
                         onZoomTierChanged = { galleryZoomTier = it },
                         modifier = Modifier

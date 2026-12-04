@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,7 +43,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +54,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -111,6 +114,8 @@ import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.ui.components.DecoPosterPanel
+import com.example.ui.components.DecoBottomDrawer
+import com.example.ui.components.DecoSheetHeading
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconSize
 import com.example.ui.components.DecoIconKind
@@ -131,6 +136,7 @@ import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.DecoDisplayFontFamily
@@ -434,13 +440,27 @@ fun FlipYearApp(
         mutableStateOf<Pair<CleanerSessionSpec, ActiveCleanerSession>?>(null)
     }
 
+    val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
+    val expandContinueCleanup = rememberCleanupResumeExpanded(
+        sessionId = resumableCleanup?.sessionId,
+        homeVisible = currentRoute == FlipYearRoutes.BOOKSHELF && hasSeenOnboarding
+    )
+    var cleanupResumeHint by remember { mutableStateOf<Pair<String, ActiveCleanerSession>?>(null) }
+    val destinationId = navBackStackEntry?.id
+    LaunchedEffect(destinationId, cleanupResumeHint) {
+        val hint = cleanupResumeHint ?: return@LaunchedEffect
+        if (destinationId == hint.first) delay(CLEANUP_RESUME_PREVIEW_MILLIS)
+        cleanupResumeHint = null
+    }
+
     fun openCleanerSession(session: ActiveCleanerSession) {
+        cleanupResumeHint = null
         val spec = session.spec
         if (spec.isCustom) {
             viewModel.setCustomCleanerSession(spec.title, spec.customPhotoIds, spec.includeReviewed)
         }
         viewModel.resetCleanerSessionUndo()
-        navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId))
+        navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId)) { launchSingleTop = true }
     }
 
     fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
@@ -700,8 +720,9 @@ fun FlipYearApp(
                                     )
                                 },
                                 onContinueCleanup = {
-                                    uiState.activeCleanerSession?.let(::openCleanerSession)
+                                    resumableCleanup?.let(::openCleanerSession)
                                 },
+                                expandContinueCleanup = expandContinueCleanup,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTab(FlipYearRoutes.VAULT)
@@ -778,9 +799,6 @@ fun FlipYearApp(
                                             includeReviewed = includeRev
                                         )
                                     )
-                                },
-                                onContinueCleanup = {
-                                    uiState.activeCleanerSession?.let(::openCleanerSession)
                                 },
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
@@ -972,6 +990,7 @@ fun FlipYearApp(
                             val entrySource = CleanerEntrySource.fromRouteKey(entry.arguments?.getString("source"))
                             val isCustomSession = entry.arguments?.getBoolean("custom") ?: false
                             val cleanerSessionId = entry.arguments?.getString("sessionId").orEmpty()
+                            val openedAtMillis = rememberSaveable { System.currentTimeMillis() }
                             val activeCleanerSession = uiState.activeCleanerSession?.takeIf { session ->
                                 val entity = session.entity
                                 entity.sessionId == cleanerSessionId &&
@@ -1067,7 +1086,17 @@ fun FlipYearApp(
                                 undoStackDepth = uiState.cleanerSessionUndoDepth,
                                 onBack = {
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
-                                    navController.popBackStack()
+                                    if (navController.popBackStack() && cleanerSessionId.isNotEmpty()) {
+                                        val returningTo = navController.currentBackStackEntry
+                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF) {
+                                            cleanerLaunchScope.launch {
+                                                val session = viewModel.cleanupPausedAfter(cleanerSessionId, openedAtMillis)
+                                                if (session != null && navController.currentBackStackEntry?.id == returningTo.id) {
+                                                    cleanupResumeHint = returningTo.id to session
+                                                }
+                                            }
+                                        }
+                                    }
                                 },
                                 onOpenVaultForSession = { sessionTrashedIds ->
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
@@ -1230,52 +1259,47 @@ fun FlipYearApp(
                 cleanerSessionConflict?.let { conflict ->
                     val requestedSpec = conflict.first
                     val activeSession = conflict.second
-                    AlertDialog(
-                        onDismissRequest = { cleanerSessionConflict = null },
-                        title = {
+                    val dismissConflict = { cleanerSessionConflict = null }
+                    DecoBottomDrawer(
+                        onDismiss = dismissConflict,
+                        modifier = Modifier.testTag("cleanup_conflict_drawer")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                                .padding(horizontal = 20.dp).padding(bottom = 16.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DecoSheetHeading(stringResource(R.string.cleanup_conflict_title), DecoInkOnGround, dismissConflict)
                             Text(
-                                text = "已有未完成整理",
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold
+                                stringResource(R.string.cleanup_conflict_remaining, activeSession.title, activeSession.remainingCount),
+                                style = DecoType.Action, color = DecoInkOnGround
                             )
-                        },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "「${activeSession.title}」还剩 ${activeSession.remainingCount} 项。要继续上次整理，还是放弃进度并开始新会话？",
-                                    color = DecoInkOnGround
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TextButton(onClick = { cleanerSessionConflict = null }) {
-                                        Text("取消")
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            cleanerSessionConflict = null
-                                            launchCleanerSession(requestedSpec, replaceExisting = true)
-                                        },
-                                        modifier = Modifier.testTag("cleaner_conflict_restart_button")
-                                    ) {
-                                        Text("放弃并开始", color = DecoVermInk)
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(
+                            Surface(
                                 onClick = {
-                                    cleanerSessionConflict = null
+                                    dismissConflict()
                                     openCleanerSession(activeSession)
                                 },
-                                modifier = Modifier.testTag("cleaner_conflict_continue_button")
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .testTag("cleaner_conflict_continue_button"),
+                                shape = RoundedCornerShape(3.dp), color = DecoGold, contentColor = DecoMat
                             ) {
-                                Text("继续上次", fontWeight = FontWeight.Bold)
+                                Box(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
+                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Action)
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    dismissConflict()
+                                    launchCleanerSession(requestedSpec, replaceExisting = true)
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .testTag("cleaner_conflict_restart_button")
+                            ) {
+                                Text(stringResource(R.string.cleanup_conflict_replace), style = DecoType.Action, color = DecoVermInk)
                             }
                         }
-                    )
+                    }
                 }
 
                 // Truly floating pill bar overlaid directly above full-bleed content (zero opaque dock background)
@@ -1325,8 +1349,15 @@ fun FlipYearApp(
                     isGallerySelectionMode -> 92.dp
                     else -> 16.dp
                 }
+                val resumeHint = cleanupResumeHint?.takeIf { it.first == destinationId }?.second
+                    ?.takeIf { snapshot -> resumableCleanup?.sessionId == snapshot.sessionId }
+                val regularFeedback = uiState.snackbarMessage?.takeIf { !isFullScreenOverlayVisible || it.visibleOverMedia }
+                val resumeFeedback = resumeHint?.takeIf {
+                    regularFeedback == null && !isFullScreenOverlayVisible && !isGallerySelectionMode &&
+                        cleanerSessionConflict == null
+                }
                 AnimatedVisibility(
-                    visible = uiState.snackbarMessage?.let { !isFullScreenOverlayVisible || it.visibleOverMedia } == true &&
+                    visible = (regularFeedback != null || resumeFeedback != null) &&
                         uiState.batchTaskMessage == null && !isOnboardingVisible,
                     enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }),
                     exit = fadeOut(tween(150)) + slideOutVertically(targetOffsetY = { it / 2 }),
@@ -1338,7 +1369,28 @@ fun FlipYearApp(
                         .zIndex(101f)
                         .testTag("bottom_feedback_snackbar")
                 ) {
-                    uiState.snackbarMessage?.let { snack ->
+                    if (resumeFeedback != null) {
+                        Snackbar(
+                            modifier = Modifier.testTag("cleanup_resume_hint"),
+                            shape = RoundedCornerShape(3.dp),
+                            containerColor = DecoMat,
+                            contentColor = DecoInkOnGround,
+                            action = {
+                                TextButton(
+                                    onClick = {
+                                        resumableCleanup?.let(::openCleanerSession)
+                                    },
+                                    modifier = Modifier.testTag("cleanup_resume_hint_action")
+                                ) {
+                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Action, color = DecoGold)
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.cleanup_resume_hint, resumeFeedback.remainingCount),
+                                style = DecoType.Meta, color = DecoInkOnGround)
+                        }
+                    }
+                    regularFeedback?.let { snack ->
                         Snackbar(
                             shape = RoundedCornerShape(3.dp),
                             containerColor = DecoMat,

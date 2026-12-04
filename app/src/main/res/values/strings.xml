@@ -706,8 +706,13 @@
     <string name="gallery_similarity_sort_title">相似照片排序</string>
     <string name="gallery_clear_conditions">清除条件</string>
     <string name="gallery_apply_filter_photos">应用筛选 · %1$d 张</string>
-    <string name="gallery_resume_session">继续整理 · %1$s</string>
-    <string name="gallery_resume_remaining">剩 %1$d 项</string>
+    <string name="cleanup_resume_action">继续整理</string>
+    <string name="cleanup_resume_title">继续上次整理 · %1$s</string>
+    <string name="cleanup_resume_remaining">还剩 %1$d 项</string>
+    <string name="cleanup_resume_hint">整理进度已保存 · 剩 %1$d 项</string>
+    <string name="cleanup_conflict_title">有一项整理还没完成</string>
+    <string name="cleanup_conflict_remaining">「%1$s」还剩 %2$d 项。开始新的整理只会放弃这次的待整理队列，已做的操作不会撤销。</string>
+    <string name="cleanup_conflict_replace">放弃队列并开始新整理</string>
     <string name="gallery_similarity_counts">%1$s 组 / %2$s 张</string>
     <string name="gallery_similarity_recent">最近拍摄</string>
     <string name="gallery_similarity_by_size">占用空间</string>

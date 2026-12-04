@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -47,7 +49,7 @@ fun ContinueCleanupCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "继续上次整理 · ${session.title}",
+                text = stringResource(R.string.cleanup_resume_title, session.title),
                 style = DecoType.Section,
                 color = DecoInkOnGround,
                 maxLines = 1,
@@ -55,7 +57,7 @@ fun ContinueCleanupCard(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "还剩 ${session.remainingCount} 项",
+                text = stringResource(R.string.cleanup_resume_remaining, session.remainingCount),
                 style = DecoType.Meta,
                 color = DecoGold,
                 maxLines = 1,

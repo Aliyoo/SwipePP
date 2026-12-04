@@ -178,6 +178,7 @@ fun TimelineGlobalSearchBar(
     smartTagRunTotalCount: Int = 0,
     showResultCount: Boolean = true,
     belowSearch: @Composable () -> Unit = {},
+    trailingSearchAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -295,6 +296,7 @@ fun TimelineGlobalSearchBar(
                         )
                     }
                 }
+                trailingSearchAction?.invoke()
             }
         }
 

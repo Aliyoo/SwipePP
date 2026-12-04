@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -65,6 +69,7 @@ import com.example.ui.ScanErrorKind
 import com.example.ui.ScanErrorState
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
+import com.example.ui.resumableCleanup
 import com.example.ui.components.Adaptive3DBookshelfCarousel
 import com.example.ui.components.AppSettingsSheet
 import com.example.ui.components.DecoIcon
@@ -134,6 +139,7 @@ fun BookshelfScreen(
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
     onContinueCleanup: () -> Unit = {},
+    expandContinueCleanup: Boolean = true,
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
     onRescanDeviceMedia: () -> Unit,
@@ -177,6 +183,7 @@ fun BookshelfScreen(
     var showStorageLedger by remember { mutableStateOf(false) }
     var customizingYear by remember { mutableStateOf<Int?>(null) }
 
+    val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
     val totalFreedBytes = uiState.stats.totalPurgedBytes
@@ -224,6 +231,21 @@ fun BookshelfScreen(
                     uiState.pendingTrashBytes > 0L -> verm
                     totalFreedBytes > 0L -> gold
                     else -> gold.copy(alpha = 0.62f)
+                }
+
+                if (resumableCleanup != null && !expandContinueCleanup) {
+                    DecoHeaderSquareSeal(
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.testTag("continue_cleanup_icon"),
+                        targetSize = 48.dp
+                    ) {
+                        DecoIcon(
+                            kind = DecoIconKind.CLEAN,
+                            color = gold,
+                            iconSize = 19.dp,
+                            contentDescription = stringResource(R.string.cleanup_resume_action)
+                        )
+                    }
                 }
 
                 Column(
@@ -477,14 +499,14 @@ fun BookshelfScreen(
                 }
             }
 
-            uiState.activeCleanerSession?.let { session ->
-                ContinueCleanupCard(
-                    session = session,
-                    onClick = onContinueCleanup,
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp)
-                )
+            resumableCleanup?.let { session ->
+                AnimatedVisibility(visible = expandContinueCleanup, exit = shrinkVertically() + fadeOut()) {
+                    ContinueCleanupCard(
+                        session = session,
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)
+                    )
+                }
             }
 
             if (books.isEmpty() && uiState.scanError == null) {
@@ -918,6 +940,7 @@ private fun DecoYearCell(
 private fun DecoHeaderSquareSeal(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    targetSize: Dp = 44.dp,
     content: @Composable () -> Unit
 ) {
     val gold = DecoGold
@@ -926,7 +949,7 @@ private fun DecoHeaderSquareSeal(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(44.dp)
+            .size(targetSize)
             .clip(sealShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
