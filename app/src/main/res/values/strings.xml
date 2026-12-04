@@ -703,7 +703,7 @@
     <string name="onboarding_gesture_skip">跳过</string>
     <string name="onboarding_gesture_done">知道了</string>
     <string name="gallery_tools">画廊工具</string>
-    <string name="gallery_more_views">更多</string>
+    <string name="gallery_similarity_sort_title">相似照片排序</string>
     <string name="gallery_clear_conditions">清除条件</string>
     <string name="gallery_apply_filter_photos">应用筛选 · %1$d 张</string>
     <string name="gallery_resume_session">继续整理 · %1$s</string>

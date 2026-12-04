@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -61,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
@@ -130,7 +128,8 @@ import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
 import com.example.ui.screens.gallery.GallerySelectionTopBar
 import com.example.ui.screens.gallery.GalleryEditorialTabs
-import com.example.ui.screens.gallery.GalleryDecoMenu
+import com.example.ui.screens.gallery.GalleryActionsDrawer
+import com.example.ui.screens.gallery.GalleryDrawerAction
 import com.example.ui.screens.gallery.GalleryResumeLine
 import com.example.ui.screens.gallery.GallerySimilarityCompare
 import com.example.ui.screens.gallery.SimilarityDraft
@@ -150,17 +149,6 @@ import java.util.Calendar
 
 private const val LARGE_PHOTO_THRESHOLD_BYTES = 3_000_000L
 
-/* ---- 摩登画报 · 画廊屏一次性装饰（design-demos/deco-app.html 画廊屏语言） ---- */
-/** 栏目线金渐变（跟随主题金令牌，浅暗两套都成立） */
-@Composable
-private fun galleryMonthRuleBrush(): Brush = Brush.horizontalGradient(
-    colorStops = arrayOf(
-        0.0f to DecoGold.copy(alpha = 0f),
-        0.15f to DecoGold.copy(alpha = 0.66f),
-        0.85f to DecoGold.copy(alpha = 0.66f),
-        1.0f to DecoGold.copy(alpha = 0f)
-    )
-)
 private val GalleryTileOutline = RoundedCornerShape(3.dp)
 private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
 
@@ -742,8 +730,6 @@ fun GalleryScreen(
                 }
             }
         )
-        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp)
-            .background(galleryMonthRuleBrush()))
     }
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
@@ -827,8 +813,12 @@ fun GalleryScreen(
                                             DecoGold, { showTools = true },
                                             Modifier.testTag("gallery_tools_button")
                                         )
-                                        GalleryDecoMenu(expanded = showTools, onDismissRequest = { showTools = false }) {
-                                            DropdownMenuItem(
+                                        if (showTools) GalleryActionsDrawer(
+                                            title = stringResource(R.string.gallery_tools),
+                                            onDismiss = { showTools = false },
+                                            modifier = Modifier.testTag("gallery_tools_drawer")
+                                        ) {
+                                            GalleryDrawerAction(
                                                 text = { Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround) },
                                                 leadingIcon = { DecoIcon(DecoIconKind.CLEAN, DecoGold) },
                                                 modifier = Modifier.testTag("gallery_swipe_clean_button"),
@@ -844,7 +834,7 @@ fun GalleryScreen(
                                                     onStartCustomCleanup(cleanupTitle, ids, true)
                                                 }
                                             )
-                                            DropdownMenuItem(
+                                            GalleryDrawerAction(
                                                 text = { Text(stringResource(R.string.gallery_multiselect),
                                                     style = DecoType.Action, color = DecoInkOnGround) },
                                                 leadingIcon = { DecoIcon(DecoIconKind.SELECT_ALL, DecoGold) },
@@ -856,7 +846,7 @@ fun GalleryScreen(
                                                 }
                                             )
                                             if (burstEntries.isNotEmpty()) {
-                                                DropdownMenuItem(
+                                                GalleryDrawerAction(
                                                     text = { Text(stringResource(if (allBurstsExpanded)
                                                         R.string.burst_collapse_all else R.string.burst_expand_all),
                                                         style = DecoType.Action, color = DecoInkOnGround) },

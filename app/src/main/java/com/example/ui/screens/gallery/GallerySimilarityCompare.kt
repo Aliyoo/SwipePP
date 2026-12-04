@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +22,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,13 +42,13 @@ import com.example.R
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.SimilarityEdgeEntity
+import com.example.ui.components.DecoBottomDrawer
+import com.example.ui.components.DecoSheetHeading
 import com.example.ui.components.DecoIcon
-import com.example.ui.components.DecoIconControl
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.formatShortTime
 import com.example.ui.components.formatStorageSize
-import com.example.ui.components.modalSheetTopClearance
 import com.example.ui.domain.defaultSimilarityCleanupTargets
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGroundDeep
@@ -82,7 +79,7 @@ internal fun similarityComparisonTargets(
 
 private val compareCorner = RoundedCornerShape(3.dp)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GallerySimilarityCompare(
     photos: List<PhotoItemEntity>,
@@ -117,27 +114,19 @@ internal fun GallerySimilarityCompare(
         else -> R.string.gallery_similarity_stays
     }
     val stacked = LocalDensity.current.fontScale >= 1.3f
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        modifier = Modifier.modalSheetTopClearance(extraTopGap = 0.dp).testTag("gallery_similarity_compare_sheet"),
-        shape = compareCorner, containerColor = DecoMat, dragHandle = null
+    DecoBottomDrawer(
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("gallery_similarity_compare_sheet")
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.96f).navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                DecoIconControl(DecoIconKind.ARROW_BACK, stringResource(R.string.cd_close_sheet),
-                    DecoGold, onDismiss, Modifier.testTag("similarity_compare_back"))
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.gallery_similarity_compare_title),
-                        style = DecoType.Sheet, color = DecoInkOnGround)
-                    Text(stringResource(R.string.similarity_group_count, photos.size),
-                        style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.74f))
-                }
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                DecoSheetHeading(stringResource(R.string.gallery_similarity_compare_title), DecoInkOnGround, onDismiss)
+                Text(stringResource(R.string.similarity_group_count, photos.size),
+                    style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.74f))
             }
 
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -217,7 +206,8 @@ internal fun GallerySimilarityCompare(
                 }
             }
 
-            Column(Modifier.fillMaxWidth().background(DecoGroundDeep).padding(horizontal = 20.dp)
+            HorizontalDivider(thickness = 0.75.dp, color = DecoGold.copy(alpha = 0.26f))
+            Column(Modifier.fillMaxWidth().background(DecoMat).padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(stringResource(R.string.gallery_similarity_selected_count, targetIds.size),

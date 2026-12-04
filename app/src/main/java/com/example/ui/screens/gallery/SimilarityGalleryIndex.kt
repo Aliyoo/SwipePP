@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,11 +114,17 @@ internal fun SimilarityGalleryIndex(
                                 Text(stringResource(order.labelRes), style = DecoType.Stamp, color = DecoGold)
                                 DecoIcon(DecoIconKind.CHEVRON_DOWN, DecoGold, iconSize = 12.dp)
                             }
-                            GalleryDecoMenu(expanded = showSort, onDismissRequest = { showSort = false }) {
+                            if (showSort) GalleryActionsDrawer(
+                                title = stringResource(R.string.gallery_similarity_sort_title),
+                                onDismiss = { showSort = false },
+                                modifier = Modifier.testTag("similarity_sort_drawer")
+                            ) {
                                 SimilarityOrder.entries.forEach { value ->
-                                    DropdownMenuItem(text = {
+                                    GalleryDrawerAction(text = {
                                         Text(stringResource(value.labelRes), style = DecoType.Action, color = DecoInkOnGround)
-                                    }, onClick = { order = value; showSort = false })
+                                    }, trailingIcon = if (order == value) {
+                                        { DecoIcon(DecoIconKind.CHECK, DecoGold) }
+                                    } else null, onClick = { order = value; showSort = false })
                                 }
                             }
                         }
@@ -128,20 +133,24 @@ internal fun SimilarityGalleryIndex(
                             DecoIconControl(DecoIconKind.MORE_HORIZ,
                                 stringResource(R.string.gallery_similarity_index_tools), DecoGold,
                                 { showIndexMenu = true }, Modifier.testTag("gallery_similarity_index_tools"))
-                            GalleryDecoMenu(expanded = showIndexMenu, onDismissRequest = { showIndexMenu = false }) {
+                            if (showIndexMenu) GalleryActionsDrawer(
+                                title = stringResource(R.string.gallery_similarity_index_tools),
+                                onDismiss = { showIndexMenu = false },
+                                modifier = Modifier.testTag("similarity_index_drawer")
+                            ) {
                                 if (!uiState.isIndexingSimilarity) {
-                                    DropdownMenuItem(
+                                    GalleryDrawerAction(
                                         text = { Text(stringResource(R.string.similarity_rebuild_index),
                                             style = DecoType.Action, color = DecoInkOnGround) },
                                         modifier = Modifier.testTag("similarity_rebuild_button"),
                                         onClick = { showIndexMenu = false; onRebuildIndex() })
-                                    DropdownMenuItem(
+                                    GalleryDrawerAction(
                                         text = { Text(stringResource(R.string.similarity_clear_index),
                                             style = DecoType.Action, color = DecoInkOnGround) },
                                         modifier = Modifier.testTag("similarity_clear_button"),
                                         onClick = { showIndexMenu = false; onClearIndex() })
                                 } else {
-                                    DropdownMenuItem(
+                                    GalleryDrawerAction(
                                         text = { Text(stringResource(R.string.gallery_similarity_cancel),
                                             style = DecoType.Action, color = DecoInkOnGround) },
                                         modifier = Modifier.testTag("similarity_cancel_menu_button"),

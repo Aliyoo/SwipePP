@@ -42,12 +42,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,7 +151,6 @@ private fun decoTagContentColor(selected: Boolean, accent: Color = DecoGold): Co
         DecoInkOnGround.copy(alpha = 0.78f)
     }
 
-private val DecoSheetTopShape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)
 
 
 /**
@@ -522,7 +519,6 @@ fun TimelineSearchFilterSheet(
     onSelectAlbum: (String?) -> Unit = {},
     availableTagCounts: Map<DescriptiveTag, Int>? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
     var draft by remember(currentQuery) { mutableStateOf(currentQuery) }
     var draftAlbum by remember(currentAlbum) { mutableStateOf(currentAlbum) }
@@ -542,15 +538,9 @@ fun TimelineSearchFilterSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = DecoMat,
-        shape = DecoSheetTopShape,
-        dragHandle = { DecoSheetDragHandle() },
-        modifier = Modifier
-            .modalSheetTopClearance()
-            .testTag("timeline_filter_sheet")
+    DecoBottomDrawer(
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("timeline_filter_sheet")
     ) {
         Column(
             modifier = Modifier

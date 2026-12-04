@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +29,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -47,15 +44,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +73,8 @@ import com.example.ui.components.DecoVermStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.ContinueCleanupCard
+import com.example.ui.components.DecoEditorialTab
+import com.example.ui.components.DecoEditorialTabDivider
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.formatStorageSize
@@ -458,86 +451,29 @@ fun BookshelfScreen(
                 )
             }
 
-            // 全部 / 照片 / 视频 文本 tab 条带：计数 + 金色动画下划线（基线保留，画报重绘）
             if (totalMediaCount > 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.Bottom
                     ) {
                         MediaFilter.entries.forEach { filter ->
-                            val isSelected = uiState.mediaFilter == filter
-                            val countSuffix = when (filter) {
-                                MediaFilter.ALL -> "$totalMediaCount"
-                                MediaFilter.PHOTOS -> "${uiState.totalImageCount}"
-                                MediaFilter.VIDEOS -> "${uiState.totalVideoCount}"
+                            val count = when (filter) {
+                                MediaFilter.ALL -> totalMediaCount
+                                MediaFilter.PHOTOS -> uiState.totalImageCount
+                                MediaFilter.VIDEOS -> uiState.totalVideoCount
                             }
-                            val labelColor by animateColorAsState(
-                                targetValue = if (isSelected) groundInk else groundInk.copy(alpha = 0.52f),
-                                animationSpec = tween(180),
-                                label = "media_tab_color"
+                            DecoEditorialTab(
+                                label = filter.label,
+                                selected = uiState.mediaFilter == filter,
+                                onClick = { onSelectFilter(filter) },
+                                modifier = Modifier.weight(1f).testTag("filter_${filter.name.lowercase()}"),
+                                count = count.toString()
                             )
-                            val indicatorAlpha by animateFloatAsState(
-                                targetValue = if (isSelected) 1f else 0f,
-                                animationSpec = tween(180),
-                                label = "media_tab_indicator_alpha"
-                            )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Tab
-                                        selected = isSelected
-                                    }
-                                    .clickable(role = Role.Tab) { onSelectFilter(filter) }
-                                    .testTag("filter_${filter.name.lowercase()}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(bottom = 9.dp)
-                                ) {
-                                    Text(
-                                        text = filter.label,
-                                        style = DecoType.Action,
-                                        color = labelColor
-                                    )
-                                    Text(
-                                        text = countSuffix,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) gold else groundInk.copy(alpha = 0.45f)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(28.dp)
-                                        .height(2.dp)
-                                        .graphicsLayer { alpha = indicatorAlpha }
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(gold, gold.copy(alpha = 0.35f))
-                                            )
-                                        )
-                                )
-                            }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = gold.copy(alpha = 0.30f)
-                    )
+                    DecoEditorialTabDivider()
                 }
             }
 

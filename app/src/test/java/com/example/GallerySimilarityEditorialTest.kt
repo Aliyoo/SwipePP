@@ -82,6 +82,8 @@ class GallerySimilarityEditorialTest {
         composeRule.onNodeWithTag("active_filter_smart").assertDoesNotExist()
         composeRule.onNodeWithTag("similarity_preview_synthetic_2", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("similarity_group_synthetic").performClick()
+        composeRule.onNodeWithTag("gallery_similarity_compare_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("deco_drawer_drag_handle", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("confirm_similar_selection_button").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(2L to setOf(1L, 2L), submitted) }
     }

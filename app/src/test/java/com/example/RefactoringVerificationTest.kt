@@ -4,6 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -285,14 +288,19 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
         assertTrue(resetGlobalFilterCalled)
 
-        // Secondary gallery views stay discoverable under More
-        composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
-        composeRule.onNodeWithTag("gallery_more_views_button").performClick()
-        composeRule.onNodeWithTag("gallery_quick_bursts").performClick()
+        // Every category is in the same horizontal strip, not in a More popup.
+        composeRule.onNodeWithTag("gallery_more_views_button").assertDoesNotExist()
+        val tabs = composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
+        tabs.performScrollToNode(hasTestTag("gallery_quick_special_formats"))
+        composeRule.onNodeWithTag("gallery_quick_special_formats").assertIsDisplayed()
+        tabs.performScrollToNode(hasTestTag("gallery_quick_bursts"))
+        composeRule.onNodeWithTag("gallery_quick_bursts").performClick().assertIsSelected()
         composeRule.waitForIdle()
 
         // Swipe-clean button sends the filtered burst photos straight into ArcCleaner
         composeRule.onNodeWithTag("gallery_tools_button").performClick()
+        composeRule.onNodeWithTag("gallery_tools_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("deco_drawer_drag_handle", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
         composeRule.waitForIdle()
         assertEquals("整理 · 连拍组", launchedCustomTitle)
