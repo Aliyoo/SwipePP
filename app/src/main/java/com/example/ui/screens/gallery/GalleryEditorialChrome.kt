@@ -37,10 +37,11 @@ import com.example.ui.theme.DecoInkOnGround
 import kotlinx.coroutines.flow.first
 
 private val galleryTabs = listOf(
-    GallerySmartFilter.ALL, GallerySmartFilter.SIMILAR_PHOTOS, GallerySmartFilter.TREASURED,
-    GallerySmartFilter.BURSTS, GallerySmartFilter.LARGE_PHOTOS, GallerySmartFilter.MISSING_LOCATION,
-    GallerySmartFilter.LIVE_PHOTOS, GallerySmartFilter.ANIMATED_IMAGES,
-    GallerySmartFilter.SCREENSHOTS, GallerySmartFilter.SPECIAL_FORMATS
+    GallerySmartFilter.ALL, GallerySmartFilter.SIMILAR_PHOTOS, GallerySmartFilter.BLURRY_LOW_QUALITY,
+    GallerySmartFilter.TREASURED, GallerySmartFilter.BURSTS, GallerySmartFilter.LARGE_PHOTOS,
+    GallerySmartFilter.LARGE_VIDEOS, GallerySmartFilter.SCREENSHOTS, GallerySmartFilter.CHAT_SAVES,
+    GallerySmartFilter.MISSING_LOCATION, GallerySmartFilter.LIVE_PHOTOS,
+    GallerySmartFilter.ANIMATED_IMAGES, GallerySmartFilter.SPECIAL_FORMATS
 )
 
 @Composable

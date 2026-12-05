@@ -87,11 +87,14 @@ enum class GallerySmartFilter {
     ALL,
     TREASURED,
     BURSTS,
+    BLURRY_LOW_QUALITY,
     LARGE_PHOTOS,
+    LARGE_VIDEOS,
     MISSING_LOCATION,
     LIVE_PHOTOS,
     ANIMATED_IMAGES,
     SCREENSHOTS,
+    CHAT_SAVES,
     SPECIAL_FORMATS,
     SIMILAR_PHOTOS
 }
@@ -102,11 +105,14 @@ fun GallerySmartFilter.displayLabel(): String = stringResource(
         GallerySmartFilter.ALL -> R.string.gallery_filter_all
         GallerySmartFilter.TREASURED -> R.string.gallery_filter_treasured
         GallerySmartFilter.BURSTS -> R.string.gallery_filter_bursts
+        GallerySmartFilter.BLURRY_LOW_QUALITY -> R.string.gallery_filter_blurry_low_quality
         GallerySmartFilter.LARGE_PHOTOS -> R.string.gallery_filter_large_photos
+        GallerySmartFilter.LARGE_VIDEOS -> R.string.gallery_filter_large_videos
         GallerySmartFilter.MISSING_LOCATION -> R.string.gallery_filter_missing_location
         GallerySmartFilter.LIVE_PHOTOS -> R.string.gallery_filter_live_photos
         GallerySmartFilter.ANIMATED_IMAGES -> R.string.gallery_filter_animated_images
         GallerySmartFilter.SCREENSHOTS -> R.string.gallery_filter_screenshots
+        GallerySmartFilter.CHAT_SAVES -> R.string.gallery_filter_chat_saves
         GallerySmartFilter.SPECIAL_FORMATS -> R.string.gallery_filter_special_formats
         GallerySmartFilter.SIMILAR_PHOTOS -> R.string.gallery_filter_similar_photos
     }

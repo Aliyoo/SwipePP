@@ -224,8 +224,18 @@ interface FlipYearDao {
     @Query("SELECT id FROM photos WHERE isSample = 0 AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'")
     suspend fun getVisibleDeviceGalleryIds(): List<Long>
 
-    @Query("UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version WHERE id = :id")
-    suspend fun updatePhotoContentLabels(id: Long, labels: String, version: Int)
+    @Query(
+        "UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version, " +
+            "qualityScore = COALESCE(:qualityScore, qualityScore), " +
+            "visualVariant = COALESCE(:visualVariant, visualVariant) WHERE id = :id"
+    )
+    suspend fun updatePhotoContentLabels(
+        id: Long,
+        labels: String,
+        version: Int,
+        qualityScore: Int? = null,
+        visualVariant: String? = null
+    )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEmbeddings(embeddings: List<PhotoEmbeddingEntity>)
@@ -259,12 +269,33 @@ interface FlipYearDao {
                 (update.expectedSource == null || row.sameIndexSource(update.expectedSource))
         }
         val ids = accepted.map { it.id }.toSet()
-        for (u in accepted) updatePhotoContentLabels(u.id, u.labelsCsv, version)
+        for (u in accepted) {
+            updatePhotoContentLabels(
+                id = u.id,
+                labels = u.labelsCsv,
+                version = version,
+                qualityScore = u.qualityScore,
+                visualVariant = u.visualVariant
+            )
+        }
         deleteEmbeddingIds.filter { it in ids }.chunked(SQLITE_BIND_CHUNK).forEach {
             deleteEmbeddingsByPhotoIds(it)
         }
         val verifiedEmbeddings = embeddings.filter { it.photoId in ids }
         if (verifiedEmbeddings.isNotEmpty()) upsertEmbeddings(verifiedEmbeddings)
+
+        accepted.mapNotNull { current[it.id]?.burstGroupId }.distinct().forEach { groupId ->
+            val members = getBurstMembers(groupId).filter { it.photoStatus != PhotoStatus.TRASHED }
+            if (members.size >= 2 && members.none { it.bestInStackUserPinned }) {
+                val maxQuality = members.maxOf { it.qualityScore }
+                val tied = members.filter { it.qualityScore == maxQuality }
+                val best = tied.firstOrNull { it.isBestInStack }
+                    ?: tied.minByOrNull { it.takenAtMillis }
+                if (best != null && members.any { it.isBestInStack != (it.id == best.id) }) {
+                    setAutoBestInStack(groupId, best.id)
+                }
+            }
+        }
         return accepted.map { it.id }
     }
 
@@ -607,8 +638,17 @@ interface FlipYearDao {
     @Query("SELECT * FROM photos WHERE burstGroupId = :groupId AND status != 'PURGED'")
     suspend fun getBurstMembers(groupId: String): List<PhotoItemEntity>
 
-    @Query("UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END WHERE burstGroupId = :groupId")
+    @Query(
+        "UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END, " +
+            "bestInStackUserPinned = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END WHERE burstGroupId = :groupId"
+    )
     suspend fun setBestInStack(groupId: String, bestPhotoId: Long)
+
+    @Query(
+        "UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END, " +
+            "bestInStackUserPinned = 0 WHERE burstGroupId = :groupId"
+    )
+    suspend fun setAutoBestInStack(groupId: String, bestPhotoId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMonthStamp(stamp: MonthStampEntity)

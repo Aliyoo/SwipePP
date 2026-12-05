@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SimilarityGroupEntity::class,
         SimilarityEdgeEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -300,6 +300,20 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN bestInStackUserPinned INTEGER NOT NULL DEFAULT 0")
+                // Before real quality analysis, the scanner always marked a highest-heuristic-score
+                // frame as best. A lower-scored marked frame therefore represents a manual user choice.
+                db.execSQL(
+                    "UPDATE photos SET bestInStackUserPinned = 1 WHERE isBestInStack = 1 " +
+                        "AND burstGroupId IS NOT NULL AND EXISTS (" +
+                        "SELECT 1 FROM photos other WHERE other.burstGroupId = photos.burstGroupId " +
+                        "AND other.status != 'PURGED' AND other.qualityScore > photos.qualityScore)"
+                )
+            }
+        }
+
 
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -323,7 +337,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                     .build()
                     .also { INSTANCE = it }
             }

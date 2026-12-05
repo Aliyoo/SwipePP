@@ -65,6 +65,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -140,6 +141,9 @@ import com.example.ui.screens.gallery.GalleryDrawerAction
 import com.example.ui.screens.gallery.GallerySimilarityCompare
 import com.example.ui.screens.gallery.SimilarityDraft
 import com.example.ui.screens.gallery.SimilarityGalleryIndex
+import com.example.ui.screens.gallery.loadIgnoredSimilaritySignatures
+import com.example.ui.screens.gallery.saveIgnoredSimilaritySignatures
+import com.example.ui.screens.gallery.similarityGroupSignature
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
@@ -154,6 +158,13 @@ import kotlinx.coroutines.flow.flowOf
 import java.util.Calendar
 
 private const val LARGE_PHOTO_THRESHOLD_BYTES = 3_000_000L
+private const val LARGE_VIDEO_THRESHOLD_BYTES = 25L * 1024L * 1024L
+
+internal fun PhotoItemEntity.isBlurryOrLowQuality(): Boolean {
+    if (isVideo) return false
+    val variant = visualVariant.uppercase()
+    return variant == "BLURRY" || variant == "DARK" || variant == "OVEREXPOSED" || qualityScore < 58
+}
 
 private val GalleryTileOutline = RoundedCornerShape(3.dp)
 private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
@@ -246,11 +257,33 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
         GallerySmartFilter.ALL -> allEntries
         GallerySmartFilter.TREASURED -> treasuredEntries ?: filterTreasuredGalleryEntries(allEntries)
         GallerySmartFilter.BURSTS -> burstEntries ?: allEntries.filterIsInstance<GalleryEntry.Burst>()
+        GallerySmartFilter.BLURRY_LOW_QUALITY -> allEntries.mapNotNull { entry ->
+            when (entry) {
+                is GalleryEntry.Single -> entry.takeIf { it.photo.isBlurryOrLowQuality() }
+                is GalleryEntry.Burst -> {
+                    val matchedPhotos = entry.photos.filter { it.isBlurryOrLowQuality() }
+                    if (matchedPhotos.isEmpty()) {
+                        null
+                    } else {
+                        val matchedIds = matchedPhotos.mapTo(hashSetOf()) { it.id }
+                        entry.copy(
+                            searchMatchedPhotoIds = matchedIds,
+                            preferredRepresentativePhotoId = entry.representativePhoto.id
+                                .takeIf { it in matchedIds }
+                                ?: matchedPhotos.first().id
+                        )
+                    }
+                }
+            }
+        }
         GallerySmartFilter.LARGE_PHOTOS -> largePhotoEntries ?: allEntries.filter { entry ->
             when (entry) {
                 is GalleryEntry.Single -> !entry.photo.isVideo && entry.photo.fileSizeBytes >= LARGE_PHOTO_THRESHOLD_BYTES
                 is GalleryEntry.Burst -> entry.photos.any { !it.isVideo && it.fileSizeBytes >= LARGE_PHOTO_THRESHOLD_BYTES }
             }
+        }
+        GallerySmartFilter.LARGE_VIDEOS -> allEntries.filter { entry ->
+            entry.anyPhoto { it.isVideo && it.fileSizeBytes >= LARGE_VIDEO_THRESHOLD_BYTES }
         }
         GallerySmartFilter.MISSING_LOCATION -> missingLocationEntries ?: allEntries.filter { entry ->
             when (entry) {
@@ -265,6 +298,11 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
         GallerySmartFilter.SCREENSHOTS -> allEntries.filter { entry ->
             entry.anyPhoto {
                 it.mediaSubtypeKind in setOf(MediaSubtype.SCREENSHOT, MediaSubtype.LONG_SCREENSHOT, MediaSubtype.SCREEN_RECORD)
+            }
+        }
+        GallerySmartFilter.CHAT_SAVES -> allEntries.filter { entry ->
+            entry.anyPhoto {
+                it.mediaSubtypeKind in setOf(MediaSubtype.CHAT_SAVE, MediaSubtype.DOWNLOAD)
             }
         }
         GallerySmartFilter.SPECIAL_FORMATS -> allEntries.filter { entry ->
@@ -339,7 +377,11 @@ fun GalleryScreen(
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
+    val context = LocalContext.current
     var similarityDraft by remember { mutableStateOf(SimilarityDraft()) }
+    var ignoredSimilaritySignatures by remember(context) {
+        mutableStateOf(loadIgnoredSimilaritySignatures(context))
+    }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var galleryZoomTier by rememberSaveable { mutableStateOf(defaultGalleryZoomTier(galleryColumns)) }
     LaunchedEffect(galleryColumns) {
@@ -588,7 +630,7 @@ fun GalleryScreen(
         if (uiState.mediaFilter == MediaFilter.VIDEOS) emptyMap()
         else similarityPhotosById
     }
-    val visibleSimilarityGroups = remember(
+    val allFilteredSimilarityGroups = remember(
         uiState.similarityGroups,
         similarScopePhotos,
         searchQuery,
@@ -603,6 +645,16 @@ fun GalleryScreen(
             selectedAlbum = selectedAlbumFilter
         )
     }
+    val sourceSimilaritySignatures = remember(uiState.similarityGroups) {
+        uiState.similarityGroups.associate { it.groupId to similarityGroupSignature(it) }
+    }
+    val visibleSimilarityGroups = remember(allFilteredSimilarityGroups, ignoredSimilaritySignatures, sourceSimilaritySignatures) {
+        if (ignoredSimilaritySignatures.isEmpty()) allFilteredSimilarityGroups
+        else allFilteredSimilarityGroups.filterNot { group ->
+            (sourceSimilaritySignatures[group.groupId] ?: similarityGroupSignature(group)) in ignoredSimilaritySignatures
+        }
+    }
+    val ignoredSimilarityGroupCount = allFilteredSimilarityGroups.size - visibleSimilarityGroups.size
 
     val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
         filterGalleryEntriesBySearch(chipFilteredEntries, searchQuery, semanticScores)
@@ -1105,6 +1157,11 @@ fun GalleryScreen(
                         onRebuildIndex = onStartSimilarityIndex,
                         onCancelIndex = onCancelSimilarityIndex,
                         onClearIndex = onClearSimilarityIndex,
+                        ignoredGroupCount = ignoredSimilarityGroupCount,
+                        onRestoreIgnoredGroups = {
+                            ignoredSimilaritySignatures = emptySet()
+                            saveIgnoredSimilaritySignatures(context, emptySet())
+                        },
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     )
                 } else if (displayedEntries.isEmpty()) {
@@ -1134,11 +1191,14 @@ fun GalleryScreen(
                                         searchQuery.isActive -> DecoIconKind.SEARCH
                                         smartFilter == GallerySmartFilter.TREASURED -> DecoIconKind.FAVORITE
                                         smartFilter == GallerySmartFilter.BURSTS -> DecoIconKind.BURST
+                                        smartFilter == GallerySmartFilter.BLURRY_LOW_QUALITY -> DecoIconKind.CENTER_FOCUS
                                         smartFilter == GallerySmartFilter.LARGE_PHOTOS -> DecoIconKind.COMPRESS
+                                        smartFilter == GallerySmartFilter.LARGE_VIDEOS -> DecoIconKind.VIDEOCAM
                                         smartFilter == GallerySmartFilter.MISSING_LOCATION -> DecoIconKind.LOCATION_OFF
                                         smartFilter == GallerySmartFilter.LIVE_PHOTOS -> DecoIconKind.LIVE
                                         smartFilter == GallerySmartFilter.ANIMATED_IMAGES -> DecoIconKind.BOLT
                                         smartFilter == GallerySmartFilter.SCREENSHOTS -> DecoIconKind.PHONE
+                                        smartFilter == GallerySmartFilter.CHAT_SAVES -> DecoIconKind.SEND
                                         smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> DecoIconKind.PHOTO
                                         smartFilter == GallerySmartFilter.SIMILAR_PHOTOS -> DecoIconKind.LAYERS
                                         else -> DecoIconKind.PHOTO_LIBRARY
@@ -1157,11 +1217,14 @@ fun GalleryScreen(
                                 selectedAlbumFilter != null -> stringResource(R.string.gallery_empty_album, selectedAlbumFilter.orEmpty())
                                 smartFilter == GallerySmartFilter.TREASURED -> stringResource(R.string.gallery_empty_treasured)
                                 smartFilter == GallerySmartFilter.BURSTS -> stringResource(R.string.gallery_empty_bursts)
+                                smartFilter == GallerySmartFilter.BLURRY_LOW_QUALITY -> stringResource(R.string.gallery_empty_blurry_low_quality)
                                 smartFilter == GallerySmartFilter.LARGE_PHOTOS -> stringResource(R.string.gallery_empty_large_photos)
+                                smartFilter == GallerySmartFilter.LARGE_VIDEOS -> stringResource(R.string.gallery_empty_large_videos)
                                 smartFilter == GallerySmartFilter.MISSING_LOCATION -> stringResource(R.string.gallery_empty_missing_location)
                                 smartFilter == GallerySmartFilter.LIVE_PHOTOS -> stringResource(R.string.gallery_empty_live_photos)
                                 smartFilter == GallerySmartFilter.ANIMATED_IMAGES -> stringResource(R.string.gallery_empty_animated_images)
                                 smartFilter == GallerySmartFilter.SCREENSHOTS -> stringResource(R.string.gallery_empty_screenshots)
+                                smartFilter == GallerySmartFilter.CHAT_SAVES -> stringResource(R.string.gallery_empty_chat_saves)
                                 smartFilter == GallerySmartFilter.SPECIAL_FORMATS -> stringResource(R.string.gallery_empty_special_formats)
                                 else -> stringResource(R.string.gallery_empty_all)
                             },
@@ -1178,7 +1241,10 @@ fun GalleryScreen(
                                 selectedAlbumFilter != null -> stringResource(R.string.gallery_empty_album_hint)
                                 smartFilter == GallerySmartFilter.TREASURED -> stringResource(R.string.gallery_empty_treasured_hint)
                                 smartFilter == GallerySmartFilter.BURSTS -> stringResource(R.string.gallery_empty_bursts_hint)
+                                smartFilter == GallerySmartFilter.BLURRY_LOW_QUALITY -> stringResource(R.string.gallery_empty_blurry_low_quality_hint)
                                 smartFilter == GallerySmartFilter.LARGE_PHOTOS -> stringResource(R.string.gallery_empty_large_photos_hint)
+                                smartFilter == GallerySmartFilter.LARGE_VIDEOS -> stringResource(R.string.gallery_empty_large_videos_hint)
+                                smartFilter == GallerySmartFilter.CHAT_SAVES -> stringResource(R.string.gallery_empty_chat_saves_hint)
                                 smartFilter == GallerySmartFilter.MISSING_LOCATION -> stringResource(R.string.gallery_empty_missing_location_hint)
                                 else -> stringResource(R.string.gallery_empty_all_hint)
                             },
@@ -1458,6 +1524,14 @@ fun GalleryScreen(
                 },
                 onKeepGroup = {
                     onBulkKeepPhotos(groupPhotos, false)
+                    closeComparison()
+                },
+                onIgnoreGroup = {
+                    val originalGroup = uiState.similarityGroups.firstOrNull { it.groupId == group.groupId }
+                    val sig = similarityGroupSignature(originalGroup ?: currentGroup ?: group)
+                    val updated = ignoredSimilaritySignatures + sig
+                    ignoredSimilaritySignatures = updated
+                    saveIgnoredSimilaritySignatures(context, updated)
                     closeComparison()
                 },
                 onReviewIndividually = {

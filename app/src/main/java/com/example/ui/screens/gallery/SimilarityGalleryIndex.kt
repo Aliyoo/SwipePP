@@ -51,6 +51,29 @@ import java.text.NumberFormat
 
 private val previewCorner = RoundedCornerShape(3.dp)
 
+private const val IGNORED_SIMILARITY_PREFS = "swipepp_ignored_similarity"
+private const val KEY_IGNORED_SIGNATURES = "ignored_signatures"
+
+internal fun similarityGroupSignature(group: SimilarityGroupEntity): String =
+    group.photoIdsCsv.splitToSequence(',')
+        .mapNotNull { it.trim().toLongOrNull() }
+        .distinct()
+        .sorted()
+        .joinToString(",")
+
+internal fun loadIgnoredSimilaritySignatures(context: android.content.Context): Set<String> =
+    context.getSharedPreferences(IGNORED_SIMILARITY_PREFS, android.content.Context.MODE_PRIVATE)
+        .getStringSet(KEY_IGNORED_SIGNATURES, emptySet())
+        ?.toSet()
+        ?: emptySet()
+
+internal fun saveIgnoredSimilaritySignatures(context: android.content.Context, signatures: Set<String>) {
+    context.getSharedPreferences(IGNORED_SIMILARITY_PREFS, android.content.Context.MODE_PRIVATE)
+        .edit()
+        .putStringSet(KEY_IGNORED_SIGNATURES, signatures)
+        .apply()
+}
+
 internal fun similarityPreviewPhotos(
     group: SimilarityGroupEntity,
     photosById: Map<Long, PhotoItemEntity>
@@ -80,6 +103,8 @@ internal fun SimilarityGalleryIndex(
     onRebuildIndex: () -> Unit,
     onCancelIndex: () -> Unit,
     onClearIndex: () -> Unit,
+    ignoredGroupCount: Int = 0,
+    onRestoreIgnoredGroups: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var order by rememberSaveable { mutableStateOf(SimilarityOrder.RECENT) }
@@ -149,6 +174,13 @@ internal fun SimilarityGalleryIndex(
                                             style = DecoType.Action, color = DecoInkOnGround) },
                                         modifier = Modifier.testTag("similarity_clear_button"),
                                         onClick = { showIndexMenu = false; onClearIndex() })
+                                    if (ignoredGroupCount > 0) {
+                                        GalleryDrawerAction(
+                                            text = { Text(stringResource(R.string.gallery_similarity_restore_ignored),
+                                                style = DecoType.Action, color = DecoGold) },
+                                            modifier = Modifier.testTag("similarity_restore_ignored_menu_button"),
+                                            onClick = { showIndexMenu = false; onRestoreIgnoredGroups() })
+                                    }
                                 } else {
                                     GalleryDrawerAction(
                                         text = { Text(stringResource(R.string.gallery_similarity_cancel),
@@ -157,6 +189,36 @@ internal fun SimilarityGalleryIndex(
                                         onClick = { showIndexMenu = false; onCancelIndex() })
                                 }
                             }
+                        }
+                    }
+                }
+
+                if (ignoredGroupCount > 0 && !uiState.isIndexingSimilarity) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("similarity_ignored_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.gallery_similarity_ignored_banner, ignoredGroupCount),
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround.copy(alpha = 0.72f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onRestoreIgnoredGroups,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("similarity_restore_ignored_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.gallery_similarity_restore_ignored),
+                                style = DecoType.Action,
+                                color = DecoGold
+                            )
                         }
                     }
                 }
