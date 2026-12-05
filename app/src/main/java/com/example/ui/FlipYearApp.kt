@@ -2,7 +2,9 @@ package com.example.ui
 
 import android.app.Activity
 import android.app.PendingIntent
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -153,7 +155,6 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
-import com.example.ui.theme.DecoGround
 import com.example.ui.theme.ThemePreferences
 import kotlin.math.roundToInt
 import com.example.ui.theme.YearbookCoverStyle
@@ -333,16 +334,18 @@ fun FlipYearApp(
         }
     }
 
-    var promptedOnce by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState.mediaAccessLevel) {
-        if (!promptedOnce && uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
-            promptedOnce = true
-            mediaPermissionLauncher.launch(viewModel.requiredMediaPermissions())
-        }
+    val previews = remember(access.epoch) { MediaPreviewAvailability() }
+    val rescanDeviceMedia = {
+        previews.reset()
+        viewModel.retryScanDeviceMedia()
     }
-
     val requestMediaAccess = {
         mediaPermissionLauncher.launch(viewModel.requiredMediaPermissions())
+    }
+
+    val openSystemAppSettings = {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)))
     }
 
     val confirmVaultPurgeTargets: (List<PhotoItemEntity>) -> Unit = { targets ->
@@ -507,6 +510,7 @@ fun FlipYearApp(
 
         CompositionLocalProvider(
             LocalMediaAccessEpoch provides access.epoch,
+            LocalMediaPreviewAvailability provides previews,
             LocalFloatingDockInset provides floatingDockInset,
             LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
             LocalFullScreenOverlayHost provides fullScreenOverlayHost
@@ -727,8 +731,12 @@ fun FlipYearApp(
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTab(FlipYearRoutes.VAULT)
                                 },
+                                onReviewYear = { year -> navController.navigate(FlipYearRoutes.memoryReview(year)) },
                                 onRequestMediaPermission = requestMediaAccess,
-                                onRescanDeviceMedia = viewModel::retryScanDeviceMedia,
+                                onOpenSystemAppSettings = openSystemAppSettings,
+                                recoveryCount = recoveryOperations.size,
+                                onOpenRecovery = { showRecoveryDialog = true },
+                                onRescanDeviceMedia = rescanDeviceMedia,
                                 onRetryBackgroundWork = viewModel::retryFailedBackgroundWork,
                                 onSelectFilter = viewModel::setMediaFilter,
                                 onLoadDemoArchive = viewModel::loadDemoArchive,
@@ -745,6 +753,7 @@ fun FlipYearApp(
                             GalleryScreen(
                                 uiState = uiState,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
+                                onRequestMediaPermission = requestMediaAccess,
                                 onSelectBestInBurst = viewModel::selectBestInStack,
                                 onKeepBestInBurst = viewModel::keepBestInGalleryBurst,
                                 onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
@@ -772,6 +781,13 @@ fun FlipYearApp(
                                 semanticIndexScope = semanticIndexScope,
                                 semanticIndexRowsRevision = viewModel.semanticIndexRowsRevision,
                                 isGalleryActive = activeEntry == galleryEntry,
+                                resumableGalleryCleanup = resumableCleanup?.takeIf { session ->
+                                    session.spec.source == CleanerEntrySource.GALLERY &&
+                                        session.cards.any { it.processed && it.decisionRecorded }
+                                },
+                                onResumeGalleryCleanup = { session ->
+                                    if (resumableCleanup?.sessionId == session.sessionId) openCleanerSession(session)
+                                },
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
                                 onContinuePictureIndex = viewModel::startSmartTagBackfill,
                                 onGalleryExit = viewModel::onGalleryExit,
@@ -1432,7 +1448,16 @@ fun FlipYearApp(
                 // Stage 4: One-time skippable gesture guide shown once on first launch
                 if (isOnboardingVisible) {
                     OnboardingGestureGuideOverlay(
-                        onDismiss = { onboardingPrefs.markOnboardingGuideSeen() }
+                        onDismiss = { onboardingPrefs.markOnboardingGuideSeen() },
+                        onRequestAccess = if (access.level == MediaAccessLevel.NONE) ({
+                            onboardingPrefs.markOnboardingGuideSeen()
+                            requestMediaAccess()
+                        }) else null,
+                        onTryDemo = if (access.level == MediaAccessLevel.NONE) ({
+                            onboardingPrefs.markOnboardingGuideSeen()
+                            viewModel.loadDemoArchive()
+                            if (currentRoute != FlipYearRoutes.BOOKSHELF) navigateToTabDiscardingIntermediates(FlipYearRoutes.BOOKSHELF)
+                        }) else null
                     )
                 }
             }

@@ -54,6 +54,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import android.os.Bundle
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,6 +81,7 @@ import com.example.R
 import com.example.data.CompressionPreset
 import com.example.data.ImageFormat
 import com.example.data.MediaSubtype
+import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
@@ -87,11 +90,15 @@ import com.example.data.SimilarityGroupEntity
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.DateRangeFilter
+import com.example.ui.DescriptiveTag
 import com.example.ui.FlipYearUiState
 import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
+import com.example.ui.LocalMediaPreviewAvailability
+import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
+import com.example.ui.ActiveCleanerSession
 import com.example.ui.SemanticIndexScope
 import com.example.ui.SemanticSearchStatus
 import com.example.ui.TimelineSearchQuery
@@ -268,10 +275,18 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
     return if (selectedAlbum == null) {
         base
     } else {
-        base.filter { entry ->
+        base.mapNotNull { entry ->
             when (entry) {
-                is GalleryEntry.Single -> entry.photo.bucketName == selectedAlbum
-                is GalleryEntry.Burst -> entry.photos.any { it.bucketName == selectedAlbum }
+                is GalleryEntry.Single -> entry.takeIf { it.photo.bucketName == selectedAlbum }
+                is GalleryEntry.Burst -> {
+                    val photos = entry.photos.filter { it.bucketName == selectedAlbum }
+                    when (photos.size) {
+                        0 -> null
+                        1 -> GalleryEntry.Single(photos.single())
+                        else -> entry.copy(photos = photos,
+                            bestPhoto = entry.bestPhoto.takeIf { it in photos } ?: photos.first())
+                    }
+                }
             }
         }
     }
@@ -296,6 +311,9 @@ fun GalleryScreen(
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
     semanticIndexScope: SemanticIndexScope = SemanticIndexScope(includeDevice = true),
     semanticIndexRowsRevision: Flow<Long> = flowOf(0L),
+    resumableGalleryCleanup: ActiveCleanerSession? = null,
+    onResumeGalleryCleanup: (ActiveCleanerSession) -> Unit = {},
+    onRequestMediaPermission: () -> Unit = {},
     isGalleryActive: Boolean = true,
     onComputeSemanticSearchResult: suspend (String, SemanticIndexScope) -> SemanticSearchResult = { _, _ -> SemanticSearchResult() },
     onContinuePictureIndex: () -> Unit = {},
@@ -316,8 +334,8 @@ fun GalleryScreen(
 ) {
     val hapticEngine = rememberHapticEngine()
     var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var smartFilter by remember { mutableStateOf(GallerySmartFilter.ALL) }
-    var selectedAlbumFilter by remember { mutableStateOf<String?>(null) }
+    var smartFilter by rememberSaveable { mutableStateOf(GallerySmartFilter.ALL) }
+    var selectedAlbumFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
@@ -337,9 +355,10 @@ fun GalleryScreen(
     var showCompressSheet by remember { mutableStateOf(false) }
     var showLocationSheet by remember { mutableStateOf(false) }
 
-    var rawSearchKeyword by remember { mutableStateOf("") }
-    var searchQuery by remember { mutableStateOf(TimelineSearchQuery()) }
+    var rawSearchKeyword by rememberSaveable { mutableStateOf("") }
+    var searchQuery by rememberSaveable(stateSaver = galleryQuerySaver) { mutableStateOf(TimelineSearchQuery()) }
     var showSearchFilterSheet by remember { mutableStateOf(false) }
+    var pendingCleanupScope by remember { mutableStateOf<GalleryCleanupDraft?>(null) }
     var showDateRangePicker by remember { mutableStateOf(false) }
     var pendingPickerInitialRange by remember { mutableStateOf<DateRangeFilter?>(null) }
 
@@ -416,22 +435,21 @@ fun GalleryScreen(
     }
     val includeDevice = semanticIndexScope.includeDevice
     val partialIds = semanticIndexScope.partialDeviceIds
-    val allEntries = remember(uiState.galleryEntries, includeDevice, partialIds) {
-        if (includeDevice && partialIds == null) {
-            uiState.galleryEntries
-        } else {
-            uiState.galleryEntries.mapNotNull { entry ->
-                when (entry) {
-                    is GalleryEntry.Single -> entry.takeIf { semanticIndexScope.canShowPhoto(it.photo) }
-                    is GalleryEntry.Burst -> {
-                        val visible = entry.photos.filter(semanticIndexScope::canShowPhoto)
-                        when (visible.size) {
-                            0 -> null
-                            1 -> GalleryEntry.Single(visible.first())
-                            else -> entry.copy(photos = visible, bestPhoto = entry.bestPhoto.takeIf { it in visible } ?: visible.first())
-                        }
-                    }
-                }
+    val previewFailures = LocalMediaPreviewAvailability.current?.failures.orEmpty()
+    val accessibleEntries = remember(uiState.galleryEntries, includeDevice, partialIds) {
+        if (includeDevice && partialIds == null) uiState.galleryEntries
+        else uiState.galleryEntries.restrictGalleryPhotos(semanticIndexScope::canShowPhoto)
+    }
+    val allEntries = remember(accessibleEntries, previewFailures) {
+        if (previewFailures.isEmpty()) accessibleEntries else accessibleEntries.restrictGalleryPhotos {
+            it.previewIdentity() !in previewFailures
+        }
+    }
+    val hiddenPreviewCount = remember(accessibleEntries, previewFailures) {
+        if (previewFailures.isEmpty()) 0 else accessibleEntries.sumOf { entry ->
+            when (entry) {
+                is GalleryEntry.Single -> if (entry.photo.previewIdentity() in previewFailures) 1 else 0
+                is GalleryEntry.Burst -> entry.photos.count { it.previewIdentity() in previewFailures }
             }
         }
     }
@@ -456,8 +474,9 @@ fun GalleryScreen(
         counts.entries.sortedByDescending { it.value }.map { it.key }
     }
 
-    LaunchedEffect(existingAlbums, selectedAlbumFilter) {
-        if (selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
+    LaunchedEffect(existingAlbums, selectedAlbumFilter, uiState.isLoading, semanticIndexScope.refreshingAccess) {
+        if (!uiState.isLoading && !semanticIndexScope.refreshingAccess &&
+            selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
             selectedAlbumFilter = null
         }
     }
@@ -608,6 +627,9 @@ fun GalleryScreen(
     val isRelevanceRanked = searchQuery.keyword.isNotBlank() &&
         (parsedSearchKeyword.visualTokens.isNotEmpty() || parsedSearchKeyword.locationOrAlbumTokens.isNotEmpty())
 
+    val cleanupPhotoIds = remember(displayedEntries, uiState.inaccessibleBurstGroupIds) {
+        galleryCleanupPhotoIds(displayedEntries, uiState.inaccessibleBurstGroupIds)
+    }
     val displayedPhotos = remember(displayedEntries, isSelectionMode) {
         if (!isSelectionMode) {
             emptyList()
@@ -790,18 +812,31 @@ fun GalleryScreen(
                                             style = DecoType.Action, color = DecoGold)
                                     }
                                 }
-                                if (!similarityMode && displayedEntries.isNotEmpty()) {
+                                if (resumableGalleryCleanup != null || (!similarityMode && displayedEntries.isNotEmpty())) {
                                     var showTools by remember { mutableStateOf(false) }
                                     val cleanupLabel = stringResource(if (selectedAlbumFilter != null ||
                                         searchQuery.isActive || smartFilter != GallerySmartFilter.ALL
                                     ) R.string.gallery_cleanup_current else R.string.gallery_cleanup_swipe)
-                                    val cleanupTitle = when {
+                                    val fallbackCleanupTitle = when {
                                         selectedAlbumFilter != null -> stringResource(R.string.gallery_cleanup_album_title, selectedAlbumFilter.orEmpty())
                                         smartFilter != GallerySmartFilter.ALL -> stringResource(R.string.gallery_cleanup_filter_title, smartFilter.displayLabel())
                                         searchQuery.keyword.isNotBlank() -> stringResource(R.string.gallery_cleanup_search_title, searchQuery.keyword.trim())
                                         searchQuery.isActive -> stringResource(R.string.gallery_cleanup_filtered_title)
                                         else -> stringResource(R.string.gallery_cleanup_all_title)
                                     }
+                                    val scopeLabels = buildList {
+                                        selectedAlbumFilter?.let(::add)
+                                        if (smartFilter != GallerySmartFilter.ALL) add(smartFilter.displayLabel())
+                                        if (uiState.mediaFilter != MediaFilter.ALL) add(uiState.mediaFilter.label)
+                                        searchQuery.dateRange?.takeIf { it.isActive }?.let { add(it.formatDisplayLabel()) }
+                                        addAll(searchQuery.selectedLocations)
+                                        addAll(searchQuery.selectedTags.map { it.label })
+                                        addAll(searchQuery.selectedKeywordTags)
+                                        searchQuery.keyword.trim().takeIf { it.isNotEmpty() }?.let(::add)
+                                    }
+                                    val scopeText = scopeLabels.joinToString(" · ")
+                                    val cleanupTitle = if (scopeText.isEmpty() || !searchQuery.isActive) fallbackCleanupTitle else
+                                        stringResource(R.string.gallery_cleanup_exact_title, scopeText)
                                     Box {
                                         DecoIconControl(
                                             DecoIconKind.MORE_HORIZ, stringResource(R.string.gallery_tools),
@@ -813,23 +848,47 @@ fun GalleryScreen(
                                             onDismiss = { showTools = false },
                                             modifier = Modifier.testTag("gallery_tools_drawer")
                                         ) {
-                                            GalleryDrawerAction(
-                                                text = { Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround) },
+                                            resumableGalleryCleanup?.let { session ->
+                                                GalleryDrawerAction(
+                                                    text = {
+                                                        Column {
+                                                            Text(stringResource(R.string.cleanup_resume_action),
+                                                                style = DecoType.Action, color = DecoInkOnGround)
+                                                            Text(stringResource(R.string.gallery_resume_detail, session.spec.title, session.remainingCount),
+                                                                style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.74f))
+                                                        }
+                                                    },
+                                                    leadingIcon = { DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold) },
+                                                    modifier = Modifier.testTag("gallery_context_resume"),
+                                                    onClick = {
+                                                        showTools = false
+                                                        hapticEngine.pageFlipLift()
+                                                        onResumeGalleryCleanup(session)
+                                                    }
+                                                )
+                                            }
+                                            if (!similarityMode && cleanupPhotoIds.isNotEmpty() &&
+                                                rawSearchKeyword == searchQuery.keyword &&
+                                                semanticSearchResult.status != SemanticSearchStatus.SEARCHING
+                                            ) GalleryDrawerAction(
+                                                text = {
+                                                    Column {
+                                                        Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround)
+                                                        Text(stringResource(R.string.gallery_cleanup_scope_detail, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds.size),
+                                                            style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.74f))
+                                                    }
+                                                },
                                                 leadingIcon = { DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold) },
                                                 modifier = Modifier.testTag("gallery_swipe_clean_button"),
                                                 onClick = {
                                                     showTools = false
                                                     hapticEngine.pageFlipLift()
-                                                    val ids = displayedEntries.flatMapTo(linkedSetOf()) { entry ->
-                                                        when (entry) {
-                                                            is GalleryEntry.Single -> listOf(entry.photo.id)
-                                                            is GalleryEntry.Burst -> entry.photos.map { it.id }
-                                                        }
-                                                    }
-                                                    onStartCustomCleanup(cleanupTitle, ids, true)
+                                                    pendingCleanupScope = GalleryCleanupDraft(
+                                                        cleanupTitle, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds
+                                                    )
                                                 }
                                             )
-                                            GalleryDrawerAction(
+                                            if (!similarityMode && displayedEntries.isNotEmpty()) GalleryDrawerAction(
                                                 text = { Text(stringResource(R.string.gallery_multiselect),
                                                     style = DecoType.Action, color = DecoInkOnGround) },
                                                 leadingIcon = { DecoIcon(DecoIconKind.SELECT_ALL, DecoGold) },
@@ -840,7 +899,7 @@ fun GalleryScreen(
                                                     explicitSelectionMode = true
                                                 }
                                             )
-                                            if (burstEntries.isNotEmpty()) {
+                                            if (!similarityMode && burstEntries.isNotEmpty()) {
                                                 GalleryDrawerAction(
                                                     text = { Text(stringResource(if (allBurstsExpanded)
                                                         R.string.burst_collapse_all else R.string.burst_expand_all),
@@ -917,12 +976,22 @@ fun GalleryScreen(
                                 }
                             }
 
+                            if (hiddenPreviewCount > 0) {
+                                Text(
+                                    stringResource(R.string.gallery_hidden_decode_previews, hiddenPreviewCount),
+                                    style = DecoType.Meta,
+                                    color = DecoInkOnGround.copy(alpha = 0.76f),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                                        .testTag("gallery_hidden_decode_previews")
+                                )
+                            }
+
                             // Unified Search Bar + Filter Drawer trigger
                             if (allEntries.isNotEmpty() || similarityMode) {
                                 TimelineGlobalSearchBar(
                                     rawKeyword = rawSearchKeyword,
                                     searchQuery = searchQuery,
-                                    resultCount = displayedEntries.size,
+                                    resultCount = cleanupPhotoIds.size,
                                     showResultCount = !similarityMode,
                                     belowSearch = tabs,
                                     trailingSearchAction = layoutControl,
@@ -1119,6 +1188,15 @@ fun GalleryScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
+                        if (allEntries.isEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
+                            GalleryActionButton(
+                                text = stringResource(R.string.action_grant_media),
+                                tone = GalleryButtonTone.IMMERSIVE,
+                                onClick = onRequestMediaPermission,
+                                modifier = Modifier.testTag("gallery_request_media_permission")
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         if (smartFilter == GallerySmartFilter.TREASURED && treasuredMediaCount == 0) {
                             treasureOrganizeTarget?.let { target ->
                                 GalleryActionButton(
@@ -1396,6 +1474,32 @@ fun GalleryScreen(
         }
     }
 
+    pendingCleanupScope?.let { draft ->
+        val stillAvailable = draft.ids.isNotEmpty() && cleanupPhotoIds.containsAll(draft.ids)
+        GalleryActionsDrawer(
+            title = stringResource(R.string.gallery_cleanup_scope_heading),
+            onDismiss = { pendingCleanupScope = null },
+            modifier = Modifier.testTag("gallery_cleanup_scope_drawer")
+        ) {
+            Text(stringResource(R.string.gallery_cleanup_scope_detail, draft.scopeLabel, draft.ids.size),
+                style = DecoType.Reading, color = DecoInkOnGround,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            Text(stringResource(if (stillAvailable) R.string.gallery_cleanup_scope_frozen else R.string.gallery_cleanup_scope_changed),
+                style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.80f),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            GalleryActionButton(
+                text = stringResource(R.string.gallery_cleanup_start_scope),
+                tone = GalleryButtonTone.IMMERSIVE,
+                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
+                enabled = stillAvailable,
+                onClick = {
+                    pendingCleanupScope = null
+                    onStartCustomCleanup(draft.title, draft.ids, true)
+                },
+                modifier = Modifier.fillMaxWidth().testTag("gallery_cleanup_confirm_scope")
+            )
+        }
+    }
     if (showSearchFilterSheet) {
         val availableYears = remember(uiState.yearbooks) {
             uiState.yearbooks.map { it.year }.distinct().sortedDescending()
@@ -1610,3 +1714,70 @@ private fun SemanticSearchFeedbackText(text: String) {
         color = DecoInkOnGround.copy(alpha = 0.72f)
     )
 }
+
+/** Snapshot only the photos represented by the current search, never unmatched burst siblings. */
+internal fun galleryCleanupPhotoIds(
+    entries: List<GalleryEntry>,
+    inaccessibleBurstIds: Set<String>
+): Set<Long> = buildSet {
+    entries.forEach { entry ->
+        val photos = when (entry) {
+            is GalleryEntry.Single -> listOf(entry.photo)
+            is GalleryEntry.Burst -> entry.photos.filter { entry.searchMatchedPhotoIds?.contains(it.id) != false }
+        }
+        photos.filterToCleanupIds(this, inaccessibleBurstIds)
+    }
+}
+
+private fun List<PhotoItemEntity>.filterToCleanupIds(ids: MutableSet<Long>, inaccessibleBurstIds: Set<String>) {
+    for (photo in this) {
+        if (photo.photoStatus != PhotoStatus.TRASHED && photo.photoStatus != PhotoStatus.PURGED &&
+            photo.burstGroupId !in inaccessibleBurstIds) ids.add(photo.id)
+    }
+}
+
+private val galleryQuerySaver = Saver<TimelineSearchQuery, Bundle>(
+    save = { query ->
+        Bundle().apply {
+            putString("keyword", query.keyword)
+            putInt("start", query.dateRange?.startDateKey ?: 0)
+            putInt("end", query.dateRange?.endDateKey ?: 0)
+            putString("preset", query.dateRange?.presetLabel)
+            putStringArrayList("locations", ArrayList(query.selectedLocations))
+            putStringArrayList("tags", ArrayList(query.selectedTags.map { it.name }))
+            putStringArrayList("terms", ArrayList(query.selectedKeywordTags))
+        }
+    },
+    restore = { bundle ->
+        val start = bundle.getInt("start").takeUnless { it == 0 }
+        val end = bundle.getInt("end").takeUnless { it == 0 }
+        TimelineSearchQuery(
+            keyword = bundle.getString("keyword").orEmpty(),
+            dateRange = if (start != null || end != null) DateRangeFilter(start, end, bundle.getString("preset")) else null,
+            selectedLocations = bundle.getStringArrayList("locations").orEmpty().toSet(),
+            selectedTags = bundle.getStringArrayList("tags").orEmpty().mapNotNull { name ->
+                DescriptiveTag.entries.firstOrNull { it.name == name }
+            }.toSet(),
+            selectedKeywordTags = bundle.getStringArrayList("terms").orEmpty().toSet()
+        )
+    }
+)
+
+private fun List<GalleryEntry>.restrictGalleryPhotos(
+    visible: (PhotoItemEntity) -> Boolean
+): List<GalleryEntry> = mapNotNull { entry ->
+    when (entry) {
+        is GalleryEntry.Single -> entry.takeIf { visible(it.photo) }
+        is GalleryEntry.Burst -> {
+            val photos = entry.photos.filter(visible)
+            when (photos.size) {
+                0 -> null
+                1 -> GalleryEntry.Single(photos.first())
+                else -> entry.copy(photos = photos,
+                    bestPhoto = entry.bestPhoto.takeIf { it in photos } ?: photos.first())
+            }
+        }
+    }
+}
+
+private data class GalleryCleanupDraft(val title: String, val scopeLabel: String, val ids: Set<Long>)

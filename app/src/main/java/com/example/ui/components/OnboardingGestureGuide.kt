@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -74,8 +76,11 @@ private data class GestureGuideRow(
 @Composable
 fun OnboardingGestureGuideOverlay(
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRequestAccess: (() -> Unit)? = null,
+    onTryDemo: (() -> Unit)? = null
 ) {
+    BackHandler(onBack = onDismiss)
     val isDark = LocalIsDarkTheme.current
     val vermSeal = DecoVermInk
     val goldSeal = DecoGold
@@ -202,6 +207,14 @@ fun OnboardingGestureGuideOverlay(
                             .testTag("onboarding_gesture_scroll"),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (onRequestAccess != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(R.string.onboarding_media_access_title),
+                                    style = DecoType.Section, color = InkPrimary)
+                                Text(stringResource(R.string.onboarding_media_access_reason),
+                                    style = MaterialTheme.typography.bodyMedium, color = InkSecondary)
+                            }
+                        }
                         items.forEach { row ->
                             Surface(
                                 shape = RoundedCornerShape(3.dp),
@@ -263,16 +276,17 @@ fun OnboardingGestureGuideOverlay(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(0.30f)
+                                .weight(if (onTryDemo != null) 0.42f else 0.30f)
                                 .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .border(1.5.dp, DecoGold, RoundedCornerShape(3.dp))
-                                .clickable(onClick = onDismiss)
-                                .testTag("onboarding_skip_button")
+                                .clickable(onClick = onTryDemo ?: onDismiss)
+                                .testTag(if (onTryDemo != null) "onboarding_demo_button" else "onboarding_skip_button")
                         ) {
                             Text(
-                                text = stringResource(R.string.onboarding_gesture_skip),
+                                text = stringResource(if (onTryDemo != null) R.string.action_load_demo_first else R.string.onboarding_gesture_skip),
                                 style = DecoType.Action,
+                                textAlign = TextAlign.Center,
                                 color = DecoGold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                             )
@@ -281,7 +295,7 @@ fun OnboardingGestureGuideOverlay(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(0.70f)
+                                .weight(if (onTryDemo != null) 0.58f else 0.70f)
                                 .heightIn(min = 52.dp)
                                 .shadow(
                                     elevation = 10.dp,
@@ -299,11 +313,11 @@ fun OnboardingGestureGuideOverlay(
                                         strokeWidth = 1.dp.toPx()
                                     )
                                 }
-                                .clickable(onClick = onDismiss)
-                                .testTag("onboarding_start_button")
+                                .clickable(onClick = onRequestAccess ?: onDismiss)
+                                .testTag(if (onRequestAccess != null) "onboarding_grant_media_button" else "onboarding_start_button")
                         ) {
                             Text(
-                                text = stringResource(R.string.onboarding_gesture_done),
+                                text = stringResource(if (onRequestAccess != null) R.string.action_grant_media else R.string.onboarding_gesture_done),
                                 style = DecoType.Action,
                                 color = DecoPaperCream,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)

@@ -54,6 +54,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,6 +99,8 @@ import com.example.data.PhotoItemEntity
 import com.example.data.TrashSource
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.FlipYearUiState
+import com.example.ui.domain.VaultPurgeOutcome
+import com.example.ui.domain.vaultPurgeOutcome
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
@@ -525,9 +528,11 @@ fun TrashVaultScreen(
                         )
 
                         VaultDecoVermilionButton(
-                            title = stringResource(if (isPartialSelection) R.string.vault_purge_selected else R.string.vault_confirm_purge),
+                            title = stringResource(R.string.vault_review_cleanup_plan),
                             badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
-                            leadingIconKind = DecoIconKind.DELETE_FOREVER,
+                            leadingIconKind = DecoIconKind.VAULT,
+                            danger = false,
+                            wrapTitle = true,
                             onClick = {
                                 savedPurgeSelectionIds = null
                                 savedPurgeTargetIds = null
@@ -641,10 +646,31 @@ private fun VaultPurgeConfirmationSheet(
     val sampleTargetCount = selectedTargets.size - deviceTargetCount
     val realPhotoCount = selectedTargets.count { !it.isSample && !it.isVideo }
     val realVideoCount = selectedTargets.count { !it.isSample && it.isVideo }
-    val isSampleOnly = deviceTargetCount == 0
-    val isMixedSelection = deviceTargetCount > 0 && sampleTargetCount > 0
-    val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
-        selectedTargets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
+    val outcome = vaultPurgeOutcome(deviceTargetCount, sampleTargetCount, Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+    val isSampleOnly = outcome == VaultPurgeOutcome.DEMO_ONLY
+    val isMixedSelection = outcome == VaultPurgeOutcome.MIXED_SYSTEM || outcome == VaultPurgeOutcome.MIXED_LEGACY
+    val isLegacyPermanentDelete = outcome == VaultPurgeOutcome.LEGACY || outcome == VaultPurgeOutcome.MIXED_LEGACY
+    val outcomeIcon = when {
+        isLegacyPermanentDelete -> DecoIconKind.DELETE_FOREVER
+        isSampleOnly -> DecoIconKind.PHOTO_LIBRARY
+        deviceTargetCount > 0 -> DecoIconKind.VAULT
+        else -> DecoIconKind.INFO
+    }
+    val outcomeTitle = when {
+        selectedTargets.isEmpty() -> R.string.vault_purge_none_selected
+        isMixedSelection -> R.string.vault_mixed_title
+        isLegacyPermanentDelete -> R.string.vault_confirm_permanent_delete
+        isSampleOnly -> R.string.vault_purge_remove_samples
+        else -> R.string.vault_purge_move_to_system_trash
+    }
+    val outcomeAction = when {
+        selectedTargets.isEmpty() -> R.string.vault_purge_none_selected
+        isMixedSelection && isLegacyPermanentDelete -> R.string.vault_mixed_legacy_action
+        isMixedSelection -> R.string.vault_mixed_system_action
+        isLegacyPermanentDelete -> R.string.vault_purge_permanent_delete_action
+        isSampleOnly -> R.string.vault_purge_remove_samples
+        else -> R.string.vault_purge_move_to_system_trash
+    }
 
     val groupedTargets = remember(sheetTargets) { sheetTargets.groupBy { it.vaultPurgeGroup() } }
     val orderedGroups = remember(groupedTargets) {
@@ -681,13 +707,13 @@ private fun VaultPurgeConfirmationSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(
-                        kind = DecoIconKind.DELETE_FOREVER,
-                        color = DecoVerm,
+                        kind = outcomeIcon,
+                        color = if (isLegacyPermanentDelete) DecoVerm else DecoGold,
                         iconSize = 24.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(if (isLegacyPermanentDelete) R.string.vault_confirm_permanent_delete else R.string.vault_confirm_purge),
+                        text = stringResource(outcomeTitle),
                         style = DecoType.Sheet,
                         color = DecoInkOnGround
                     )
@@ -708,6 +734,8 @@ private fun VaultPurgeConfirmationSheet(
                 Text(
                     text = when {
                         selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected_explanation)
+                        isLegacyPermanentDelete && isMixedSelection ->
+                            stringResource(R.string.vault_mixed_legacy_explanation, deviceTargetCount, sampleTargetCount)
                         isLegacyPermanentDelete -> stringResource(R.string.vault_purge_legacy_explanation)
                         isSampleOnly -> stringResource(R.string.vault_purge_sample_only_explanation)
                         isMixedSelection -> stringResource(R.string.vault_purge_mixed_explanation, deviceTargetCount, sampleTargetCount)
@@ -755,40 +783,27 @@ private fun VaultPurgeConfirmationSheet(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                VaultDecoVermilionButton(
+                    title = if (isLegacyPermanentDelete && !isMixedSelection)
+                        stringResource(R.string.vault_purge_permanent_count, deviceTargetCount) else stringResource(outcomeAction),
+                    leadingIconKind = outcomeIcon,
+                    enabled = selectedTargets.isNotEmpty(),
+                    danger = isLegacyPermanentDelete,
+                    wrapTitle = true,
+                    onClick = { onConfirm(selectedTargets) },
+                    modifier = Modifier.fillMaxWidth().testTag("vault_dialog_confirm_purge")
+                )
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("vault_purge_sheet_cancel")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("vault_purge_sheet_cancel")
                 ) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = DecoInkOnGround.copy(alpha = 0.72f)
-                    )
+                    Text(stringResource(R.string.action_cancel), style = DecoType.Action,
+                        color = DecoInkOnGround.copy(alpha = 0.8f))
                 }
-                VaultDecoVermilionButton(
-                    title = when {
-                        selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected)
-                        isLegacyPermanentDelete -> stringResource(R.string.vault_purge_permanent_delete_action)
-                        isSampleOnly -> stringResource(R.string.vault_purge_remove_samples)
-                        isMixedSelection -> stringResource(R.string.vault_confirm_purge)
-                        else -> stringResource(R.string.vault_purge_move_to_system_trash)
-                    },
-                    badgeText = if (selectedTargets.isEmpty()) null else vaultTargetBadge(selectedTargets.size, sampleTargetCount, selectedBytes),
-                    leadingIconKind = DecoIconKind.DELETE_FOREVER,
-                    enabled = selectedTargets.isNotEmpty(),
-                    onClick = { onConfirm(selectedTargets) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("vault_dialog_confirm_purge")
-                )
             }
         }
     }
@@ -1354,10 +1369,14 @@ private fun VaultDecoVermilionButton(
     modifier: Modifier = Modifier,
     badgeText: String? = null,
     leadingIconKind: DecoIconKind? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    danger: Boolean = true,
+    wrapTitle: Boolean = false
 ) {
-    val verm = if (enabled) DecoVerm else DecoVerm.copy(alpha = 0.48f)
-    val cream = if (enabled) DecoPaperCream else DecoPaperCream.copy(alpha = 0.62f)
+    val base = if (danger) DecoVerm else DecoGold
+    val ink = if (danger) DecoPaperCream else MaterialTheme.colorScheme.surface
+    val verm = if (enabled) base else base.copy(alpha = 0.32f)
+    val cream = if (enabled) ink else DecoInkOnGround.copy(alpha = 0.72f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -1408,7 +1427,7 @@ private fun VaultDecoVermilionButton(
                         text = title,
                         style = DecoType.Heading,
                         color = cream,
-                        maxLines = 2,
+                        maxLines = if (wrapTitle) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Center
                     )
@@ -1449,7 +1468,7 @@ private fun VaultDecoVermilionButton(
                     text = title,
                     style = DecoType.Heading,
                     color = cream,
-                    maxLines = 2,
+                    maxLines = if (wrapTitle) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Clip,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f, fill = false)

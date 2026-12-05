@@ -138,10 +138,14 @@ fun BookshelfScreen(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
+    onReviewYear: ((Int) -> Unit)? = null,
     onContinueCleanup: () -> Unit = {},
     expandContinueCleanup: Boolean = true,
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
+    onOpenSystemAppSettings: () -> Unit = {},
+    recoveryCount: Int = 0,
+    onOpenRecovery: () -> Unit = {},
     onRescanDeviceMedia: () -> Unit,
     onRetryBackgroundWork: () -> Unit = {},
     onSelectFilter: (MediaFilter) -> Unit,
@@ -187,6 +191,9 @@ fun BookshelfScreen(
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
     val totalFreedBytes = uiState.stats.totalPurgedBytes
+    val scanError = uiState.scanError?.takeUnless {
+        it.kind == ScanErrorKind.PERMISSION_NONE || it.kind == ScanErrorKind.PERMISSION_PARTIAL
+    }
 
     val groundInk = DecoInkOnGround
     val gold = DecoGold
@@ -252,7 +259,7 @@ fun BookshelfScreen(
                     // 画报金线账本 pill：内衬纸底 + 金描边 + 主题墨字（入口与 testTag 基线不变）
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 32.dp)
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .clickable { showStorageLedger = true }
                             .testTag("bookshelf_storage_summary"),
@@ -279,7 +286,7 @@ fun BookshelfScreen(
                                     text = summaryText,
                                     style = DecoType.Meta,
                                     color = groundInk.copy(alpha = 0.82f),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 DecoIcon(
@@ -373,9 +380,7 @@ fun BookshelfScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.bookshelf_sample_notice),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.2.sp,
+                            style = DecoType.Meta,
                             color = groundInk,
                             modifier = Modifier.weight(1f)
                         )
@@ -443,7 +448,7 @@ fun BookshelfScreen(
                 }
             }
 
-            uiState.scanError?.let { scanError ->
+            scanError?.let { scanError ->
                 ScanRecoveryCard(
                     scanError = scanError,
                     onRetry = onRescanDeviceMedia,
@@ -510,7 +515,7 @@ fun BookshelfScreen(
                 }
             }
 
-            if (books.isEmpty() && uiState.scanError == null) {
+            if (books.isEmpty() && scanError == null) {
                 EmptyLibraryPermissionCard(
                     accessLevel = uiState.mediaAccessLevel,
                     isScanning = uiState.isScanningDevice,
@@ -519,6 +524,7 @@ fun BookshelfScreen(
                     onRescan = onRescanDeviceMedia,
                     onResetFilter = { onSelectFilter(MediaFilter.ALL) },
                     onLoadDemo = onLoadDemoArchive,
+                    onOpenSystemSettings = onOpenSystemAppSettings,
                     modifier = Modifier.weight(1f)
                 )
             } else if (books.isNotEmpty()) {
@@ -598,7 +604,9 @@ fun BookshelfScreen(
                             },
                             onStartCleanup = {
                                 haptics.pageFlipLift()
-                                onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
+                                val review = onReviewYear
+                                if (activeBook.unreviewedCount == 0 && review != null) review(activeBook.year)
+                                else onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -694,6 +702,11 @@ fun BookshelfScreen(
             onRescanDeviceMedia = onRescanDeviceMedia,
             onRequestMediaPermission = onRequestMediaPermission,
             onRemoveDemoArchive = onRemoveDemoArchive,
+            onOpenSystemAppSettings = onOpenSystemAppSettings,
+            onOpenRecovery = onOpenRecovery,
+            recoveryCount = recoveryCount,
+            deviceImageCount = uiState.allAccessiblePhotos.count { !it.isSample && !it.isVideo },
+            deviceVideoCount = uiState.allAccessiblePhotos.count { !it.isSample && it.isVideo },
             onDismiss = { showSettingsSheet = false }
         )
     }

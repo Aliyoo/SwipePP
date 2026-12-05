@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -187,6 +188,9 @@ fun FootprintMapScreen(
     var showMapLayerMenu by remember { mutableStateOf(false) }
     var showMediaFilterMenu by remember { mutableStateOf(false) }
     var showLocationOverview by rememberSaveable { mutableStateOf(false) }
+    var locationBookQuery by rememberSaveable { mutableStateOf("") }
+    val locationBookListState = rememberLazyListState()
+    var gridOpenedFromBook by rememberSaveable { mutableStateOf(false) }
     var overlayHeightPx by remember { mutableIntStateOf(0) }
     var entryHeightPx by remember { mutableIntStateOf(0) }
     var cardHeightPx by remember { mutableIntStateOf(0) }
@@ -1139,8 +1143,11 @@ fun FootprintMapScreen(
         }
     }
 
-    if (showLocationOverview) {
+    if (showLocationOverview && browseLocationKey == null) {
         FootprintLocationOverview(
+            query = locationBookQuery,
+            onQueryChange = { locationBookQuery = it },
+            listState = locationBookListState,
             locatedCount = locatedCount,
             unlocatedCount = unlocatedPhotos.size,
             scopeLabel = scopeLabel,
@@ -1155,6 +1162,11 @@ fun FootprintMapScreen(
             onOpenPlace = {
                 showLocationOverview = false
                 commitFootprintStop(it, null)
+            },
+            onOpenPlaceMedia = { stop ->
+                gridOpenedFromBook = true
+                showLocationOverview = false
+                browseLocationKey = stop.id
             },
             onRescan = { onTriggerGpsBackfill(true) }
         )
@@ -1197,7 +1209,11 @@ fun FootprintMapScreen(
                 abs(it.latitude), if (it.latitude >= 0) "N" else "S",
                 abs(it.longitude), if (it.longitude >= 0) "E" else "W") },
             previewOpen = lightboxPhoto != null,
-            onDismiss = { browseLocationKey = null },
+            onDismiss = {
+                browseLocationKey = null
+                if (gridOpenedFromBook) showLocationOverview = true
+                gridOpenedFromBook = false
+            },
             onOpen = { photo -> lightboxPhotos = gridPhotos; lightboxPhoto = photo }
         )
     }

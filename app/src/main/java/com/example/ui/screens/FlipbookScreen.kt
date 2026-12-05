@@ -64,6 +64,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -443,9 +444,8 @@ fun FlipbookScreen(
                             )
                             Text(
                                 text = topSubtitle,
-                                fontSize = 12.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                color = DecoInkOnGround.copy(alpha = 0.66f),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.74f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1028,53 +1028,47 @@ private fun TreasureRecommendationActions(
     onAccept: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val acceptLabel = stringResource(R.string.action_add_treasure)
-    val dismissLabel = stringResource(R.string.action_not_interested)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    @Composable fun accept(modifier: Modifier) {
         Box(
-            modifier = Modifier.weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .semantics(mergeDescendants = true) { contentDescription = acceptLabel }
+            modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(3.dp))
                 .clickable(role = Role.Button, onClick = onAccept)
                 .testTag("treasure_recommendation_accept_$id"),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = 30.dp)
-                    .clip(RoundedCornerShape(3.dp))
+            Text(
+                text = stringResource(R.string.action_add_treasure),
+                style = DecoType.Action,
+                color = DecoInkOnGround,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(3.dp))
                     .background(DecoGold.copy(alpha = 0.17f))
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.action_favorite),
-                    style = DecoType.Action,
-                    color = DecoInkOnGround,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clearAndSetSemantics { }
-                )
-            }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            )
         }
+    }
+    @Composable fun decline(modifier: Modifier) {
         Box(
-            modifier = Modifier.size(48.dp)
-                .clip(RoundedCornerShape(3.dp))
+            modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(3.dp))
                 .clickable(role = Role.Button, onClick = onDismiss)
-                .semantics(mergeDescendants = true) { contentDescription = dismissLabel }
                 .testTag("treasure_recommendation_not_interested_$id"),
             contentAlignment = Alignment.Center
         ) {
-            DecoIcon(
-                kind = DecoIconKind.CLOSE,
-                color = DecoInkOnGround.copy(alpha = 0.72f),
-                iconSize = 15.dp
-            )
+            Text(stringResource(R.string.action_not_interested), style = DecoType.Action,
+                color = DecoInkOnGround.copy(alpha = 0.76f), textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= (152f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                accept(Modifier.weight(1.1f))
+                decline(Modifier.weight(1f))
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                accept(Modifier.fillMaxWidth())
+                decline(Modifier.fillMaxWidth())
+            }
         }
     }
 }
@@ -1321,8 +1315,10 @@ private fun AnnualTreasureOverview(
                                 } else {
                                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                                         val gap = 8.dp
-                                        val visibleCards = (maxWidth.value / 98f).toInt().coerceIn(2, 5)
-                                        val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
+                                        val actionCardWidth = 156f * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                                        val visibleCards = (maxWidth.value / actionCardWidth).toInt().coerceIn(1, 5)
+                                        val cardWidth = ((maxWidth - gap * (visibleCards - 1)) / visibleCards)
+                                            .coerceAtMost(260.dp)
                                         val recommendationListState = rememberLazyListState()
                                         LazyRow(
                                             modifier = Modifier.fillMaxWidth().testTag("treasure_recommendation_track"),

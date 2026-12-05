@@ -89,6 +89,7 @@ class CleanupResumeTest {
     }
 
     @Test fun galleryLayoutIsBesideFilterAndGalleryNeverShowsPersistentResumeEntry() {
+        var resumed: ActiveCleanerSession? = null
         val photo = PhotoItemEntity(
             id = 1, year = 2024, month = 1, day = 2, takenAtMillis = 1704153600000,
             fileSizeBytes = 2000000, widthPx = 4000, heightPx = 3000, drawableName = "img_photo_alps"
@@ -100,6 +101,8 @@ class CleanupResumeTest {
                         isLoading = false, allPhotos = listOf(photo), allAccessiblePhotos = listOf(photo),
                         activeCleanerSession = session, galleryEntries = LibraryDerivationEngine.buildGalleryEntries(listOf(photo))
                     ),
+                    resumableGalleryCleanup = session,
+                    onResumeGalleryCleanup = { resumed = it },
                     onSelectBestInBurst = { _, _ -> }, onKeepBestInBurst = { _, _ -> },
                     onKeepPhoto = { _, _ -> }, onTrashPhoto = {}, onLoadDemoArchive = {}
                 )
@@ -114,5 +117,9 @@ class CleanupResumeTest {
         compose.onNodeWithTag("continue_cleanup_icon").assertDoesNotExist()
         toggle.performClick()
         toggle.assertIsDisplayed()
+        compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
+        compose.onNodeWithTag("gallery_tools_button").performClick()
+        compose.onNodeWithTag("gallery_context_resume").performClick()
+        compose.runOnIdle { assertEquals(session, resumed) }
     }
 }
