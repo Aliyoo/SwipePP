@@ -123,6 +123,7 @@ dependencies {
   implementation(libs.coil.video)
   implementation(libs.coil.gif)
   implementation(libs.onnxruntime.android)
+  implementation(libs.mlkit.text.recognition.chinese)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.ui)
   // implementation(libs.maps.compose)

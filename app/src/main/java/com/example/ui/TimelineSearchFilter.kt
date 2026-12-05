@@ -7,6 +7,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.smarttag.SmartCategory
 import com.example.data.smarttag.hasSmartContentFor
+import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.data.smarttag.smartCategories
 import java.util.Calendar
 import java.util.Locale
@@ -177,7 +178,8 @@ enum class DescriptiveTag(
         LONG_SCREENSHOT -> photo.mediaSubtypeKind == MediaSubtype.LONG_SCREENSHOT
         SCREEN_RECORD -> photo.mediaSubtypeKind == MediaSubtype.SCREEN_RECORD
         DOCUMENT -> photo.mediaSubtypeKind == MediaSubtype.DOCUMENT ||
-            photo.hasSmartContentFor(SmartCategory.DOCUMENT.key)
+            photo.hasSmartContentFor(SmartCategory.DOCUMENT.key) ||
+            photo.ocrReceiptScore >= PhotoTextSearchProcessor.RECEIPT_DOCUMENT_THRESHOLD
         CHAT_SAVE -> photo.mediaSubtypeKind == MediaSubtype.CHAT_SAVE
         CAMERA -> photo.mediaSubtypeKind == MediaSubtype.CAMERA
         HEIC_IMAGE -> photo.imageFormatKind == ImageFormat.HEIC

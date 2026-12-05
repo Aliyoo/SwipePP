@@ -121,14 +121,18 @@ class SmartTagAnalyzer(context: Context) {
      * Decodes a downsampled bitmap for any photo row: device media (content Uri),
      * bundled sample drawables, or the first frame for videos.
      */
-    suspend fun decodeBitmapFor(photo: PhotoItemEntity, drawableResolver: (String?) -> Int?): Bitmap? =
+    suspend fun decodeBitmapFor(
+        photo: PhotoItemEntity,
+        drawableResolver: (String?) -> Int?,
+        targetMaxDim: Int = DECODE_TARGET_MAX_DIM
+    ): Bitmap? =
         withContext(Dispatchers.IO) {
             try {
                 if (photo.isVideo) {
                     // Demo videos carry no playable content Uri; fall back to their bundled artwork.
                     decodeVideoFrame(photo) ?: decodeDrawableArtwork(photo, drawableResolver)
                 } else if (!photo.contentUri.isNullOrBlank()) {
-                    decodeSampledImage(photo.contentUri)
+                    decodeSampledImage(photo.contentUri, targetMaxDim)
                 } else {
                     decodeDrawableArtwork(photo, drawableResolver)
                 }
@@ -170,7 +174,7 @@ class SmartTagAnalyzer(context: Context) {
         }
     }
 
-    private fun decodeSampledImage(uriStr: String): Bitmap? {
+    private fun decodeSampledImage(uriStr: String, targetMaxDim: Int): Bitmap? {
         val uri = Uri.parse(uriStr)
         return firstDecodable(
             {
@@ -182,8 +186,8 @@ class SmartTagAnalyzer(context: Context) {
                         val w = info.size.width
                         val h = info.size.height
                         val maxDim = maxOf(w, h)
-                        if (maxDim > DECODE_TARGET_MAX_DIM) {
-                            val scale = DECODE_TARGET_MAX_DIM.toFloat() / maxDim
+                        if (maxDim > targetMaxDim) {
+                            val scale = targetMaxDim.toFloat() / maxDim
                             decoder.setTargetSize(
                                 (w * scale).toInt().coerceAtLeast(1),
                                 (h * scale).toInt().coerceAtLeast(1)
@@ -192,7 +196,7 @@ class SmartTagAnalyzer(context: Context) {
                     }
                 }
             },
-            { decodeSampledImageLegacy(uri) },
+            { decodeSampledImageLegacy(uri, targetMaxDim) },
             {
                 // MediaStore may be able to render an oriented thumbnail even when the
                 // original codec or streamed asset cannot be opened by this process.
@@ -200,14 +204,14 @@ class SmartTagAnalyzer(context: Context) {
                     uri.scheme == "content" && uri.authority == "media"
                 ) {
                     appContext.contentResolver.loadThumbnail(
-                        uri, Size(DECODE_TARGET_MAX_DIM, DECODE_TARGET_MAX_DIM), null
+                        uri, Size(targetMaxDim, targetMaxDim), null
                     )
                 } else null
             }
         )
     }
 
-    private fun decodeSampledImageLegacy(uri: Uri): Bitmap? {
+    private fun decodeSampledImageLegacy(uri: Uri, targetMaxDim: Int): Bitmap? {
         val resolver = appContext.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val boundsStream = resolver.openInputStream(uri) ?: return null
@@ -217,7 +221,7 @@ class SmartTagAnalyzer(context: Context) {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxDim / (sample * 2) >= DECODE_TARGET_MAX_DIM) sample *= 2
+        while (maxDim / (sample * 2) >= targetMaxDim) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888

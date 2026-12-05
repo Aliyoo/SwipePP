@@ -390,7 +390,8 @@ data class ScanErrorState(
 enum class BackgroundWorkKind {
     GPS,
     SMART_TAGS,
-    MEDIA_PROBE
+    MEDIA_PROBE,
+    OCR_TEXT
 }
 
 @Immutable

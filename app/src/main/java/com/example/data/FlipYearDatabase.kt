@@ -13,6 +13,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VaultSelectionEntity::class,
         DeviceFavoriteTimestampEntity::class,
         PhotoEmbeddingEntity::class,
+        PhotoTextIndexEntity::class,
+        PhotoTextFtsEntity::class,
         MonthStampEntity::class,
         CleanupStatsEntity::class,
         CleanupSessionEntity::class,
@@ -24,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SimilarityGroupEntity::class,
         SimilarityEdgeEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -314,6 +316,24 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN ocrReceiptScore INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `photo_text_index` (" +
+                        "`photoId` INTEGER NOT NULL, " +
+                        "`mediaStoreKey` TEXT, " +
+                        "`sourceSignature` TEXT NOT NULL, " +
+                        "`ocrText` TEXT NOT NULL, " +
+                        "`ocrVersion` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`photoId`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_photo_text_index_mediaStoreKey` ON `photo_text_index`(`mediaStoreKey`)")
+                db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `photo_text_fts` USING FTS4(`searchText` TEXT NOT NULL)")
+            }
+        }
+
 
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -337,7 +357,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                     .build()
                     .also { INSTANCE = it }
             }
