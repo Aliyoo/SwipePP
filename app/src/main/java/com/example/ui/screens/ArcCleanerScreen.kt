@@ -1048,11 +1048,44 @@ fun ArcCleanerScreen(
                 fun cleanerActionDeck() {
                 // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
                 // SinglePhoto and BurstStack items!
+                @Composable
+                fun skipActionButton() {
+                    if (displayedQueue.size > 1 && !compactLandscape) {
+                        val skipCd = stringResource(R.string.cleaner_action_skip_cd)
+                        TextButton(
+                            onClick = {
+                                val nextPage = (safePage + 1) % displayedQueue.size
+                                scope.launch {
+                                    runCatching { pagerState.animateScrollToPage(nextPage) }
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = skipCd
+                                }
+                                .testTag("arc_skip_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cleaner_action_skip),
+                                style = DecoType.Action,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            DecoIcon(
+                                kind = DecoIconKind.CHEVRON_RIGHT,
+                                color = DecoGold,
+                                iconSize = 12.dp
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 12.dp))
+                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 68.dp))
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1068,6 +1101,7 @@ fun ArcCleanerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
@@ -1200,6 +1234,7 @@ fun ArcCleanerScreen(
                                                 .testTag("trash_burst_button")
                                         )
                                     }
+                                    skipActionButton()
                                 }
                             }
 
@@ -1260,35 +1295,7 @@ fun ArcCleanerScreen(
                                                 .testTag("arc_trash_button")
                                         )
                                     }
-                                    if (displayedQueue.size > 1 && !compactLandscape) {
-                                        val skipCd = stringResource(R.string.cleaner_action_skip_cd)
-                                        TextButton(
-                                            onClick = {
-                                                val nextPage = (safePage + 1) % displayedQueue.size
-                                                scope.launch {
-                                                    runCatching { pagerState.animateScrollToPage(nextPage) }
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .heightIn(min = 48.dp)
-                                                .semantics {
-                                                    contentDescription = skipCd
-                                                }
-                                                .testTag("arc_skip_button")
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.cleaner_action_skip),
-                                                style = DecoType.Action,
-                                                color = DecoInkOnGround.copy(alpha = 0.72f)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            DecoIcon(
-                                                kind = DecoIconKind.CHEVRON_RIGHT,
-                                                color = DecoGold,
-                                                iconSize = 12.dp
-                                            )
-                                        }
-                                    }
+                                    skipActionButton()
                                 }
                             }
                         }
