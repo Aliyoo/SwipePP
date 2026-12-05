@@ -99,6 +99,8 @@ import com.example.data.PhotoItemEntity
 import com.example.data.TrashSource
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.FlipYearUiState
+import com.example.ui.domain.VaultPurgeOutcome
+import com.example.ui.domain.vaultPurgeOutcome
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
@@ -642,9 +644,10 @@ private fun VaultPurgeConfirmationSheet(
     val sampleTargetCount = selectedTargets.size - deviceTargetCount
     val realPhotoCount = selectedTargets.count { !it.isSample && !it.isVideo }
     val realVideoCount = selectedTargets.count { !it.isSample && it.isVideo }
-    val isSampleOnly = deviceTargetCount == 0 && sampleTargetCount > 0
-    val isMixedSelection = deviceTargetCount > 0 && sampleTargetCount > 0
-    val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R && deviceTargetCount > 0
+    val outcome = vaultPurgeOutcome(deviceTargetCount, sampleTargetCount, Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+    val isSampleOnly = outcome == VaultPurgeOutcome.DEMO_ONLY
+    val isMixedSelection = outcome == VaultPurgeOutcome.MIXED_SYSTEM || outcome == VaultPurgeOutcome.MIXED_LEGACY
+    val isLegacyPermanentDelete = outcome == VaultPurgeOutcome.LEGACY || outcome == VaultPurgeOutcome.MIXED_LEGACY
     val outcomeIcon = when {
         isLegacyPermanentDelete -> DecoIconKind.DELETE_FOREVER
         isSampleOnly -> DecoIconKind.PHOTO_LIBRARY

@@ -214,7 +214,7 @@ internal fun FootprintLocationOverview(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                        Row(
+                            Row(
                                 Modifier.weight(1f).heightIn(min = 52.dp).clip(PhotoPrint)
                                     .clickable(role = Role.Button) { onOpenPlace(place) }
                                     .padding(horizontal = 2.dp, vertical = 5.dp)
@@ -250,8 +250,8 @@ internal fun FootprintLocationOverview(
                                 stringResource(R.string.footprint_book_view_media, place.displayName),
                                 gold,
                                 onClick = { keyboard?.hide(); onOpenPlaceMedia(place) },
-                            modifier = Modifier.testTag("footprint_browse_media_${place.id}")
-                        )
+                                modifier = Modifier.testTag("footprint_browse_media_${place.id}")
+                            )
                         }
                     }
                 }

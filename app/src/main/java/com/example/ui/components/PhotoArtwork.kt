@@ -129,6 +129,7 @@ fun PhotoArtwork(
         (showFormatBadge && mediaBadgeLabel != null) || variant != null
     val epoch = com.example.ui.LocalMediaAccessEpoch.current
     val contentUri = photo.contentUri
+    val previews = com.example.ui.LocalMediaPreviewAvailability.current
 
     if (!needsOverlayBox) {
         // Fast zero-wrapper hot path for standard real device photos in gallery grids
@@ -150,6 +151,7 @@ fun PhotoArtwork(
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
+                onError = { previews?.report(photo, it.result.throwable) },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 modifier = modifier.background(SurfaceMuted)
@@ -201,6 +203,7 @@ fun PhotoArtwork(
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
+                onError = { previews?.report(photo, it.result.throwable) },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 colorFilter = variant?.colorFilter,

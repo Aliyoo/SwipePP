@@ -94,6 +94,8 @@ import com.example.ui.DescriptiveTag
 import com.example.ui.FlipYearUiState
 import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
+import com.example.ui.LocalMediaPreviewAvailability
+import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
 import com.example.ui.ActiveCleanerSession
@@ -273,10 +275,18 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
     return if (selectedAlbum == null) {
         base
     } else {
-        base.filter { entry ->
+        base.mapNotNull { entry ->
             when (entry) {
-                is GalleryEntry.Single -> entry.photo.bucketName == selectedAlbum
-                is GalleryEntry.Burst -> entry.photos.any { it.bucketName == selectedAlbum }
+                is GalleryEntry.Single -> entry.takeIf { it.photo.bucketName == selectedAlbum }
+                is GalleryEntry.Burst -> {
+                    val photos = entry.photos.filter { it.bucketName == selectedAlbum }
+                    when (photos.size) {
+                        0 -> null
+                        1 -> GalleryEntry.Single(photos.single())
+                        else -> entry.copy(photos = photos,
+                            bestPhoto = entry.bestPhoto.takeIf { it in photos } ?: photos.first())
+                    }
+                }
             }
         }
     }
@@ -424,22 +434,21 @@ fun GalleryScreen(
     }
     val includeDevice = semanticIndexScope.includeDevice
     val partialIds = semanticIndexScope.partialDeviceIds
-    val allEntries = remember(uiState.galleryEntries, includeDevice, partialIds) {
-        if (includeDevice && partialIds == null) {
-            uiState.galleryEntries
-        } else {
-            uiState.galleryEntries.mapNotNull { entry ->
-                when (entry) {
-                    is GalleryEntry.Single -> entry.takeIf { semanticIndexScope.canShowPhoto(it.photo) }
-                    is GalleryEntry.Burst -> {
-                        val visible = entry.photos.filter(semanticIndexScope::canShowPhoto)
-                        when (visible.size) {
-                            0 -> null
-                            1 -> GalleryEntry.Single(visible.first())
-                            else -> entry.copy(photos = visible, bestPhoto = entry.bestPhoto.takeIf { it in visible } ?: visible.first())
-                        }
-                    }
-                }
+    val previewFailures = LocalMediaPreviewAvailability.current?.failures.orEmpty()
+    val accessibleEntries = remember(uiState.galleryEntries, includeDevice, partialIds) {
+        if (includeDevice && partialIds == null) uiState.galleryEntries
+        else uiState.galleryEntries.restrictGalleryPhotos(semanticIndexScope::canShowPhoto)
+    }
+    val allEntries = remember(accessibleEntries, previewFailures) {
+        if (previewFailures.isEmpty()) accessibleEntries else accessibleEntries.restrictGalleryPhotos {
+            it.previewIdentity() !in previewFailures
+        }
+    }
+    val hiddenPreviewCount = remember(accessibleEntries, previewFailures) {
+        if (previewFailures.isEmpty()) 0 else accessibleEntries.sumOf { entry ->
+            when (entry) {
+                is GalleryEntry.Single -> if (entry.photo.previewIdentity() in previewFailures) 1 else 0
+                is GalleryEntry.Burst -> entry.photos.count { it.previewIdentity() in previewFailures }
             }
         }
     }
@@ -464,8 +473,9 @@ fun GalleryScreen(
         counts.entries.sortedByDescending { it.value }.map { it.key }
     }
 
-    LaunchedEffect(existingAlbums, selectedAlbumFilter) {
-        if (selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
+    LaunchedEffect(existingAlbums, selectedAlbumFilter, uiState.isLoading, semanticIndexScope.refreshingAccess) {
+        if (!uiState.isLoading && !semanticIndexScope.refreshingAccess &&
+            selectedAlbumFilter != null && selectedAlbumFilter !in existingAlbums) {
             selectedAlbumFilter = null
         }
     }
@@ -960,12 +970,22 @@ fun GalleryScreen(
                                 }
                             }
 
+                            if (hiddenPreviewCount > 0) {
+                                Text(
+                                    stringResource(R.string.gallery_hidden_decode_previews, hiddenPreviewCount),
+                                    style = DecoType.Meta,
+                                    color = DecoInkOnGround.copy(alpha = 0.76f),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                                        .testTag("gallery_hidden_decode_previews")
+                                )
+                            }
+
                             // Unified Search Bar + Filter Drawer trigger
                             if (allEntries.isNotEmpty() || similarityMode) {
                                 TimelineGlobalSearchBar(
                                     rawKeyword = rawSearchKeyword,
                                     searchQuery = searchQuery,
-                                    resultCount = displayedEntries.size,
+                                    resultCount = cleanupPhotoIds.size,
                                     showResultCount = !similarityMode,
                                     belowSearch = tabs,
                                     trailingSearchAction = layoutControl,
@@ -1710,3 +1730,20 @@ private val galleryQuerySaver = Saver<TimelineSearchQuery, Bundle>(
         )
     }
 )
+
+private fun List<GalleryEntry>.restrictGalleryPhotos(
+    visible: (PhotoItemEntity) -> Boolean
+): List<GalleryEntry> = mapNotNull { entry ->
+    when (entry) {
+        is GalleryEntry.Single -> entry.takeIf { visible(it.photo) }
+        is GalleryEntry.Burst -> {
+            val photos = entry.photos.filter(visible)
+            when (photos.size) {
+                0 -> null
+                1 -> GalleryEntry.Single(photos.first())
+                else -> entry.copy(photos = photos,
+                    bestPhoto = entry.bestPhoto.takeIf { it in photos } ?: photos.first())
+            }
+        }
+    }
+}

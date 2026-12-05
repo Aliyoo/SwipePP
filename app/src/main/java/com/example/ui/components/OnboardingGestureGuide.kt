@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,6 +80,7 @@ fun OnboardingGestureGuideOverlay(
     onRequestAccess: (() -> Unit)? = null,
     onTryDemo: (() -> Unit)? = null
 ) {
+    BackHandler(onBack = onDismiss)
     val isDark = LocalIsDarkTheme.current
     val vermSeal = DecoVermInk
     val goldSeal = DecoGold

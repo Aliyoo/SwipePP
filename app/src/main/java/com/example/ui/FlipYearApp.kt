@@ -336,6 +336,11 @@ fun FlipYearApp(
         }
     }
 
+    val previews = remember(access.epoch) { MediaPreviewAvailability() }
+    val rescanDeviceMedia = {
+        previews.reset()
+        viewModel.retryScanDeviceMedia()
+    }
     val requestMediaAccess = {
         mediaPermissionLauncher.launch(viewModel.requiredMediaPermissions())
     }
@@ -507,6 +512,7 @@ fun FlipYearApp(
 
         CompositionLocalProvider(
             LocalMediaAccessEpoch provides access.epoch,
+            LocalMediaPreviewAvailability provides previews,
             LocalFloatingDockInset provides floatingDockInset,
             LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
             LocalFullScreenOverlayHost provides fullScreenOverlayHost
@@ -731,7 +737,7 @@ fun FlipYearApp(
                                 onOpenSystemAppSettings = openSystemAppSettings,
                                 recoveryCount = recoveryOperations.size,
                                 onOpenRecovery = { showRecoveryDialog = true },
-                                onRescanDeviceMedia = viewModel::retryScanDeviceMedia,
+                                onRescanDeviceMedia = rescanDeviceMedia,
                                 onRetryBackgroundWork = viewModel::retryFailedBackgroundWork,
                                 onSelectFilter = viewModel::setMediaFilter,
                                 onLoadDemoArchive = viewModel::loadDemoArchive,

@@ -17,7 +17,7 @@ jobs:
   media-store:
     name: MediaStore (API ${{ matrix.api }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +86,46 @@ jobs:
           test "$( "$adb" shell getprop ro.build.version.sdk | tr -d '\r' )" = "$API"
           "$adb" shell input keyevent KEYCODE_WAKEUP
           "$adb" shell wm dismiss-keyguard || true
+          run_design_review() {
+            local apk_package=com.aistudio.flipyear.xkqmvz.deco
+            local appearance font night
+            for appearance in light-standard dark-large; do
+              case "$appearance" in
+                light-standard) font=1.0; night=no ;;
+                dark-large) font=1.5; night=yes ;;
+              esac
+              "$adb" shell pm clear "$apk_package" || true
+              "$adb" shell wm size 1080x2340
+              "$adb" shell wm density 420
+              "$adb" shell settings put system font_scale "$font"
+              "$adb" shell cmd uimode night "$night"
+              local report="emulator-ci/$appearance"
+              mkdir -p "$report"
+              set +e
+              bash ./gradlew :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class=com.example.DesignRemediationDeviceTest
+              local result=$?
+              set -e
+              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 05-place-book 06-place-media 07-place-book-restored; do
+                if ! "$adb" exec-out run-as "$apk_package" cat "files/remediation-screens/$shot.png" > "$report/$shot.png" 2>/dev/null; then
+                  rm -f "$report/$shot.png"
+                fi
+              done
+              cp -a app/build/outputs/androidTest-results "$report/results" || true
+              if [ "$result" != 0 ]; then return "$result"; fi
+              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 05-place-book 06-place-media 07-place-book-restored; do
+                test -s "$report/$shot.png"
+              done
+            done
+            "$adb" shell pm clear "$apk_package"
+            "$adb" shell settings put system font_scale 1.0
+            "$adb" shell cmd uimode night no
+          }
+          if [ "$API" = 34 ]; then
+            # The runner has JDK 21. Avoid any dependency on the optional JDK discovery service.
+            sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+            run_design_review
+          fi
           run_device_tests() {
             bash ./gradlew :app:connectedDebugAndroidTest \
               "-Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASSES" \

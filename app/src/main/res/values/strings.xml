@@ -757,4 +757,5 @@
     <string name="settings_recovery_title">待处理的媒体操作</string>
     <string name="settings_recovery_pending">有 %1$d 项操作待核对</string>
     <string name="gallery_cleanup_exact_title">整理 %1$s</string>
+    <string name="gallery_hidden_decode_previews">已隐藏 %1$d 项无法读取的预览，未删除原文件。</string>
 </resources>

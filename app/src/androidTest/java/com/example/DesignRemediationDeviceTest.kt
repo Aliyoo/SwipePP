@@ -1,0 +1,87 @@
+package com.example
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.data.LocalMediaScanner
+import com.example.data.MediaAccessLevel
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Uses only the bundled demo archive. No system media is created or deleted. */
+@RunWith(AndroidJUnit4::class)
+class DesignRemediationDeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun firstLaunchDemoThenVisitGalleryYearbookAndPlaceWithoutPermission() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scanner = LocalMediaScanner(instrumentation.targetContext)
+        assertEquals(MediaAccessLevel.NONE, scanner.checkMediaAccess())
+        await("onboarding_grant_media_button")
+        val visiblePackage = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+        assertEquals(instrumentation.targetContext.packageName, visiblePackage)
+        capture("01-onboarding")
+        await("onboarding_demo_button").performClick()
+        await("yearbook_card_2026")
+        assertEquals(MediaAccessLevel.NONE, scanner.checkMediaAccess())
+        capture("02-library-demo")
+
+        await("yearbook_card_2026").performClick()
+        await("flipbook_yearbook_header")
+        capture("03-yearbook")
+        await("flipbook_back_button").performClick()
+        await("nav_tab_gallery").performClick()
+        await("gallery_tools_button").performClick()
+        await("gallery_swipe_clean_button")
+        compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
+        capture("04-gallery-scope")
+        Espresso.pressBack()
+
+        await("nav_tab_map").performClick()
+        await("map_stats_pill").performClick()
+        await("footprint_place_search").performTextInput("祇园")
+        await("footprint_place_search").performImeAction()
+        val media = "footprint_browse_media_京都 · 祇园"
+        await(media)
+        capture("05-place-book")
+        await(media).performClick()
+        await("footprint_media_grid")
+        capture("06-place-media")
+        Espresso.pressBack()
+        await(media)
+        capture("07-place-book-restored")
+        assertEquals(MediaAccessLevel.NONE, scanner.checkMediaAccess())
+    }
+
+    private fun await(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        return compose.onNodeWithTag(tag).assertIsDisplayed()
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.filesDir, "remediation-screens").apply { mkdirs() }
+        val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        require(screenshot.width == 1080 && screenshot.height == 2340)
+        try {
+            File(directory, "$name.png").outputStream().use {
+                check(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            screenshot.recycle()
+        }
+    }
+}
