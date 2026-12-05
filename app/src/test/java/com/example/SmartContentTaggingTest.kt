@@ -10,6 +10,7 @@ import com.example.data.smarttag.decodeEmbeddingFp16
 import com.example.data.smarttag.encodeEmbeddingFp16
 import com.example.data.smarttag.hasSmartContentFor
 import com.example.data.smarttag.smartCategories
+import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.DescriptiveTag
 import com.example.ui.GalleryEntry
 import com.example.ui.ScoredSemanticCandidate
@@ -141,6 +142,14 @@ class SmartContentTaggingTest {
         assertFalse(DescriptiveTag.DOCUMENT.matches(plain))
         assertTrue(DescriptiveTag.WARM_TONE.matches(sunsetByContent))
         assertFalse(DescriptiveTag.WARM_TONE.matches(plain))
+    }
+
+    @Test
+    fun ocrReceiptScoreElevatesDocumentTag() {
+        val receipt = photo(7).copy(ocrReceiptScore = PhotoTextSearchProcessor.RECEIPT_DOCUMENT_THRESHOLD)
+        val weakText = photo(8).copy(ocrReceiptScore = PhotoTextSearchProcessor.RECEIPT_DOCUMENT_THRESHOLD - 1)
+        assertTrue(DescriptiveTag.DOCUMENT.matches(receipt))
+        assertFalse(DescriptiveTag.DOCUMENT.matches(weakText))
     }
 
     @Test

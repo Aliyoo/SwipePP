@@ -467,6 +467,9 @@ fun BookshelfScreen(
                 uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
                     add(stringResource(R.string.background_issue_media_probe, it.failedCount, it.lastError))
                 }
+                uiState.backgroundWorkFailures[BackgroundWorkKind.OCR_TEXT]?.let {
+                    add(stringResource(R.string.background_issue_ocr_text, it.failedCount, it.lastError))
+                }
             }
             if (backgroundIssueLines.isNotEmpty()) {
                 BackgroundWorkRecoveryCard(

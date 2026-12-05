@@ -45,6 +45,9 @@ import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.ClipEmbedder
+import com.example.data.textindex.MlKitPhotoTextRecognizer
+import com.example.data.textindex.PhotoTextIndexingPipeline
+import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
@@ -95,6 +98,8 @@ internal const val SEMANTIC_MEDIAN_MARGIN = 0.022f
 internal const val SEMANTIC_STRONG_LIFT = 0.042f
 internal const val SEMANTIC_RAW_FLOOR = 0.435f
 internal const val SEMANTIC_MATCH_CAP = 200
+internal const val OCR_TEXT_DIRECT_MATCH_SCORE = 1f
+private const val OCR_DECODE_TARGET_MAX_DIM = 1600
 
 internal data class CachedEmbeddingRow(
     val photoId: Long,
@@ -302,6 +307,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val cleanerSessionMutations = Channel<CleanerSessionMutation>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
     private var smartTagJob: Job? = null
+    private var photoTextJob: Job? = null
+    @Volatile private var photoTextRerunRequested = false
     private var similarityIndexJob: Job? = null
     private var similarityRunId = 0L
     @Volatile private var smartTagRerunRequested = false
@@ -313,6 +320,21 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             dao = database.flipYearDao(),
             analyzer = smartTagAnalyzer,
             drawableResolver = { name -> resolveSampleDrawable(name).takeIf { it != 0 } }
+        )
+    }
+    private val photoTextRecognizerLazy = lazy { MlKitPhotoTextRecognizer() }
+    private val photoTextRecognizer by photoTextRecognizerLazy
+    private val photoTextPipeline by lazy {
+        PhotoTextIndexingPipeline(
+            dao = database.flipYearDao(),
+            decodeBitmap = { photo ->
+                smartTagAnalyzer.decodeBitmapFor(
+                    photo,
+                    drawableResolver = { name -> resolveSampleDrawable(name).takeIf { it != 0 } },
+                    targetMaxDim = OCR_DECODE_TARGET_MAX_DIM
+                )
+            },
+            recognizeText = { bitmap -> photoTextRecognizer.recognize(bitmap) }
         )
     }
     private var smartTagIndexedOnce = false
@@ -701,7 +723,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     // Registered asynchronously off the UI thread (observer setup can touch the writable
     // database) and unregistered in onCleared so a dead ViewModel is not retained.
     private val semanticInvalidationObserver =
-        object : androidx.room.InvalidationTracker.Observer(arrayOf("photos", "photo_embeddings")) {
+        object : androidx.room.InvalidationTracker.Observer(arrayOf("photos", "photo_embeddings", "photo_text_index")) {
             override fun onInvalidated(tables: Set<String>) {
                 semanticIndex.onRowsChanged()
             }
@@ -734,6 +756,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
         startSmartTagBackfill()
         startMediaProbeBackfill()
+        startPhotoTextBackfill()
         refreshPermissionAndScan(silent = true)
 
         // Only recorded decisions finish a queue. Filtered or inaccessible cards retain their ordinal.
@@ -792,6 +815,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (smartTagAnalyzerLazy.isInitialized()) {
             smartTagAnalyzer.close()
         }
+        if (photoTextRecognizerLazy.isInitialized()) {
+            photoTextRecognizer.close()
+        }
         super.onCleared()
     }
 
@@ -840,6 +866,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         startFullGpsBackfill()
         retryFailedSmartTags()
         startMediaProbeBackfill()
+        startPhotoTextBackfill()
     }
 
     private fun recordBackgroundFailure(kind: BackgroundWorkKind, error: String, additionalFailures: Int = 1) {
@@ -874,6 +901,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             gpsBackfillJob = null
             mediaProbeJob?.cancel()
             mediaProbeJob = null
+            photoTextJob?.cancel()
+            photoTextJob = null
+            photoTextRerunRequested = false
             smartTagRunGeneration++
             smartTagJob?.cancel()
             smartTagJob = null
@@ -902,6 +932,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         mediaAccessLevel.value = level
         if (level == MediaAccessLevel.NONE && retryStep != ScanErrorKind.COMPRESSION_RECOVERY_FAILED) {
             scanErrorState.value = ScanErrorState(ScanErrorKind.PERMISSION_NONE)
+            // Device media is unavailable, but bundled/sample archive text remains searchable offline.
+            startPhotoTextBackfill()
             return
         }
         val request = scanAccess.scope
@@ -964,6 +996,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 startSmartTagBackfill()
                 startMediaProbeBackfill()
+                startPhotoTextBackfill()
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "device media scan failed", t)
@@ -1272,6 +1305,45 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Background on-device OCR text indexing. Silent unless items remain genuinely unreadable. */
+    fun startPhotoTextBackfill() {
+        val existingJob = photoTextJob
+        if (existingJob?.isActive == true && !existingJob.isCancelled) {
+            photoTextRerunRequested = true
+            return
+        }
+        photoTextJob = viewModelScope.launch {
+            var failedCount = 0
+            var lastError: String? = null
+            try {
+                // Let scan/smart-tag warmup settle first; OCR batches remain incremental after that.
+                delay(400L)
+                do {
+                    photoTextRerunRequested = false
+                    photoTextPipeline.runPending(
+                        includeDevice = semanticIndexScope.value.includeDevice
+                    ) { progress ->
+                        failedCount = progress.failed
+                        lastError = progress.lastError
+                    }
+                } while (photoTextRerunRequested)
+                if (failedCount > 0) {
+                    recordBackgroundFailure(
+                        BackgroundWorkKind.OCR_TEXT,
+                        lastError ?: "部分图片文字暂时无法识别",
+                        failedCount
+                    )
+                } else {
+                    clearBackgroundFailure(BackgroundWorkKind.OCR_TEXT)
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                android.util.Log.w("FlipYearViewModel", "photo text backfill failed", t)
+                recordBackgroundFailure(BackgroundWorkKind.OCR_TEXT, t.message ?: "图中文字索引失败")
+            }
+        }
+    }
+
     fun startSmartTagBackfill() = runSmartTagBackfill(retryFailuresOnly = false)
 
     fun retryFailedSmartTags() = runSmartTagBackfill(retryFailuresOnly = true)
@@ -1347,15 +1419,34 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Computes semantic matches through the bounded, cancellable embedding index. */
+    /** Computes semantic matches through the bounded embedding index, then unions direct OCR FTS hits. */
     suspend fun computeSemanticSearchResult(keyword: String, scope: SemanticIndexScope): SemanticSearchResult {
-        return try {
+        val semanticResult = try {
             semanticIndex.search(scope, SmartTagHeuristics.CONTENT_LABEL_VERSION, keyword, smartTagAnalyzer::encodeText)
         } catch (t: Exception) {
             if (t is CancellationException) throw t
             android.util.Log.w("FlipYearViewModel", "semantic index lookup failed", t)
             SemanticSearchResult(status = SemanticSearchStatus.INDEX_FAILED)
         }
+        val textMatchIds = try {
+            database.flipYearDao().searchPhotoTextIdsMatchingAll(
+                PhotoTextSearchProcessor.ftsTerms(keyword)
+            )
+        } catch (t: Exception) {
+            if (t is CancellationException) throw t
+            android.util.Log.w("FlipYearViewModel", "OCR text lookup failed", t)
+            emptyList()
+        }
+        if (textMatchIds.isEmpty()) return semanticResult
+        val merged = semanticResult.matches.toMutableMap()
+        for (id in textMatchIds) {
+            // OCR evidence is direct textual evidence, not a weak semantic approximation.
+            merged[id] = maxOf(merged[id] ?: 0f, OCR_TEXT_DIRECT_MATCH_SCORE)
+        }
+        return semanticResult.copy(
+            status = SemanticSearchStatus.READY,
+            matches = merged
+        )
     }
 
     fun onGalleryExit() {
@@ -1500,6 +1591,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             showSnackbar("已加载示例照片与 4K 视频影集")
             startSmartTagBackfill()
             startMediaProbeBackfill()
+            startPhotoTextBackfill()
         }
     }
 

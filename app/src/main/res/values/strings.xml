@@ -156,6 +156,7 @@
     <string name="action_retry">重试</string>
     <string name="background_issue_gps">定位解析失败 %1$d 次：%2$s</string>
     <string name="background_issue_media_probe">媒体探测失败 %1$d 次：%2$s</string>
+    <string name="background_issue_ocr_text">图中文字索引失败 %1$d 次：%2$s</string>
     <string name="smart_tag_index_complete_notice">智能标签索引完成，可在筛选中按内容标签查找</string>
     <string name="gallery_semantic_searching">正在查找相关画面…</string>
     <string name="gallery_semantic_checking_access">正在确认可访问的设备媒体…</string>
