@@ -531,6 +531,36 @@ interface FlipYearDao {
     }
 
     @Transaction
+    suspend fun commitCleanupPhotoAlbumDecision(
+        ids: List<Long>,
+        status: String,
+        cleanupStreakDays: Int?,
+        targetAlbumName: String?,
+        targetYear: Int?,
+        targetMonth: Int?,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        processedAtMillis: Long,
+        action: CleanupSessionActionEntity?
+    ) {
+        updatePhotosStatusWithCleanupStreak(ids, status, null, cleanupStreakDays)
+        ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            if (targetYear != null && targetMonth != null) {
+                updatePhotosAlbumAndMonth(chunk, targetAlbumName, targetYear, targetMonth)
+            } else {
+                updatePhotosAlbum(chunk, targetAlbumName)
+            }
+        }
+        recordCleanupSessionDecision(
+            sessionId, cardKey, keptDelta, favoritedDelta, 0,
+            0L, emptySet(), processedAtMillis
+        )
+        action?.let { upsertCleanupSessionAction(it) }
+    }
+
+    @Transaction
     suspend fun commitCleanupFavoriteStatusDecision(
         ids: List<Long>,
         isFavorite: Boolean,

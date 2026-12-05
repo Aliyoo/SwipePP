@@ -2603,6 +2603,77 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun assignCleanerPhotosToAlbum(
+        photos: List<PhotoItemEntity>,
+        cardKey: String,
+        targetAlbumName: String?,
+        targetYear: Int? = null,
+        targetMonth: Int? = null,
+        onCompleted: (Boolean) -> Unit = {}
+    ) {
+        val albumName = targetAlbumName?.trim()?.takeIf { it.isNotBlank() }
+        if (photos.isEmpty() || albumName == null || !canActOnMedia(photos)) {
+            onCompleted(false)
+            return
+        }
+        val app = getApplication<Application>()
+        val snapshot = UndoSnapshot(
+            photoStates = photos.map {
+                PhotoStateBackup(
+                    photoId = it.id,
+                    year = it.year,
+                    month = it.month,
+                    previousStatus = it.status,
+                    previousFavorite = it.isFavorite,
+                    previousFavoritedAtMillis = it.favoritedAtMillis,
+                    previousBucketName = it.bucketName
+                )
+            },
+            description = app.getString(R.string.cleaner_assign_description),
+            actionLabel = app.getString(R.string.cleaner_assign_action_label, photos.size),
+            cardKey = cardKey
+        )
+        viewModelScope.launch {
+            if (!validateSelection(photos)) {
+                rejectCleanerDecision(cardKey)
+                onCompleted(false)
+                return@launch
+            }
+            val sessionSnapshot = bindUndoSnapshotToCleanerSession(snapshot)
+            pushUndo(sessionSnapshot, inCleanerSession = true)
+            val sessionId = sessionSnapshot.cleanerSessionId
+            val snapshotCardKey = sessionSnapshot.cardKey
+            val affectedMonths = photos.map { it.year to it.month }.toSet()
+            val ids = photos.map { it.id }
+            val newlyStamped = if (sessionId != null && snapshotCardKey != null) {
+                repository.markPhotosKeptAndMovedWithCleanerDecision(
+                    ids = ids,
+                    targetAlbumName = albumName,
+                    targetYear = targetYear,
+                    targetMonth = targetMonth,
+                    affectedMonths = affectedMonths,
+                    sessionId = sessionId,
+                    cardKey = snapshotCardKey,
+                    keptDelta = photos.size,
+                    favoritedDelta = photos.count { it.isFavorite },
+                    action = cleanerActionEntity(sessionSnapshot)
+                )
+            } else {
+                val keptStamped = repository.markPhotosStatus(ids, PhotoStatus.KEPT, affectedMonths)
+                repository.movePhotos(photos, albumName, targetYear, targetMonth)
+                keptStamped
+            }
+            if (newlyStamped) {
+                photos.firstOrNull()?.let { triggerMonthStamped(it.year, it.month) }
+            }
+            showSnackbar(
+                text = app.getString(R.string.cleaner_assign_success, photos.size, albumName),
+                undoSnapshot = sessionSnapshot
+            )
+            onCompleted(true)
+        }
+    }
+
     fun bulkMovePhotos(
         photos: List<PhotoItemEntity>,
         targetAlbumName: String?,
