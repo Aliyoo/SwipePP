@@ -1,71 +1,28 @@
-name: SwipePP Gallery layout and cleanup resume evidence
+name: SwipePP Huashu full-design audit
 on:
   push:
     branches: [audit/gallery-editorial-800d25b]
+    paths:
+      - tools/audit_huashu_whole.py
+      - .github/workflows/gallery-editorial-audit.yml
 permissions:
   contents: read
   actions: read
 jobs:
-  package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: e18be14567d1bd90c35c344d4593480e80df6238
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build exact release candidate unsigned for private signing
-        run: |
-          test "$(git rev-parse HEAD)" = 'e18be14567d1bd90c35c344d4593480e80df6238'
-          cat > "$RUNNER_TEMP/unsigned.init.gradle" <<'EOF'
-          gradle.beforeProject { p ->
-              p.pluginManager.withPlugin('com.android.application') {
-                  p.extensions.getByName('androidComponents').finalizeDsl { cfg ->
-                      cfg.buildTypes.getByName('release').signingConfig = null
-                  }
-              }
-          }
-          EOF
-          if ! bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease > >(tee "$RUNNER_TEMP/gallery-gradle.log") 2>&1; then
-            grep -Eq 'Plugin .*foojay-resolver-convention.*not found' "$RUNNER_TEMP/gallery-gradle.log"
-            sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
-            bash ./gradlew --no-configuration-cache -I "$RUNNER_TEMP/unsigned.init.gradle" :app:assembleRelease
-          fi
-      - name: Assemble a matching debuggable build for local synthetic fixtures
-        run: |
-          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 365 -dname 'CN=SwipePP audit sandbox'
-          bash ./gradlew :app:assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-release-e18be14-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: swipepp-debug-e18be14-fixtures
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
   capture:
-    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: fhd2340-cleanup-resume-light
+          - label: huashu-fhd2340-light
             width: 1080
             height: 2340
             density: 420
             font: '1.0'
             night: 'no'
-          - label: fhd2340-cleanup-resume-dark
+          - label: huashu-fhd2340-dark
             width: 1080
             height: 2340
             density: 420
@@ -77,12 +34,17 @@ jobs:
         with:
           name: swipepp-debug-e18be14-fixtures
           path: audit-apk
+          github-token: ${{ github.token }}
+          run-id: 47345158123
       - name: Provision Android 14 emulator
         run: |
           test -c /dev/kvm
           sudo chmod 0666 /dev/kvm
           image="system-images;android-34;google_apis;x86_64"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image"
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools "$image" && break
+            sleep 8
+          done
           export ANDROID_AVD_HOME="$RUNNER_TEMP/swipepp-audit-avd"
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
@@ -125,7 +87,7 @@ jobs:
           adb shell wm dismiss-keyguard || true
           python3 -m venv "$RUNNER_TEMP/ui-audit-python"
           "$RUNNER_TEMP/ui-audit-python/bin/pip" -q install pillow==11.3.0
-          "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_gallery_editorial.py
+          "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_huashu_whole.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
