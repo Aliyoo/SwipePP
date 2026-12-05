@@ -1100,6 +1100,11 @@ fun FlipYearApp(
                                 shakeUndoEnabled = userPreferences.shakeUndoEnabled,
                                 queue = queue,
                                 undoStackDepth = uiState.cleanerSessionUndoDepth,
+                                existingAlbums = uiState.galleryIndex.existingAlbums,
+                                availableYears = uiState.yearbooks.map { it.year }
+                                    .distinct()
+                                    .sortedDescending()
+                                    .ifEmpty { listOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) },
                                 onBack = {
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
                                     if (navController.popBackStack() && cleanerSessionId.isNotEmpty()) {
@@ -1197,6 +1202,16 @@ fun FlipYearApp(
                                 },
                                 onTrashEntireStack = { stack, done ->
                                     viewModel.trashEntireStack(stack, fromCleanerSession = true, onCompleted = done)
+                                },
+                                onAssignPhotosToAlbum = { photos, cardKey, albumName, targetYear, targetMonth, done ->
+                                    viewModel.assignCleanerPhotosToAlbum(
+                                        photos = photos,
+                                        cardKey = cardKey,
+                                        targetAlbumName = albumName,
+                                        targetYear = targetYear,
+                                        targetMonth = targetMonth,
+                                        onCompleted = done
+                                    )
                                 },
                                 onSelectBestInStack = viewModel::selectBestInStack,
                                 onUndoSession = { triggeredByShake ->

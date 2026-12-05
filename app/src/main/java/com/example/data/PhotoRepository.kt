@@ -603,6 +603,42 @@ class PhotoRepository(
         return newlyStamped
     }
 
+    suspend fun markPhotosKeptAndMovedWithCleanerDecision(
+        ids: List<Long>,
+        targetAlbumName: String?,
+        targetYear: Int?,
+        targetMonth: Int?,
+        affectedMonths: Set<Pair<Int, Int>>,
+        sessionId: String,
+        cardKey: String,
+        keptDelta: Int,
+        favoritedDelta: Int,
+        action: com.example.data.CleanupSessionActionEntity?
+    ): Boolean {
+        if (ids.isEmpty()) return false
+        val cleanupUpdate = cleanupActivityUpdateFor(PhotoStatus.KEPT)
+        dao.commitCleanupPhotoAlbumDecision(
+            ids = ids,
+            status = PhotoStatus.KEPT.name,
+            cleanupStreakDays = cleanupUpdate?.first,
+            targetAlbumName = targetAlbumName,
+            targetYear = targetYear,
+            targetMonth = targetMonth,
+            sessionId = sessionId,
+            cardKey = cardKey,
+            keptDelta = keptDelta,
+            favoritedDelta = favoritedDelta,
+            processedAtMillis = System.currentTimeMillis(),
+            action = action
+        )
+        commitCleanupActivityDay(cleanupUpdate)
+        val monthsToSync = affectedMonths.toMutableSet()
+        if (targetYear != null && targetMonth != null) monthsToSync += targetYear to targetMonth
+        var newlyStamped = false
+        monthsToSync.forEach { (y, m) -> if (syncMonthStamp(y, m)) newlyStamped = true }
+        return newlyStamped
+    }
+
     suspend fun setPhotosFavoriteAndStatusWithCleanerDecision(
         ids: List<Long>,
         isFavorite: Boolean,

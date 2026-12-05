@@ -76,6 +76,10 @@ internal fun BulkMoveDestinationSheet(
     availableYears: List<Int>,
     defaultYear: Int,
     defaultMonth: Int,
+    title: String? = null,
+    confirmText: String? = null,
+    requireAlbum: Boolean = false,
+    allowDateRetarget: Boolean = true,
     onDismiss: () -> Unit,
     onConfirmMove: (albumName: String?, targetYear: Int?, targetMonth: Int?) -> Unit
 ) {
@@ -88,7 +92,7 @@ internal fun BulkMoveDestinationSheet(
     var chosenYear by remember { mutableIntStateOf(defaultYear) }
     var chosenMonth by remember { mutableIntStateOf(defaultMonth.coerceIn(1, 12)) }
 
-    val canConfirm = albumInput.isNotBlank() || changeYearMonth
+    val canConfirm = albumInput.isNotBlank() || (!requireAlbum && changeYearMonth)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -117,12 +121,16 @@ internal fun BulkMoveDestinationSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.bulk_move_title),
+                        text = title ?: stringResource(R.string.bulk_move_title),
                         style = DecoType.Page,
                         color = DecoInkOnGround
                     )
                     Text(
-                        text = "已选 $selectedCount 项媒体 · 共 ${formatStorageSize(selectedBytes)}",
+                        text = stringResource(
+                            R.string.bulk_move_selected_summary,
+                            selectedCount,
+                            formatStorageSize(selectedBytes)
+                        ),
                         style = DecoType.Meta,
                         color = DecoInkOnGround.copy(alpha = 0.62f)
                     )
@@ -145,7 +153,7 @@ internal fun BulkMoveDestinationSheet(
             }
 
             Text(
-                text = "快速选择目标相册",
+                text = stringResource(R.string.bulk_move_quick_pick_title),
                 style = DecoType.Section,
                 color = DecoInkOnGround.copy(alpha = 0.72f)
             )
@@ -204,7 +212,7 @@ internal fun BulkMoveDestinationSheet(
             )
 
             // 金双线画框：外 1dp 金 + 内衬 + 1dp 弱金
-            Box(
+            if (allowDateRetarget) Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MoveFrameShape)
@@ -295,7 +303,7 @@ internal fun BulkMoveDestinationSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 GalleryActionButton(
-                    text = "取消",
+                    text = stringResource(R.string.action_cancel),
                     tone = GalleryButtonTone.GLASS,
                     onClick = onDismiss,
                     modifier = Modifier
@@ -303,7 +311,7 @@ internal fun BulkMoveDestinationSheet(
                         .testTag("bulk_move_cancel_button")
                 )
                 GalleryActionButton(
-                    text = "确认移动 ($selectedCount)",
+                    text = confirmText ?: stringResource(R.string.bulk_move_confirm_count, selectedCount),
                     leadingIconKind = DecoIconKind.FOLDER_MOVE,
                     tone = GalleryButtonTone.IMMERSIVE,
                     enabled = canConfirm,

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -420,6 +421,51 @@ class ArcCleanerUndoRobolectricTest {
                 check(getLayout(actionLayout))
             }
         assertEveryCharacterLaidOut(actionLayout.single(), "移入回收站")
+    }
+
+    @Test
+    fun assignAlbumActionOpensSheetAndConfirmHidesCard() {
+        val p1 = samplePhoto(31L, 1_000L)
+        val p2 = samplePhoto(32L, 2_000L)
+        var assignedAlbum: String? = null
+        var assignedCardKey: String? = null
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年6月",
+                    monthNumber = 6,
+                    queue = listOf(CleanupCardItem.SinglePhoto(p1), CleanupCardItem.SinglePhoto(p2)),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onAssignPhotosToAlbum = { _, cardKey, albumName, _, _, done ->
+                        assignedCardKey = cardKey
+                        assignedAlbum = albumName
+                        done(true)
+                    },
+                    existingAlbums = listOf("旅行日记"),
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_assign_album_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bulk_move_sheet").fetchSemanticsNode()
+        composeRule.onNodeWithTag("bulk_move_preset_旅行日记").performClick()
+        composeRule.onNodeWithTag("bulk_move_confirm_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("single_31", assignedCardKey)
+        assertEquals("旅行日记", assignedAlbum)
+        assertEquals(0, composeRule.onAllNodesWithTag("arc_card_single_31").fetchSemanticsNodes().size)
     }
 
     private fun assertEveryCharacterLaidOut(layout: TextLayoutResult, expected: String) {
