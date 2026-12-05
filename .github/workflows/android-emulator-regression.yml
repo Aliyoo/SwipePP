@@ -46,6 +46,14 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf 'ANDROID_AVD_HOME=%s\n' "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name swipepp-ci --package "$image" --path "$ANDROID_AVD_HOME/swipepp-ci.avd" <<< no
+          if [ "$API" = 34 ]; then
+            # UiAutomation can capture the physical panel rather than the logical wm override.
+            # Give both layers the same 1080x2340 baseline instead of resizing evidence.
+            cfg="$ANDROID_AVD_HOME/swipepp-ci.avd/config.ini"
+            sed -i -E '/^(hw[.]lcd[.](width|height|density)|skin[.](dynamic|name|path))[[:space:]]*=/d' "$cfg"
+            printf '%s\n' 'hw.lcd.width=1080' 'hw.lcd.height=2340' 'hw.lcd.density=420' \
+              'skin.dynamic=yes' 'skin.name=1080x2340' 'skin.path=_no_skin' >> "$cfg"
+          fi
           test -f "$ANDROID_AVD_HOME/swipepp-ci.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx swipepp-ci
           if [ ! -f debug.keystore ]; then
@@ -98,6 +106,8 @@ jobs:
               "$adb" shell pm clear "$apk_package" || true
               "$adb" shell wm size 1080x2340
               "$adb" shell wm density 420
+              "$adb" shell wm size
+              "$adb" shell wm density
               "$adb" shell settings put system font_scale "$font"
               "$adb" shell cmd uimode night "$night"
               local report="emulator-ci/$appearance"

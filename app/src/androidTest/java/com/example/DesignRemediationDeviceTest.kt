@@ -78,8 +78,10 @@ class DesignRemediationDeviceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = File(instrumentation.targetContext.filesDir, "remediation-screens").apply { mkdirs() }
         val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-        require(screenshot.width == 1080 && screenshot.height == 2340)
         try {
+            require(screenshot.width == 1080 && screenshot.height == 2340) {
+                "Expected a native 1080x2340 panel; $name captured ${screenshot.width}x${screenshot.height}"
+            }
             File(directory, "$name.png").outputStream().use {
                 check(screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
             }
