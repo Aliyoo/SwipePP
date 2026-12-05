@@ -92,6 +92,7 @@ jobs:
             exit 1
           fi
           test "$( "$adb" shell getprop ro.build.version.sdk | tr -d '\r' )" = "$API"
+          "$adb" shell svc power stayon true
           "$adb" shell input keyevent KEYCODE_WAKEUP
           "$adb" shell wm dismiss-keyguard || true
           run_design_review() {
@@ -110,6 +111,8 @@ jobs:
               "$adb" shell wm density
               "$adb" shell settings put system font_scale "$font"
               "$adb" shell cmd uimode night "$night"
+              "$adb" shell input keyevent KEYCODE_WAKEUP
+              "$adb" shell wm dismiss-keyguard || true
               local report="emulator-ci/$appearance"
               mkdir -p "$report"
               set +e

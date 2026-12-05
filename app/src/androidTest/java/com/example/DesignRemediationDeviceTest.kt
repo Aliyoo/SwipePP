@@ -28,8 +28,13 @@ class DesignRemediationDeviceTest {
         val scanner = LocalMediaScanner(instrumentation.targetContext)
         assertEquals(MediaAccessLevel.NONE, scanner.checkMediaAccess())
         await("onboarding_grant_media_button")
-        val visiblePackage = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
-        assertEquals(instrumentation.targetContext.packageName, visiblePackage)
+        val targetPackage = instrumentation.targetContext.packageName
+        // After pm clear or UI-mode changes, accessibility can briefly publish a null root.
+        // Require the actual activity to be in front; a permission dialog cannot satisfy this.
+        compose.waitUntil(timeoutMillis = 15_000) {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == targetPackage &&
+                compose.runOnIdle { compose.activity.hasWindowFocus() }
+        }
         capture("01-onboarding")
         await("onboarding_demo_button").performClick()
         await("yearbook_card_2026")
