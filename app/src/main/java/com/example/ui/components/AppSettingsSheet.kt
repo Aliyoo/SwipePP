@@ -112,7 +112,12 @@ fun AppSettingsSheet(
     onRescanDeviceMedia: () -> Unit,
     onRequestMediaPermission: () -> Unit,
     onRemoveDemoArchive: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenSystemAppSettings: () -> Unit = {},
+    onOpenRecovery: () -> Unit = {},
+    recoveryCount: Int = 0,
+    deviceImageCount: Int = totalImageCount,
+    deviceVideoCount: Int = totalVideoCount
 ) {
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -606,8 +611,8 @@ fun AppSettingsSheet(
             SettingsSectionGroup(title = stringResource(R.string.settings_section_library)) {
                 val scanSubtitle = when {
                     isScanningDevice -> stringResource(R.string.settings_scanning_media)
-                    totalImageCount + totalVideoCount > 0 ->
-                        stringResource(R.string.settings_media_counts, totalImageCount, totalVideoCount)
+                    deviceImageCount + deviceVideoCount > 0 ->
+                        stringResource(R.string.settings_media_counts, deviceImageCount, deviceVideoCount)
                     else -> stringResource(R.string.settings_scan_empty_subtitle)
                 }
                 SettingsActionRow(
@@ -624,6 +629,7 @@ fun AppSettingsSheet(
                             onRescanDeviceMedia()
                         }
                     },
+                    enabled = !isScanningDevice,
                     modifier = Modifier.testTag("scan_media_button")
                 )
 
@@ -646,10 +652,37 @@ fun AppSettingsSheet(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onDismiss()
-                        onRequestMediaPermission()
+                        if (mediaAccessLevel == MediaAccessLevel.FULL) onOpenSystemAppSettings()
+                        else onRequestMediaPermission()
                     },
                     modifier = Modifier.testTag("settings_manage_permissions")
                 )
+
+                if (mediaAccessLevel != MediaAccessLevel.FULL) {
+                    HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f),
+                        modifier = Modifier.padding(horizontal = 14.dp))
+                    SettingsActionRow(
+                        iconKind = DecoIconKind.SETTINGS,
+                        iconTint = DecoGold,
+                        title = stringResource(R.string.settings_open_android),
+                        subtitle = stringResource(R.string.settings_open_android_hint),
+                        onClick = { onDismiss(); onOpenSystemAppSettings() },
+                        modifier = Modifier.testTag("settings_android_app")
+                    )
+                }
+
+                if (recoveryCount > 0) {
+                    HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f),
+                        modifier = Modifier.padding(horizontal = 14.dp))
+                    SettingsActionRow(
+                        iconKind = DecoIconKind.RESTORE,
+                        iconTint = DecoGold,
+                        title = stringResource(R.string.settings_recovery_title),
+                        subtitle = stringResource(R.string.settings_recovery_pending, recoveryCount),
+                        onClick = { onDismiss(); onOpenRecovery() },
+                        modifier = Modifier.testTag("settings_recovery")
+                    )
+                }
 
                 if (hasSamplePhotos) {
                     HorizontalDivider(
@@ -884,13 +917,14 @@ private fun SettingsActionRow(
     onClick: () -> Unit,
     sealTint: Color = DecoGold,
     titleColor: Color = InkPrimary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -916,20 +950,13 @@ private fun SettingsActionRow(
         ) {
             Text(
                 text = title,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
+                style = DecoType.Action,
                 color = titleColor
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 12.sp,
-                letterSpacing = 1.sp,
-                color = InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = DecoType.Meta,
+                color = InkSecondary
             )
         }
         DecoIcon(

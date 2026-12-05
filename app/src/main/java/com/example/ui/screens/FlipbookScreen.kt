@@ -64,6 +64,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -121,6 +124,7 @@ import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
 import com.example.ui.components.BurstGalleryGrid
 import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconControl
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.DecoSealButton
@@ -443,9 +447,8 @@ fun FlipbookScreen(
                             )
                             Text(
                                 text = topSubtitle,
-                                fontSize = 12.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                color = DecoInkOnGround.copy(alpha = 0.66f),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.74f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1030,6 +1033,7 @@ private fun TreasureRecommendationActions(
 ) {
     val acceptLabel = stringResource(R.string.action_add_treasure)
     val dismissLabel = stringResource(R.string.action_not_interested)
+    var actionsExpanded by remember(id) { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1053,7 +1057,7 @@ private fun TreasureRecommendationActions(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = stringResource(R.string.action_favorite),
+                    text = acceptLabel,
                     style = DecoType.Action,
                     color = DecoInkOnGround,
                     maxLines = 2,
@@ -1062,19 +1066,22 @@ private fun TreasureRecommendationActions(
                 )
             }
         }
-        Box(
-            modifier = Modifier.size(48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .clickable(role = Role.Button, onClick = onDismiss)
-                .semantics(mergeDescendants = true) { contentDescription = dismissLabel }
-                .testTag("treasure_recommendation_not_interested_$id"),
-            contentAlignment = Alignment.Center
-        ) {
-            DecoIcon(
-                kind = DecoIconKind.CLOSE,
-                color = DecoInkOnGround.copy(alpha = 0.72f),
-                iconSize = 15.dp
+        Box {
+            DecoIconControl(
+                DecoIconKind.MORE_HORIZ,
+                stringResource(R.string.treasure_recommendation_more),
+                DecoInkOnGround.copy(alpha = 0.80f),
+                onClick = { actionsExpanded = true },
+                modifier = Modifier.testTag("treasure_recommendation_more_$id"),
+                iconSize = 16.dp
             )
+            DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
+                DropdownMenuItem(
+                    text = { Text(dismissLabel, style = DecoType.Action) },
+                    onClick = { actionsExpanded = false; onDismiss() },
+                    modifier = Modifier.testTag("treasure_recommendation_not_interested_$id")
+                )
+            }
         }
     }
 }
@@ -1321,7 +1328,8 @@ private fun AnnualTreasureOverview(
                                 } else {
                                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                                         val gap = 8.dp
-                                        val visibleCards = (maxWidth.value / 98f).toInt().coerceIn(2, 5)
+                                        val actionCardWidth = 112f * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                                        val visibleCards = (maxWidth.value / actionCardWidth).toInt().coerceIn(1, 5)
                                         val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
                                         val recommendationListState = rememberLazyListState()
                                         LazyRow(

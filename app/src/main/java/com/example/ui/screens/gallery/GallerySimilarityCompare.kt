@@ -197,7 +197,7 @@ internal fun GallerySimilarityCompare(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     DecoIcon(DecoIconKind.LOCK, DecoGold, iconSize = 15.dp)
-                    Text(stringResource(R.string.gallery_similarity_protection_hint), style = DecoType.Meta,
+                    Text(stringResource(R.string.gallery_similarity_protected_count, protectedIds.size), style = DecoType.Meta,
                         color = DecoInkOnGround.copy(alpha = 0.76f))
                 }
                 TextButton(onClick = onReviewIndividually, modifier = Modifier.heightIn(min = 48.dp)
@@ -212,11 +212,17 @@ internal fun GallerySimilarityCompare(
             Column(Modifier.fillMaxWidth().background(DecoMat).padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.gallery_similarity_kept_count, photos.size - targetIds.size),
+                        style = DecoType.Meta, color = DecoInkOnGround)
                     Text(stringResource(R.string.gallery_similarity_selected_count, targetIds.size),
                         style = DecoType.Meta, color = DecoInkOnGround)
                     if (targetIds.isNotEmpty()) {
                         Text(formatStorageSize(selectedSize), style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.75f))
                     }
+                }
+                if (targetIds.isEmpty()) {
+                    Text(stringResource(R.string.gallery_similarity_no_targets_hint),
+                        style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.76f))
                 }
                 BoxWithConstraints {
                     if (stacked || maxWidth < 306.dp) {

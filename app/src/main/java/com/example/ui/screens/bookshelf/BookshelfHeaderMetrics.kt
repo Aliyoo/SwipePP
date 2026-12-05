@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -332,7 +334,8 @@ internal fun EmptyLibraryPermissionCard(
     onRescan: () -> Unit,
     onResetFilter: () -> Unit,
     onLoadDemo: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSystemSettings: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -379,6 +382,8 @@ internal fun EmptyLibraryPermissionCard(
 
                 val title = when {
                     isScanning -> stringResource(R.string.empty_library_scanning_title)
+                    accessLevel == MediaAccessLevel.PARTIAL && activeFilter == MediaFilter.ALL ->
+                        stringResource(R.string.empty_library_partial_title)
                     activeFilter != MediaFilter.ALL -> stringResource(R.string.empty_library_filtered_title)
                     accessLevel == MediaAccessLevel.NONE -> stringResource(R.string.empty_library_permission_title)
                     else -> stringResource(R.string.empty_library_none_title)
@@ -386,6 +391,8 @@ internal fun EmptyLibraryPermissionCard(
 
                 val desc = when {
                     isScanning -> stringResource(R.string.empty_library_scanning_desc)
+                    accessLevel == MediaAccessLevel.PARTIAL && activeFilter == MediaFilter.ALL ->
+                        stringResource(R.string.empty_library_partial_desc)
                     activeFilter != MediaFilter.ALL -> stringResource(R.string.empty_library_filtered_desc)
                     accessLevel == MediaAccessLevel.NONE -> stringResource(R.string.empty_library_permission_desc)
                     else -> stringResource(R.string.empty_library_none_desc)
@@ -416,9 +423,10 @@ internal fun EmptyLibraryPermissionCard(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    accessLevel == MediaAccessLevel.NONE -> {
+                    accessLevel != MediaAccessLevel.FULL -> {
                         GalleryActionButton(
-                            text = stringResource(R.string.action_grant_media),
+                            text = stringResource(if (accessLevel == MediaAccessLevel.PARTIAL)
+                                R.string.action_grant_access_short else R.string.action_grant_media),
                             leadingIconKind = DecoIconKind.FOLDER_OPEN,
                             tone = GalleryButtonTone.IMMERSIVE,
                             onClick = onRequestPermission,
@@ -434,6 +442,12 @@ internal fun EmptyLibraryPermissionCard(
                                 .fillMaxWidth()
                                 .testTag("load_demo_archive_button")
                         )
+                        TextButton(
+                            onClick = onOpenSystemSettings,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("empty_library_system_settings")
+                        ) {
+                            Text(stringResource(R.string.settings_open_android), style = DecoType.Action, color = DecoGold)
+                        }
                     }
                     else -> {
                         GalleryActionButton(

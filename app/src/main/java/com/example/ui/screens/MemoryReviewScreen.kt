@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -343,7 +345,8 @@ fun MemoryReviewScreen(
                         null -> stringResource(R.string.memory_review_title)
                     },
                     style = DecoType.Page,
-                    color = DecoInkOnGround
+                    color = DecoInkOnGround,
+                    modifier = Modifier.testTag("memory_review_scope_title")
                 )
             }
             @Composable fun reviewTools() {
@@ -629,6 +632,7 @@ private fun MemoryReviewModeButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryReviewCard(
     photo: PhotoItemEntity,
@@ -664,7 +668,7 @@ private fun MemoryReviewCard(
         val startX = visualDragX
         val startY = visualDragY
         settling = true
-        movingToPage = direction != 0
+        movingToPage = direction != 0 || verticalAction != null
         scope.launch {
             var pageChanged = false
             try {
@@ -803,7 +807,7 @@ private fun MemoryReviewCard(
                     .then(reviewCardFrame())
                     .testTag("memory_review_photo_card")
             ) {
-                ReviewCardMedia(photo, playable = canAct && !settling, leaving = movingToPage)
+                ReviewCardMedia(photo, playable = canAct && !settling, leaving = movingToPage || !canAct)
                 val vertical = visualDragY
                 if (abs(vertical) > previewThreshold) {
                     val isTrash = vertical < 0f
@@ -827,18 +831,22 @@ private fun MemoryReviewCard(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = if (photo.locationName.isNullOrBlank()) {
-                            stringResource(R.string.memory_review_photo_date, photo.year, photo.month, photo.day)
-                        } else {
-                            stringResource(R.string.memory_review_photo_date_location, photo.year, photo.month, photo.day, photo.locationName)
-                        },
-            style = DecoType.Meta,
-            color = DecoInkOnGround.copy(alpha = 0.68f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                stringResource(R.string.memory_review_photo_date, photo.year, photo.month, photo.day),
+                style = DecoType.Meta,
+                color = DecoInkOnGround.copy(alpha = 0.82f),
+                modifier = Modifier.testTag("memory_review_card_date")
+            )
+            photo.locationName?.takeIf { it.isNotBlank() }?.let { name ->
+                Text(name, style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.70f),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -857,7 +865,7 @@ private fun MemoryReviewCard(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_next_button")
             ) {
                 Text(stringResource(if (nextPhoto != null) R.string.memory_review_next else R.string.memory_review_finish),
-                    fontFamily = DecoDisplayFontFamily)
+                    style = DecoType.Action)
             }
         }
         Row(
@@ -876,8 +884,8 @@ private fun MemoryReviewCard(
         }
         Text(
             text = stringResource(R.string.memory_review_gesture_hint),
-            fontSize = 11.sp,
-            color = DecoInkOnGround.copy(alpha = 0.52f),
+            style = DecoType.Meta,
+            color = DecoInkOnGround.copy(alpha = 0.74f),
             modifier = Modifier.padding(bottom = 10.dp)
         )
     }
@@ -898,6 +906,10 @@ private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: 
     var resolvedClip by remember(photo.id, photo.contentUri, photo.motionVideoUri) { mutableStateOf<PhotoItemEntity?>(null) }
     var failed by remember(photo.id) { mutableStateOf(false) }
 
+    LaunchedEffect(leaving) {
+        if (leaving) requested = false
+    }
+
     LaunchedEffect(requested, photo.id, photo.contentUri, photo.motionVideoUri) {
         if (!requested || !motion) return@LaunchedEffect
         val uri = withContext(Dispatchers.IO) {
@@ -917,7 +929,7 @@ private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: 
     }
 
     val video = if (photo.isVideo) photo else resolvedClip
-    if (requested && video != null) {
+    if (requested && !leaving && video != null) {
         InlineVideoPlayer(
             photo = video,
             posterPhoto = photo,

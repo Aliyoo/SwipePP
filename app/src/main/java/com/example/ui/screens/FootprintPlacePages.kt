@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -41,11 +42,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +78,9 @@ private val PhotoPrint = RoundedCornerShape(3.dp)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FootprintLocationOverview(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    listState: LazyListState,
     locatedCount: Int,
     unlocatedCount: Int,
     scopeLabel: String,
@@ -92,6 +93,7 @@ internal fun FootprintLocationOverview(
     onFitMap: () -> Unit,
     onOpenUnlocated: () -> Unit,
     onOpenPlace: (FootprintScrubStop) -> Unit,
+    onOpenPlaceMedia: (FootprintScrubStop) -> Unit,
     onRescan: () -> Unit
 ) {
     val palette = LocalFlipYearPalette.current
@@ -99,7 +101,6 @@ internal fun FootprintLocationOverview(
     val gold = palette.decoGold
     val keyboard = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var query by rememberSaveable { mutableStateOf("") }
     val otherPlaces = stringResource(R.string.footprint_book_other_places)
     val groups = remember(locations, query, otherPlaces) {
         val term = query.trim()
@@ -142,7 +143,7 @@ internal fun FootprintLocationOverview(
             if (locations.isNotEmpty()) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = onQueryChange,
                     label = { Text(stringResource(R.string.footprint_book_search), style = DecoType.Stamp) },
                     textStyle = MaterialTheme.typography.bodyLarge,
                     singleLine = true,
@@ -151,7 +152,7 @@ internal fun FootprintLocationOverview(
                     trailingIcon = if (query.isNotEmpty()) {
                         {
                             DecoIconControl(DecoIconKind.CLOSE, stringResource(R.string.footprint_book_clear_search),
-                                ink, onClick = { query = "" }, iconSize = DecoIconSize.Field)
+                                ink, onClick = { onQueryChange("") }, iconSize = DecoIconSize.Field)
                         }
                     } else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -166,6 +167,7 @@ internal fun FootprintLocationOverview(
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 344.dp)
                     .testTag("footprint_places_list"),
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (unlocatedCount > 0 && query.isBlank()) {
@@ -209,35 +211,47 @@ internal fun FootprintLocationOverview(
                     }
                     items(places, key = { "place:${it.id}" }) { place ->
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(PhotoPrint)
-                                .clickable(role = Role.Button) { onOpenPlace(place) }
-                                .padding(horizontal = 2.dp, vertical = 5.dp)
-                                .testTag("footprint_browse_place_${place.id}"),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val cover = covers[place.id]
-                            if (cover != null) {
-                                PhotoArtwork(
-                                    cover, null,
-                                    Modifier.size(38.dp).clip(PhotoPrint)
-                                        .border(1.dp, gold.copy(alpha = 0.35f), PhotoPrint),
-                                    showVideoBadge = false, showFormatBadge = false,
-                                    downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
-                                )
-                            } else {
-                                Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
-                                    contentAlignment = Alignment.Center) {
-                                    DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
+                        Row(
+                                Modifier.weight(1f).heightIn(min = 52.dp).clip(PhotoPrint)
+                                    .clickable(role = Role.Button) { onOpenPlace(place) }
+                                    .padding(horizontal = 2.dp, vertical = 5.dp)
+                                    .testTag("footprint_browse_place_${place.id}"),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val cover = covers[place.id]
+                                if (cover != null) {
+                                    PhotoArtwork(
+                                        cover, null,
+                                        Modifier.size(38.dp).clip(PhotoPrint)
+                                            .border(1.dp, gold.copy(alpha = 0.35f), PhotoPrint),
+                                        showVideoBadge = false, showFormatBadge = false,
+                                        downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
+                                    )
+                                } else {
+                                    Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center) {
+                                        DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
+                                    }
                                 }
+                                Column(Modifier.weight(1f)) {
+                                    Text(place.displayName, color = ink, style = DecoType.Place,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
+                                        color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
+                                }
+                                DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 16.dp)
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(place.displayName, color = ink, style = DecoType.Place,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                    color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
-                            }
-                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
+                            DecoIconControl(
+                                DecoIconKind.PHOTO_LIBRARY,
+                                stringResource(R.string.footprint_book_view_media, place.displayName),
+                                gold,
+                                onClick = { keyboard?.hide(); onOpenPlaceMedia(place) },
+                            modifier = Modifier.testTag("footprint_browse_media_${place.id}")
+                        )
                         }
                     }
                 }
