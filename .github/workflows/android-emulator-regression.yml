@@ -97,14 +97,24 @@ jobs:
           "$adb" shell wm dismiss-keyguard || true
           run_design_review() {
             local apk_package=com.aistudio.flipyear.xkqmvz.deco
-            local appearance font night
+            local test_package="$apk_package.test"
+            local appearance font night app_apk test_apk
+            # connectedDebugAndroidTest uninstalls its APKs before returning; keep this
+            # signed test pair installed until the original test screenshots are pulled.
+            bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+            app_apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+            test_apk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+            test -f "$app_apk"
+            test -f "$test_apk"
+            "$adb" install -t "$app_apk"
+            "$adb" install -t "$test_apk"
             for appearance in light-standard light-large dark-large; do
               case "$appearance" in
                 light-standard) font=1.0; night=no ;;
                 light-large) font=1.5; night=no ;;
                 dark-large) font=1.5; night=yes ;;
               esac
-              "$adb" shell pm clear "$apk_package" || true
+              "$adb" shell pm clear --user 0 "$apk_package" | grep -Fx Success
               "$adb" shell wm size 1080x2340
               "$adb" shell wm density 420
               "$adb" shell wm size
@@ -116,22 +126,33 @@ jobs:
               local report="emulator-ci/$appearance"
               mkdir -p "$report"
               set +e
-              bash ./gradlew :app:connectedDebugAndroidTest \
-                -Pandroid.testInstrumentationRunnerArguments.class=com.example.DesignRemediationDeviceTest
+              "$adb" shell am instrument -w -r \
+                -e class com.example.DesignRemediationDeviceTest \
+                -e expectedFontScale "$font" -e expectedNight "$night" \
+                "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$report/instrumentation.txt"
               local result=$?
               set -e
               for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 04b-cleanup-confirm 05-place-book 06-place-media 07-place-book-restored; do
-                if ! "$adb" exec-out run-as "$apk_package" cat "files/remediation-screens/$shot.png" > "$report/$shot.png" 2>/dev/null; then
-                  rm -f "$report/$shot.png"
-                fi
+                "$adb" exec-out run-as "$apk_package" cat "files/remediation-screens/$shot.png" > "$report/$shot.png" 2>/dev/null || true
               done
-              cp -a app/build/outputs/androidTest-results "$report/results" || true
+              python3 - "$report" <<'PY'
+          from pathlib import Path
+          import struct
+          import sys
+          report = Path(sys.argv[1])
+          for photo in report.glob("*.png"):
+              data = photo.read_bytes()
+              if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+                  photo.unlink()
+                  continue
+              assert struct.unpack_from(">II", data, 16) == (1080, 2340), photo
+          PY
               if [ "$result" != 0 ]; then return "$result"; fi
-              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 04b-cleanup-confirm 05-place-book 06-place-media 07-place-book-restored; do
-                test -s "$report/$shot.png"
-              done
+              grep -Eq 'OK \(1 test\)' "$report/instrumentation.txt"
+              test "$(find "$report" -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 8
             done
-            "$adb" shell pm clear "$apk_package"
+            "$adb" uninstall "$test_package"
+            "$adb" uninstall "$apk_package"
             "$adb" shell settings put system font_scale 1.0
             "$adb" shell cmd uimode night no
           }

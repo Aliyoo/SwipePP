@@ -35,6 +35,19 @@ class DesignRemediationDeviceTest {
             instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == targetPackage &&
                 compose.runOnIdle { compose.activity.hasWindowFocus() }
         }
+        val arguments = InstrumentationRegistry.getArguments()
+        compose.runOnIdle {
+            val config = compose.activity.resources.configuration
+            arguments.getString("expectedFontScale")?.toFloat()?.let {
+                assertEquals(it, config.fontScale, 0.01f)
+            }
+            arguments.getString("expectedNight")?.let {
+                val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                val expected = if (it == "yes") android.content.res.Configuration.UI_MODE_NIGHT_YES
+                    else android.content.res.Configuration.UI_MODE_NIGHT_NO
+                assertEquals(expected, night)
+            }
+        }
         capture("01-onboarding")
         await("onboarding_demo_button").performClick()
         await("yearbook_card_2026")
