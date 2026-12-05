@@ -800,6 +800,9 @@
     <string name="lightbox_share_chooser_title">分享媒体</string>
     <string name="lightbox_privacy_share_chooser_title">分享（已去除定位与设备信息）</string>
     <string name="lightbox_edit_chooser_title">选择编辑应用</string>
+    <string name="lightbox_privacy_share_failed">无法确认副本已脱敏，已取消分享</string>
+    <string name="lightbox_edit_launch_failed">无法打开外部编辑器</string>
+    <string name="lightbox_edit_permission_denied">未获得写入授权，已取消外部编辑</string>
     <string name="lightbox_sample_share_hint">内置示例影集仅用于预览，不支持外部分享或编辑。</string>
     <string name="gallery_similarity_ignore_group">忽略此组</string>
     <string name="gallery_similarity_ignored_banner">已忽略 %1$d 组相似照片</string>

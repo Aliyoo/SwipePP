@@ -283,6 +283,19 @@ interface FlipYearDao {
         }
         val verifiedEmbeddings = embeddings.filter { it.photoId in ids }
         if (verifiedEmbeddings.isNotEmpty()) upsertEmbeddings(verifiedEmbeddings)
+
+        accepted.mapNotNull { current[it.id]?.burstGroupId }.distinct().forEach { groupId ->
+            val members = getBurstMembers(groupId).filter { it.photoStatus != PhotoStatus.TRASHED }
+            if (members.size >= 2 && members.none { it.bestInStackUserPinned }) {
+                val maxQuality = members.maxOf { it.qualityScore }
+                val tied = members.filter { it.qualityScore == maxQuality }
+                val best = tied.firstOrNull { it.isBestInStack }
+                    ?: tied.minByOrNull { it.takenAtMillis }
+                if (best != null && members.any { it.isBestInStack != (it.id == best.id) }) {
+                    setAutoBestInStack(groupId, best.id)
+                }
+            }
+        }
         return accepted.map { it.id }
     }
 
@@ -625,8 +638,17 @@ interface FlipYearDao {
     @Query("SELECT * FROM photos WHERE burstGroupId = :groupId AND status != 'PURGED'")
     suspend fun getBurstMembers(groupId: String): List<PhotoItemEntity>
 
-    @Query("UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END WHERE burstGroupId = :groupId")
+    @Query(
+        "UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END, " +
+            "bestInStackUserPinned = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END WHERE burstGroupId = :groupId"
+    )
     suspend fun setBestInStack(groupId: String, bestPhotoId: Long)
+
+    @Query(
+        "UPDATE photos SET isBestInStack = CASE WHEN id = :bestPhotoId THEN 1 ELSE 0 END, " +
+            "bestInStackUserPinned = 0 WHERE burstGroupId = :groupId"
+    )
+    suspend fun setAutoBestInStack(groupId: String, bestPhotoId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMonthStamp(stamp: MonthStampEntity)

@@ -178,6 +178,14 @@ object LibraryDerivationEngine {
         }
     }
 
+    internal fun selectBurstBestPhoto(members: List<PhotoItemEntity>): PhotoItemEntity {
+        val ordered = members.sortedBy { it.takenAtMillis }
+        ordered.firstOrNull { it.isBestInStack && it.bestInStackUserPinned }?.let { return it }
+        val maxQuality = ordered.maxOf { it.qualityScore }
+        return ordered.firstOrNull { it.isBestInStack && it.qualityScore == maxQuality }
+            ?: ordered.first { it.qualityScore == maxQuality }
+    }
+
     /**
      * Strictly O(N) linear gallery builder for 10,000+ items.
      * Pre-groups burst clusters in a single HashMap pass instead of scanning all items per burst group.
@@ -220,16 +228,7 @@ object LibraryDerivationEngine {
                         } else {
                             rawMembers.sortedBy { it.takenAtMillis }
                         }
-                        var best = members.first()
-                        for (m in members) {
-                            if (m.isBestInStack) {
-                                best = m
-                                break
-                            }
-                            if (m.qualityScore > best.qualityScore) {
-                                best = m
-                            }
-                        }
+                        val best = selectBurstBestPhoto(members)
                         entries.add(
                             GalleryEntry.Burst(
                                 groupId = gid,
@@ -450,16 +449,7 @@ object LibraryDerivationEngine {
                     val rawStack = burstGroups[gid].orEmpty()
                     if (rawStack.size >= 2) {
                         val stackPhotos = rawStack.sortedBy { it.takenAtMillis }
-                        var best = stackPhotos.first()
-                        for (m in stackPhotos) {
-                            if (m.isBestInStack) {
-                                best = m
-                                break
-                            }
-                            if (m.qualityScore > best.qualityScore) {
-                                best = m
-                            }
-                        }
+                        val best = selectBurstBestPhoto(stackPhotos)
                         result.add(
                             CleanupCardItem.BurstStack(
                                 groupId = gid,

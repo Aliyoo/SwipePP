@@ -257,8 +257,24 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
         GallerySmartFilter.ALL -> allEntries
         GallerySmartFilter.TREASURED -> treasuredEntries ?: filterTreasuredGalleryEntries(allEntries)
         GallerySmartFilter.BURSTS -> burstEntries ?: allEntries.filterIsInstance<GalleryEntry.Burst>()
-        GallerySmartFilter.BLURRY_LOW_QUALITY -> allEntries.filter { entry ->
-            entry.anyPhoto { it.isBlurryOrLowQuality() }
+        GallerySmartFilter.BLURRY_LOW_QUALITY -> allEntries.mapNotNull { entry ->
+            when (entry) {
+                is GalleryEntry.Single -> entry.takeIf { it.photo.isBlurryOrLowQuality() }
+                is GalleryEntry.Burst -> {
+                    val matchedPhotos = entry.photos.filter { it.isBlurryOrLowQuality() }
+                    if (matchedPhotos.isEmpty()) {
+                        null
+                    } else {
+                        val matchedIds = matchedPhotos.mapTo(hashSetOf()) { it.id }
+                        entry.copy(
+                            searchMatchedPhotoIds = matchedIds,
+                            preferredRepresentativePhotoId = entry.representativePhoto.id
+                                .takeIf { it in matchedIds }
+                                ?: matchedPhotos.first().id
+                        )
+                    }
+                }
+            }
         }
         GallerySmartFilter.LARGE_PHOTOS -> largePhotoEntries ?: allEntries.filter { entry ->
             when (entry) {
@@ -629,9 +645,14 @@ fun GalleryScreen(
             selectedAlbum = selectedAlbumFilter
         )
     }
-    val visibleSimilarityGroups = remember(allFilteredSimilarityGroups, ignoredSimilaritySignatures) {
+    val sourceSimilaritySignatures = remember(uiState.similarityGroups) {
+        uiState.similarityGroups.associate { it.groupId to similarityGroupSignature(it) }
+    }
+    val visibleSimilarityGroups = remember(allFilteredSimilarityGroups, ignoredSimilaritySignatures, sourceSimilaritySignatures) {
         if (ignoredSimilaritySignatures.isEmpty()) allFilteredSimilarityGroups
-        else allFilteredSimilarityGroups.filterNot { similarityGroupSignature(it) in ignoredSimilaritySignatures }
+        else allFilteredSimilarityGroups.filterNot { group ->
+            (sourceSimilaritySignatures[group.groupId] ?: similarityGroupSignature(group)) in ignoredSimilaritySignatures
+        }
     }
     val ignoredSimilarityGroupCount = allFilteredSimilarityGroups.size - visibleSimilarityGroups.size
 
@@ -1506,7 +1527,8 @@ fun GalleryScreen(
                     closeComparison()
                 },
                 onIgnoreGroup = {
-                    val sig = similarityGroupSignature(currentGroup ?: group)
+                    val originalGroup = uiState.similarityGroups.firstOrNull { it.groupId == group.groupId }
+                    val sig = similarityGroupSignature(originalGroup ?: currentGroup ?: group)
                     val updated = ignoredSimilaritySignatures + sig
                     ignoredSimilaritySignatures = updated
                     saveIgnoredSimilaritySignatures(context, updated)

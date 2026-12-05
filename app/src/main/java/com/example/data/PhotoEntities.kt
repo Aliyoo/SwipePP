@@ -107,6 +107,7 @@ data class PhotoItemEntity(
     val burstGroupId: String? = null,
     val qualityScore: Int = 85,
     val isBestInStack: Boolean = false,
+    val bestInStackUserPinned: Boolean = false,
     val visualVariant: String = "CRISP",
     val caption: String = "",
     val bucketName: String? = null,

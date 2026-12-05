@@ -3,6 +3,11 @@ package com.example
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.SimilarityGroupEntity
+import com.example.ui.GalleryEntry
+import com.example.ui.components.GallerySmartFilter
+import com.example.ui.domain.LibraryDerivationEngine
+import com.example.ui.screens.filterGalleryEntriesBySmartAndAlbum
+import com.example.ui.screens.galleryCleanupPhotoIds
 import com.example.ui.screens.gallery.similarityGroupSignature
 import com.example.ui.screens.isBlurryOrLowQuality
 import org.junit.Assert.assertEquals
@@ -19,7 +24,10 @@ class GalleryP0FiltersAndSimilarityTest {
         qualityScore: Int = 82,
         isVideo: Boolean = false,
         fileSizeBytes: Long = 1_500_000L,
-        mediaSubtype: String = MediaSubtype.STANDARD.name
+        mediaSubtype: String = MediaSubtype.STANDARD.name,
+        burstGroupId: String? = null,
+        isBestInStack: Boolean = false,
+        bestInStackUserPinned: Boolean = false
     ) = PhotoItemEntity(
         id = id,
         year = 2026,
@@ -32,7 +40,10 @@ class GalleryP0FiltersAndSimilarityTest {
         qualityScore = qualityScore,
         visualVariant = visualVariant,
         mediaType = if (isVideo) "VIDEO" else "IMAGE",
-        mediaSubtype = mediaSubtype
+        mediaSubtype = mediaSubtype,
+        burstGroupId = burstGroupId,
+        isBestInStack = isBestInStack,
+        bestInStackUserPinned = bestInStackUserPinned
     )
 
     @Test
@@ -62,5 +73,32 @@ class GalleryP0FiltersAndSimilarityTest {
         assertEquals("10,20,30", similarityGroupSignature(g1))
         assertEquals(similarityGroupSignature(g1), similarityGroupSignature(g2))
         assertNotEquals(similarityGroupSignature(g1), similarityGroupSignature(g3))
+    }
+
+    @Test
+    fun blurryBurstFilterKeepsCleanupScopeToMatchedFramesOnly() {
+        val blurry = photo(1, visualVariant = "BLURRY", qualityScore = 42, burstGroupId = "b1")
+        val clear = photo(2, visualVariant = "CRISP", qualityScore = 92, burstGroupId = "b1", isBestInStack = true)
+        val burst = GalleryEntry.Burst(groupId = "b1", photos = listOf(blurry, clear), bestPhoto = clear)
+
+        val filtered = filterGalleryEntriesBySmartAndAlbum(
+            allEntries = listOf(burst),
+            smartFilter = GallerySmartFilter.BLURRY_LOW_QUALITY,
+            selectedAlbum = null
+        )
+
+        val filteredBurst = filtered.single() as GalleryEntry.Burst
+        assertEquals(setOf(1L), filteredBurst.searchMatchedPhotoIds)
+        assertEquals(setOf(1L), galleryCleanupPhotoIds(filtered, inaccessibleBurstIds = emptySet()))
+    }
+
+    @Test
+    fun burstBestSelectionIgnoresStaleAutoFlagButPreservesUserPin() {
+        val staleAutoBest = photo(1, qualityScore = 48, burstGroupId = "b1", isBestInStack = true)
+        val sharp = photo(2, qualityScore = 91, burstGroupId = "b1")
+        assertEquals(2L, LibraryDerivationEngine.selectBurstBestPhoto(listOf(staleAutoBest, sharp)).id)
+
+        val userPinned = staleAutoBest.copy(bestInStackUserPinned = true)
+        assertEquals(1L, LibraryDerivationEngine.selectBurstBestPhoto(listOf(userPinned, sharp)).id)
     }
 }

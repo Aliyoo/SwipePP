@@ -1,7 +1,13 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +69,7 @@ internal fun PhotoExifDetailDrawer(
     val scope = rememberCoroutineScope()
     var exif by remember(photo.id, photo.contentUri) { mutableStateOf<PhotoExifSummary?>(null) }
     var isPreparingShare by remember { mutableStateOf(false) }
+    var pendingEditTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(photo.id, photo.contentUri) {
         exif = MediaShareAndExifHelper.readExifSummary(context, photo)
@@ -71,6 +78,30 @@ internal fun PhotoExifDetailDrawer(
     val shareChooserTitle = stringResource(R.string.lightbox_share_chooser_title)
     val privacyShareTitle = stringResource(R.string.lightbox_privacy_share_chooser_title)
     val editChooserTitle = stringResource(R.string.lightbox_edit_chooser_title)
+    val privacyShareFailed = stringResource(R.string.lightbox_privacy_share_failed)
+    val editLaunchFailed = stringResource(R.string.lightbox_edit_launch_failed)
+    val editPermissionDenied = stringResource(R.string.lightbox_edit_permission_denied)
+
+    fun launchExternalEditor(contentUri: String, mimeType: String, grantWritePermission: Boolean) {
+        val launched = MediaShareAndExifHelper.launchEditIntent(
+            context, Uri.parse(contentUri), mimeType, editChooserTitle, grantWritePermission
+        )
+        if (!launched) {
+            Toast.makeText(context, editLaunchFailed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val writePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val target = pendingEditTarget
+        pendingEditTarget = null
+        if (result.resultCode == Activity.RESULT_OK && target != null) {
+            launchExternalEditor(target.first, target.second, grantWritePermission = true)
+        } else {
+            Toast.makeText(context, editPermissionDenied, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     DecoBottomDrawer(
         onDismiss = onDismiss,
@@ -129,7 +160,7 @@ internal fun PhotoExifDetailDrawer(
                                             context, cleanUri, mime, privacyShareTitle
                                         )
                                     } else {
-                                        Toast.makeText(context, shareChooserTitle, Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, privacyShareFailed, Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -142,9 +173,26 @@ internal fun PhotoExifDetailDrawer(
                         enabled = !isPreparingShare,
                         modifier = Modifier.testTag("exif_action_edit_external"),
                         onClick = {
-                            MediaShareAndExifHelper.launchEditIntent(
-                                context, Uri.parse(contentUri), mime, editChooserTitle
-                            )
+                            val uri = Uri.parse(contentUri)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val writeRequest = runCatching {
+                                    MediaStore.createWriteRequest(context.contentResolver, listOf(uri))
+                                }.getOrNull()
+                                if (writeRequest != null) {
+                                    pendingEditTarget = contentUri to mime
+                                    runCatching {
+                                        writePermissionLauncher.launch(
+                                            IntentSenderRequest.Builder(writeRequest.intentSender).build()
+                                        )
+                                    }.onFailure {
+                                        Toast.makeText(context, editLaunchFailed, Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    launchExternalEditor(contentUri, mime, grantWritePermission = false)
+                                }
+                            } else {
+                                launchExternalEditor(contentUri, mime, grantWritePermission = false)
+                            }
                         }
                     )
                 }

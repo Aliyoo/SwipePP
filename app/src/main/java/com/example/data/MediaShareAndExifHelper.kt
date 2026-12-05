@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -117,7 +118,9 @@ object MediaShareAndExifHelper {
                 val latLong = exif.latLong
                 val lat = latLong?.getOrNull(0) ?: photo.latitude
                 val lon = latLong?.getOrNull(1) ?: photo.longitude
-                val hasStrippable = latLong != null || cameraLabel != null || lensModel != null
+                val hasStrippable = latLong != null || PRIVACY_EXIF_TAGS.any { tag ->
+                    !exif.getAttribute(tag).isNullOrBlank()
+                }
 
                 PhotoExifSummary(
                     cameraLabel = cameraLabel,
@@ -161,12 +164,12 @@ object MediaShareAndExifHelper {
                 return@withContext null
             }
 
-            runCatching {
-                val exif = ExifInterface(tempFile)
-                PRIVACY_EXIF_TAGS.forEach { tag -> exif.setAttribute(tag, null) }
-                exif.saveAttributes()
-            }.onFailure {
-                Log.w(TAG, "EXIF strip skipped for format ${photo.mimeType}", it)
+            val stripped = runCatching { stripAndVerifyPrivacyExif(tempFile) }
+                .onFailure { Log.w(TAG, "Privacy EXIF strip failed for format ${photo.mimeType}", it) }
+                .isSuccess
+            if (!stripped) {
+                tempFile.delete()
+                return@withContext null
             }
 
             runCatching {
@@ -177,6 +180,18 @@ object MediaShareAndExifHelper {
                 )
             }.getOrNull()
         }
+
+    internal fun stripAndVerifyPrivacyExif(file: File) {
+        val exif = ExifInterface(file)
+        PRIVACY_EXIF_TAGS.forEach { tag -> exif.setAttribute(tag, null) }
+        exif.saveAttributes()
+
+        val verified = ExifInterface(file)
+        val remaining = PRIVACY_EXIF_TAGS.filter { tag -> !verified.getAttribute(tag).isNullOrBlank() }
+        if (remaining.isNotEmpty()) {
+            throw IOException("Sensitive EXIF remained after strip: ${remaining.joinToString()}")
+        }
+    }
 
     fun launchShareIntent(
         context: Context,
@@ -202,11 +217,14 @@ object MediaShareAndExifHelper {
         context: Context,
         uri: Uri,
         mimeType: String,
-        chooserTitle: String
+        chooserTitle: String,
+        grantWritePermission: Boolean
     ): Boolean {
         val intent = Intent(Intent.ACTION_EDIT).apply {
             setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (grantWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            addFlags(flags)
         }
         val chooser = Intent.createChooser(intent, chooserTitle).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
