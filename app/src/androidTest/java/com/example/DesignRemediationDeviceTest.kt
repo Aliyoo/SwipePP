@@ -1,5 +1,6 @@
 package com.example
 
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -52,6 +53,10 @@ class DesignRemediationDeviceTest {
         await("onboarding_demo_button").performClick()
         await("yearbook_card_2026")
         assertEquals(MediaAccessLevel.NONE, scanner.checkMediaAccess())
+        // The feedback panel is intentionally transient; it is not part of either layout.
+        compose.waitUntil(timeoutMillis = 12_000) {
+            compose.onAllNodesWithTag("bottom_feedback_snackbar").fetchSemanticsNodes().isEmpty()
+        }
         capture("02-library-demo")
 
         await("yearbook_card_2026").performClick()
@@ -72,6 +77,7 @@ class DesignRemediationDeviceTest {
         await("map_stats_pill").performClick()
         await("footprint_place_search").performTextInput("祇园")
         await("footprint_place_search").performImeAction()
+        Espresso.closeSoftKeyboard()
         val media = "footprint_browse_media_京都 · 祇园"
         await(media)
         capture("05-place-book")
@@ -94,6 +100,12 @@ class DesignRemediationDeviceTest {
     private fun capture(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // Compose idleness does not wait for the emulator compositor or IME animation.
+        // Allow their final frame to be presented, then synchronize again before capture.
+        instrumentation.waitForIdleSync()
+        SystemClock.sleep(850)
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
         val directory = File(instrumentation.targetContext.filesDir, "remediation-screens").apply { mkdirs() }
         val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
