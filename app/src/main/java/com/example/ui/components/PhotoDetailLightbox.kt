@@ -30,12 +30,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -48,7 +51,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,7 +79,9 @@ import kotlin.math.absoluteValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -103,11 +107,13 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.DecoInkDeep
+import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
@@ -135,7 +141,8 @@ fun PhotoDetailLightbox(
     photos: List<PhotoItemEntity> = listOf(photo),
     initialIndex: Int = 0,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
-    livePhotoSource: List<PhotoItemEntity>? = null
+    livePhotoSource: List<PhotoItemEntity>? = null,
+    nestedNavigation: Boolean = false
 ) {
     val overlayHost = LocalFullScreenOverlayHost.current
     if (overlayHost != null) {
@@ -149,6 +156,7 @@ fun PhotoDetailLightbox(
         val latestOnRestore by rememberUpdatedState(onRestore)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
         val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
+        val latestNestedNavigation by rememberUpdatedState(nestedNavigation)
 
         DisposableEffect(overlayHost, entryId) {
             overlayHost.upsert(entryId) {
@@ -161,7 +169,8 @@ fun PhotoDetailLightbox(
                     onTrash = latestOnTrash,
                     onRestore = latestOnRestore,
                     onToggleFavorite = latestOnToggleFavorite,
-                    livePhotoSource = latestLivePhotoSource
+                    livePhotoSource = latestLivePhotoSource,
+                    nestedNavigation = latestNestedNavigation
                 )
             }
             onDispose {
@@ -212,11 +221,13 @@ fun PhotoDetailLightbox(
             onTrash = onTrash,
             onRestore = onRestore,
             onToggleFavorite = onToggleFavorite,
-            livePhotoSource = livePhotoSource
+            livePhotoSource = livePhotoSource,
+            nestedNavigation = nestedNavigation
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhotoDetailLightboxContent(
     photo: PhotoItemEntity,
@@ -227,7 +238,8 @@ private fun PhotoDetailLightboxContent(
     onTrash: ((PhotoItemEntity) -> Unit)?,
     onRestore: ((PhotoItemEntity) -> Unit)?,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
-    livePhotoSource: List<PhotoItemEntity>?
+    livePhotoSource: List<PhotoItemEntity>?,
+    nestedNavigation: Boolean
 ) {
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -316,9 +328,25 @@ private fun PhotoDetailLightboxContent(
     )
     val currentIndex = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
     val currentPhoto = sessionPhotos[currentIndex]
-    val lightboxContentDescription = stringResource(R.string.lightbox_photo_preview_cd, currentIndex + 1, sessionPhotos.size)
-    val previousPhotoLabel = stringResource(R.string.lightbox_previous_photo)
-    val nextPhotoLabel = stringResource(R.string.lightbox_next_photo)
+    val lightboxContentDescription = stringResource(
+        if (currentPhoto.isVideo) R.string.lightbox_video_preview_cd else R.string.lightbox_photo_preview_cd,
+        currentIndex + 1,
+        sessionPhotos.size
+    )
+    val previousPhotoLabel = stringResource(
+        if (currentPhoto.isVideo || sessionPhotos.getOrNull(currentIndex - 1)?.isVideo == true) {
+            R.string.lightbox_previous_media
+        } else {
+            R.string.lightbox_previous_photo
+        }
+    )
+    val nextPhotoLabel = stringResource(
+        if (currentPhoto.isVideo || sessionPhotos.getOrNull(currentIndex + 1)?.isVideo == true) {
+            R.string.lightbox_next_media
+        } else {
+            R.string.lightbox_next_photo
+        }
+    )
     val closePreviewLabel = stringResource(R.string.lightbox_close_preview)
     val photoPreviewFallback = stringResource(R.string.lightbox_photo_preview_fallback)
 
@@ -351,6 +379,7 @@ private fun PhotoDetailLightboxContent(
         { targetPhoto, videoScrubber ->
             LightboxBottomHud(
                 photo = targetPhoto,
+                footprintChrome = nestedNavigation,
                 visible = showChrome,
                 zoomScale = if (targetPhoto.id == currentPhoto.id) scale else 1f,
                 videoScrubber = videoScrubber,
@@ -654,39 +683,34 @@ private fun PhotoDetailLightboxContent(
                     alpha = revealAnim.value.coerceIn(0f, 1f)
                 }
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color(0xCC06080D),
-                            0.65f to Color(0x6606080D),
-                            1.0f to Color.Transparent
-                        )
+            val config = LocalConfiguration.current
+            val fontScale = LocalDensity.current.fontScale
+            val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f ||
+                currentPhoto.isFavorite || currentPhoto.isLivePhoto
+            @Composable fun closeControl() {
+                if (nestedNavigation) {
+                    ObsidianIconOrb(
+                        iconKind = DecoIconKind.ARROW_BACK,
+                        contentDescription = closePreviewLabel,
+                        onClick = { requestAnimatedDismiss() },
+                        color = ObsidianOverlayGlass,
+                        borderColor = DecoGoldOnPhoto.copy(alpha = 0.60f),
+                        shape = RoundedCornerShape(3.dp),
+                        iconSize = 20.dp,
+                        modifier = Modifier.testTag("lightbox_close_button")
                     )
-                    .pointerInput(Unit) {}
-                    .windowInsetsPadding(
-                        WindowInsets.statusBars
-                            .union(WindowInsets.displayCutout)
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                ObsidianIconOrb(
+                } else ObsidianIconOrb(
                     iconKind = DecoIconKind.CLOSE,
                     contentDescription = closePreviewLabel,
                     onClick = { requestAnimatedDismiss() },
                     color = ObsidianOverlayGlass,
                     modifier = Modifier.testTag("lightbox_close_button")
                 )
-
+            }
+            @Composable fun metadata(modifier: Modifier) {
                 Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
+                    horizontalAlignment = Alignment.Start,
+                    modifier = modifier.testTag("lightbox_header_metadata")
                 ) {
                     Text(
                         text = buildString {
@@ -698,9 +722,9 @@ private fun PhotoDetailLightboxContent(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
+                        letterSpacing = 0.45.sp,
                         color = DecoPaperCream,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     val metaLine = buildString {
@@ -716,16 +740,18 @@ private fun PhotoDetailLightboxContent(
                         text = metaLine,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = DecoPaperCream.copy(alpha = 0.72f),
-                        maxLines = 1,
+                        letterSpacing = 0.35.sp,
+                        color = DecoPaperCream.copy(alpha = 0.9f),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            }
+            @Composable fun badges(modifier: Modifier) {
+                FlowRow(
+                    modifier = modifier,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (currentPhoto.isFavorite) {
                         Surface(
@@ -746,10 +772,7 @@ private fun PhotoDetailLightboxContent(
                                 )
                                 Text(
                                     text = stringResource(R.string.lightbox_treasured_state),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    style = DecoType.Meta,
                                     color = DecoGroundDeep
                                 )
                             }
@@ -787,6 +810,36 @@ private fun PhotoDetailLightboxContent(
                         }
                     }
                 }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xF206080D),
+                            0.68f to Color(0xDC06080D),
+                            0.84f to Color(0x6606080D),
+                            1f to Color(0x0006080D)
+                        )
+                    )
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    closeControl()
+                    metadata(Modifier.weight(1f))
+                    if (!stackBadges) badges(Modifier)
+                }
+                if (stackBadges) badges(Modifier.align(Alignment.End))
             }
         }
     }
@@ -830,6 +883,7 @@ private fun LivePhotoDetailBadge() {
 @Composable
 private fun LightboxBottomHud(
     photo: PhotoItemEntity,
+    footprintChrome: Boolean,
     visible: Boolean,
     zoomScale: Float,
     videoScrubber: (@Composable () -> Unit)?,
@@ -853,8 +907,8 @@ private fun LightboxBottomHud(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.28f to Color(0x8807090F),
-                        0.72f to Color(0xD907090F),
+                        0.20f to Color(0xA807090F),
+                        0.55f to Color(0xE607090F),
                         1.0f to Color(0xF207090F)
                     )
                 )
@@ -900,22 +954,17 @@ private fun LightboxBottomHud(
                                 )
                                 Text(
                                     text = photo.locationName.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
+                                    style = if (footprintChrome) DecoType.Place else DecoType.Heading,
                                     color = Color.White,
-                                    maxLines = 1,
+                                    maxLines = if (footprintChrome) 2 else 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (photo.caption.isNotBlank()) {
                                 Text(
                                     text = photo.caption,
-                                    fontFamily = if (isMachineGeneratedFilename(photo.caption)) JetBrainsMonoFontFamily else DecoDisplayFontFamily,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    letterSpacing = 1.sp,
-                                    color = Color.White.copy(alpha = 0.56f),
+                                    style = if (isMachineGeneratedFilename(photo.caption)) DecoType.Data else DecoType.Reading,
+                                    color = Color.White.copy(alpha = 0.84f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -923,22 +972,17 @@ private fun LightboxBottomHud(
                         } else {
                             Text(
                                 text = editorialTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.2.sp,
+                                style = if (footprintChrome) DecoType.Place else DecoType.Heading,
                                 color = Color.White,
-                                maxLines = 1,
+                                maxLines = if (footprintChrome) 2 else 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             val showRawFilename = photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)
                             if (showRawFilename) {
                                 Text(
                                     text = photo.caption,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    letterSpacing = 1.sp,
-                                    color = Color.White.copy(alpha = 0.50f),
+                                    style = DecoType.Data,
+                                    color = Color.White.copy(alpha = 0.80f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -947,10 +991,7 @@ private fun LightboxBottomHud(
                         if (photo.isFavorite) {
                             Text(
                                 text = formatTreasurePickupStatus(photo.favoritedAtMillis),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.8.sp,
+                                style = DecoType.Meta,
                                 color = DecoGoldOnPhoto,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1005,7 +1046,32 @@ private fun LightboxBottomHud(
                             }
                         }
 
-                        if (hasActions) {
+                        if (hasActions && footprintChrome) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (onRestore != null) {
+                                    FootprintViewerAction(DecoIconKind.RESTORE, stringResource(R.string.action_restore),
+                                        onRestore, Modifier.weight(1f).testTag("lightbox_restore_button"))
+                                } else {
+                                    onTrash?.let {
+                                        FootprintViewerAction(DecoIconKind.DELETE,
+                                            stringResource(R.string.nav_vault), it,
+                                            Modifier.weight(1f).testTag("lightbox_trash_button"),
+                                            description = stringResource(R.string.action_trash), danger = true)
+                                    }
+                                    onFavorite?.let {
+                                        FootprintViewerAction(DecoIconKind.FAVORITE,
+                                            stringResource(if (photo.isFavorite) R.string.lightbox_treasured_state else R.string.action_favorite),
+                                            it, Modifier.weight(1f).testTag("lightbox_favorite_button"),
+                                            description = stringResource(if (photo.isFavorite) R.string.lightbox_favorite_remove_cd else R.string.lightbox_favorite_add_cd),
+                                            selected = photo.isFavorite)
+                                    }
+                                    onKeep?.let {
+                                        FootprintViewerAction(DecoIconKind.CHECK, stringResource(R.string.action_keep),
+                                            it, Modifier.weight(1f).testTag("lightbox_keep_button"))
+                                    }
+                                }
+                            }
+                        } else if (hasActions) {
                             // 决断印钮行：与弧形清理同语法（朱红实印/金环小章/金环印钮）
                             Row(
                                 modifier = Modifier
@@ -1027,7 +1093,9 @@ private fun LightboxBottomHud(
                                     if (onTrash != null) {
                                         // 入站：朱红实印
                                         DecoSealOrb(
-                                            label = stringResource(R.string.lightbox_discard),
+                                            label = stringResource(R.string.lightbox_move_to_trash_stamp),
+                                            accessibilityLabel = stringResource(R.string.action_trash),
+                                            labelFontSize = 12.sp,
                                             orbSize = 64.dp,
                                             tone = DecoOrbTone.VERM_SOLID,
                                             onClick = onTrash,
@@ -1065,6 +1133,46 @@ private fun LightboxBottomHud(
                     }
                 }
             }
+        }
+    }
+}
+
+/** In the atlas, use small editorial controls rather than the cleaner's large decision seals. */
+@Composable
+private fun FootprintViewerAction(
+    icon: DecoIconKind,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    description: String? = null,
+    danger: Boolean = false,
+    selected: Boolean = false
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = when {
+        selected -> DecoInkDeep
+        danger -> DecoPaperCream
+        else -> palette.decoInkOnGround
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp).then(
+            if (description == null) Modifier else Modifier.semantics { contentDescription = description }
+        ),
+        shape = RoundedCornerShape(3.dp),
+        color = when {
+            selected -> DecoGoldOnPhoto
+            danger -> DecoVerm
+            else -> Color.Transparent
+        },
+        border = BorderStroke(1.dp, palette.decoGold.copy(alpha = 0.68f))
+    ) {
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+            DecoIcon(icon, ink, selected = selected, iconSize = DecoIconSize.Field)
+            Text(label, style = DecoType.Action, color = ink,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }

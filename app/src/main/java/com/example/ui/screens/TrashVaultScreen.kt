@@ -115,10 +115,10 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
@@ -190,8 +190,8 @@ fun TrashVaultScreen(
     val purgeSheetTargets = remember(targets, savedPurgeTargetIds) {
         savedPurgeTargetIds?.let { ids -> targets.filter { it.id in ids } } ?: targets
     }
-    val displayedBytes = remember(displayedTrashed) { displayedTrashed.filterNot { it.isSample }.sumOf { it.fileSizeBytes } }
     val targetBytes = remember(targets) { targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes } }
+    val targetSampleCount = remember(targets) { targets.count { it.isSample } }
     val isPartialSelection = selectedIds.isNotEmpty()
     val allSelected = displayedTrashed.isNotEmpty() && selectedIds.size == displayedTrashed.size
 
@@ -239,9 +239,6 @@ fun TrashVaultScreen(
                 )
             }
 
-            if (displayedTrashed.any { it.isSample }) {
-                Text(stringResource(R.string.ledger_samples_excluded), color = DecoGold, modifier = Modifier.padding(horizontal = 20.dp))
-            }
             if (pendingSelectionIds.isNotEmpty()) {
                 val available = displayedTrashed.filter { it.id in pendingSelectionIds }.mapTo(mutableSetOf()) { it.id }
                 TextButton(enabled = available.isNotEmpty(), onClick = {
@@ -316,98 +313,56 @@ fun TrashVaultScreen(
                     .weight(1f)
             ) { isVaultEmpty ->
                 if (isVaultEmpty) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Compact Storage Summary (empty state)
-                        VaultGoldFrame(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                        ) {
-                            VaultCompactSummaryContent(
-                                isPartialSelection = false,
-                                hasItems = false,
-                                displayBytes = 0L,
-                                targetsCount = 0,
-                                totalPurgedBytes = uiState.stats.totalPurgedBytes,
-                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
-                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
-                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 空态重心上移：内容组靠近汇总卡（顶部 ~18% 留白）而非整块剩余高度正中，
-                        // 消除汇总卡与盾徽之间的大段空白断层；矮窗（横屏）下可滚动，保证引导按钮可达
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val emptyViewportHeight = maxHeight
+                        val filterHasHistory = sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
                                 .heightIn(min = emptyViewportHeight)
-                                .padding(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 24.dp + floatingDockInset + navBarBottom),
-                            verticalArrangement = Arrangement.spacedBy(0.dp, BiasAlignment.Vertical(-0.45f)),
+                                .padding(
+                                    start = 32.dp,
+                                    end = 32.dp,
+                                    top = 12.dp,
+                                    bottom = 24.dp + floatingDockInset + navBarBottom
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, BiasAlignment.Vertical(-0.45f)),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                    DecoIcon(
-                        kind = DecoIconKind.SHIELD,
-                        // 空态徽记：主题金（画报色板；弃 Emerald 绿旧语义色）
-                        color = DecoGold,
-                        iconSize = 60.dp
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    VaultArtText(
-                        text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            stringResource(R.string.vault_session_filter_empty_title)
-                        } else {
-                            stringResource(R.string.vault_empty_title)
-                        },
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            stringResource(R.string.vault_session_filter_empty_body, uiState.trashedPhotos.size)
-                        } else {
-                            stringResource(R.string.vault_empty_body)
-                        },
-                        fontSize = 13.sp,
-                        color = DecoInkOnGround.copy(alpha = 0.66f),
-                        textAlign = TextAlign.Center
-                        )
-                        val showOrganizeCta = onBrowseToOrganize != null &&
-                            !(sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty())
-                        if (showOrganizeCta) {
-                            Spacer(modifier = Modifier.height(20.dp))
-                            // 空态引导动作：金描边方章按钮回书架开始整理（避免空态成为死胡同）
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(VaultDecoShape)
-                                    .border(1.dp, DecoGold, VaultDecoShape)
-                                    .clickable { onBrowseToOrganize() }
-                                    .padding(horizontal = 22.dp)
-                                    .testTag("vault_empty_organize_button")
-                            ) {
-                                Text(
+                            DecoIcon(kind = DecoIconKind.SHIELD, color = DecoGold, iconSize = 48.dp)
+                            VaultArtText(
+                                text = stringResource(
+                                    if (filterHasHistory) R.string.vault_session_filter_empty_title
+                                    else R.string.vault_empty_title
+                                ),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (filterHasHistory) {
+                                    stringResource(R.string.vault_session_filter_empty_body, uiState.trashedPhotos.size)
+                                } else {
+                                    stringResource(R.string.vault_empty_body)
+                                },
+                                fontSize = 13.sp,
+                                color = DecoInkOnGround.copy(alpha = 0.66f),
+                                textAlign = TextAlign.Center
+                            )
+                            if (onBrowseToOrganize != null && !filterHasHistory) {
+                                VaultDecoOutlineButton(
                                     text = stringResource(R.string.vault_empty_organize_cta),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    letterSpacing = 2.sp,
-                                    color = DecoGold
+                                    onClick = onBrowseToOrganize,
+                                    modifier = Modifier.testTag("vault_empty_organize_button")
                                 )
                             }
-                        }
-                        }
+                            VaultHistoryNote(
+                                totalPurgedBytes = uiState.stats.totalPurgedBytes,
+                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
+                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
+                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 } else {
@@ -429,10 +384,9 @@ fun TrashVaultScreen(
                     item(key = "vault_summary_header", span = { GridItemSpan(maxLineSpan) }) {
                         VaultGoldFrame(modifier = Modifier.fillMaxWidth()) {
                             VaultCompactSummaryContent(
-                                isPartialSelection = isPartialSelection,
-                                hasItems = true,
-                                displayBytes = if (isPartialSelection) targetBytes else displayedBytes,
+                                deviceBytes = targetBytes,
                                 targetsCount = targets.size,
+                                sampleCount = targetSampleCount,
                                 totalPurgedBytes = uiState.stats.totalPurgedBytes,
                                 totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
                                 pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
@@ -475,11 +429,8 @@ fun TrashVaultScreen(
                             ) {
                                 Text(
                                     text = stringResource(if (allSelected) R.string.vault_unselect_all else R.string.vault_select_all),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    color = DecoGold,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                    style = DecoType.Action,
+                                    color = DecoGold)
                             }
                         }
                     }
@@ -575,7 +526,7 @@ fun TrashVaultScreen(
 
                         VaultDecoVermilionButton(
                             title = stringResource(if (isPartialSelection) R.string.vault_purge_selected else R.string.vault_confirm_purge),
-                            badgeText = stringResource(R.string.vault_items_size_badge, targets.size, formatStorageSize(targetBytes)),
+                            badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
                             leadingIconKind = DecoIconKind.DELETE_FOREVER,
                             onClick = {
                                 savedPurgeSelectionIds = null
@@ -730,24 +681,26 @@ private fun VaultPurgeConfirmationSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(
-                        kind = DecoIconKind.CLEAN,
+                        kind = DecoIconKind.DELETE_FOREVER,
                         color = DecoVerm,
                         iconSize = 24.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(if (isLegacyPermanentDelete) R.string.vault_confirm_permanent_delete else R.string.vault_confirm_purge),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
+                        style = DecoType.Sheet,
                         color = DecoInkOnGround
                     )
                 }
-                Text(
-                    text = stringResource(R.string.vault_purge_selection_summary, selectedTargets.size, formatStorageSize(selectedBytes)) +
+                if (selectedTargets.isNotEmpty()) Text(
+                    text = (if (isSampleOnly) {
+                        stringResource(R.string.vault_sample_count_no_space, sampleTargetCount)
+                    } else {
+                        stringResource(R.string.vault_purge_selection_summary, selectedTargets.size, formatStorageSize(selectedBytes))
+                    }) +
                         (if (realPhotoCount > 0) stringResource(R.string.vault_purge_photo_count_fragment, realPhotoCount) else "") +
                         (if (realVideoCount > 0) stringResource(R.string.vault_purge_video_count_fragment, realVideoCount) else "") +
-                        (if (sampleTargetCount > 0) stringResource(R.string.vault_purge_sample_count_fragment, sampleTargetCount) else ""),
+                        (if (sampleTargetCount > 0 && !isSampleOnly) stringResource(R.string.vault_purge_sample_count_fragment, sampleTargetCount) else ""),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 12.sp,
                     color = DecoInkOnGround.copy(alpha = 0.68f)
@@ -778,9 +731,7 @@ private fun VaultPurgeConfirmationSheet(
                     item(key = "purge_group_${group.name}") {
                         Text(
                             text = stringResource(R.string.vault_purge_group_count, group.displayLabel(), groupItems.size),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            style = DecoType.Meta,
                             color = DecoGold,
                             modifier = Modifier.padding(top = 6.dp, bottom = 3.dp)
                         )
@@ -830,7 +781,7 @@ private fun VaultPurgeConfirmationSheet(
                         isMixedSelection -> stringResource(R.string.vault_confirm_purge)
                         else -> stringResource(R.string.vault_purge_move_to_system_trash)
                     },
-                    badgeText = if (selectedTargets.isEmpty()) null else stringResource(R.string.vault_items_size_badge, selectedTargets.size, formatStorageSize(selectedBytes)),
+                    badgeText = if (selectedTargets.isEmpty()) null else vaultTargetBadge(selectedTargets.size, sampleTargetCount, selectedBytes),
                     leadingIconKind = DecoIconKind.DELETE_FOREVER,
                     enabled = selectedTargets.isNotEmpty(),
                     onClick = { onConfirm(selectedTargets) },
@@ -885,9 +836,7 @@ private fun VaultPurgeConfirmationRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                style = DecoType.Heading,
                 color = DecoInkOnGround.copy(alpha = if (isSelected) 1f else 0.56f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -909,11 +858,8 @@ private fun VaultPurgeConfirmationRow(
         ) {
             Text(
                 text = stringResource(R.string.action_preview),
-                fontFamily = DecoDisplayFontFamily,
-                color = DecoGold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
+                style = DecoType.Action,
+                color = DecoGold)
         }
         Box(
             contentAlignment = Alignment.Center,
@@ -940,80 +886,69 @@ private fun VaultPurgeConfirmationRow(
 }
 
 @Composable
+private fun vaultTargetBadge(count: Int, samples: Int, deviceBytes: Long): String =
+    if (count == samples) stringResource(R.string.vault_sample_count_short, samples)
+    else stringResource(R.string.vault_items_size_badge, count, formatStorageSize(deviceBytes))
+
+@Composable
 private fun VaultCompactSummaryContent(
-    isPartialSelection: Boolean,
-    hasItems: Boolean,
-    displayBytes: Long,
+    deviceBytes: Long,
     targetsCount: Int,
+    sampleCount: Int,
     totalPurgedBytes: Long,
     totalCompressedSavedBytes: Long,
     pendingSystemTrashBytes: Long,
     pendingSystemTrashCount: Int
 ) {
-    // 零释放数走主题金弱化态（画报色板；弃 Emerald 绿旧语义色）
-    val numberColor = if (hasItems) DecoVerm else DecoGold
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = if (isPartialSelection) stringResource(R.string.vault_selected_staged_size) else stringResource(R.string.vault_staged),
-                    fontSize = 12.sp,
-                    fontFamily = DecoDisplayFontFamily,
-                    color = DecoInkOnGround.copy(alpha = 0.62f)
-                )
-                // 美术字大数（待释放空间）
-                VaultArtText(
-                    text = formatStorageSize(displayBytes),
-                    fontSize = 38.sp,
-                    fontFamily = EditorialSerifFontFamily,
-                    color = numberColor,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-            if (hasItems) {
-                Surface(
-                    shape = VaultTileShape,
-                    color = DecoVerm,
-                    border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.25f))
-                ) {
-                    Text(
-                        text = stringResource(R.string.vault_pending_confirm_count, targetsCount),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = DecoPaperCream,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
-                }
-            }
-        }
-
-        // 金色发丝分隔线（原型 borderTop 1px 金 0.45）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(DecoGold.copy(alpha = 0.45f))
-        )
-
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = stringResource(R.string.vault_released_and_estimate, formatStorageSize(totalPurgedBytes), formatStorageSize(totalCompressedSavedBytes)) +
-                if (pendingSystemTrashCount > 0) {
-                    stringResource(R.string.vault_system_trash_pending_fragment, formatStorageSize(pendingSystemTrashBytes))
-                } else {
-                    ""
-                },
-            fontFamily = DecoDisplayFontFamily,
-            fontSize = 12.sp,
-            color = DecoInkOnGround.copy(alpha = 0.66f)
+            text = stringResource(R.string.vault_pending_confirm_count, targetsCount),
+            style = DecoType.Page,
+            color = DecoInkOnGround
+        )
+        if (sampleCount > 0) {
+            Text(
+                text = stringResource(R.string.vault_sample_count_no_space, sampleCount),
+                fontSize = 13.sp,
+                color = DecoInkOnGround.copy(alpha = 0.78f)
+            )
+        }
+        if (targetsCount > sampleCount) {
+            Text(
+                text = stringResource(R.string.vault_device_file_size, formatStorageSize(deviceBytes)),
+                fontSize = 13.sp,
+                color = DecoInkOnGround.copy(alpha = 0.78f)
+            )
+        }
+        VaultHistoryNote(
+            totalPurgedBytes = totalPurgedBytes,
+            totalCompressedSavedBytes = totalCompressedSavedBytes,
+            pendingSystemTrashBytes = pendingSystemTrashBytes,
+            pendingSystemTrashCount = pendingSystemTrashCount
         )
     }
+}
+
+@Composable
+private fun VaultHistoryNote(
+    totalPurgedBytes: Long,
+    totalCompressedSavedBytes: Long,
+    pendingSystemTrashBytes: Long,
+    pendingSystemTrashCount: Int,
+    textAlign: TextAlign = TextAlign.Start
+) {
+    if (totalPurgedBytes <= 0L && totalCompressedSavedBytes <= 0L && pendingSystemTrashCount == 0) return
+    val facts = listOfNotNull(
+        if (totalPurgedBytes > 0L) stringResource(R.string.vault_history_released, formatStorageSize(totalPurgedBytes)) else null,
+        if (totalCompressedSavedBytes > 0L) stringResource(R.string.vault_history_compression, formatStorageSize(totalCompressedSavedBytes)) else null,
+        if (pendingSystemTrashCount > 0) stringResource(R.string.vault_history_system_trash, formatStorageSize(pendingSystemTrashBytes)) else null
+    )
+    Text(
+        text = facts.joinToString(" · "),
+        fontSize = 12.sp,
+        color = DecoInkOnGround.copy(alpha = 0.66f),
+        textAlign = textAlign
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1165,7 +1100,8 @@ private fun VaultDecoMediaCard(
                         )
                     }
                     Text(
-                        text = formatStorageSize(photo.fileSizeBytes),
+                        text = if (photo.isSample) stringResource(R.string.vault_sample_file_size, formatStorageSize(photo.fileSizeBytes))
+                            else formatStorageSize(photo.fileSizeBytes),
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -1470,10 +1406,7 @@ private fun VaultDecoVermilionButton(
                     }
                     Text(
                         text = title,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        style = DecoType.Heading,
                         color = cream,
                         maxLines = 2,
                         overflow = TextOverflow.Clip,
@@ -1514,10 +1447,7 @@ private fun VaultDecoVermilionButton(
                 }
                 Text(
                     text = title,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
+                    style = DecoType.Heading,
                     color = cream,
                     maxLines = 2,
                     overflow = TextOverflow.Clip,

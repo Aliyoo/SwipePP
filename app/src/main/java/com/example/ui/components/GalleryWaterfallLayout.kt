@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -55,7 +54,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,7 +64,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.PhotoRepository
 import com.example.ui.GalleryEntry
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
@@ -473,6 +471,7 @@ internal fun GalleryJustifiedWaterfallList(
     onToggleSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onCleanMonth: ((year: Int, month: Int, isCleaned: Boolean) -> Unit)?,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -483,6 +482,7 @@ internal fun GalleryJustifiedWaterfallList(
             .fillMaxSize()
             .testTag("gallery_waterfall_list")
     ) {
+        if (leadingContent != null) item(key = "gallery_leading_content") { leadingContent() }
         items(
             items = layoutResult.rows,
             key = { it.stableKey },
@@ -526,17 +526,12 @@ internal fun GalleryJustifiedWaterfallList(
                     ) {
                         Text(
                             text = if (showMonthHeaders) stringResource(R.string.gallery_day_header_month_day, row.month, row.day) else stringResource(R.string.gallery_day_header_day, row.day),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            letterSpacing = 1.2.sp,
+                            style = DecoType.Section,
                             color = DecoInkOnGround
                         )
                         Text(
                             text = stringResource(R.string.gallery_items_count, row.itemCount),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.sp,
+                            style = DecoType.Meta,
                             color = DecoInkOnGround.copy(alpha = 0.62f)
                         )
                     }
@@ -830,10 +825,7 @@ private fun JustifiedWaterfallRow(
                                 )
                                 Text(
                                     text = stringResource(R.string.burst_count_suffix, entry.photos.size),
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    letterSpacing = 0.8.sp,
+                                    style = DecoType.Meta,
                                     color = DecoPaperCream
                                 )
                             }
@@ -862,11 +854,7 @@ private fun JustifiedWaterfallRow(
                                     } else {
                                         stringResource(R.string.burst_expand_compare)
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
+                                    style = DecoType.Action,
                                     color = DecoPaperCream
                                 )
                                 if (!isSelectionMode) {

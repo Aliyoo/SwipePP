@@ -48,6 +48,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -67,6 +69,7 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.InkPrimary
@@ -134,14 +137,7 @@ fun AppSettingsSheet(
                     .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.settings_sheet_title),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    letterSpacing = 1.2.sp,
-                    color = InkPrimary
-                )
+                DecoSheetHeading(stringResource(R.string.settings_sheet_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.settings_sheet_subtitle),
                     fontFamily = JetBrainsMonoFontFamily,
@@ -175,50 +171,47 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = stringResource(R.string.settings_timeline_order),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
                             text = stringResource(R.string.settings_timeline_order_subtitle),
-                            fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
-                            letterSpacing = 1.sp,
-                            color = InkTertiary
+                            color = InkSecondary
                         )
                     }
 
-                    SettingsSegmentedCapsule(
-                        items = listOf(
-                            SegmentedOption(
-                                value = TimelineSortOrder.NEWEST_FIRST,
-                                label = stringResource(R.string.settings_sort_newest),
-                                iconKind = DecoIconKind.ARROW_DOWN,
-                                testTag = "settings_sort_newest"
-                            ),
-                            SegmentedOption(
-                                value = TimelineSortOrder.OLDEST_FIRST,
-                                label = stringResource(R.string.settings_sort_oldest),
-                                iconKind = DecoIconKind.ARROW_UP,
-                                testTag = "settings_sort_oldest"
-                            )
+                    val sortOptions = listOf(
+                        SegmentedOption(
+                            value = TimelineSortOrder.NEWEST_FIRST,
+                            label = stringResource(R.string.settings_sort_latest_first_short),
+                            iconKind = DecoIconKind.ARROW_DOWN,
+                            testTag = "settings_sort_newest"
                         ),
-                        selectedValue = preferences.timelineSortOrder,
-                        onSelect = { order ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectTimelineSortOrder(order)
-                        },
-                        modifier = Modifier.testTag("settings_sort_order_toggle")
+                        SegmentedOption(
+                            value = TimelineSortOrder.OLDEST_FIRST,
+                            label = stringResource(R.string.settings_sort_earliest_first_short),
+                            iconKind = DecoIconKind.ARROW_UP,
+                            testTag = "settings_sort_oldest"
+                        )
                     )
+                    val selectOrder: (TimelineSortOrder) -> Unit = { order ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectTimelineSortOrder(order)
+                    }
+                    if (LocalDensity.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp <= 360) {
+                        SettingsTimelineOrderChoices(sortOptions, preferences.timelineSortOrder, selectOrder)
+                    } else {
+                        SettingsSegmentedCapsule(
+                            items = sortOptions,
+                            selectedValue = preferences.timelineSortOrder,
+                            onSelect = selectOrder,
+                            modifier = Modifier.testTag("settings_sort_order_toggle")
+                        )
+                    }
 
                     // Live directional preview slip（金染纸面小签）
                     Surface(
@@ -229,14 +222,12 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = preferences.timelineSortOrder.previewSummary,
-                            fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.sp,
+                            lineHeight = 18.sp,
                             color = InkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("settings_sort_preview")
                         )
                     }
                 }
@@ -259,9 +250,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cover_style_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -339,10 +328,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_show_empty_months),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -396,10 +382,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_shake_undo_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -452,10 +435,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_cleanup_streak_title),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -490,10 +470,7 @@ fun AppSettingsSheet(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_flipbook_default_view),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Section,
                         color = InkPrimary
                     )
                     SettingsSegmentedCapsule(
@@ -536,10 +513,7 @@ fun AppSettingsSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_default_start_tab),
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
@@ -590,10 +564,7 @@ fun AppSettingsSheet(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_gallery_density),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Section,
                         color = InkPrimary
                     )
                     SettingsSegmentedCapsule(
@@ -763,6 +734,47 @@ private data class SegmentedOption<T>(
     val iconKind: DecoIconKind? = null,
     val testTag: String
 )
+
+@Composable
+private fun SettingsTimelineOrderChoices(
+    options: List<SegmentedOption<TimelineSortOrder>>,
+    current: TimelineSortOrder,
+    onSelect: (TimelineSortOrder) -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().testTag("settings_sort_order_toggle")
+    ) {
+        options.forEach { option ->
+            val active = option.value == current
+            Surface(
+                onClick = { onSelect(option.value) },
+                color = if (active) DecoGold.copy(alpha = 0.16f) else Color.Transparent,
+                shape = RoundedCornerShape(3.dp),
+                border = BorderStroke(1.dp, DecoGold.copy(alpha = if (active) 0.82f else 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { role = Role.RadioButton; selected = active }
+                    .testTag(option.testTag)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    option.iconKind?.let { DecoIcon(kind = it, color = DecoGold, iconSize = 16.dp) }
+                    Text(
+                        text = option.label,
+                        fontSize = 14.sp,
+                        color = InkPrimary,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * 摩登画报跳签分段控件：金描边纸面轨 + 弹性滑动的金底跳签（选中金底、纸面墨字）。

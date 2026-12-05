@@ -294,6 +294,16 @@ fun MonthlyClusterHeaderStamp(
     modifier: Modifier = Modifier
 ) {
     val deco = LocalFlipYearPalette.current
+    if (isSelectionMode && onToggleSelectMonth != null) {
+        GalleryMonthSelectionHeader(
+            monthLabel = stampChineseMonth(cluster.month),
+            monthKey = cluster.yearMonthKey,
+            isMonthAllSelected = isMonthAllSelected,
+            onToggleSelectMonth = onToggleSelectMonth,
+            modifier = modifier
+        )
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -347,25 +357,7 @@ fun MonthlyClusterHeaderStamp(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (isSelectionMode && onToggleSelectMonth != null) {
-                Surface(
-                    onClick = onToggleSelectMonth,
-                    shape = JumpChipShape,
-                    color = if (isMonthAllSelected) deco.decoGold else Color.Transparent,
-                    border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("timeline_select_month_${cluster.yearMonthKey}")
-                ) {
-                    Text(
-                        text = if (isMonthAllSelected) "已选本月" else "选本月",
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = if (isMonthAllSelected) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            } else if (!isSelectionMode && onCleanMonth != null) {
+if (!isSelectionMode && onCleanMonth != null) {
                 Surface(
                     onClick = onCleanMonth,
                     shape = JumpChipShape,
@@ -413,12 +405,13 @@ fun MonthlyClusterHeaderStamp(
 fun TimelineMonthStampOverlay(
     gridState: LazyGridState,
     clusterLayout: TimelineClusterLayout,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingItemCount: Int = 0
 ) {
     TimelineMonthStampOverlayCore(
-        firstVisibleIndexProvider = { gridState.firstVisibleItemIndex },
+        firstVisibleIndexProvider = { (gridState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { gridState.isScrollInProgress },
-        onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex) },
+        onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         modifier = modifier
     )
@@ -428,12 +421,13 @@ fun TimelineMonthStampOverlay(
 fun TimelineMonthStampOverlay(
     listState: LazyListState,
     clusterLayout: TimelineClusterLayout,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leadingItemCount: Int = 0
 ) {
     TimelineMonthStampOverlayCore(
-        firstVisibleIndexProvider = { listState.firstVisibleItemIndex },
+        firstVisibleIndexProvider = { (listState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { listState.isScrollInProgress },
-        onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex) },
+        onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         modifier = modifier
     )
@@ -836,5 +830,51 @@ private fun StampMetricTag(
             letterSpacing = 0.8.sp,
             color = ink.copy(alpha = 0.66f)
         )
+    }
+}
+
+@Composable
+internal fun GalleryMonthSelectionHeader(
+    monthLabel: String,
+    monthKey: String,
+    isMonthAllSelected: Boolean,
+    onToggleSelectMonth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val deco = LocalFlipYearPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .padding(top = 6.dp, bottom = 4.dp)
+            .testTag("timeline_cluster_header_${monthKey}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = monthLabel,
+            modifier = Modifier.weight(1f),
+            fontFamily = DecoDisplayFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            color = deco.decoInkOnGround
+        )
+        Surface(
+            onClick = onToggleSelectMonth,
+            shape = RoundedCornerShape(3.dp),
+            color = if (isMonthAllSelected) deco.decoGold else Color.Transparent,
+            border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
+            modifier = Modifier.heightIn(min = 48.dp)
+                .testTag("timeline_select_month_${monthKey}")
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                Text(
+                    text = stringResource(if (isMonthAllSelected) R.string.month_selected_all else R.string.month_select_all),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isMonthAllSelected) deco.decoMat else deco.decoInkOnGround,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }

@@ -274,7 +274,7 @@ class OverhaulVerificationTest {
     }
 
     @Test
-    fun galleryFilterSheet_smartViewAndAlbumUpdateFloatingApplyButtonCountLive() {
+    fun galleryFilterSheet_keepsSelectedViewWhileAlbumChangesLiveCount() {
         val burstPhoto1 = samplePhoto(101L, 1_000L, burstGroupId = "b1").copy(
             bucketName = "旅行日记",
             fileSizeBytes = 5_000_000L,
@@ -310,7 +310,6 @@ class OverhaulVerificationTest {
             GalleryEntry.Single(travelSingle)
         )
 
-        var appliedSmartFilter by mutableStateOf(GallerySmartFilter.ALL)
         var appliedAlbum by mutableStateOf<String?>(null)
 
         composeRule.setContent {
@@ -332,29 +331,20 @@ class OverhaulVerificationTest {
                     onApplyQuery = {},
                     onOpenCustomDatePicker = { _, _, _ -> },
                     onDismiss = {},
-                    currentSmartFilter = GallerySmartFilter.ALL,
+                    currentSmartFilter = GallerySmartFilter.BURSTS,
                     currentAlbum = null,
                     existingAlbums = listOf("旅行日记", "Camera"),
-                    burstCount = 1,
-                    largePhotoCount = 1,
-                    missingLocationCount = 1,
-                    onSelectSmartFilter = { appliedSmartFilter = it },
                     onSelectAlbum = { appliedAlbum = it }
                 )
             }
         }
 
         composeRule.waitForIdle()
-        // Floating footer & apply button start with all 3 entries
+        // The drawer inherits Bursts; it can refine the view, but not silently change it.
         composeRule.onNodeWithTag("filter_sheet_floating_footer").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_filter_bursts").assertDoesNotExist()
         composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertIsDisplayed()
-            .assertTextContains("应用筛选 (3 项)", substring = true)
-
-        // Select Smart View "连拍组" -> live count updates from 3 to 1
-        composeRule.onNodeWithTag("gallery_filter_bursts").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertTextContains("应用筛选 (1 项)", substring = true)
 
         // Also select album "Camera" (has no bursts) -> live count updates from 1 to 0
@@ -369,16 +359,9 @@ class OverhaulVerificationTest {
         composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertTextContains("应用筛选 (1 项)", substring = true)
 
-        // Switch Smart View back to "全部" while keeping "旅行日记" -> live count updates to 2
-        composeRule.onNodeWithTag("gallery_filter_all").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("filter_sheet_apply_button")
-            .assertTextContains("应用筛选 (2 项)", substring = true)
-
-        // Tap Apply -> commits smart filter & album
+        // Applying commits only the independent album condition.
         composeRule.onNodeWithTag("filter_sheet_apply_button").performClick()
         composeRule.waitForIdle()
-        assertEquals(GallerySmartFilter.ALL, appliedSmartFilter)
         assertEquals("旅行日记", appliedAlbum)
     }
 }

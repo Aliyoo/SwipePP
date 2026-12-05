@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -77,6 +78,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
@@ -303,6 +305,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var similarityIndexJob: Job? = null
     private var similarityRunId = 0L
     @Volatile private var smartTagRerunRequested = false
+    private var smartTagFailureRetryRequested = false
     private val smartTagAnalyzerLazy = lazy { SmartTagAnalyzer(application) }
     private val smartTagAnalyzer by smartTagAnalyzerLazy
     private val smartTagPipeline by lazy {
@@ -364,7 +367,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val message: String? = null,
         val processed: Int = 0,
         val total: Int = 0,
-        val runId: Long = 0
+        val runId: Long = 0,
+        val completed: Boolean = false
     )
 
     private data class RecoveryMeta(
@@ -682,7 +686,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             isIndexingSimilarity = meta.similarityProgress.message != null,
             similarityIndexMessage = meta.similarityProgress.message,
             similarityIndexProcessed = meta.similarityProgress.processed,
-            similarityIndexTotal = meta.similarityProgress.total
+            similarityIndexTotal = meta.similarityProgress.total,
+            similarityScanCompleted = meta.similarityProgress.completed
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1281,15 +1286,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
         if (smartTagJob?.isActive == true) {
-            if (!retryFailuresOnly) smartTagRerunRequested = true
+            if (retryFailuresOnly) smartTagFailureRetryRequested = true
+            else smartTagRerunRequested = true
             return
         }
         val generation = ++smartTagRunGeneration
         smartTagJob = viewModelScope.launch {
             var retryOnly = retryFailuresOnly
             try {
-                do {
+                while (true) {
                     smartTagRerunRequested = false
+                    smartTagFailureRetryRequested = false
                     val processed = smartTagPipeline.runPending(
                         includeDevice = semanticIndexScope.value.includeDevice,
                         retryFailuresOnly = retryOnly
@@ -1311,11 +1318,18 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         finalProgress.processed == finalProgress.total &&
                         finalProgress.failed == 0 && finalProgress.lastError == null
                     if (completed && !smartTagIndexedOnce) {
-                        showBanner("智能标签索引完成，可在筛选中按内容标签查找")
+                        showSnackbar(
+                            text = getApplication<Application>().getString(R.string.smart_tag_index_complete_notice),
+                            visibleOverMedia = false
+                        )
                         smartTagIndexedOnce = true
                     }
-                    retryOnly = false
-                } while (smartTagRerunRequested)
+                    // A full pass also retries pending failures and takes priority over a
+                    // queued failure-only pass. Each tap is coalesced while work is active.
+                    if (smartTagRerunRequested) retryOnly = false
+                    else if (smartTagFailureRetryRequested) retryOnly = true
+                    else break
+                }
                 if (smartTagProgress.value.lastError == null) {
                     clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
                 }
@@ -1353,12 +1367,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (similarityIndexJob?.isActive == true || semanticIndexScope.value.refreshingAccess) return
         val access = semanticIndexScope.value
         val runId = ++similarityRunId
+        val previouslyCompleted = similarityIndexProgress.value.completed
         similarityIndexProgress.value = BatchTaskProgress(
             message = getApplication<Application>().getString(R.string.gallery_similarity_reading),
-            runId = runId
+            runId = runId,
+            completed = previouslyCompleted
         )
         similarityIndexJob = viewModelScope.launch {
             val dao = database.flipYearDao()
+            var completed = previouslyCompleted
             try {
                 val (inputs, photoBytes) = kotlinx.coroutines.withContext(Dispatchers.Default) {
                     val inputs = ArrayList<SimilarityPhotoInput>()
@@ -1408,7 +1425,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         }
                         val message = getApplication<Application>().getString(label)
                         similarityIndexProgress.update { progress ->
-                            if (progress.runId == runId) BatchTaskProgress(message, processed, total, runId) else progress
+                            if (progress.runId == runId) progress.copy(message = message, processed = processed, total = total) else progress
                         }
                     }
                     val now = System.currentTimeMillis()
@@ -1443,23 +1460,25 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 ensureActive()
                 similarityIndexProgress.value = BatchTaskProgress(
                     message = getApplication<Application>().getString(R.string.gallery_similarity_writing),
-                    runId = runId
+                    runId = runId,
+                    completed = previouslyCompleted
                 )
                 dao.replaceSimilarityIndex(groups, edges)
                 ensureActive()
+                completed = true
                 showSnackbar("已发现 ${groups.size} 组相似照片")
             } catch (t: Exception) {
                 if (t is CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
                 showSnackbar("相似照片索引失败，请稍后重试")
             } finally {
-                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress() else it }
+                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress(completed = completed) else it }
             }
         }
     }
 
     fun cancelSimilarityIndex() {
-        similarityIndexProgress.value = BatchTaskProgress()
+        similarityIndexProgress.update { BatchTaskProgress(completed = it.completed) }
         similarityIndexJob?.cancel()
         similarityIndexJob = null
     }
@@ -1468,6 +1487,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         cancelSimilarityIndex()
         viewModelScope.launch {
             database.flipYearDao().replaceSimilarityIndex(emptyList(), emptyList())
+            similarityIndexProgress.update { it.copy(completed = false) }
             showSnackbar("已清除相似照片索引")
         }
     }
@@ -1732,6 +1752,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    internal suspend fun cleanupPausedAfter(sessionId: String, openedAtMillis: Long): ActiveCleanerSession? {
+        // Let any queued decision/undo reach Room first. A media write already in flight
+        // can still commit just after back navigation, so allow one short observation window.
+        enqueueCleanerSessionMutation { }.await()
+        return withTimeoutOrNull(1_200L) {
+            activeCleanerSessionFlow
+                .map { it.cleanupPausedAfter(sessionId, openedAtMillis) }
+                .firstOrNull { it != null }
+        }
+    }
+
     fun syncCleanerSessionQueue(sessionId: String, cardKeys: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
             database.flipYearDao().syncCleanupSessionCards(
@@ -1815,19 +1846,27 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val memoryReviewUndoScope = "memory_review"
 
-    val memoryReviewUndoAvailable: StateFlow<Boolean> = undoStack
-        .map { snapshots -> snapshots.any { it.undoScope?.startsWith(memoryReviewUndoScope) == true } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val memoryReviewUndoRounds: StateFlow<Set<String>> = undoStack
+        .map { snapshots ->
+            snapshots.mapNotNull { snapshot ->
+                snapshot.undoScope?.takeIf { it.startsWith("$memoryReviewUndoScope:") }
+                    ?.substringAfter(':')
+            }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
-    fun undoLastMemoryReviewAction(roundId: String? = null): Boolean {
+    fun undoLastMemoryReviewAction(roundId: String, photoId: Long, onCompleted: (Boolean) -> Unit) {
         val current = undoStack.value
-        val expectedScope = if (roundId.isNullOrEmpty()) memoryReviewUndoScope else "$memoryReviewUndoScope:$roundId"
-        val snapshot = current.lastOrNull { it.undoScope == expectedScope } ?: return false
-        if (!canUndoMediaAction(snapshot)) return false
+        val expectedScope = "$memoryReviewUndoScope:$roundId"
+        val snapshot = current.lastOrNull { it.undoScope == expectedScope }
+        if (snapshot == null || snapshot.photoStates.singleOrNull()?.photoId != photoId ||
+            !canUndoMediaAction(snapshot)
+        ) {
+            onCompleted(false)
+            return
+        }
         undoStack.value = current.filterNot { it.id == snapshot.id }
-        cleanerSessionUndoStack.value = cleanerSessionUndoStack.value.filterNot { it.id == snapshot.id }
-        launchUndoSnapshot(snapshot, triggeredByShake = false)
-        return true
+        launchUndoSnapshot(snapshot, triggeredByShake = false, onCompleted = onCompleted)
     }
 
     fun acceptTreasureRecommendation(photo: PhotoItemEntity) {
@@ -2776,18 +2815,23 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun launchUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private fun launchUndoSnapshot(
+        snapshot: UndoSnapshot,
+        triggeredByShake: Boolean,
+        onCompleted: (Boolean) -> Unit = {}
+    ) {
         val guardCleanerSession = snapshot.cleanerSessionId != null
         if (guardCleanerSession) {
             cleanerSessionUndoRestoreInProgress.value += 1
         }
         viewModelScope.launch {
             try {
-                applyUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
+                applyUndoSnapshot(snapshot, triggeredByShake, onCompleted)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 requeueUndoSnapshot(snapshot)
                 showBanner("撤销未完成，可稍后重试")
+                onCompleted(false)
             } finally {
                 if (guardCleanerSession) {
                     cleanerSessionUndoRestoreInProgress.value -= 1
@@ -2831,15 +2875,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
-    private suspend fun applyUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private suspend fun applyUndoSnapshot(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
         val rows = repository.getPhotosByIds(snapshot.photoStates.map { it.photoId })
         if (rows.size != snapshot.photoStates.distinctBy { it.photoId }.size || !validateSelection(rows)) {
             requeueUndoSnapshot(snapshot)
+            onCompleted(false)
             return
         }
         val favoriteBackups = snapshot.photoStates.filter { it.favoriteTouched }
         if (favoriteBackups.isEmpty()) {
-            applyUndoSnapshotRestore(snapshot, triggeredByShake)
+            applyUndoSnapshotRestore(snapshot, triggeredByShake, onCompleted)
             return
         }
 
@@ -2852,8 +2897,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
             .groupBy({ it.second }, { it.first })
             .map { (favorite, targets) -> FavoriteConsentUnit(targets, favorite) }
-        applyUndoFavoriteBatchesThen(snapshot, favoriteBatches, 0) {
-            applyUndoSnapshotRestore(snapshot, triggeredByShake)
+        applyUndoFavoriteBatchesThen(snapshot, favoriteBatches, 0, onRejected = { onCompleted(false) }) {
+            applyUndoSnapshotRestore(snapshot, triggeredByShake, onCompleted)
         }
     }
 
@@ -2861,6 +2906,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         snapshot: UndoSnapshot,
         batches: List<FavoriteConsentUnit>,
         index: Int,
+        onRejected: () -> Unit,
         onComplete: suspend () -> Unit
     ) {
         if (index >= batches.size) {
@@ -2872,20 +2918,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             photos = batch.photos,
             newFavorite = batch.favorite,
             onApplied = {
-                applyUndoFavoriteBatchesThen(snapshot, batches, index + 1, onComplete)
+                applyUndoFavoriteBatchesThen(snapshot, batches, index + 1, onRejected, onComplete)
             },
             onRejected = {
                 requeueUndoSnapshot(snapshot)
                 showBanner("未获得系统授权，撤销未执行")
+                onRejected()
             }
         )
     }
 
-    private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean) {
+    private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
         val ids = snapshot.photoStates.map { it.photoId }.distinct()
         val rows = repository.getPhotosByIds(ids)
         if (rows.size != ids.size || !validateSelection(rows)) {
             requeueUndoSnapshot(snapshot)
+            onCompleted(false)
             return
         }
         val specs = snapshot.photoStates.map { backup ->
@@ -2961,6 +3009,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             snapshot.description
         }
         showSnackbar(msg)
+        onCompleted(true)
     }
 
     fun restoreFromVault(photo: PhotoItemEntity) {
@@ -3164,14 +3213,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private fun showSnackbar(
         text: String,
         undoSnapshot: UndoSnapshot? = null,
-        durationMs: Long = if (undoSnapshot != null) 4500L else 2800L
+        durationMs: Long = if (undoSnapshot != null) 4500L else 2800L,
+        visibleOverMedia: Boolean = true
     ) {
+        if (!visibleOverMedia && snackbarMessage.value?.undoSnapshot != null) return
         val boundUndoSnapshot = undoSnapshot?.let(::bindUndoSnapshotToCleanerSession)
         val msg = SnackbarMessage(
             text = text,
             undoLabel = boundUndoSnapshot?.actionLabel,
             undoSnapshot = boundUndoSnapshot,
-            durationMs = durationMs
+            durationMs = durationMs,
+            visibleOverMedia = visibleOverMedia
         )
         snackbarMessage.value = msg
         snackbarDismissJob?.cancel()

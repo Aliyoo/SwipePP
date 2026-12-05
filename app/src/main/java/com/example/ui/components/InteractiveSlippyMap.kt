@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -51,7 +50,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -61,7 +59,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -76,7 +75,8 @@ import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoPaperCream
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoScrimInk
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +106,6 @@ enum class FootprintMapStyle(val label: String) {
 private const val MIN_ZOOM = 2.0f
 private const val MAX_ZOOM = 15.5f
 private const val BASE_TILE_DP = 256f
-private const val MAX_TRAVEL_ARCS = 8
 private const val MAX_RENDERED_TILES = 120
 
 const val CHINA_DEFAULT_LAT = 35.4
@@ -253,7 +252,9 @@ internal fun computeChinaFocusTarget(clusters: List<LocationCluster>): MapCamera
 
     val spanX = (maxX - minX).coerceAtLeast(0.01)
     val spanY = (maxY - minY).coerceAtLeast(0.01)
-    val maxSpan = max(spanX * 1.48, spanY * 1.9)
+    // The old overview used at most ~173 dp of horizontal map width at 256 dp/tile.
+    // Give regional stops more room before screen-space collision grouping.
+    val maxSpan = max(spanX * 1.08, spanY * 1.45)
     val computedZoom = (ln(1.0 / maxSpan) / ln(2.0)).toFloat().coerceIn(CHINA_MIN_FIT_ZOOM, CHINA_MAX_FIT_ZOOM)
     val centerLat = (chinaClusters.minOf { it.latitude } + chinaClusters.maxOf { it.latitude }) / 2.0
     val centerLon = (chinaClusters.minOf { it.longitude } + chinaClusters.maxOf { it.longitude }) / 2.0
@@ -337,12 +338,16 @@ class SlippyMapCameraState(
         lon: Double,
         targetZoom: Float = 5.6f,
         verticalBiasFraction: Float = 0.08f,
-        durationMs: Int = 550
+        durationMs: Int = 550,
+        verticalOffsetPx: Float? = null,
+        tileSizePx: Float = 256f
     ) {
         val tx = lonToNormX(lon)
         // Bias target slightly south so the pin sits cleanly above the bottom detail card
         val clampedZoom = targetZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
-        val extraYOffset = (verticalBiasFraction / 2.0.pow(clampedZoom.toDouble())) * 0.45
+        val zoomScale = 2.0.pow(clampedZoom.toDouble())
+        val extraYOffset = if (verticalOffsetPx != null) verticalOffsetPx.toDouble() / (tileSizePx.coerceAtLeast(1f) * zoomScale)
+        else (verticalBiasFraction / zoomScale) * 0.45
         val ty = (latToNormY(lat) + extraYOffset).coerceIn(0.08, 0.92)
         animateToNorm(scope, tx, ty, clampedZoom, durationMs)
     }
@@ -559,7 +564,9 @@ internal fun InteractiveSlippyMap(
     onSelectCluster: (LocationCluster) -> Unit,
     tileRetryTrigger: Int = 0,
     onTileStatusChanged: (MapTileStatus) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusVerticalOffsetPx: Float? = null,
+    onBlankMapTap: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -568,6 +575,7 @@ internal fun InteractiveSlippyMap(
 
     val tileCache = remember { MapTileCache<ImageBitmap>(MAX_RENDERED_TILES) }
     val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
+    val handleBlankMapTap by rememberUpdatedState(onBlankMapTap)
 
     val isDark = LocalIsDarkTheme.current
     val palette = LocalFlipYearPalette.current
@@ -575,7 +583,6 @@ internal fun InteractiveSlippyMap(
     val goldAccent = palette.decoGold
     val reusableContinentPath = remember { Path() }
     val reusableArcPath = remember { Path() }
-    val arcDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f) }
     val oceanGradient = remember(palette) {
         Brush.verticalGradient(colors = listOf(palette.decoGround, palette.decoGroundDeep))
     }
@@ -597,14 +604,10 @@ internal fun InteractiveSlippyMap(
 
         val zoom = cameraState.zoom
         val minPinSeparationPx = with(density) {
-            (if (zoom < 4.5f) 48.dp else 42.dp).toPx()
-        }.coerceAtLeast(40f)
-        val selectedSeparationPx = with(density) { 54.dp.toPx() }.coerceAtLeast(50f)
-        val maxVisiblePins = when {
-            zoom < 4.5f -> 12
-            zoom < 7.5f -> 16
-            else -> 22
+            footprintPinSpacing(zoom, fontScale).dp.toPx()
         }
+        val selectedSeparationPx = with(density) { 54.dp.toPx() }.coerceAtLeast(50f)
+        val maxVisiblePins = footprintPinBudget(zoom)
         val centerX = cameraState.centerX
         val centerY = cameraState.centerY
         val worldPx = baseTilePx * 2.0.pow(zoom.toDouble())
@@ -645,7 +648,6 @@ internal fun InteractiveSlippyMap(
                 ProjectedClusterMeta(cluster, lonToNormX(lon), latToNormY(lat))
             }
         }
-        val topArcMeta = remember(projectedMeta) { projectedMeta.take(MAX_TRAVEL_ARCS) }
 
         fun projectToScreen(normX: Double, normY: Double): Offset {
             var dxNorm = normX - centerX
@@ -683,6 +685,7 @@ internal fun InteractiveSlippyMap(
                 }
                 .pointerInput(viewportWidthPx, viewportHeightPx, baseTilePx) {
                     detectTapGestures(
+                        onTap = { handleBlankMapTap() },
                         onDoubleTap = { tapOffset ->
                             cameraState.cancelAnimation()
                             cameraState.zoomAroundScreenPoint(
@@ -821,43 +824,7 @@ internal fun InteractiveSlippyMap(
                 }
             }
 
-            // Layer 3: Subtle Curved Travel Footprint Arcs (restrained count & low alpha to keep roads/labels clear)
-            if (topArcMeta.size >= 2) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeStyle = Stroke(
-                        width = 1.35.dp.toPx(),
-                        pathEffect = arcDashEffect,
-                        cap = StrokeCap.Round
-                    )
-                    var prev = projectToScreen(topArcMeta[0].normX, topArcMeta[0].normY)
-                    for (i in 1 until topArcMeta.size) {
-                        val curr = projectToScreen(topArcMeta[i].normX, topArcMeta[i].normY)
-                        if ((prev.x in -300f..(size.width + 300f) || curr.x in -300f..(size.width + 300f)) &&
-                            (prev.y in -300f..(size.height + 300f) || curr.y in -300f..(size.height + 300f))
-                        ) {
-                            val dx = curr.x - prev.x
-                            val dy = curr.y - prev.y
-                            val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                            if (dist in 48f..1800f) {
-                                val midX = (prev.x + curr.x) * 0.5f
-                                val midY = (prev.y + curr.y) * 0.5f
-                                val lift = (dist * 0.14f).coerceIn(12f, 64f)
-                                reusableArcPath.rewind()
-                                reusableArcPath.moveTo(prev.x, prev.y)
-                                reusableArcPath.quadraticTo(midX, midY - lift, curr.x, curr.y)
-                            drawPath(
-                                path = reusableArcPath,
-                                color = goldAccent.copy(alpha = if (isDark) 0.40f else 0.28f),
-                                style = strokeStyle
-                            )
-                            }
-                        }
-                        prev = curr
-                    }
-                }
-            }
-
-            // Layer 4: Overlap-Free Radial Screen-Space Aggregated Photo Thumbnail Pins
+            // Layer 4: Radial screen-space aggregation of nearby photo pins.
             val hitWidthPx = with(density) { PIN_HIT_WIDTH_DP.dp.toPx() }
             val hitHeightPx = with(density) { PIN_HIT_HEIGHT_DP.dp.toPx() }
             val anchorOffsetYFromBottomPx = with(density) { PIN_ANCHOR_BOTTOM_OFFSET_DP.dp.toPx() }
@@ -888,8 +855,9 @@ internal fun InteractiveSlippyMap(
                                 )
                             }
                             .clickable {
-                                onSelectCluster(pin.primaryCluster)
-                                val targetZoom = if (pin.mergedClustersCount > 1) {
+                                val expandsGroup = pin.mergedClustersCount > 1 && cameraState.zoom < 11.5f
+                                if (!expandsGroup) onSelectCluster(pin.primaryCluster)
+                                val targetZoom = if (expandsGroup) {
                                     (cameraState.zoom + 2.0f).coerceIn(5.8f, 12.0f)
                                 } else {
                                     max(cameraState.zoom, 6.4f)
@@ -898,7 +866,9 @@ internal fun InteractiveSlippyMap(
                                     scope = scope,
                                     lat = pin.primaryCluster.latitude,
                                     lon = pin.primaryCluster.longitude,
-                                    targetZoom = targetZoom
+                                    targetZoom = targetZoom,
+                                    verticalOffsetPx = focusVerticalOffsetPx,
+                                    tileSizePx = baseTilePx
                                 )
                             }
                             .testTag("map_pin_${pin.primaryCluster.locationName}")
@@ -906,7 +876,6 @@ internal fun InteractiveSlippyMap(
                         FootprintPinMarker(
                             cluster = pin.primaryCluster,
                             totalPhotosCount = pin.totalPhotosCount,
-                            totalUnreviewedCount = pin.totalUnreviewedCount,
                             mergedClustersCount = pin.mergedClustersCount,
                             isSelected = pin.isSelected
                         )
@@ -931,18 +900,32 @@ private class RadialPinClusterAcc(
     var containsSelected: Boolean
 )
 
+internal fun footprintPinSpacing(zoom: Float, fontScale: Float): Float =
+    if (fontScale >= 1.3f) {
+        if (zoom < 4.5f) 39f else 38f
+    } else {
+        if (zoom < 4.5f) 36f else 35f
+    }
+
+internal fun footprintPinBudget(zoom: Float): Int = when {
+    zoom < 4.5f -> 22
+    zoom < 7.5f -> 30
+    else -> 38
+}
+
 private data class VisibleProjectedCandidate(
     val cluster: LocationCluster,
     val screenX: Float,
     val screenY: Float,
-    val isSelected: Boolean
+    val isSelected: Boolean,
+    val intersectsViewport: Boolean
 )
 
 /**
- * Overlap-free greedy Euclidean screen-space clustering:
- * Guarantees every rendered pin maintains at least [minSeparationPx] (or [selectedSeparationPx]
- * around the active pin) so adjacent locations across grid boundaries never collide or stack messily.
- * Anchors remain locked to the primary cluster's true coordinate rather than drifting into open water.
+ * Greedy Euclidean screen-space clustering:
+ * Clusters only actual nearby anchors. Prefer on-screen pins so a just-offscreen location cannot
+ * swallow a visible one; do not add a distant place to a count merely because the budget is full.
+ * Anchors stay at the primary cluster's real location.
  */
 internal fun buildVisibleAggregatedPins(
     metas: List<ProjectedClusterMeta>,
@@ -969,15 +952,17 @@ internal fun buildVisibleAggregatedPins(
                 cluster = cluster,
                 screenX = pos.x,
                 screenY = pos.y,
-                isSelected = cluster.locationName == selectedLocationName
+                isSelected = cluster.locationName == selectedLocationName,
+                intersectsViewport = pos.x in 0f..viewportWidthPx && pos.y in 0f..viewportHeightPx
             )
         )
     }
     if (candidates.isEmpty()) return emptyList()
 
-    // Deterministic priority: active selection first, then largest photo footprint, then name
+    // Active selection first; prefer visible anchors, then break ties by size and name.
     candidates.sortWith(
         compareByDescending<VisibleProjectedCandidate> { it.isSelected }
+            .thenByDescending { it.intersectsViewport }
             .thenByDescending { it.cluster.photos.size }
             .thenBy { it.cluster.locationName }
     )
@@ -1018,26 +1003,7 @@ internal fun buildVisibleAggregatedPins(
                     containsSelected = cand.isSelected
                 )
             )
-        } else {
-            // Once visual cap is reached, fold remaining distant minor points into the closest visible stack
-            // only if reasonably nearby (within 2.2x separation) so counts stay honest without distorting distant cities
-            val softFoldSq = minSepSq * 4.84f
-            var foldTarget: RadialPinClusterAcc? = null
-            var foldDistSq = softFoldSq
-            for (acc in accepted) {
-                val dx = cand.screenX - acc.anchorX
-                val dy = cand.screenY - acc.anchorY
-                val distSq = dx * dx + dy * dy
-                if (distSq < foldDistSq) {
-                    foldDistSq = distSq
-                    foldTarget = acc
-                }
-            }
-            if (foldTarget != null) {
-                foldTarget.mergedCount++
-                foldTarget.totalPhotos += cand.cluster.photos.size
-                foldTarget.totalUnreviewed += cand.cluster.unreviewedCount
-            }
+
         }
     }
 
@@ -1067,7 +1033,6 @@ private fun formatCompactPinCount(count: Int): String {
 private fun FootprintPinMarker(
     cluster: LocationCluster,
     totalPhotosCount: Int,
-    totalUnreviewedCount: Int,
     mergedClustersCount: Int,
     isSelected: Boolean
 ) {
@@ -1075,9 +1040,13 @@ private fun FootprintPinMarker(
     val gold = palette.decoGold
     val mat = palette.decoMat
     val inkOnGround = palette.decoInkOnGround
-    val verm = palette.decoVerm
-    // 纸黄永远只压朱红底 / 照片暗部（可读性红线）
     val cream = DecoPaperCream
+    val markerDescription = if (mergedClustersCount > 1) {
+        stringResource(com.example.R.string.footprint_cluster_pin_a11y, mergedClustersCount, totalPhotosCount)
+    } else {
+        stringResource(com.example.R.string.footprint_single_pin_a11y, cluster.locationName, totalPhotosCount)
+    }
+    val isGroup = mergedClustersCount > 1
 
     val thumbSize by animateDpAsState(
         targetValue = if (isSelected) 42.dp else 32.dp,
@@ -1098,7 +1067,7 @@ private fun FootprintPinMarker(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(thumbSize + 8.dp)
+                .size(width = PIN_HIT_WIDTH_DP.dp, height = thumbSize + 8.dp)
                 .then(
                     if (isSelected) {
                         // 选中印记：金 0.30 晕圈（deco-app.html 0 0 0 4px goldDim(0.3)）
@@ -1112,24 +1081,15 @@ private fun FootprintPinMarker(
                     }
                 )
         ) {
-            // Subtle rotated back-card cue when multiple nearby footprints are stacked here
-            if (mergedClustersCount > 1) {
+            // One offset paper edge says "stack" without loading a second image.
+            if (isGroup) {
+                val backPrint = RoundedCornerShape(cornerRadius)
                 Box(
-                    modifier = Modifier
-                        .size(thumbSize - 2.dp)
-                        .offset(x = 3.dp, y = (-2).dp)
-                        .rotate(7f)
-                        .clip(RoundedCornerShape(cornerRadius))
-                        .background(mat.copy(alpha = 0.88f))
-                        .border(
-                            width = 1.dp,
-                            color = gold.copy(alpha = if (isSelected) 0.60f else 0.38f),
-                            shape = RoundedCornerShape(cornerRadius)
-                        )
+                    Modifier.size(thumbSize).offset(x = 3.dp, y = (-3).dp)
+                        .clip(backPrint).background(mat)
+                        .border(1.dp, gold.copy(alpha = 0.65f), backPrint)
                 )
             }
-
-            // 画片式照片印记：金双线感外框（金 1.5dp 描边 + mat 内衬），选中换主题墨色描边
             Box(
                 modifier = Modifier
                     .size(thumbSize)
@@ -1142,16 +1102,17 @@ private fun FootprintPinMarker(
                     .clip(RoundedCornerShape(cornerRadius))
                     .background(mat)
                     .border(
-                        width = if (isSelected) 2.dp else 1.5.dp,
-                        color = if (isSelected) inkOnGround else gold,
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) gold else inkOnGround.copy(alpha = 0.52f),
                         shape = RoundedCornerShape(cornerRadius)
                     )
                     .padding(2.dp)
             ) {
                 PhotoArtwork(
                     photo = cluster.coverPhoto,
-                    contentDescription = cluster.locationName,
+                    contentDescription = markerDescription,
                     showVideoBadge = false,
+                    showFormatBadge = false,
                     downsampleTier = ImageDownsampleTier.MICRO_THUMB,
                     targetSizePx = 112,
                     modifier = Modifier
@@ -1160,23 +1121,27 @@ private fun FootprintPinMarker(
                 )
             }
 
-            // 朱红计数徽：压在印记右上角，纸黄描边 + 纸黄数字（原型 11px/17px 比例）
+            // The group label counts places, never photos. TalkBack retains the exact counts.
+            val countShape = RoundedCornerShape(2.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 1.dp, y = 1.dp)
-                    .clip(CircleShape)
-                    .background(verm)
-                    .border(1.dp, cream.copy(alpha = 0.60f), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .offset(x = (-2).dp, y = 1.dp)
+                    .clip(countShape)
+                    .background(DecoScrimInk.copy(alpha = 0.94f))
+                    .border(1.dp, (if (isGroup) cream else gold).copy(alpha = 0.66f), countShape)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
                 Text(
-                    text = formatCompactPinCount(totalPhotosCount),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = cream
+                    text = if (isGroup) {
+                        stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(mergedClustersCount))
+                    } else formatCompactPinCount(totalPhotosCount),
+                    style = (if (isGroup) DecoType.Stamp else DecoType.Data)
+                        .copy(fontSize = 9.5.sp, lineHeight = 11.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                    color = cream,
+                    modifier = Modifier.clearAndSetSemantics { }
                 )
             }
         }

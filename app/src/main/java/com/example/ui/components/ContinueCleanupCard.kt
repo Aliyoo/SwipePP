@@ -13,15 +13,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.ActiveCleanerSession
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -49,19 +49,16 @@ fun ContinueCleanupCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "继续上次整理 · ${session.title}",
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                text = stringResource(R.string.cleanup_resume_title, session.title),
+                style = DecoType.Section,
                 color = DecoInkOnGround,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "还剩 ${session.remainingCount} 项",
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 12.sp,
+                text = stringResource(R.string.cleanup_resume_remaining, session.remainingCount),
+                style = DecoType.Meta,
                 color = DecoGold,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 10.dp)

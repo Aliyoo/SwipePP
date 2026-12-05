@@ -1,14 +1,23 @@
 package com.example
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.example.data.MediaType
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.ui.CleanupCardItem
@@ -20,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
@@ -333,18 +343,104 @@ class ArcCleanerUndoRobolectricTest {
         composeRule.waitForIdle()
         // Must land directly on day 15 (3rd card of 5), NOT index 0 (day 3)
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 3/5", substring = true)
+            .assertTextContains("6月15日 · 第 3 项 / 共 5 项", substring = true)
 
         // Tap day filter pill to isolate only day 15 (2 items)
         composeRule.onNodeWithTag("cleaner_day_filter_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 1/2", substring = true)
+            .assertTextContains("6月15日 · 第 1 项 / 共 2 项", substring = true)
 
         // Tap again to return to full-month timeline while staying on day 15
         composeRule.onNodeWithTag("cleaner_day_filter_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("cleaner_active_date_pill")
-            .assertTextContains("6月15日 · 3/5", substring = true)
+            .assertTextContains("6月15日 · 第 3 项 / 共 5 项", substring = true)
     }
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun compactLargeTextKeepsTitleSizeAndThreeActionsReadable() {
+        val video = samplePhoto(11L, 1_000L).copy(
+            mediaType = MediaType.VIDEO.name,
+            durationMs = 24_000,
+            isSample = true,
+            locationName = "Very long location for the compact cleaner layout regression",
+            fileSizeBytes = 48_549_069L
+        )
+        composeRule.setContent {
+            val existing = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(existing.density, 1.5f)) {
+                FlipYearTheme {
+                    ArcCleanerScreen(
+                        title = "整理 2026年影集",
+                        monthNumber = 6,
+                        queue = listOf(CleanupCardItem.SinglePhoto(video)),
+                        undoStackDepth = 0,
+                        onBack = {},
+                        onKeepPhoto = { _, _, done -> done(true) },
+                        onTrashPhoto = { _, done -> done(true) },
+                        onKeepEntireStack = { _, _, done -> done(true) },
+                        onKeepBestInStack = { _, _, done -> done(true) },
+                        onTrashEntireStack = { _, done -> done(true) },
+                        onSelectBestInStack = { _, _ -> },
+                        onUndoSession = { null }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val titleLayout = mutableListOf<TextLayoutResult>()
+        val titleNode = composeRule.onNodeWithTag("cleaner_header_title", useUnmergedTree = true)
+        titleNode.assertTextEquals("整理 2026年影集")
+        titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+            check(getLayout(titleLayout))
+        }
+        assertEveryCharacterLaidOut(titleLayout.single(), "整理 2026年影集")
+        val storageBounds = composeRule.onNodeWithTag("dynamic_storage_counter")
+            .fetchSemanticsNode().boundsInRoot
+        check(storageBounds.bottom <= titleNode.fetchSemanticsNode().boundsInRoot.top)
+        val sizeNode = composeRule.onNodeWithTag("cleaner_metadata_size", useUnmergedTree = true)
+        sizeNode.assertTextContains("46.3\u00a0MB")
+        val sizeBounds = sizeNode.fetchSemanticsNode().boundsInRoot
+        val dateBounds = composeRule.onNodeWithTag("cleaner_metadata_datetime", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        check(dateBounds.right <= sizeBounds.left)
+        val keep = composeRule.onNodeWithTag("arc_keep_button").fetchSemanticsNode().boundsInRoot
+        val favorite = composeRule.onNodeWithTag("arc_favorite_button").fetchSemanticsNode().boundsInRoot
+        val trash = composeRule.onNodeWithTag("arc_trash_button").fetchSemanticsNode().boundsInRoot
+        assertEquals(keep.top, trash.top, 1f)
+        assertEquals(keep.height, favorite.height, 1f)
+        assertEquals(keep.height, trash.height, 1f)
+        composeRule.onNodeWithTag("cleaner_media_type_badge", useUnmergedTree = true)
+            .assertTextEquals("视频")
+        val actionLayout = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("移入回收站", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+                check(getLayout(actionLayout))
+            }
+        assertEveryCharacterLaidOut(actionLayout.single(), "移入回收站")
+    }
+
+    private fun assertEveryCharacterLaidOut(layout: TextLayoutResult, expected: String) {
+        val diagnostic = "text=$expected size=${layout.size} constraints=${layout.layoutInput.constraints}"
+        assertEquals(expected, layout.layoutInput.text.text)
+        val lastLine = layout.lineCount - 1
+        check(lastLine >= 0 && layout.getLineEnd(lastLine, visibleEnd = true) == expected.length) {
+            "The final characters were not laid out: $diagnostic"
+        }
+        for (line in 0..lastLine) {
+            check(!layout.isLineEllipsized(line)) { "Ellipsized line $line: $diagnostic" }
+        }
+        // The native paragraph retains fractional coordinates; the measured slot uses
+        // integer pixels. Do not treat <1px of rounding as a missing glyph.
+        expected.indices.filterNot { expected[it].isWhitespace() }.forEach { index ->
+            val bounds = layout.getBoundingBox(index)
+            check(
+                bounds.left >= -1f && bounds.top >= -1f &&
+                    bounds.right <= layout.size.width + 1f && bounds.bottom <= layout.size.height + 1f
+            ) { "Glyph ${expected[index]} falls outside the measured title/action: $bounds $diagnostic" }
+        }
+    }
+
 }

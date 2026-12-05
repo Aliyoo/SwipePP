@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,7 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-420dpi")
 class PhotoDetailLightboxLayoutRobolectricTest {
 
     @get:Rule
@@ -91,6 +92,14 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         val trashBounds = composeRule.onNodeWithTag("lightbox_trash_button").getUnclippedBoundsInRoot()
         val favBounds = composeRule.onNodeWithTag("lightbox_favorite_button").getUnclippedBoundsInRoot()
         val keepBounds = composeRule.onNodeWithTag("lightbox_keep_button").getUnclippedBoundsInRoot()
+
+        val header = composeRule.onNodeWithTag("lightbox_header_metadata")
+        val closeBounds = composeRule.onNodeWithTag("lightbox_close_button").getUnclippedBoundsInRoot()
+        header.assertIsDisplayed()
+        val headerBounds = header.getUnclippedBoundsInRoot()
+        assertTrue(closeBounds.right <= headerBounds.left)
+        assertTrue(headerBounds.right <= rootBounds.right)
+        assertTrue(headerBounds.bottom < dockBounds.top)
 
         composeRule.onNodeWithTag("lightbox_bottom_dock").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_trash_button").assertIsDisplayed()
@@ -179,6 +188,9 @@ class PhotoDetailLightboxLayoutRobolectricTest {
 
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox")
+            .assertContentDescriptionEquals("视频预览，第 1 项，共 1 项")
 
         val rootBounds = composeRule.onNodeWithTag("root_viewport").getUnclippedBoundsInRoot()
         val dockBounds = composeRule.onNodeWithTag("lightbox_bottom_dock").getUnclippedBoundsInRoot()

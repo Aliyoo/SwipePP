@@ -82,6 +82,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
@@ -312,8 +313,8 @@ fun YearbookCoverStudioSheet(
                 ) {
                     Text(
                         text = "${stringResource(R.string.cover_studio_title)} · ${summary.year}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        style = DecoType.Page,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                         color = DecoInkOnGround
                     )
                     Surface(

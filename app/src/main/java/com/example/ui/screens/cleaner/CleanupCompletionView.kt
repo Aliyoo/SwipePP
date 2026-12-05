@@ -86,7 +86,8 @@ internal fun DecoVermStripButton(
     // 宽通栏（完成页/连拍主 CTA）保持 20sp/2sp 画报标题字；
     // 三等分次级底栏（连拍「整组舍弃」）需收窄字号避免 4 字截断并与邻钮字号齐平
     titleFontSize: TextUnit = 20.sp,
-    titleLetterSpacing: TextUnit = 2.sp
+    titleLetterSpacing: TextUnit = 2.sp,
+    horizontalPadding: Dp = 14.dp
 ) {
     val palette = LocalFlipYearPalette.current
     val gold = palette.decoGold
@@ -184,7 +185,7 @@ internal fun DecoVermStripButton(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -393,7 +394,7 @@ internal fun CleanupCompletedCelebration(
             DecoVermStripButton(
                 title = stringResource(R.string.completion_continue_month_remaining),
                 badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
-                leadingIconKind = DecoIconKind.CLEAN,
+                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
                 onClick = onContinueFullMonth,
                 modifier = Modifier
                     .fillMaxWidth()

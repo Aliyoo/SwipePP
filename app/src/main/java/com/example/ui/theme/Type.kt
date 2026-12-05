@@ -59,6 +59,37 @@ val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+// Material and direct editorial styles share these values without depending on the
+// order in which the TypeKt file and DecoType singleton are first initialized.
+private fun xiaowei(size: Int, leading: Int, tracking: Float = 0f) = TextStyle(
+    fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Normal,
+    fontSize = size.sp, lineHeight = leading.sp, letterSpacing = tracking.sp
+)
+private val editorialHero = xiaowei(30, 37, 0.3f)
+private val editorialPage = xiaowei(21, 27, 0.2f)
+private val editorialHeading = xiaowei(17, 22)
+
+/**
+ * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；操作按钮同用小薇；说明、数据和输入保留功能字。
+ * 印刷封面、月份印章允许艺术字号，语义文本优先用这些字阶。
+ */
+object DecoType {
+    val Hero get() = editorialHero
+    val Page get() = editorialPage
+    val Sheet = xiaowei(24, 30, 0.2f)
+    val Heading get() = editorialHeading
+    val Section = xiaowei(15, 20)
+    /** Place names need the same editorial voice on a map, in its index and in a photo. */
+    val Place = xiaowei(16, 22)
+    val Stamp = xiaowei(12, 16, 0.2f)
+    val Navigation = xiaowei(13, 17, 0.25f)
+    val Action = xiaowei(14, 20)
+    val Meta get() = FlipYearTypography.labelMedium
+    val Reading get() = FlipYearTypography.bodyMedium
+    val RowTitle get() = FlipYearTypography.titleSmall
+    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
+}
+
 val FlipYearTypography = Typography(
     // Pure sculptural display numerals (Monograph Year 2026, Spread Month 01..12)
     displayLarge = TextStyle(
@@ -75,28 +106,11 @@ val FlipYearTypography = Typography(
         lineHeight = 40.sp,
         letterSpacing = (-0.6).sp
     ),
-    // Unified modern geometric headings (harmonious with CJK titles)
-    headlineLarge = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.4).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = OutfitFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
-        letterSpacing = (-0.1).sp
-    ),
+    // Editorial headings include real CJK glyphs; Material body/control roles stay neutral.
+    headlineLarge = editorialHero.copy(fontSize = 26.sp, lineHeight = 32.sp),
+    headlineMedium = editorialPage,
+    headlineSmall = editorialHeading,
+    titleLarge = editorialHeading,
     titleMedium = TextStyle(
         fontFamily = PlusJakartaFontFamily,
         fontWeight = FontWeight.SemiBold,

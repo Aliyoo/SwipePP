@@ -6,10 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.ui.BackgroundWorkFailure
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.FlipYearUiState
 import com.example.ui.MediaFilter
 import com.example.ui.YearbookCoverCurator
@@ -17,6 +20,7 @@ import com.example.ui.YearbookSummary
 import com.example.ui.screens.BookshelfScreen
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.AppThemeMode
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +104,51 @@ class BookshelfFilterSwitchRobolectricTest {
     private fun pumpFrames() {
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
+    }
+
+    private fun renderIndexFailure(failures: Map<BackgroundWorkKind, BackgroundWorkFailure> = emptyMap(), onRetry: () -> Unit = {}) {
+        composeRule.mainClock.autoAdvance = false
+        val state = buildState(listOf(sampleItem(1, 2026, 5, false)), MediaFilter.ALL).copy(
+            smartTagFailedCount = 1,
+            smartTagLastError = "Synthetic image decode failure",
+            backgroundWorkFailures = failures
+        )
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = state,
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {},
+                    onRetryBackgroundWork = onRetry
+                )
+            }
+        }
+        pumpFrames()
+        composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed()
+    }
+
+    @Test
+    fun smartIndexFailureAloneDoesNotShowRecovery() {
+        renderIndexFailure()
+        composeRule.onNodeWithTag("background_work_recovery_card", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun gpsFailureStillAllowsRetryWhenSmartIndexAlsoFailed() {
+        var retried = false
+        renderIndexFailure(
+            mapOf(BackgroundWorkKind.GPS to BackgroundWorkFailure(BackgroundWorkKind.GPS, 1, "Synthetic GPS error", 0L)),
+            onRetry = { retried = true }
+        )
+        composeRule.onNodeWithTag("background_work_recovery_card", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Synthetic GPS error", substring = true, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Synthetic image decode failure", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button").performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
     }
 
     @Test

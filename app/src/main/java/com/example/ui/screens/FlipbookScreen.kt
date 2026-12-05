@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -20,9 +19,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,9 +48,9 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -74,6 +73,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -88,8 +89,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -143,6 +144,7 @@ import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
@@ -413,12 +415,14 @@ fun FlipbookScreen(
                         }
                     )
                 } else {
+                    // 月历 / 画廊仅从页底切换，顶部保留一行标题和工具。
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("flipbook_yearbook_header"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         DecoSealButton(
                             labelTop = stringResource(R.string.cleaner_seal_back_top),
@@ -429,15 +433,12 @@ fun FlipbookScreen(
                             size = 40.dp,
                             fontSize = 14.sp
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).testTag("flipbook_header_identity")) {
                             Text(
                                 text = stringResource(R.string.flipbook_yearbook_title, ganzhiOfYear(year)),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp,
-                                letterSpacing = 1.2.sp,
+                                style = DecoType.Page,
                                 color = DecoInkOnGround,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -445,7 +446,7 @@ fun FlipbookScreen(
                                 fontSize = 12.sp,
                                 fontFamily = DecoDisplayFontFamily,
                                 color = DecoInkOnGround.copy(alpha = 0.66f),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -496,16 +497,6 @@ fun FlipbookScreen(
                             contentDescriptionText = stringResource(R.string.flipbook_open_treasures),
                             size = 40.dp,
                             fontSize = 14.sp
-                        )
-
-                        FlipbookViewModeSwitch(
-                            showGalleryMode = showGalleryMode,
-                            onSelectMode = { targetGallery ->
-                                if (targetGallery != showGalleryMode) {
-                                    haptics.pageFlipLift()
-                                    showGalleryMode = targetGallery
-                                }
-                            }
                         )
                     }
                 }
@@ -770,6 +761,13 @@ fun FlipbookScreen(
                         exit = fadeOut(tween(120))
                     ) {
                         val currentPageModel = monthPages.getOrNull(pagerState.currentPage)
+                        val viewSwitchLabel = stringResource(
+                            if (showGalleryMode) R.string.flipbook_back_calendar else R.string.flipbook_open_gallery
+                        )
+                        val switchView = {
+                            haptics.pageFlipLift()
+                            showGalleryMode = !showGalleryMode
+                        }
                         if (currentPageModel != null && currentPageModel.totalPhotos > 0) {
                             Column(
                                 modifier = Modifier
@@ -785,9 +783,7 @@ fun FlipbookScreen(
                                     } else {
                                         stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
                                     },
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = DecoType.Meta,
                                     color = DecoInkOnGround.copy(alpha = 0.66f),
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
@@ -796,7 +792,7 @@ fun FlipbookScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 DecoVermStrip(
                                     leftLabel = if (isCleanup) stringResource(R.string.flipbook_clean_month, monthName) else stringResource(R.string.flipbook_revisit_month, monthName),
-                                    rightLabel = if (showGalleryMode) stringResource(R.string.flipbook_back_calendar) else stringResource(R.string.flipbook_open_gallery),
+                                    rightLabel = viewSwitchLabel,
                                     onLeft = {
                                         onStartMonthCleanup(
                                             currentPageModel.year,
@@ -805,14 +801,22 @@ fun FlipbookScreen(
                                             null
                                         )
                                     },
-                                    onRight = {
-                                        // 与顶栏『月历/画廊』跳签同一入口：朱红通栏副动作切换视图
-                                        haptics.pageFlipLift()
-                                        showGalleryMode = !showGalleryMode
-                                    },
+                                    onRight = switchView,
                                     leftFlex = 1.35f,
-                                    leftTestTag = "clean_month_button_${currentPageModel.month}"
+                                    leftTestTag = "clean_month_button_${currentPageModel.month}",
+                                    rightTestTag = "flipbook_switch_view_button"
                                 )
+                            }
+                        } else if (currentPageModel != null) {
+                            // 空月份没有整理操作，仍须能从页底切换视图。
+                            TextButton(
+                                onClick = switchView,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .testTag("flipbook_switch_view_button")
+                            ) {
+                                Text(viewSwitchLabel, color = DecoInkOnGround)
                             }
                         }
                     }                }
@@ -1019,6 +1023,63 @@ fun FlipbookScreen(
 }
 
 @Composable
+private fun TreasureRecommendationActions(
+    id: Long,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val acceptLabel = stringResource(R.string.action_add_treasure)
+    val dismissLabel = stringResource(R.string.action_not_interested)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier.weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .semantics(mergeDescendants = true) { contentDescription = acceptLabel }
+                .clickable(role = Role.Button, onClick = onAccept)
+                .testTag("treasure_recommendation_accept_$id"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 30.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(DecoGold.copy(alpha = 0.17f))
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.action_favorite),
+                    style = DecoType.Action,
+                    color = DecoInkOnGround,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.clearAndSetSemantics { }
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.size(48.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .clickable(role = Role.Button, onClick = onDismiss)
+                .semantics(mergeDescendants = true) { contentDescription = dismissLabel }
+                .testTag("treasure_recommendation_not_interested_$id"),
+            contentAlignment = Alignment.Center
+        ) {
+            DecoIcon(
+                kind = DecoIconKind.CLOSE,
+                color = DecoInkOnGround.copy(alpha = 0.72f),
+                iconSize = 15.dp
+            )
+        }
+    }
+}
+
+@Composable
 private fun AnnualTreasureOverview(
     year: Int,
     groups: List<AnnualTreasureMonthGroup>,
@@ -1031,6 +1092,8 @@ private fun AnnualTreasureOverview(
     onPhotoClick: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
     onOrganize: (() -> Unit)? = null
 ) {
+    var showRecommendations by rememberSaveable(year) { mutableStateOf(false) }
+    val recommendationsExpanded = groups.isEmpty() || showRecommendations
     val totalCount = groups.sumOf { it.photos.size }
     val continuousTreasurePhotos = remember(groups) { groups.flatMap { it.photos } }
     val monthAnchorIndices = remember(groups) {
@@ -1097,17 +1160,15 @@ private fun AnnualTreasureOverview(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.annual_treasure_title, ganzhiOfYear(year)),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp,
-                        letterSpacing = 1.2.sp,
+                        style = DecoType.Page,
                         color = DecoInkOnGround,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = when {
-                            totalCount > 0 -> stringResource(R.string.annual_treasure_summary, totalCount, groups.size)
+                            totalCount == 1 -> stringResource(R.string.annual_treasure_single_summary)
+                            totalCount > 1 -> stringResource(R.string.annual_treasure_summary, totalCount, groups.size)
                             recommendations.isNotEmpty() -> stringResource(R.string.annual_treasure_empty_with_recommendations)
                             else -> stringResource(R.string.annual_treasure_empty)
                         },
@@ -1169,212 +1230,152 @@ private fun AnnualTreasureOverview(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "annual_treasure_recommendations") {
-                if (recommendations.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    if (recommendations.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.recommendations_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = DecoInkOnGround
-                            )
-                            Text(
-                                text = stringResource(R.string.recommendations_subtitle),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.5.sp,
-                                color = DecoGold,
-                                maxLines = 1
-                            )
-                        }
-                        if (recommendations.size == 1) {
-                            val recommendation = recommendations.first()
-                            val photo = recommendation.photo
-                            Surface(
-                                shape = RoundedCornerShape(3.dp),
-                                color = DecoMat.copy(alpha = 0.82f),
-                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.58f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("single_treasure_recommendation_card")
-                            ) {
-                                Row(
+                            if (groups.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { showRecommendations = !showRecommendations },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .heightIn(min = 48.dp)
+                                        .testTag("annual_treasure_recommendations_toggle")
                                 ) {
-                                    Box(
+                                    Text(
+                                        text = if (recommendationsExpanded) {
+                                            stringResource(R.string.recommendations_collapse)
+                                        } else {
+                                            stringResource(R.string.recommendations_expand_count, recommendations.size)
+                                        },
+                                        color = DecoInkOnGround
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.recommendations_title),
+                                    style = DecoType.Section,
+                                    color = DecoInkOnGround
+                                )
+                            }
+                            if (recommendationsExpanded) {
+                                if (recommendations.size == 1) {
+                                    val recommendation = recommendations.first()
+                                    val photo = recommendation.photo
+                                    Surface(
+                                        shape = RoundedCornerShape(3.dp),
+                                        color = DecoMat.copy(alpha = 0.82f),
+                                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.58f)),
                                         modifier = Modifier
-                                            .size(104.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
-                                            .clickable { onPhotoClick(photo, listOf(photo)) }
-                                            .testTag("treasure_recommendation_${photo.id}")
+                                            .fillMaxWidth()
+                                            .testTag("single_treasure_recommendation_card")
                                     ) {
-                                        PhotoArtwork(
-                                            photo = photo,
-                                            contentDescription = recommendation.reason,
-                                            showVideoBadge = true,
-                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                                    ) {
-                                        Text(
-                                            text = recommendation.reason,
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            color = DecoInkOnGround,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
+                                                    .size(104.dp)
                                                     .clip(RoundedCornerShape(2.dp))
-                                                    .background(DecoGold.copy(alpha = 0.22f))
-                                                    .border(1.dp, DecoGold, RoundedCornerShape(2.dp))
-                                                    .clickable { onTreasureRecommendation(photo) }
-                                                    .testTag("treasure_recommendation_accept_${photo.id}"),
-                                                contentAlignment = Alignment.Center
+                                                    .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                                    .clickable { onPhotoClick(photo, listOf(photo)) }
+                                                    .testTag("treasure_recommendation_${photo.id}")
                                             ) {
-                                                Text(
-                                                    text = stringResource(R.string.action_add_treasure),
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.sp,
-                                                    color = DecoInkOnGround,
-                                                    maxLines = 2,
-                                                    textAlign = TextAlign.Center
+                                                PhotoArtwork(
+                                                    photo = photo,
+                                                    contentDescription = recommendation.reason,
+                                                    showVideoBadge = true,
+                                                    downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
                                             }
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 48.dp)
-                                                    .clip(RoundedCornerShape(2.dp))
-                                                    .clickable {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                            ) {
+                                                Text(
+                                                    text = recommendation.reason,
+                                                    style = DecoType.Reading,
+                                                    color = DecoInkOnGround,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                TreasureRecommendationActions(
+                                                    id = photo.id,
+                                                    onAccept = { onTreasureRecommendation(photo) },
+                                                    onDismiss = {
                                                         onRecommendationNotInterested(photo)
                                                         recentlyDismissedRecommendation = photo
                                                     }
-                                                    .testTag("treasure_recommendation_not_interested_${photo.id}"),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.action_not_interested),
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontSize = 11.sp,
-                                                    color = DecoInkOnGround.copy(alpha = 0.72f),
-                                                    maxLines = 2,
-                                                    textAlign = TextAlign.Center
                                                 )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                        val gap = 8.dp
+                                        val visibleCards = (maxWidth.value / 98f).toInt().coerceIn(2, 5)
+                                        val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
+                                        val recommendationListState = rememberLazyListState()
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth().testTag("treasure_recommendation_track"),
+                                            state = recommendationListState,
+                                            flingBehavior = rememberSnapFlingBehavior(recommendationListState, SnapPosition.Start),
+                                            horizontalArrangement = Arrangement.spacedBy(gap)
+                                        ) {
+                                            itemsIndexed(recommendations, key = { _, item -> item.photo.id }) { _, recommendation ->
+                                                val photo = recommendation.photo
+                                                Column(
+                                                    modifier = Modifier.width(cardWidth),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                                                            .clip(RoundedCornerShape(2.dp))
+                                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
+                                                            .clickable(role = Role.Button) {
+                                                                onPhotoClick(photo, recommendations.map { it.photo })
+                                                            }
+                                                            .testTag("treasure_recommendation_${photo.id}")
+                                                    ) {
+                                                        PhotoArtwork(
+                                                            photo = photo,
+                                                            contentDescription = recommendation.reason,
+                                                            showVideoBadge = true,
+                                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                                            modifier = Modifier.fillMaxSize()
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = recommendation.reason,
+                                                        style = DecoType.Reading,
+                                                        color = DecoInkOnGround.copy(alpha = 0.72f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    TreasureRecommendationActions(
+                                                        id = photo.id,
+                                                        onAccept = { onTreasureRecommendation(photo) },
+                                                        onDismiss = {
+                                                            onRecommendationNotInterested(photo)
+                                                            recentlyDismissedRecommendation = photo
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            recommendations.forEach { recommendation ->
-                                val photo = recommendation.photo
-                                Column(
-                                    modifier = Modifier.widthIn(max = 86.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(76.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .border(0.9.dp, DecoGold.copy(alpha = 0.48f), RoundedCornerShape(2.dp))
-                                            .clickable {
-                                                onPhotoClick(photo, recommendations.map { it.photo })
-                                            }
-                                            .testTag("treasure_recommendation_${photo.id}")
-                                    ) {
-                                        PhotoArtwork(
-                                            photo = photo,
-                                            contentDescription = recommendation.reason,
-                                            showVideoBadge = true,
-                                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(DecoGold.copy(alpha = 0.22f))
-                                            .border(1.dp, DecoGold, RoundedCornerShape(2.dp))
-                                            .clickable { onTreasureRecommendation(photo) }
-                                            .testTag("treasure_recommendation_accept_${photo.id}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.action_add_treasure),
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            color = DecoInkOnGround,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .clickable {
-                                                onRecommendationNotInterested(photo)
-                                                recentlyDismissedRecommendation = photo
-                                            }
-                                            .testTag("treasure_recommendation_not_interested_${photo.id}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.action_not_interested),
-                                            fontFamily = DecoDisplayFontFamily,
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = 11.sp,
-                                            color = DecoInkOnGround.copy(alpha = 0.58f),
-                                            maxLines = 1
-                                        )
-                                    }
-                                    Text(
-                                        text = recommendation.reason,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontSize = 10.sp,
-                                        color = DecoInkOnGround.copy(alpha = 0.64f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
                         }
                     }
-                }
                 }
 
                 if (groups.isEmpty()) {
@@ -1393,9 +1394,7 @@ private fun AnnualTreasureOverview(
                                     else -> R.string.recommendations_empty_unavailable
                                 }
                             ),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                style = DecoType.Heading,
                                 color = DecoInkOnGround,
                                 textAlign = TextAlign.Center
                             )
@@ -1408,8 +1407,7 @@ private fun AnnualTreasureOverview(
                                         else -> R.string.recommendations_empty_hint_unavailable
                                     }
                                 ),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 13.sp,
+                                style = DecoType.Reading,
                                 color = DecoInkOnGround.copy(alpha = 0.68f),
                                 textAlign = TextAlign.Center
                             )
@@ -1427,9 +1425,7 @@ private fun AnnualTreasureOverview(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.annual_treasure_organize),
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
+                                        style = DecoType.Action,
                                         color = DecoInkOnGround
                                     )
                                 }
@@ -1447,10 +1443,7 @@ private fun AnnualTreasureOverview(
                         ) {
                             Text(
                                 text = monthChineseName(group.month),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                letterSpacing = 0.8.sp,
+                                style = DecoType.Section,
                                 color = DecoInkOnGround
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -1522,16 +1515,13 @@ private fun AnnualTreasureOverview(
             ) {
                 Text(
                     text = stringResource(R.string.recommendations_dismissed),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 11.sp,
+                    style = DecoType.Meta,
                     color = DecoInkOnGround.copy(alpha = 0.72f),
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = stringResource(R.string.action_undo),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
+                    style = DecoType.Action,
                     color = DecoGold,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -2244,123 +2234,5 @@ private fun DecoMonthArchiveSeal(
             letterSpacing = 1.sp,
             color = cream
         )
-    }
-}
-
-
-/**
- * 『月历/画廊』38dp 跳签（基线磨砂滑块功能等价迁移为画报跳签：
- * 保留 testTag / semantics(selected) / Role.Tab / 38dp 视觉高度，弃胶囊滑块）。
- */
-@Composable
-private fun FlipbookViewModeSwitch(
-    showGalleryMode: Boolean,
-    onSelectMode: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val gold = DecoGold
-    val ink = DecoInkOnGround
-    val calendarTextColor by animateColorAsState(
-        targetValue = if (!showGalleryMode) ink else ink.copy(alpha = 0.62f),
-        animationSpec = tween(180),
-        label = "cal_txt_color"
-    )
-    val calendarIconColor by animateColorAsState(
-        targetValue = if (!showGalleryMode) gold else gold.copy(alpha = 0.45f),
-        animationSpec = tween(180),
-        label = "cal_ico_color"
-    )
-    val galleryTextColor by animateColorAsState(
-        targetValue = if (showGalleryMode) ink else ink.copy(alpha = 0.62f),
-        animationSpec = tween(180),
-        label = "gal_txt_color"
-    )
-    val galleryIconColor by animateColorAsState(
-        targetValue = if (showGalleryMode) gold else gold.copy(alpha = 0.45f),
-        animationSpec = tween(180),
-        label = "gal_ico_color"
-    )
-
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DecoModeTab(
-            testTag = "flipbook_mode_calendar",
-            desc = stringResource(R.string.flipbook_calendar_view_desc),
-            isSelected = !showGalleryMode,
-            label = stringResource(R.string.flipbook_calendar_label),
-            iconKind = DecoIconKind.CALENDAR,
-            iconTint = calendarIconColor,
-            textColor = calendarTextColor,
-            onClick = { onSelectMode(false) }
-        )
-        DecoModeTab(
-            testTag = "flipbook_mode_gallery",
-            desc = stringResource(R.string.flipbook_gallery_view_desc),
-            isSelected = showGalleryMode,
-            label = stringResource(R.string.flipbook_gallery_label),
-            iconKind = DecoIconKind.GRID,
-            iconTint = galleryIconColor,
-            textColor = galleryTextColor,
-            onClick = { onSelectMode(true) }
-        )
-    }
-}
-
-@Composable
-private fun DecoModeTab(
-    testTag: String,
-    desc: String,
-    isSelected: Boolean,
-    label: String,
-    iconKind: DecoIconKind,
-    iconTint: Color,
-    textColor: Color,
-    onClick: () -> Unit
-) {
-    val gold = DecoGold
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .width(64.dp)
-            .height(48.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .testTag(testTag)
-            .semantics(mergeDescendants = true) {
-                selected = isSelected
-                contentDescription = desc
-            }
-    ) {
-        // 38dp 视觉跳签（48dp 命中区垂直居中）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .background(if (isSelected) gold.copy(alpha = 0.16f) else Color.Transparent)
-                .border(1.dp, if (isSelected) gold else gold.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
-        )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            DecoIcon(
-                kind = iconKind,
-                color = iconTint,
-                iconSize = 13.5.dp
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                color = textColor,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
     }
 }

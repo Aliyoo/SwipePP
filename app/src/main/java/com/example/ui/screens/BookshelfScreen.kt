@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +32,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -47,17 +47,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -74,6 +69,7 @@ import com.example.ui.ScanErrorKind
 import com.example.ui.ScanErrorState
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
+import com.example.ui.resumableCleanup
 import com.example.ui.components.Adaptive3DBookshelfCarousel
 import com.example.ui.components.AppSettingsSheet
 import com.example.ui.components.DecoIcon
@@ -82,6 +78,8 @@ import com.example.ui.components.DecoVermStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.ContinueCleanupCard
+import com.example.ui.components.DecoEditorialTab
+import com.example.ui.components.DecoEditorialTabDivider
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.formatStorageSize
@@ -98,6 +96,7 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DefaultStartTab
@@ -140,6 +139,7 @@ fun BookshelfScreen(
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
     onContinueCleanup: () -> Unit = {},
+    expandContinueCleanup: Boolean = true,
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
     onRescanDeviceMedia: () -> Unit,
@@ -183,6 +183,7 @@ fun BookshelfScreen(
     var showStorageLedger by remember { mutableStateOf(false) }
     var customizingYear by remember { mutableStateOf<Int?>(null) }
 
+    val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
     val totalFreedBytes = uiState.stats.totalPurgedBytes
@@ -240,6 +241,7 @@ fun BookshelfScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
+                        modifier = Modifier.testTag("bookshelf_brand_title"),
                         fontFamily = EditorialSerifFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 23.sp,
@@ -275,9 +277,7 @@ fun BookshelfScreen(
                                 )
                                 Text(
                                     text = summaryText,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = DecoType.Meta,
                                     color = groundInk.copy(alpha = 0.82f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -304,6 +304,21 @@ fun BookshelfScreen(
                                 .padding(end = 6.dp)
                                 .size(18.dp)
                         )
+                    }
+
+                    if (resumableCleanup != null && !expandContinueCleanup) {
+                        DecoHeaderSquareSeal(
+                            onClick = onContinueCleanup,
+                            modifier = Modifier.testTag("continue_cleanup_icon"),
+                            targetSize = 48.dp
+                        ) {
+                            DecoIcon(
+                                kind = DecoIconKind.SWIPE_CLEANUP,
+                                color = groundInk,
+                                iconSize = 20.dp,
+                                contentDescription = stringResource(R.string.cleanup_resume_action)
+                            )
+                        }
                     }
 
                     // 画报方形双章：纸底墨字 + 1dp 金发线 + 3dp 方角（与封面 seal/sheet 圆角同语法），
@@ -380,10 +395,7 @@ fun BookshelfScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.action_remove_sample),
-                                fontSize = 14.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.14.sp,
+                                style = DecoType.Action,
                                 color = DecoPaperCream
                             )
                         }
@@ -450,17 +462,6 @@ fun BookshelfScreen(
                 uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
                     add(stringResource(R.string.background_issue_media_probe, it.failedCount, it.lastError))
                 }
-                val smartFailed = uiState.smartTagFailedCount
-                val smartError = uiState.smartTagLastError
-                if (!uiState.isIndexingSmartTags && (smartFailed > 0 || smartError != null)) {
-                    add(
-                        stringResource(
-                            R.string.background_issue_smart_tag,
-                            smartFailed.coerceAtLeast(1),
-                            smartError ?: stringResource(R.string.smart_tag_pending_fallback)
-                        )
-                    )
-                }
             }
             if (backgroundIssueLines.isNotEmpty()) {
                 BackgroundWorkRecoveryCard(
@@ -473,100 +474,40 @@ fun BookshelfScreen(
                 )
             }
 
-            // 全部 / 照片 / 视频 文本 tab 条带：计数 + 金色动画下划线（基线保留，画报重绘）
             if (totalMediaCount > 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.Bottom
                     ) {
                         MediaFilter.entries.forEach { filter ->
-                            val isSelected = uiState.mediaFilter == filter
-                            val countSuffix = when (filter) {
-                                MediaFilter.ALL -> "$totalMediaCount"
-                                MediaFilter.PHOTOS -> "${uiState.totalImageCount}"
-                                MediaFilter.VIDEOS -> "${uiState.totalVideoCount}"
+                            val count = when (filter) {
+                                MediaFilter.ALL -> totalMediaCount
+                                MediaFilter.PHOTOS -> uiState.totalImageCount
+                                MediaFilter.VIDEOS -> uiState.totalVideoCount
                             }
-                            val labelColor by animateColorAsState(
-                                targetValue = if (isSelected) groundInk else groundInk.copy(alpha = 0.52f),
-                                animationSpec = tween(180),
-                                label = "media_tab_color"
+                            DecoEditorialTab(
+                                label = filter.label,
+                                selected = uiState.mediaFilter == filter,
+                                onClick = { onSelectFilter(filter) },
+                                modifier = Modifier.weight(1f).testTag("filter_${filter.name.lowercase()}"),
+                                count = count.toString()
                             )
-                            val indicatorAlpha by animateFloatAsState(
-                                targetValue = if (isSelected) 1f else 0f,
-                                animationSpec = tween(180),
-                                label = "media_tab_indicator_alpha"
-                            )
-
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Tab
-                                        selected = isSelected
-                                    }
-                                    .clickable(role = Role.Tab) { onSelectFilter(filter) }
-                                    .testTag("filter_${filter.name.lowercase()}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(bottom = 9.dp)
-                                ) {
-                                    Text(
-                                        text = filter.label,
-                                        fontSize = if (isSelected) 14.5.sp else 13.5.sp,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        letterSpacing = 0.14.sp,
-                                        color = labelColor
-                                    )
-                                    Text(
-                                        text = countSuffix,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) gold else groundInk.copy(alpha = 0.45f)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(28.dp)
-                                        .height(2.dp)
-                                        .graphicsLayer { alpha = indicatorAlpha }
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                listOf(gold, gold.copy(alpha = 0.35f))
-                                            )
-                                        )
-                                )
-                            }
                         }
                     }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = gold.copy(alpha = 0.30f)
-                    )
+                    DecoEditorialTabDivider()
                 }
             }
 
-            uiState.activeCleanerSession?.let { session ->
-                ContinueCleanupCard(
-                    session = session,
-                    onClick = onContinueCleanup,
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 8.dp)
-                )
+            resumableCleanup?.let { session ->
+                AnimatedVisibility(visible = expandContinueCleanup, exit = shrinkVertically() + fadeOut()) {
+                    ContinueCleanupCard(
+                        session = session,
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)
+                    )
+                }
             }
 
             if (books.isEmpty() && uiState.scanError == null) {
@@ -1000,6 +941,7 @@ private fun DecoYearCell(
 private fun DecoHeaderSquareSeal(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    targetSize: Dp = 44.dp,
     content: @Composable () -> Unit
 ) {
     val gold = DecoGold
@@ -1008,7 +950,7 @@ private fun DecoHeaderSquareSeal(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(44.dp)
+            .size(targetSize)
             .clip(sealShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

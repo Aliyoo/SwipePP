@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -52,6 +53,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,9 +74,10 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
@@ -101,7 +106,10 @@ fun InlineVideoPlayer(
     onFullscreenPlaybackState: ((positionMs: Long, isMuted: Boolean) -> Unit)? = null,
     onPlaybackCheckpoint: ((positionMs: Long, isMuted: Boolean) -> Unit)? = null,
     pauseAfterCompletion: Boolean = false,
-    bottomDockOverlay: (@Composable (scrubberContent: @Composable () -> Unit) -> Unit)? = null
+    bottomDockOverlay: (@Composable (scrubberContent: @Composable () -> Unit) -> Unit)? = null,
+    posterPhoto: PhotoItemEntity = photo,
+    cardPlayback: Boolean = false,
+    cardInputEnabled: Boolean = true
 ) {
     val contentUri = photo.contentUri?.takeIf { it.isNotBlank() }
 
@@ -115,6 +123,8 @@ fun InlineVideoPlayer(
             onToggleChrome = onToggleChrome,
             onOpenFullscreen = onOpenFullscreen,
             bottomDockOverlay = bottomDockOverlay,
+            cardPlayback = cardPlayback,
+            cardInputEnabled = cardInputEnabled,
             modifier = modifier
         )
         return
@@ -124,6 +134,7 @@ fun InlineVideoPlayer(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var isPlaying by remember(contentUri) { mutableStateOf(playWhenReady) }
+    var wantsPlayback by remember(contentUri) { mutableStateOf(playWhenReady) }
     var isMuted by remember(contentUri) { mutableStateOf(initialMuted) }
     var isBuffering by remember(contentUri) { mutableStateOf(true) }
     var hasRenderedFirstFrame by remember(contentUri) { mutableStateOf(false) }
@@ -161,6 +172,10 @@ fun InlineVideoPlayer(
 
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wantsPlayback = playWhenReady
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
@@ -229,7 +244,7 @@ fun InlineVideoPlayer(
             isBuffering = true
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-        } else if (exoPlayer.isPlaying) {
+        } else if (if (cardPlayback) exoPlayer.playWhenReady else exoPlayer.isPlaying) {
             exoPlayer.pause()
             isPlaying = false
         } else {
@@ -254,7 +269,7 @@ fun InlineVideoPlayer(
     ) {
         // Real TextureView-backed ExoPlayer surface (tap surface lives behind overlay controls)
         Box(
-            modifier = Modifier
+            modifier = if (cardPlayback) Modifier.fillMaxSize() else Modifier
                 .fillMaxSize()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -300,8 +315,8 @@ fun InlineVideoPlayer(
         // Poster frame remains visible until first decoded video frame paints (zero black flash)
         if (!hasRenderedFirstFrame || playbackError != null) {
             PhotoArtwork(
-                photo = photo,
-                contentDescription = photo.caption,
+                photo = posterPhoto,
+                contentDescription = if (cardPlayback) null else posterPhoto.caption,
                 contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.HERO_CARD,
@@ -310,7 +325,7 @@ fun InlineVideoPlayer(
         }
 
         // Buffering spinner（摩登画报：深墨印底 + 金色转轮，压视频暗 scrim 保证可读）
-        if (isBuffering && playbackError == null && playWhenReady) {
+        if (isBuffering && playbackError == null && (if (cardPlayback) wantsPlayback else playWhenReady)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -333,7 +348,7 @@ fun InlineVideoPlayer(
                 shape = RoundedCornerShape(3.dp),
                 color = DecoVerm,
                 border = BorderStroke(0.9.dp, DecoPaperCream.copy(alpha = 0.25f)),
-                modifier = Modifier.clickable { togglePlayPause() }
+                modifier = if (cardPlayback) Modifier else Modifier.clickable { togglePlayPause() }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -344,12 +359,11 @@ fun InlineVideoPlayer(
                         kind = DecoIconKind.REFRESH,
                         color = DecoPaperCream,
                         iconSize = 16.dp,
-                        contentDescription = stringResource(R.string.video_retry_playback)
+                        contentDescription = if (cardPlayback) null else stringResource(R.string.video_retry_playback)
                     )
                     Text(
                         text = stringResource(R.string.video_error_retry_text, playbackError.orEmpty()),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = DecoDisplayFontFamily,
+                        style = DecoType.Reading,
                         color = DecoPaperCream
                     )
                 }
@@ -358,7 +372,7 @@ fun InlineVideoPlayer(
 
         // Center Play/Pause Seal Orb (shown when paused, or when chrome is visible in full-control mode)
         AnimatedVisibility(
-            visible = playbackError == null && (!isPlaying || (showFullControls && showChrome)),
+            visible = !cardPlayback && playbackError == null && (!isPlaying || (showFullControls && showChrome)),
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -369,6 +383,17 @@ fun InlineVideoPlayer(
                 size = if (showFullControls) 64.dp else 54.dp,
                 iconSize = if (showFullControls) 34.dp else 28.dp,
                 modifier = Modifier.testTag("inline_video_play_pause")
+            )
+        }
+
+        if (cardPlayback) {
+            ReviewCardPlaybackOverlay(
+                playing = wantsPlayback,
+                enabled = cardInputEnabled,
+                failed = playbackError != null,
+                motion = posterPhoto.isLivePhoto,
+                mediaDescription = posterPhoto.caption,
+                onToggle = togglePlayPause
             )
         }
 
@@ -542,9 +567,21 @@ private fun SampleVideoInlinePreview(
     onToggleChrome: (() -> Unit)?,
     onOpenFullscreen: (() -> Unit)?,
     bottomDockOverlay: (@Composable (scrubberContent: @Composable () -> Unit) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardPlayback: Boolean = false,
+    cardInputEnabled: Boolean = true
 ) {
     var isPlaying by remember(photo.id) { mutableStateOf(playWhenReady) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    if (cardPlayback) {
+        DisposableEffect(lifecycleOwner, photo.id) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) isPlaying = false
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
     val totalMs = photo.durationMs.coerceAtLeast(12_000L)
     var elapsedMs by remember(photo.id) { mutableLongStateOf(0L) }
 
@@ -555,20 +592,30 @@ private fun SampleVideoInlinePreview(
     LaunchedEffect(isPlaying, totalMs) {
         while (isPlaying) {
             delay(100L)
-            elapsedMs = (elapsedMs + 100L) % totalMs
+            elapsedMs += 100L
+            if (elapsedMs >= totalMs) {
+                if (cardPlayback) isPlaying = false else elapsedMs %= totalMs
+            }
         }
     }
 
-    val motionTransition = rememberInfiniteTransition(label = "sample_video_ken_burns")
-    val kenBurnsScale by motionTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sample_kb_scale"
-    )
+    val kenBurnsScale = if (cardPlayback) {
+        val scale by animateFloatAsState(
+            targetValue = 1f + 0.06f * (elapsedMs.toFloat() / totalMs).coerceIn(0f, 1f),
+            animationSpec = tween(100, easing = LinearEasing),
+            label = "review_sample_scale"
+        )
+        scale
+    } else {
+        val transition = rememberInfiniteTransition(label = "sample_video_ken_burns")
+        val scale by transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(tween(7000, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+            label = "sample_kb_scale"
+        )
+        if (isPlaying) scale else 1f
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -578,13 +625,13 @@ private fun SampleVideoInlinePreview(
     ) {
         PhotoArtwork(
             photo = photo,
-            contentDescription = photo.caption,
+            contentDescription = if (cardPlayback) null else photo.caption,
             contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
             showVideoBadge = false,
             downsampleTier = ImageDownsampleTier.HERO_CARD,
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(
+                .then(if (cardPlayback) Modifier else Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
@@ -594,16 +641,15 @@ private fun SampleVideoInlinePreview(
                             isPlaying = !isPlaying
                         }
                     }
-                )
+                ))
                 .graphicsLayer {
-                    val s = if (isPlaying) kenBurnsScale else 1f
-                    scaleX = s
-                    scaleY = s
+                    scaleX = kenBurnsScale
+                    scaleY = kenBurnsScale
                 }
         )
 
         AnimatedVisibility(
-            visible = !isPlaying || (showFullControls && showChrome),
+            visible = !cardPlayback && (!isPlaying || (showFullControls && showChrome)),
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -616,7 +662,14 @@ private fun SampleVideoInlinePreview(
             )
         }
 
-        val progress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+            if (cardPlayback) {
+            ReviewCardPlaybackOverlay(playing = isPlaying, enabled = cardInputEnabled, mediaDescription = photo.caption) {
+                if (!isPlaying && elapsedMs >= totalMs) elapsedMs = 0L
+                isPlaying = !isPlaying
+            }
+        }
+
+    val progress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
 
         if (showFullControls) {
             val sampleScrubberContent: @Composable () -> Unit = {
@@ -751,6 +804,56 @@ private fun SampleVideoInlinePreview(
 // =====================================================================================
 
 /** 深墨印钮：圆形印章钮，暗 scrim 底 + 金环 + 纸黄图标，压视频时保证可读。 */
+// A single accessible hit target, above the TextureView. The play symbol
+// is only a visual cue; it never adds a second control or steals drags.
+@Composable
+private fun ReviewCardPlaybackOverlay(
+    playing: Boolean,
+    enabled: Boolean,
+    failed: Boolean = false,
+    motion: Boolean = false,
+    mediaDescription: String? = null,
+    onToggle: () -> Unit
+) {
+    val label = stringResource(when {
+        failed -> R.string.video_retry_playback
+        playing && motion -> R.string.memory_review_pause_motion_photo
+        playing -> R.string.video_pause
+        motion -> R.string.memory_review_play_motion_photo
+        else -> R.string.cd_play_video
+    })
+    Box(
+        modifier = Modifier.fillMaxSize()
+            .testTag(if (playing && !failed) "memory_review_inline_pause" else "memory_review_inline_play")
+            .semantics { contentDescription = mediaDescription?.takeIf { it.isNotBlank() } ?: label }
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onToggle
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedVisibility(visible = !playing && !failed, enter = fadeIn(), exit = fadeOut()) {
+            ReviewCardPlayCue()
+        }
+    }
+}
+
+@Composable
+internal fun ReviewCardPlayCue() {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(50.dp).clip(CircleShape)
+            .background(DecoGroundDeep.copy(alpha = 0.78f))
+            .border(1.dp, DecoGold.copy(alpha = 0.85f), CircleShape)
+    ) {
+        DecoIcon(DecoIconKind.PLAY, DecoPaperCream, iconSize = 25.dp)
+    }
+}
+
 @Composable
 private fun DecoVideoInkOrb(
     iconKind: DecoIconKind,

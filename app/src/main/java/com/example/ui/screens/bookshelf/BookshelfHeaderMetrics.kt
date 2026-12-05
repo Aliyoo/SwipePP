@@ -1,5 +1,7 @@
 package com.example.ui.screens.bookshelf
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +50,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
@@ -97,9 +100,7 @@ internal fun BookshelfStorageLedgerSheet(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = stringResource(R.string.ledger_title),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
+                    style = DecoType.Page,
                     color = DecoInkOnGround
                 )
                 Text(
@@ -184,9 +185,7 @@ internal fun BookshelfStorageLedgerSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.ledger_streak_title),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                style = DecoType.Section,
                                 color = DecoInkOnGround
                             )
                             Text(
@@ -338,7 +337,8 @@ internal fun EmptyLibraryPermissionCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -393,10 +393,7 @@ internal fun EmptyLibraryPermissionCard(
 
                 Text(
                     text = title,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 21.sp,
-                    lineHeight = 27.sp,
+                    style = DecoType.Page,
                     color = DecoInkOnGround,
                     textAlign = TextAlign.Center
                 )

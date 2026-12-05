@@ -38,7 +38,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +48,7 @@ import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -84,14 +83,7 @@ fun ThemeAppearanceSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.theme_appearance_title),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    letterSpacing = 1.2.sp,
-                    color = InkPrimary
-                )
+                DecoSheetHeading(stringResource(R.string.theme_appearance_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.theme_appearance_subtitle),
                     fontFamily = JetBrainsMonoFontFamily,
@@ -385,10 +377,7 @@ private fun ThemePreviewCard(
             )
             Text(
                 text = mode.label,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                letterSpacing = 1.sp,
+                style = DecoType.RowTitle,
                 color = if (selected) DecoGold else InkPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 1

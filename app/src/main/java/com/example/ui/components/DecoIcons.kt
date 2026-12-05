@@ -1,8 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -15,23 +21,27 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.ui.theme.DecoType
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * 画报手绘图标全集：20 单位设计稿 + 1.4 细线圆头（圆角转折），
- * 与 DecoTabIcon 同一语汇（摩登画报：细线方章 + 印点实心点缀）。
+ * 导航与操作共用同一语汇（摩登画报：细线方章 + 印点实心点缀）。
  * 「选中/激活」语汇用实心点缀（日轮/心/星/方章印点填实），不整体加粗。
- * 复杂 Material 图标做语义等价简化（齿轮=六齿圆心、CleaningServices=画帚、
+ * 复杂 Material 图标做语义等价简化（齿轮=六齿圆心、
  * AutoAwesome=四芒星+印点、Verified=徽章圆环+芒点+勾）。
  */
 enum class DecoIconKind {
-    // 底部导航四签（与 DecoTabIconKind 同枚——typealias 一体）
-    ALBUM, GALLERY, FOOTPRINT, VAULT,
+    // 导航四签与地点册
+    ALBUM, GALLERY, FOOTPRINT, VAULT, PLACE_BOOK,
 
     // 基础符号
     CLOSE, CHECK, CHECK_CIRCLE, RADIO_UNCHECKED, SELECT_ALL, MORE_HORIZ, ADD, MINUS,
@@ -44,7 +54,7 @@ enum class DecoIconKind {
     SEARCH, FILTER, SETTINGS, EDIT, EDIT_LOCATION, LOCATION, LOCATION_OFF, GPS, COMPASS,
 
     // 动作
-    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, CLEAN,
+    DELETE, DELETE_FOREVER, RESTORE, UNDO, REFRESH, RESTART, SHARE, SEND, SWIPE_CLEANUP,
     LOCK, UNLOCK, BOLT, SPARKLE,
 
     // 收藏/徽记
@@ -64,11 +74,60 @@ enum class DecoIconKind {
     INFO, HELP
 }
 
-/** typealias：底部导航四签沿用旧名（同一枚举，无重复语义）。 */
-typealias DecoTabIconKind = DecoIconKind
+/** Optical roles: glyph size is deliberately independent of the button hit target. */
+object DecoIconSize {
+    val Inline = 16.dp
+    val Field = 18.dp
+    val Control = 20.dp
+    val Navigation = 22.dp
+    val TouchTarget = 48.dp
+}
+
+internal fun decoOpticalStroke(glyphSizeDp: Float): Float = when {
+    glyphSizeDp <= 18f -> 1.68f
+    glyphSizeDp >= 28f -> 1.32f
+    else -> 1.46f
+}
+
+private fun Stroke.atWidth(width: Float) = Stroke(width = width, cap = cap, join = join)
+
+internal fun DecoIconKind.mirrorsInRtl(): Boolean =
+    this == DecoIconKind.ARROW_BACK || this == DecoIconKind.UNDO || this == DecoIconKind.SWIPE_CLEANUP
+
+/** An icon-only control owns one accessible label and a 48dp press target. */
+@Composable
+fun DecoIconControl(
+    kind: DecoIconKind,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    iconSize: Dp = DecoIconSize.Control
+) {
+    IconButton(onClick = onClick, modifier = modifier.size(DecoIconSize.TouchTarget), enabled = enabled) {
+        DecoIcon(kind, if (enabled) tint else tint.copy(alpha = tint.alpha * 0.38f),
+            iconSize = iconSize, contentDescription = contentDescription)
+    }
+}
+
+/** Shared sheet heading, with a full-size dismissal control beside wrapping text. */
+@Composable
+internal fun DecoSheetHeading(
+    title: String,
+    ink: Color,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = DecoType.Sheet, color = ink, modifier = Modifier.weight(1f))
+        DecoIconControl(DecoIconKind.CLOSE, stringResource(R.string.cd_close_sheet), ink, onDismiss)
+    }
+}
 
 /**
- * 通用画报图标：20 单位设计稿等比映射，1.4 细线圆头。
+ * 通用画报图标：统一 20 单位设计稿，按实际尺寸做线宽补偿，保持细线清晰。
  * [contentDescription] 非空时写入 semantics（替代 Material Icon 的无障碍通道）。
  */
 @Composable
@@ -77,7 +136,7 @@ fun DecoIcon(
     color: Color,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    iconSize: Dp = 20.dp,
+    iconSize: Dp = DecoIconSize.Control,
     contentDescription: String? = null
 ) {
     val semanticsModifier = if (contentDescription != null) {
@@ -86,20 +145,29 @@ fun DecoIcon(
         modifier
     }
     Canvas(modifier = semanticsModifier.size(iconSize)) {
-        val unit = this.size.width / 20f
-        withTransform({ scale(unit, unit, pivot = Offset.Zero) }) {
-            val strokeStyle = Stroke(width = 1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawDecoIcon(kind, color, selected, strokeStyle)
-        }
+        val side = size.minDimension
+        if (side <= 0f) return@Canvas
+        val unit = side / 20f
+        val insetX = (size.width - side) / 2f
+        val insetY = (size.height - side) / 2f
+        val stroke = Stroke(width = decoOpticalStroke(side.toDp().value),
+            cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val mirror = layoutDirection == LayoutDirection.Rtl && kind.mirrorsInRtl()
+        withTransform({
+            translate(insetX, insetY)
+            scale(unit, unit, pivot = Offset.Zero)
+            if (mirror) scale(-1f, 1f, pivot = Offset(10f, 10f))
+        }) { drawDecoIcon(kind, color, selected, stroke) }
     }
 }
 
 private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: Boolean, strokeStyle: Stroke) {
     when (kind) {
-        DecoIconKind.ALBUM -> drawAlbum(color, selected)
-        DecoIconKind.GALLERY -> drawGallery(color, selected)
-        DecoIconKind.FOOTPRINT -> drawFootprint(color, selected)
-        DecoIconKind.VAULT -> drawVault(color, selected)
+        DecoIconKind.ALBUM -> drawAlbum(color, selected, strokeStyle)
+        DecoIconKind.GALLERY -> drawGallery(color, selected, strokeStyle)
+        DecoIconKind.FOOTPRINT -> drawFootprint(color, selected, strokeStyle)
+        DecoIconKind.VAULT -> drawVault(color, selected, strokeStyle)
+        DecoIconKind.PLACE_BOOK -> drawPlaceBook(color, strokeStyle)
         DecoIconKind.CLOSE -> drawClose(color, strokeStyle)
         DecoIconKind.CHECK -> drawCheck(color, strokeStyle)
         DecoIconKind.CHECK_CIRCLE -> drawCheckCircle(color, strokeStyle)
@@ -107,7 +175,7 @@ private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: B
         DecoIconKind.SELECT_ALL -> drawSelectAll(color, strokeStyle)
         DecoIconKind.MORE_HORIZ -> drawMoreHoriz(color)
         DecoIconKind.ADD -> drawAdd(color, strokeStyle)
-        DecoIconKind.MINUS -> drawLine(color, Offset(4.5f, 10f), Offset(15.5f, 10f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+        DecoIconKind.MINUS -> drawLine(color, Offset(4.5f, 10f), Offset(15.5f, 10f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
         DecoIconKind.ARROW_BACK -> drawArrowBack(color, strokeStyle)
         DecoIconKind.ARROW_UP -> drawArrowVertical(color, up = true, strokeStyle)
         DecoIconKind.ARROW_DOWN -> drawArrowVertical(color, up = false, strokeStyle)
@@ -132,7 +200,7 @@ private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: B
         DecoIconKind.COMPASS -> drawCompass(color, strokeStyle)
         DecoIconKind.DELETE -> drawTrash(color, forever = false, strokeStyle)
         DecoIconKind.DELETE_FOREVER -> drawTrash(color, forever = true, strokeStyle)
-        DecoIconKind.RESTORE -> arcArrow(color, 10f, 10f, 5.6f, startAngle = -90f, sweepAngle = -290f, strokeStyle)
+        DecoIconKind.RESTORE -> drawRestore(color, strokeStyle)
         DecoIconKind.UNDO -> drawUndo(color, strokeStyle)
         DecoIconKind.REFRESH -> arcArrow(color, 10f, 10f, 5.6f, startAngle = -90f, sweepAngle = 290f, strokeStyle)
         DecoIconKind.RESTART -> {
@@ -141,7 +209,7 @@ private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: B
         }
         DecoIconKind.SHARE -> drawShare(color, strokeStyle)
         DecoIconKind.SEND -> drawSend(color, strokeStyle)
-        DecoIconKind.CLEAN -> drawClean(color, strokeStyle)
+        DecoIconKind.SWIPE_CLEANUP -> drawSwipeCleanup(color, strokeStyle)
         DecoIconKind.LOCK -> drawLock(color, open = false, strokeStyle)
         DecoIconKind.UNLOCK -> drawLock(color, open = true, strokeStyle)
         DecoIconKind.BOLT -> drawBolt(color, strokeStyle)
@@ -232,87 +300,55 @@ private fun DrawScope.arcArrow(
     drawLine(color, Offset(px, py), Offset(px - back * tx - side * nx, py - back * ty - side * ny), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
-// ── 底部导航四签（原 DecoTabIcons 语汇原样保留） ─────────────────────
-
-/** 影集（宋刻）：底层细框 + 前框横细竖粗填充笔画 + 中心章点 */
-private fun DrawScope.drawAlbum(color: Color, selected: Boolean) {
-    drawRect(
-        color = color.copy(alpha = 0.55f),
-        topLeft = Offset(4.2f, 3f),
-        size = Size(12.6f, 12.6f),
-        style = Stroke(width = 0.55f)
-    )
-    drawRect(color = color, topLeft = Offset(3f, 6f), size = Size(2.1f, 10.6f))
-    drawRect(color = color, topLeft = Offset(14.9f, 6f), size = Size(2.1f, 10.6f))
-    drawRect(color = color, topLeft = Offset(3f, 6f), size = Size(14f, 1.05f))
-    drawRect(color = color, topLeft = Offset(3f, 15.55f), size = Size(14f, 1.05f))
-    drawRect(color = color, topLeft = Offset(8f, 9.4f), size = Size(4f, 3.4f))
+// 四枚版签共用方角、近似笔画密度和印点做选中态，不靠整体加粗。
+private fun DrawScope.drawAlbum(color: Color, selected: Boolean, strokeStyle: Stroke) {
+    drawPath(decoPath(5f to 5.5f, 5f to 3.5f, 16.5f to 3.5f, 16.5f to 12f),
+        color, style = strokeStyle.atWidth(strokeStyle.width * .66f))
+    drawRoundRect(color, Offset(3.5f, 6f), Size(10.5f, 10.5f), CornerRadius(.8f), style = strokeStyle)
+    val dot = Offset(8.75f, 11.25f)
+    if (selected) drawCircle(color, 1.65f, dot)
+    else drawCircle(color, 1.35f, dot, style = strokeStyle.atWidth(.8f))
 }
 
-/** 画廊（宋刻）：竖粗横细外框 + 细山折线 + 实心日轮 */
-private fun DrawScope.drawGallery(color: Color, selected: Boolean) {
-    drawRect(color = color, topLeft = Offset(2.6f, 3f), size = Size(1.9f, 14f))
-    drawRect(color = color, topLeft = Offset(15.5f, 3f), size = Size(1.9f, 14f))
-    drawRect(color = color, topLeft = Offset(2.6f, 3f), size = Size(14.8f, 0.95f))
-    drawRect(color = color, topLeft = Offset(2.6f, 16.05f), size = Size(14.8f, 0.95f))
-    drawPath(
-        path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(5.2f, 13.4f)
-            lineTo(8.6f, 9.2f)
-            lineTo(11f, 11.8f)
-            lineTo(13.2f, 9.6f)
-            lineTo(15.4f, 13.2f)
-        },
-        color = color,
-        style = Stroke(width = 0.6f)
-    )
-    drawCircle(color = color, radius = 1.5f, center = Offset(13.4f, 6.6f))
+private fun DrawScope.drawGallery(color: Color, selected: Boolean, strokeStyle: Stroke) {
+    drawRoundRect(color, Offset(3.5f, 3.8f), Size(13f, 12.6f), CornerRadius(.8f), style = strokeStyle)
+    drawPath(decoPath(4.2f to 14f, 8f to 9.8f, 11.4f to 13f, 13.3f to 11.2f, 16f to 14f), color,
+        style = strokeStyle.atWidth(strokeStyle.width * .80f))
+    val sun = Offset(12.9f, 7.4f)
+    if (selected) drawCircle(color, 1.5f, sun)
+    else drawCircle(color, 1.2f, sun, style = strokeStyle.atWidth(.78f))
 }
 
-/** 足迹（宋刻）：粗山河折线 + 方峰印 + 细地平线 */
-private fun DrawScope.drawFootprint(color: Color, selected: Boolean) {
-    drawPath(
-        path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(2f, 15.2f)
-            lineTo(6.6f, 8.4f)
-            lineTo(10f, 12f)
-            lineTo(13.4f, 5.4f)
-            lineTo(18f, 13.2f)
-        },
-        color = color,
-        style = Stroke(width = 1.9f)
-    )
-    drawRect(color = color, topLeft = Offset(12.5f, 4.5f), size = Size(1.9f, 1.9f))
-    drawRect(color = color, topLeft = Offset(1.6f, 17.2f), size = Size(16.8f, 0.9f))
+private fun DrawScope.drawFootprint(color: Color, selected: Boolean, strokeStyle: Stroke) {
+    drawPath(decoPath(2.7f to 14.5f, 6.7f to 9.4f, 9.8f to 12.1f, 13.35f to 6.5f, 17.3f to 13.3f),
+        color, style = strokeStyle)
+    drawLine(color, Offset(3f, 16.6f), Offset(17f, 16.6f), strokeStyle.width * .66f, StrokeCap.Round)
+    if (selected) drawCircle(color, 1.35f, Offset(13.3f, 4.1f))
 }
 
-/** 回收站（宋刻）：细篓盖提手 + 竖粗篓边 + 横细口底 + 细篾纹 */
-private fun DrawScope.drawVault(color: Color, selected: Boolean) {
-    drawRect(color = color, topLeft = Offset(3.2f, 5.2f), size = Size(13.6f, 1f))
-    drawRect(color = color, topLeft = Offset(7.6f, 3f), size = Size(4.8f, 0.9f))
-    drawRect(color = color, topLeft = Offset(4.4f, 7.2f), size = Size(2f, 10.4f))
-    drawRect(color = color, topLeft = Offset(13.6f, 7.2f), size = Size(2f, 10.4f))
-    drawRect(color = color, topLeft = Offset(6.4f, 7.2f), size = Size(7.2f, 0.9f))
-    drawRect(color = color, topLeft = Offset(6.4f, 16.7f), size = Size(7.2f, 0.9f))
-    drawLine(
-        color = color.copy(alpha = 0.8f),
-        start = Offset(8.6f, 9.4f),
-        end = Offset(8.6f, 15.8f),
-        strokeWidth = 0.6f
-    )
-    drawLine(
-        color = color.copy(alpha = 0.8f),
-        start = Offset(11.4f, 9.4f),
-        end = Offset(11.4f, 15.8f),
-        strokeWidth = 0.6f
-    )
+private fun DrawScope.drawVault(color: Color, selected: Boolean, strokeStyle: Stroke) {
+    drawTrash(color, forever = false, strokeStyle = strokeStyle)
+    if (selected) drawCircle(color, .85f, Offset(10f, 5.4f))
+}
+
+private fun DrawScope.drawPlaceBook(color: Color, strokeStyle: Stroke) {
+    drawRoundRect(color, Offset(4f, 3.5f), Size(12.5f, 13f), CornerRadius(.8f), style = strokeStyle)
+    drawLine(color, Offset(7.3f, 4.1f), Offset(7.3f, 15.9f), strokeStyle.width * .72f, StrokeCap.Round)
+    drawPath(decoPath(10f to 10f, 11.8f to 7.8f, 13.6f to 10f, 11.8f to 12.2f, close = true), color,
+        style = strokeStyle.atWidth(strokeStyle.width * .80f))
+}
+
+private fun DrawScope.drawRestore(color: Color, strokeStyle: Stroke) {
+    drawPath(decoPath(3.7f to 12f, 3.7f to 16f, 16.3f to 16f, 16.3f to 12f), color, style = strokeStyle)
+    drawPath(decoPath(6.7f to 7.3f, 10f to 4f, 13.3f to 7.3f), color, style = strokeStyle)
+    drawLine(color, Offset(10f, 4f), Offset(10f, 12f), strokeStyle.width, StrokeCap.Round)
 }
 
 // ── 基础符号 ──────────────────────────────────────────────────────────
 
 private fun DrawScope.drawClose(color: Color, strokeStyle: Stroke) {
-    drawLine(color, Offset(5.5f, 5.5f), Offset(14.5f, 14.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
-    drawLine(color, Offset(14.5f, 5.5f), Offset(5.5f, 14.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(5.5f, 5.5f), Offset(14.5f, 14.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(14.5f, 5.5f), Offset(5.5f, 14.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawCheck(color: Color, strokeStyle: Stroke) {
@@ -342,23 +378,23 @@ private fun DrawScope.drawMoreHoriz(color: Color) {
 }
 
 private fun DrawScope.drawAdd(color: Color, strokeStyle: Stroke) {
-    drawLine(color, Offset(10f, 4.5f), Offset(10f, 15.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
-    drawLine(color, Offset(4.5f, 10f), Offset(15.5f, 10f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 4.5f), Offset(10f, 15.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(4.5f, 10f), Offset(15.5f, 10f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 // ── 箭头/展开 ─────────────────────────────────────────────────────────
 
 private fun DrawScope.drawArrowBack(color: Color, strokeStyle: Stroke) {
-    drawLine(color, Offset(16.5f, 10f), Offset(4f, 10f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(16.5f, 10f), Offset(4f, 10f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(8.6f to 4.8f, 4f to 10f, 8.6f to 15.2f), color = color, style = strokeStyle)
 }
 
 private fun DrawScope.drawArrowVertical(color: Color, up: Boolean, strokeStyle: Stroke) {
     if (up) {
-        drawLine(color, Offset(10f, 16.5f), Offset(10f, 4f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+        drawLine(color, Offset(10f, 16.5f), Offset(10f, 4f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
         drawPath(path = decoPath(5.6f to 8.2f, 10f to 4f, 14.4f to 8.2f), color = color, style = strokeStyle)
     } else {
-        drawLine(color, Offset(10f, 3.5f), Offset(10f, 16f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+        drawLine(color, Offset(10f, 3.5f), Offset(10f, 16f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
         drawPath(path = decoPath(5.6f to 11.8f, 10f to 16f, 14.4f to 11.8f), color = color, style = strokeStyle)
     }
 }
@@ -387,27 +423,27 @@ private fun DrawScope.drawUnfold(color: Color, converging: Boolean, strokeStyle:
 
 private fun DrawScope.drawExpand(color: Color, strokeStyle: Stroke) {
     // 对角双箭头（OpenInFull 语汇：斜杆 + 两端 L 形箭头）
-    drawLine(color, Offset(6.2f, 6.2f), Offset(13.8f, 13.8f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(6.2f, 6.2f), Offset(13.8f, 13.8f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(6.2f to 10.6f, 6.2f to 6.2f, 10.6f to 6.2f), color = color, style = strokeStyle)
     drawPath(path = decoPath(13.8f to 9.4f, 13.8f to 13.8f, 9.4f to 13.8f), color = color, style = strokeStyle)
 }
 
 private fun DrawScope.drawCompress(color: Color, strokeStyle: Stroke) {
     // 上下两支向心箭头
-    drawLine(color, Offset(10f, 3.5f), Offset(10f, 9f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 3.5f), Offset(10f, 9f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(6.6f to 6.2f, 10f to 9f, 13.4f to 6.2f), color = color, style = strokeStyle)
-    drawLine(color, Offset(10f, 16.5f), Offset(10f, 11f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 16.5f), Offset(10f, 11f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(6.6f to 13.8f, 10f to 11f, 13.4f to 13.8f), color = color, style = strokeStyle)
 }
 
 private fun DrawScope.drawSwipeUp(color: Color, strokeStyle: Stroke) {
-    drawLine(color, Offset(10f, 15.5f), Offset(10f, 4.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 15.5f), Offset(10f, 4.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(6.6f to 8f, 10f to 4.5f, 13.4f to 8f), color = color, style = strokeStyle)
     drawLine(color = color, start = Offset(5.5f, 17.5f), end = Offset(14.5f, 17.5f), strokeWidth = 1.2f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawSwipeVertical(color: Color, strokeStyle: Stroke) {
-    drawLine(color, Offset(10f, 5.8f), Offset(10f, 14.2f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 5.8f), Offset(10f, 14.2f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(6.8f to 8.4f, 10f to 5.5f, 13.2f to 8.4f), color = color, style = strokeStyle)
     drawPath(path = decoPath(6.8f to 11.6f, 10f to 14.5f, 13.2f to 11.6f), color = color, style = strokeStyle)
     drawCircle(color = color, radius = 1f, center = Offset(4.2f, 10f))
@@ -418,14 +454,14 @@ private fun DrawScope.drawSwipeVertical(color: Color, strokeStyle: Stroke) {
 
 private fun DrawScope.drawSearch(color: Color, strokeStyle: Stroke) {
     drawCircle(color = color, radius = 5.6f, center = Offset(9f, 9f), style = strokeStyle)
-    drawLine(color, Offset(13.2f, 13.2f), Offset(16.5f, 16.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(13.2f, 13.2f), Offset(16.5f, 16.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawFilter(color: Color, strokeStyle: Stroke) {
     // 三横杆滑杆 + 印点滑钮（Tune 同语汇）
-    drawLine(color, Offset(4f, 5.5f), Offset(16f, 5.5f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(4f, 10f), Offset(16f, 10f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(4f, 14.5f), Offset(16f, 14.5f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4f, 5.5f), Offset(16f, 5.5f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4f, 10f), Offset(16f, 10f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4f, 14.5f), Offset(16f, 14.5f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     drawCircle(color = color, radius = 1.5f, center = Offset(13f, 5.5f))
     drawCircle(color = color, radius = 1.5f, center = Offset(7f, 10f))
     drawCircle(color = color, radius = 1.5f, center = Offset(11f, 14.5f))
@@ -442,7 +478,7 @@ private fun DrawScope.drawSettings(color: Color, strokeStyle: Stroke) {
             color = color,
             start = Offset(10f + 6.2f * cosV, 10f + 6.2f * sinV),
             end = Offset(10f + 8f * cosV, 10f + 8f * sinV),
-            strokeWidth = 1.4f,
+            strokeWidth = strokeStyle.width,
             cap = StrokeCap.Round
         )
     }
@@ -474,7 +510,7 @@ private fun DrawScope.drawEditLocation(color: Color, strokeStyle: Stroke) {
         style = strokeStyle
     )
     drawCircle(color = color, radius = 1.4f, center = Offset(8.5f, 9.3f))
-    drawLine(color, Offset(14.4f, 14.6f), Offset(17.4f, 11.6f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(14.4f, 14.6f), Offset(17.4f, 11.6f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(13.6f to 16.4f, 14.4f to 14.6f, 16.2f to 16f, close = true), color = color, style = strokeStyle)
 }
 
@@ -508,17 +544,17 @@ private fun DrawScope.drawLocationOff(color: Color, strokeStyle: Stroke) {
         color = color.copy(alpha = 0.55f),
         style = strokeStyle
     )
-    drawLine(color, Offset(4f, 4f), Offset(16f, 16f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4f, 4f), Offset(16f, 16f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawGps(color: Color, strokeStyle: Stroke) {
     // 十字准星 + 圆心印点（GpsFixed / MyLocation 同语汇合并）
     drawCircle(color = color, radius = 4.6f, center = Offset(10f, 10f), style = strokeStyle)
     drawCircle(color = color, radius = 1.5f, center = Offset(10f, 10f))
-    drawLine(color, Offset(10f, 3f), Offset(10f, 5.4f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(10f, 14.6f), Offset(10f, 17f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(3f, 10f), Offset(5.4f, 10f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(14.6f, 10f), Offset(17f, 10f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 3f), Offset(10f, 5.4f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 14.6f), Offset(10f, 17f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(3f, 10f), Offset(5.4f, 10f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(14.6f, 10f), Offset(17f, 10f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawCompass(color: Color, strokeStyle: Stroke) {
@@ -535,15 +571,15 @@ private fun DrawScope.drawCompass(color: Color, strokeStyle: Stroke) {
 
 private fun DrawScope.drawTrash(color: Color, forever: Boolean, strokeStyle: Stroke) {
     val r = CornerRadius(1.5f)
-    drawLine(color, Offset(4f, 5.5f), Offset(16f, 5.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4f, 5.5f), Offset(16f, 5.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     drawPath(path = decoPath(8f to 5.5f, 8f to 3.6f, 12f to 3.6f, 12f to 5.5f), color = color, style = strokeStyle)
     drawRoundRect(color = color, topLeft = Offset(5f, 7.5f), size = Size(10f, 10f), cornerRadius = r, style = strokeStyle)
     if (forever) {
-        drawLine(color, Offset(8.2f, 10.2f), Offset(11.8f, 14.8f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-        drawLine(color, Offset(11.8f, 10.2f), Offset(8.2f, 14.8f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+        drawLine(color, Offset(8.2f, 10.2f), Offset(11.8f, 14.8f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+        drawLine(color, Offset(11.8f, 10.2f), Offset(8.2f, 14.8f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     } else {
-        drawLine(color, Offset(8.5f, 10f), Offset(8.5f, 14.5f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-        drawLine(color, Offset(11.5f, 10f), Offset(11.5f, 14.5f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+        drawLine(color, Offset(8.5f, 10f), Offset(8.5f, 14.5f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+        drawLine(color, Offset(11.5f, 10f), Offset(11.5f, 14.5f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     }
 }
 
@@ -557,16 +593,16 @@ private fun DrawScope.drawUndo(color: Color, strokeStyle: Stroke) {
         color = color,
         style = strokeStyle
     )
-    drawLine(color, Offset(4.8f, 7.6f), Offset(7.4f, 5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
-    drawLine(color, Offset(4.8f, 7.6f), Offset(7.4f, 10.2f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4.8f, 7.6f), Offset(7.4f, 5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(4.8f, 7.6f), Offset(7.4f, 10.2f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawShare(color: Color, strokeStyle: Stroke) {
     drawCircle(color = color, radius = 2.1f, center = Offset(14.6f, 5.6f), style = strokeStyle)
     drawCircle(color = color, radius = 2.1f, center = Offset(5.4f, 10f), style = strokeStyle)
     drawCircle(color = color, radius = 2.1f, center = Offset(14.6f, 14.4f), style = strokeStyle)
-    drawLine(color, Offset(7.4f, 8.9f), Offset(12.7f, 6.7f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(7.4f, 11.1f), Offset(12.7f, 13.3f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(7.4f, 8.9f), Offset(12.7f, 6.7f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(7.4f, 11.1f), Offset(12.7f, 13.3f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawSend(color: Color, strokeStyle: Stroke) {
@@ -578,16 +614,36 @@ private fun DrawScope.drawSend(color: Color, strokeStyle: Stroke) {
     drawLine(color, Offset(17f, 3f), Offset(9.2f, 12.2f), strokeWidth = 1.2f, cap = StrokeCap.Round)
 }
 
-private fun DrawScope.drawClean(color: Color, strokeStyle: Stroke) {
-    // CleaningServices 语义等价简化：画帚（斜柄 + 撇刷 + 篾纹）
-    drawLine(color, Offset(14.2f, 3.4f), Offset(8.8f, 10.4f), strokeWidth = 1.4f, cap = StrokeCap.Round)
-    drawPath(
-        path = decoPath(8.8f to 10.4f, 4.6f to 16.6f, 12.4f to 16.6f, close = true),
-        color = color,
-        style = strokeStyle
-    )
-    drawLine(color, Offset(6.6f, 16.6f), Offset(7.6f, 13.6f), strokeWidth = 1.2f, cap = StrokeCap.Round)
-    drawLine(color, Offset(10.2f, 16.6f), Offset(9.6f, 13.6f), strokeWidth = 1.2f, cap = StrokeCap.Round)
+/** Staggered photo cards and short motion marks; no arrow or open-door silhouette. */
+private fun DrawScope.drawSwipeCleanup(color: Color, strokeStyle: Stroke) {
+    // Only the exposed edges of the rear card are drawn, keeping the overlap clean.
+    val rearCard = Path().apply {
+        moveTo(8.1f, 3.5f)
+        lineTo(14.3f, 2.4f)
+        quadraticTo(15.7f, 2.1f, 16f, 3.5f)
+        lineTo(17.7f, 11.5f)
+        quadraticTo(18f, 12.9f, 16.6f, 13.2f)
+    }
+    drawPath(rearCard, color, style = strokeStyle)
+
+    withTransform({ rotate(8f, pivot = Offset(10.4f, 11f)) }) {
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(5.8f, 5.4f),
+            size = Size(9.4f, 11.6f),
+            cornerRadius = CornerRadius(1.4f),
+            style = strokeStyle
+        )
+        drawPath(
+            decoPath(7.8f to 13.2f, 10.2f to 10.3f, 13.1f to 13.2f),
+            color,
+            style = strokeStyle
+        )
+    }
+
+    val motionWidth = strokeStyle.width * 0.88f
+    drawLine(color, Offset(1.6f, 11.1f), Offset(3.9f, 10.4f), strokeWidth = motionWidth, cap = StrokeCap.Round)
+    drawLine(color, Offset(2.4f, 14f), Offset(4f, 13.5f), strokeWidth = motionWidth, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawLock(color: Color, open: Boolean, strokeStyle: Stroke) {
@@ -609,7 +665,7 @@ private fun DrawScope.drawLock(color: Color, open: Boolean, strokeStyle: Stroke)
             size = Size(6.8f, 6.8f),
             style = strokeStyle
         )
-        drawLine(color, Offset(6.6f, 8f), Offset(6.6f, 9f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+        drawLine(color, Offset(6.6f, 8f), Offset(6.6f, 9f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     } else {
         drawArc(
             color = color,
@@ -710,7 +766,7 @@ private fun DrawScope.drawVerified(color: Color, strokeStyle: Stroke) {
             color = color,
             start = Offset(10f + 6.5f * cosV, 10f + 6.5f * sinV),
             end = Offset(10f + 7.9f * cosV, 10f + 7.9f * sinV),
-            strokeWidth = 1.3f,
+            strokeWidth = strokeStyle.width * .9f,
             cap = StrokeCap.Round
         )
     }
@@ -826,7 +882,7 @@ private fun DrawScope.drawVolume(color: Color, muted: Boolean, strokeStyle: Stro
         style = strokeStyle
     )
     if (muted) {
-        drawLine(color, Offset(13.4f, 6.4f), Offset(17f, 13.6f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+        drawLine(color, Offset(13.4f, 6.4f), Offset(17f, 13.6f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
     } else {
         drawArc(
             color = color,
@@ -865,9 +921,9 @@ private fun DrawScope.drawCalendar(color: Color, strokeStyle: Stroke) {
         cornerRadius = CornerRadius(1.5f),
         style = strokeStyle
     )
-    drawLine(color, Offset(3.5f, 8.2f), Offset(16.5f, 8.2f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(6.6f, 3f), Offset(6.6f, 6f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(13.4f, 3f), Offset(13.4f, 6f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(3.5f, 8.2f), Offset(16.5f, 8.2f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(6.6f, 3f), Offset(6.6f, 6f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(13.4f, 3f), Offset(13.4f, 6f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     drawCircle(color = color, radius = 1.2f, center = Offset(10f, 12.4f))
 }
 
@@ -916,7 +972,7 @@ private fun DrawScope.drawFolderOpen(color: Color, strokeStyle: Stroke) {
 
 private fun DrawScope.drawFolderMove(color: Color, strokeStyle: Stroke) {
     drawFolder(color, strokeStyle)
-    drawLine(color, Offset(8f, 11.5f), Offset(12.6f, 11.5f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(8f, 11.5f), Offset(12.6f, 11.5f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     drawPath(path = decoPath(11f to 9.7f, 12.6f to 11.5f, 11f to 13.3f), color = color, style = strokeStyle)
 }
 
@@ -939,7 +995,7 @@ private fun DrawScope.drawInventory(color: Color, strokeStyle: Stroke) {
         cornerRadius = CornerRadius(1.5f),
         style = strokeStyle
     )
-    drawLine(color, Offset(3.5f, 10.2f), Offset(16.5f, 10.2f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(3.5f, 10.2f), Offset(16.5f, 10.2f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     drawArc(
         color = color,
         startAngle = 180f,
@@ -993,7 +1049,7 @@ private fun DrawScope.drawSun(color: Color, strokeStyle: Stroke) {
             color = color,
             start = Offset(10f + 5.4f * cosV, 10f + 5.4f * sinV),
             end = Offset(10f + 7.2f * cosV, 10f + 7.2f * sinV),
-            strokeWidth = 1.3f,
+            strokeWidth = strokeStyle.width * .9f,
             cap = StrokeCap.Round
         )
     }
@@ -1046,10 +1102,10 @@ private fun DrawScope.drawVibrate(color: Color, strokeStyle: Stroke) {
         cornerRadius = CornerRadius(1.5f),
         style = strokeStyle
     )
-    drawLine(color, Offset(4.4f, 7.2f), Offset(4.4f, 12.8f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(15.6f, 7.2f), Offset(15.6f, 12.8f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(2.6f, 8.6f), Offset(2.6f, 11.4f), strokeWidth = 1.3f, cap = StrokeCap.Round)
-    drawLine(color, Offset(17.4f, 8.6f), Offset(17.4f, 11.4f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(4.4f, 7.2f), Offset(4.4f, 12.8f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(15.6f, 7.2f), Offset(15.6f, 12.8f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(2.6f, 8.6f), Offset(2.6f, 11.4f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
+    drawLine(color, Offset(17.4f, 8.6f), Offset(17.4f, 11.4f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawTouch(color: Color, strokeStyle: Stroke) {
@@ -1076,10 +1132,10 @@ private fun DrawScope.drawTouch(color: Color, strokeStyle: Stroke) {
 
 private fun DrawScope.drawZoom(color: Color, zoomIn: Boolean, strokeStyle: Stroke) {
     drawCircle(color = color, radius = 5.6f, center = Offset(8.8f, 8.8f), style = strokeStyle)
-    drawLine(color, Offset(13f, 13f), Offset(16.5f, 16.5f), strokeWidth = 1.4f, cap = StrokeCap.Round)
-    drawLine(color, Offset(8.8f, 6.3f), Offset(8.8f, 11.3f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(13f, 13f), Offset(16.5f, 16.5f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
+    drawLine(color, Offset(8.8f, 6.3f), Offset(8.8f, 11.3f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     if (zoomIn) {
-        drawLine(color, Offset(6.3f, 8.8f), Offset(11.3f, 8.8f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+        drawLine(color, Offset(6.3f, 8.8f), Offset(11.3f, 8.8f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     }
 }
 
@@ -1091,7 +1147,7 @@ private fun DrawScope.drawFit(color: Color, strokeStyle: Stroke) {
         cornerRadius = CornerRadius(1.8f),
         style = strokeStyle
     )
-    drawLine(color, Offset(8.2f, 11.8f), Offset(11.8f, 8.2f), strokeWidth = 1.3f, cap = StrokeCap.Round)
+    drawLine(color, Offset(8.2f, 11.8f), Offset(11.8f, 8.2f), strokeWidth = strokeStyle.width * .9f, cap = StrokeCap.Round)
     drawPath(path = decoPath(8.2f to 9.6f, 8.2f to 11.8f, 10.4f to 11.8f), color = color, style = strokeStyle)
     drawPath(path = decoPath(11.8f to 10.4f, 11.8f to 8.2f, 9.6f to 8.2f), color = color, style = strokeStyle)
 }
@@ -1101,7 +1157,7 @@ private fun DrawScope.drawFit(color: Color, strokeStyle: Stroke) {
 private fun DrawScope.drawInfo(color: Color, strokeStyle: Stroke) {
     drawCircle(color = color, radius = 7f, center = Offset(10f, 10f), style = strokeStyle)
     drawCircle(color = color, radius = 1.1f, center = Offset(10f, 6.4f))
-    drawLine(color, Offset(10f, 9.4f), Offset(10f, 14f), strokeWidth = 1.4f, cap = StrokeCap.Round)
+    drawLine(color, Offset(10f, 9.4f), Offset(10f, 14f), strokeWidth = strokeStyle.width, cap = StrokeCap.Round)
 }
 
 private fun DrawScope.drawHelp(color: Color, strokeStyle: Stroke) {

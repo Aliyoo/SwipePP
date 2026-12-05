@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
@@ -164,11 +165,13 @@ fun BurstGalleryGrid(
     zoomTier: GalleryZoomTier? = null,
     onZoomTierChanged: ((GalleryZoomTier) -> Unit)? = null,
     enablePinchZoom: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val leadingCount = if (leadingContent == null) 0 else 1
     val gridState = rememberLazyGridState()
     val waterfallListState = rememberLazyListState()
 
@@ -222,7 +225,7 @@ fun BurstGalleryGrid(
     fun captureCurrentAnchorKey(): String? {
         return if (activeZoomTier.isWaterfall) {
             val rows = waterfallLayout?.rows.orEmpty()
-            val startIdx = waterfallListState.firstVisibleItemIndex.coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
+            val startIdx = (waterfallListState.firstVisibleItemIndex - leadingCount).coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
             for (i in startIdx until rows.size) {
                 when (val r = rows[i]) {
                     is WaterfallRowItem.JustifiedPhotos -> return r.cells.firstOrNull()?.entry?.stableKey
@@ -233,14 +236,14 @@ fun BurstGalleryGrid(
             null
         } else if (clusterLayout != null) {
             val items = clusterLayout.gridItems
-            val startIdx = gridState.firstVisibleItemIndex.coerceIn(0, (items.lastIndex).coerceAtLeast(0))
+            val startIdx = (gridState.firstVisibleItemIndex - leadingCount).coerceIn(0, (items.lastIndex).coerceAtLeast(0))
             for (i in startIdx until items.size) {
                 val it = items[i]
                 if (it is TimelineGridItem.MediaEntry) return it.entry.stableKey
             }
             null
         } else {
-            entries.getOrNull(gridState.firstVisibleItemIndex)?.stableKey
+            entries.getOrNull((gridState.firstVisibleItemIndex - leadingCount).coerceAtLeast(0))?.stableKey
         }
     }
 
@@ -269,7 +272,7 @@ fun BurstGalleryGrid(
                 }
             }
             if (targetRowIdx >= 0) {
-                runCatching { waterfallListState.scrollToItem(targetRowIdx) }
+                runCatching { waterfallListState.scrollToItem(targetRowIdx + leadingCount) }
             }
         } else {
             val targetGridIdx = if (clusterLayout != null) {
@@ -278,7 +281,7 @@ fun BurstGalleryGrid(
                 entries.indexOfFirst { it.stableKey == anchorKey }
             }
             if (targetGridIdx >= 0) {
-                runCatching { gridState.scrollToItem(targetGridIdx) }
+                runCatching { gridState.scrollToItem(targetGridIdx + leadingCount) }
             }
         }
         pendingAnchorEntryKey = null
@@ -357,13 +360,15 @@ fun BurstGalleryGrid(
                         onPhotoClick = onPhotoClick,
                         onToggleSelectPhotos = onToggleSelectPhotos,
                         onLongPressSelectPhotos = onLongPressSelectPhotos,
-                        onCleanMonth = onCleanMonth
+                        onCleanMonth = onCleanMonth,
+                        leadingContent = leadingContent
                     )
 
                     if (showMonthStampOverlay) {
                         TimelineMonthStampOverlay(
                             listState = waterfallListState,
                             clusterLayout = waterfallLayout.clusterLayout,
+                            leadingItemCount = leadingCount,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -378,6 +383,11 @@ fun BurstGalleryGrid(
                         verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (leadingContent != null) {
+                            item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                                leadingContent()
+                            }
+                        }
                         items(
                             items = clusterLayout.gridItems,
                             key = { it.stableKey },
@@ -444,6 +454,7 @@ fun BurstGalleryGrid(
                     TimelineMonthStampOverlay(
                         gridState = gridState,
                         clusterLayout = clusterLayout,
+                        leadingItemCount = leadingCount,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -456,6 +467,11 @@ fun BurstGalleryGrid(
                     verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (leadingContent != null) {
+                        item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                            leadingContent()
+                        }
+                    }
                     items(
                         items = entries,
                         key = { it.stableKey },
@@ -1184,18 +1200,12 @@ internal fun ExpandedBurstStackTray(
                     Column {
                         Text(
                             text = stringResource(R.string.burst_quick_group_title, burst.photos.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
+                            style = DecoType.Section,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                         Text(
                             text = headerSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.sp,
+                            style = DecoType.Meta,
                             color = LocalFlipYearPalette.current.decoInkOnGround.copy(alpha = 0.65f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1224,10 +1234,7 @@ internal fun ExpandedBurstStackTray(
                         )
                         Text(
                             text = stringResource(R.string.action_collapse_text),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Action,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                     }
@@ -1396,11 +1403,7 @@ private fun BurstFrameCard(
                     )
                     Text(
                         text = stringResource(R.string.burst_best_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
+                        style = DecoType.Meta,
                         color = DecoPaperCream
                     )
                 }
@@ -1464,11 +1467,7 @@ private fun BurstFrameCard(
             ) {
                 Text(
                     text = stringResource(if (isBest) R.string.burst_best_selected else R.string.burst_set_best),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = DecoDisplayFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
+                    style = DecoType.Action,
                     color = if (isBest) deco.decoMat else deco.decoInkOnGround
                 )
             }
@@ -1510,6 +1509,16 @@ private fun DecoMonthClusterHeader(
     modifier: Modifier = Modifier
 ) {
     val deco = LocalFlipYearPalette.current
+    if (isSelectionMode && onToggleSelectMonth != null) {
+        GalleryMonthSelectionHeader(
+            monthLabel = decoChineseMonth(cluster.month),
+            monthKey = cluster.yearMonthKey,
+            isMonthAllSelected = isMonthAllSelected,
+            onToggleSelectMonth = onToggleSelectMonth,
+            modifier = modifier
+        )
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1563,25 +1572,7 @@ private fun DecoMonthClusterHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (isSelectionMode && onToggleSelectMonth != null) {
-                Surface(
-                    onClick = onToggleSelectMonth,
-                    shape = PillShape,
-                    color = if (isMonthAllSelected) deco.decoGold else Color.Transparent,
-                    border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("timeline_select_month_${cluster.yearMonthKey}")
-                ) {
-                    Text(
-                        text = stringResource(if (isMonthAllSelected) R.string.month_selected_all else R.string.month_select_all),
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = if (isMonthAllSelected) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            } else if (!isSelectionMode && onCleanMonth != null) {
+if (!isSelectionMode && onCleanMonth != null) {
                 Surface(
                     onClick = onCleanMonth,
                     shape = PillShape,

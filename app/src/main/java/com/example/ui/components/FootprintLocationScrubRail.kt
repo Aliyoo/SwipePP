@@ -57,7 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -70,8 +69,9 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.DecoDisplayFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.ui.theme.DecoType
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -297,7 +297,7 @@ fun FootprintLocationScrubRail(
                     )
 
                     // Precision stop dots distributed evenly along the track
-                    val maxDots = stops.size.coerceAtMost(24)
+                    val maxDots = stops.size.coerceAtMost(if (flagExpanded) 12 else 5)
                     for (dotIdx in 0 until maxDots) {
                         val stopIndex = if (maxDots == stops.size) {
                             dotIdx
@@ -315,7 +315,7 @@ fun FootprintLocationScrubRail(
                             stop.isUnlocated -> unlocatedDotColor
                             stop.isCleaned -> cleanedDotColor
                             isHighlighted -> activeDotColor
-                            else -> unreviewedDotColor
+                            else -> if (flagExpanded) unreviewedDotColor else railGold.copy(alpha = 0.55f)
                         }
 
                         if (isHighlighted) {
@@ -402,9 +402,7 @@ fun FootprintLocationScrubRail(
                         totalStops = stops.size
                     )
                 } else {
-                    CompactIdleFootprintFlag(
-                        stop = displayStop
-                    )
+                    CompactIdleFootprintFlag()
                 }
             }
         }
@@ -412,44 +410,14 @@ fun FootprintLocationScrubRail(
 }
 
 @Composable
-private fun CompactIdleFootprintFlag(
-    stop: FootprintScrubStop
-) {
-    val gold = DecoGold
-    val verm = DecoVerm
-    val mat = DecoMat
-    val ink = DecoInkOnGround
-    val iconTint = when {
-        stop.isUnlocated -> ink.copy(alpha = 0.55f)
-        stop.isCleaned -> gold
-        else -> verm
-    }
-
-    // 金描边纸面小签（3dp 圆角）：旗签本体 = DecoMat 纸面 + 弱金描边，压地图仍清晰
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
+private fun CompactIdleFootprintFlag() {
+    Box(
+        modifier = Modifier.size(width = 24.dp, height = 27.dp)
             .clip(FootprintFlagIdleShape)
-            .background(mat)
-            .border(1.dp, gold.copy(alpha = 0.8f), FootprintFlagIdleShape)
-            .padding(horizontal = 9.dp, vertical = 6.dp)
-    ) {
-        DecoIcon(
-            kind = if (stop.isUnlocated) DecoIconKind.LOCATION_OFF else DecoIconKind.LOCATION,
-            color = iconTint,
-            iconSize = 13.dp
-        )
-        Text(
-            text = stop.shortIdleLabel,
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            letterSpacing = 0.8.sp,
-            color = ink,
-            maxLines = 1
-        )
-    }
+            .background(DecoMat)
+            .border(1.dp, DecoGold.copy(alpha = 0.62f), FootprintFlagIdleShape),
+        contentAlignment = Alignment.Center
+    ) { DecoIcon(DecoIconKind.SWIPE_VERTICAL, DecoGold, iconSize = 15.dp) }
 }
 
 @Composable
@@ -515,10 +483,7 @@ private fun ExpandedFootprintScrubFlag(
                     ) {
                         Text(
                             text = activeStop.displayName,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.5.sp,
-                            letterSpacing = 1.2.sp,
+                            style = DecoType.Place,
                             color = ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -526,10 +491,7 @@ private fun ExpandedFootprintScrubFlag(
                         )
                         Text(
                             text = "${idx + 1}/$totalStops",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
+                            style = DecoType.Data,
                             color = gold
                         )
                     }
@@ -539,13 +501,12 @@ private fun ExpandedFootprintScrubFlag(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "${activeStop.mediaCount} 项 · ${formatStorageSize(activeStop.totalBytes)}",
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 1.sp,
-                            color = ink.copy(alpha = 0.62f),
-                            maxLines = 1
+                            text = stringResource(R.string.footprint_cluster_summary, activeStop.mediaCount,
+                                formatStorageSize(activeStop.totalBytes)),
+                            style = DecoType.Meta,
+                            color = ink.copy(alpha = 0.86f),
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (activeStop.isCleaned) {
                             // 已整理 = 金底徽（内衬字）
@@ -563,11 +524,8 @@ private fun ExpandedFootprintScrubFlag(
                                     iconSize = 11.dp
                                 )
                                 Text(
-                                    text = "已整理",
-                                    fontSize = 12.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    text = stringResource(R.string.footprint_cleaned_label),
+                                    style = DecoType.Stamp,
                                     color = mat
                                 )
                             }
@@ -581,11 +539,8 @@ private fun ExpandedFootprintScrubFlag(
                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
-                                    text = "${activeStop.unreviewedCount} 待清",
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.8.sp,
+                                    text = stringResource(R.string.footprint_pending_count, activeStop.unreviewedCount),
+                                    style = DecoType.Meta,
                                     color = cream
                                 )
                             }

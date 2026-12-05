@@ -31,6 +31,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -159,18 +160,17 @@ fun <T> Adaptive3DBookshelfCarousel(
     }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
         // Adaptive book dimensions respecting both container width AND available height
         val isWideScreen = maxWidth >= 520.dp
-        val maxCardWidthByHeight = ((maxHeight - 20.dp).coerceAtLeast(180.dp) * 0.70f)
-        val widthFraction = if (isWideScreen) 0.46f else 0.72f
-        val bookCardWidth = (maxWidth * widthFraction)
-            .coerceAtMost(maxCardWidthByHeight)
-            .coerceIn(210.dp, 312.dp)
-        val horizontalPad = ((maxWidth - bookCardWidth) / 2f).coerceAtLeast(22.dp)
-        val adaptiveSpacing = if (isWideScreen) 22.dp else 14.dp
+        val aspect = 0.70f
+        val maxCardWidthByHeight = (maxHeight - 28.dp).coerceAtLeast(1.dp) * aspect
+        val widthFraction = if (isWideScreen) 0.46f else 0.70f
+        val bookCardWidth = minOf(maxWidth * widthFraction, maxCardWidthByHeight, 312.dp).coerceAtLeast(1.dp)
+        val horizontalPad = ((maxWidth - bookCardWidth) / 2f).coerceAtLeast(0.dp)
+        val adaptiveSpacing = if (isWideScreen) 24.dp else 18.dp
 
         // 1) Whisper-soft full-bleed radial ambient spotlight (no hard circular edge)
         // 摩登画报：金色舞台光晕（主题金派生，明暗两套地面通用），替代旧香槟/宝石蓝 skylight wash
@@ -235,6 +235,7 @@ fun <T> Adaptive3DBookshelfCarousel(
             pageSize = PageSize.Fixed(bookCardWidth),
             contentPadding = PaddingValues(horizontal = horizontalPad),
             pageSpacing = adaptiveSpacing,
+            verticalAlignment = Alignment.CenterVertically,
             beyondViewportPageCount = safeBeyondViewport,
             modifier = Modifier
                 .fillMaxWidth()
@@ -261,7 +262,7 @@ fun <T> Adaptive3DBookshelfCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(0.70f)
+                        .aspectRatio(aspect)
                         .zIndex(if (isCurrentPage) 2f else 1f)
                         .graphicsLayer {
                             val rawOffsetFraction = pagerState.currentPageOffsetFraction
@@ -280,7 +281,7 @@ fun <T> Adaptive3DBookshelfCarousel(
 
                             val flankingScaleTarget = lerp(0.86f, 0.77f, speedFactor)
                             val dynamicScale = lerp(1f, flankingScaleTarget, clampedOffset) * (1f - speedFactor * 0.025f * clampedOffset)
-                            val dynamicTranslationY = lerp(-speedFactor * 10f, lerp(20f, 38f, speedFactor), clampedOffset)
+                            val dynamicTranslationY = lerp(-speedFactor * 10f, lerp(11f, 29f, speedFactor), clampedOffset)
                             val dynamicTranslationX = (-pageOffset.sign) * clampedOffset * speedFactor * 14f
 
                             val spatialDefocus = ((absOffset - 0.08f) / 0.92f).coerceIn(0f, 1f)
