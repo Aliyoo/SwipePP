@@ -1,9 +1,9 @@
-name: SwipePP Huashu full-design audit
+name: SwipePP Huashu secondary-flow audit
 on:
   push:
     branches: [audit/gallery-editorial-800d25b]
     paths:
-      - tools/audit_huashu_whole.py
+      - tools/audit_huashu_focus.py
       - .github/workflows/gallery-editorial-audit.yml
 permissions:
   contents: read
@@ -16,18 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: huashu-fhd2340-light
+          - label: huashu-focus-light
             width: 1080
             height: 2340
             density: 420
             font: '1.0'
             night: 'no'
-          - label: huashu-fhd2340-dark
-            width: 1080
-            height: 2340
-            density: 420
-            font: '1.5'
-            night: 'yes'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -87,7 +81,7 @@ jobs:
           adb shell wm dismiss-keyguard || true
           python3 -m venv "$RUNNER_TEMP/ui-audit-python"
           "$RUNNER_TEMP/ui-audit-python/bin/pip" -q install pillow==11.3.0
-          "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_huashu_whole.py
+          "$RUNNER_TEMP/ui-audit-python/bin/python" tools/audit_huashu_focus.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
