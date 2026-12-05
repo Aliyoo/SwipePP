@@ -14,6 +14,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal const val OCR_ERROR_RECOGNIZER_UNAVAILABLE = "ocr_recognizer_unavailable"
+internal const val OCR_ERROR_BATCH_WRITE_FAILED = "ocr_batch_write_failed"
+
 /**
  * Incremental on-device OCR indexer. Empty OCR results are persisted as completed work, while
  * decode/model failures remain pending so a later scan can retry them without user intervention.
@@ -92,7 +95,7 @@ class PhotoTextIndexingPipeline internal constructor(
                 }
                 if (text == null) {
                     failures[photo.id] = photo
-                    lastError = "文字识别暂不可用，保留待重试状态"
+                    lastError = OCR_ERROR_RECOGNIZER_UNAVAILABLE
                     consecutiveFailures++
                     if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                         recognizerUnavailable = true
@@ -122,7 +125,7 @@ class PhotoTextIndexingPipeline internal constructor(
                 throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "OCR batch write failed", t)
-                lastError = t.message ?: "文字索引批量写入失败"
+                lastError = OCR_ERROR_BATCH_WRITE_FAILED
                 updates.forEach { failures[it.photo.id] = it.photo }
                 break
             }

@@ -46,6 +46,8 @@ import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.ClipEmbedder
 import com.example.data.textindex.MlKitPhotoTextRecognizer
+import com.example.data.textindex.OCR_ERROR_BATCH_WRITE_FAILED
+import com.example.data.textindex.OCR_ERROR_RECOGNIZER_UNAVAILABLE
 import com.example.data.textindex.PhotoTextIndexingPipeline
 import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
@@ -1328,18 +1330,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     }
                 } while (photoTextRerunRequested)
                 if (failedCount > 0) {
-                    recordBackgroundFailure(
-                        BackgroundWorkKind.OCR_TEXT,
-                        lastError ?: "部分图片文字暂时无法识别",
-                        failedCount
-                    )
+                    val app = getApplication<Application>()
+                    val detail = when (lastError) {
+                        OCR_ERROR_RECOGNIZER_UNAVAILABLE -> app.getString(R.string.ocr_text_recognizer_unavailable)
+                        OCR_ERROR_BATCH_WRITE_FAILED -> app.getString(R.string.ocr_text_batch_write_failed)
+                        else -> lastError ?: app.getString(R.string.ocr_text_partial_failed)
+                    }
+                    recordBackgroundFailure(BackgroundWorkKind.OCR_TEXT, detail, failedCount)
                 } else {
                     clearBackgroundFailure(BackgroundWorkKind.OCR_TEXT)
                 }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 android.util.Log.w("FlipYearViewModel", "photo text backfill failed", t)
-                recordBackgroundFailure(BackgroundWorkKind.OCR_TEXT, t.message ?: "图中文字索引失败")
+                recordBackgroundFailure(BackgroundWorkKind.OCR_TEXT, t.message ?: getApplication<Application>().getString(R.string.ocr_text_index_failed))
             }
         }
     }

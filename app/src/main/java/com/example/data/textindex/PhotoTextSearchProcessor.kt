@@ -91,7 +91,7 @@ object PhotoTextSearchProcessor {
             if (text.contains(term)) score += weight
         }
         if (CURRENCY_AMOUNT_REGEX.containsMatchIn(text)) score += 12
-        if (DATE_LIKE_REGEX.containsMatchIn(text)) score += 4
+        if (DATE_LIKE_REGEX.containsMatchIn(text)) score += 4 // hardcoded-string-ok: OCR matching token, not user-visible copy
         return score.coerceAtMost(100)
     }
 
@@ -101,24 +101,24 @@ object PhotoTextSearchProcessor {
         this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
     private val RECEIPT_TERM_WEIGHTS = linkedMapOf(
-        "发票" to 35,
-        "收据" to 30,
+        "发票" to 35, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "收据" to 30, // hardcoded-string-ok: OCR matching token, not user-visible copy
         "receipt" to 30,
         "invoice" to 30,
-        "小票" to 25,
-        "税号" to 20,
-        "纳税人" to 16,
-        "合计" to 12,
-        "总额" to 12,
-        "金额" to 10,
+        "小票" to 25, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "税号" to 20, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "纳税人" to 16, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "合计" to 12, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "总额" to 12, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "金额" to 10, // hardcoded-string-ok: OCR matching token, not user-visible copy
         "total" to 10,
         "amount" to 10,
-        "支付方式" to 10,
-        "订单号" to 10,
+        "支付方式" to 10, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "订单号" to 10, // hardcoded-string-ok: OCR matching token, not user-visible copy
         "order" to 6,
-        "商户" to 8,
-        "收银" to 8
+        "商户" to 8, // hardcoded-string-ok: OCR matching token, not user-visible copy
+        "收银" to 8 // hardcoded-string-ok: OCR matching token, not user-visible copy
     )
     private val CURRENCY_AMOUNT_REGEX = Regex("(?:¥|￥|rmb|cny|total|amount)\\s*[:：]?\\s*\\d+(?:\\.\\d{1,2})?|\\b\\d+\\.\\d{2}\\b")
-    private val DATE_LIKE_REGEX = Regex("\\b(?:19|20)\\d{2}[-/.年]\\d{1,2}[-/.月]\\d{1,2}")
+    private val DATE_LIKE_REGEX = Regex("\\b(?:19|20)\\d{2}[-/.年]\\d{1,2}[-/.月]\\d{1,2}") // hardcoded-string-ok: OCR matching token, not user-visible copy
 }
