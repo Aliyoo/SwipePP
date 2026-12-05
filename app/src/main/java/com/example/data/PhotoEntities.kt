@@ -259,7 +259,9 @@ data class PhotoEmbeddingEntity(
 data class SmartTagBatchUpdate(
     val id: Long,
     val labelsCsv: String,
-    val expectedSource: PhotoItemEntity? = null
+    val expectedSource: PhotoItemEntity? = null,
+    val qualityScore: Int? = null,
+    val visualVariant: String? = null
 )
 
 /** Compare the content identity, not mutable UI decisions such as favorites. */

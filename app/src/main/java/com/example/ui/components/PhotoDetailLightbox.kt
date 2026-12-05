@@ -101,6 +101,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.R
 import com.example.data.ImageDownsampleTier
+import com.example.data.MediaShareAndExifHelper
 import com.example.data.MediaType
 import com.example.data.MotionPhotoPlaybackResolver
 import com.example.data.PhotoItemEntity
@@ -247,6 +248,8 @@ private fun PhotoDetailLightboxContent(
     val view = LocalView.current
     val revealAnim = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
+    var showExifDrawer by remember { mutableStateOf(false) }
+    val shareChooserTitle = stringResource(R.string.lightbox_share_chooser_title)
 
     LaunchedEffect(Unit) {
         revealAnim.animateTo(
@@ -423,7 +426,25 @@ private fun PhotoDetailLightboxContent(
                         onKeep(targetPhoto, false)
                         advanceOrDismiss()
                     }
-                } else null
+                } else null,
+                onOpenExif = {
+                    haptics.undoPulse()
+                    showExifDrawer = true
+                },
+                onShare = targetPhoto.contentUri
+                    ?.takeIf { !targetPhoto.isSample && it.startsWith("content://") }
+                    ?.let { uriStr ->
+                        {
+                            haptics.undoPulse()
+                            val mime = targetPhoto.mimeType ?: if (targetPhoto.isVideo) "video/*" else "image/*"
+                            MediaShareAndExifHelper.launchShareIntent(
+                                context,
+                                android.net.Uri.parse(uriStr),
+                                mime,
+                                shareChooserTitle
+                            )
+                        }
+                    }
             )
         }
 
@@ -843,6 +864,13 @@ private fun PhotoDetailLightboxContent(
             }
         }
     }
+
+    if (showExifDrawer) {
+        PhotoExifDetailDrawer(
+            photo = currentPhoto,
+            onDismiss = { showExifDrawer = false }
+        )
+    }
 }
 
 @Composable
@@ -890,7 +918,9 @@ private fun LightboxBottomHud(
     onRestore: (() -> Unit)?,
     onTrash: (() -> Unit)?,
     onFavorite: (() -> Unit)?,
-    onKeep: (() -> Unit)?
+    onKeep: (() -> Unit)?,
+    onOpenExif: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null
 ) {
     val hasActions = onRestore != null || onTrash != null || onFavorite != null || onKeep != null
 
@@ -1000,23 +1030,52 @@ private fun LightboxBottomHud(
                         }
                     }
 
-                    if (!photo.isVideo && zoomScale > 1.05f) {
-                        // 变焦读数印签：画片语法——墨色底 + 金细线方角（替代旧玻璃胶囊 ObsidianGlassPill）
-                        Row(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(DecoScrimInk.copy(alpha = 0.72f))
-                                .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-                        ) {
-                            Text(
-                                text = String.format(Locale.US, "%.1f×", zoomScale),
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = DecoGoldOnPhoto,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!photo.isVideo && zoomScale > 1.05f) {
+                            // 变焦读数印签：画片语法——墨色底 + 金细线方角（替代旧玻璃胶囊 ObsidianGlassPill）
+                            Row(
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(DecoScrimInk.copy(alpha = 0.72f))
+                                    .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%.1f×", zoomScale),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                    color = DecoGoldOnPhoto,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (onShare != null) {
+                            ObsidianIconOrb(
+                                iconKind = DecoIconKind.SHARE,
+                                contentDescription = stringResource(R.string.lightbox_share_cd),
+                                onClick = onShare,
+                                color = ObsidianOverlayGlass,
+                                borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(3.dp),
+                                iconSize = 18.dp,
+                                modifier = Modifier.testTag("lightbox_share_button")
+                            )
+                        }
+                        if (onOpenExif != null) {
+                            ObsidianIconOrb(
+                                iconKind = DecoIconKind.INFO,
+                                contentDescription = stringResource(R.string.lightbox_exif_cd),
+                                onClick = onOpenExif,
+                                color = ObsidianOverlayGlass,
+                                borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(3.dp),
+                                iconSize = 18.dp,
+                                modifier = Modifier.testTag("lightbox_exif_button")
                             )
                         }
                     }

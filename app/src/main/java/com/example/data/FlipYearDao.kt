@@ -224,8 +224,18 @@ interface FlipYearDao {
     @Query("SELECT id FROM photos WHERE isSample = 0 AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'")
     suspend fun getVisibleDeviceGalleryIds(): List<Long>
 
-    @Query("UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version WHERE id = :id")
-    suspend fun updatePhotoContentLabels(id: Long, labels: String, version: Int)
+    @Query(
+        "UPDATE photos SET contentLabels = :labels, contentLabelVersion = :version, " +
+            "qualityScore = COALESCE(:qualityScore, qualityScore), " +
+            "visualVariant = COALESCE(:visualVariant, visualVariant) WHERE id = :id"
+    )
+    suspend fun updatePhotoContentLabels(
+        id: Long,
+        labels: String,
+        version: Int,
+        qualityScore: Int? = null,
+        visualVariant: String? = null
+    )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEmbeddings(embeddings: List<PhotoEmbeddingEntity>)
@@ -259,7 +269,15 @@ interface FlipYearDao {
                 (update.expectedSource == null || row.sameIndexSource(update.expectedSource))
         }
         val ids = accepted.map { it.id }.toSet()
-        for (u in accepted) updatePhotoContentLabels(u.id, u.labelsCsv, version)
+        for (u in accepted) {
+            updatePhotoContentLabels(
+                id = u.id,
+                labels = u.labelsCsv,
+                version = version,
+                qualityScore = u.qualityScore,
+                visualVariant = u.visualVariant
+            )
+        }
         deleteEmbeddingIds.filter { it in ids }.chunked(SQLITE_BIND_CHUNK).forEach {
             deleteEmbeddingsByPhotoIds(it)
         }

@@ -117,11 +117,14 @@ class SmartTaggingPipeline internal constructor(
                     modelUnavailable = true
                     break
                 }
+                val quality = result.qualityAssessment?.takeIf { !photo.isSample && !photo.isVideo }
                 labelUpdates.add(
                     SmartTagBatchUpdate(
                         id = photo.id,
                         labelsCsv = result.categoryKeys.joinToString(","),
-                        expectedSource = photo
+                        expectedSource = photo,
+                        qualityScore = quality?.qualityScore,
+                        visualVariant = quality?.visualVariant
                     )
                 )
                 val embBytes = result.embeddingFp16
