@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -245,13 +246,16 @@ internal fun FootprintLocationOverview(
                                 }
                                 DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 16.dp)
                             }
-                            DecoIconControl(
-                                DecoIconKind.PHOTO_LIBRARY,
-                                stringResource(R.string.footprint_book_view_media, place.displayName),
-                                gold,
+                            val viewMediaLabel = stringResource(R.string.footprint_book_view_media, place.displayName)
+                            TextButton(
                                 onClick = { keyboard?.hide(); onOpenPlaceMedia(place) },
-                                modifier = Modifier.testTag("footprint_browse_media_${place.id}")
-                            )
+                                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                    .semantics { contentDescription = viewMediaLabel }
+                                    .testTag("footprint_browse_media_${place.id}")
+                            ) {
+                                Text(stringResource(R.string.footprint_book_view_media_short),
+                                    style = DecoType.Action, color = gold)
+                            }
                         }
                     }
                 }

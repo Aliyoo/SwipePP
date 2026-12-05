@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -156,7 +155,6 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
-import com.example.ui.theme.DecoGround
 import com.example.ui.theme.ThemePreferences
 import kotlin.math.roundToInt
 import com.example.ui.theme.YearbookCoverStyle
@@ -733,6 +731,7 @@ fun FlipYearApp(
                                     viewModel.setVaultSessionFilter(null)
                                     navigateToTab(FlipYearRoutes.VAULT)
                                 },
+                                onReviewYear = { year -> navController.navigate(FlipYearRoutes.memoryReview(year)) },
                                 onRequestMediaPermission = requestMediaAccess,
                                 onOpenSystemAppSettings = openSystemAppSettings,
                                 recoveryCount = recoveryOperations.size,

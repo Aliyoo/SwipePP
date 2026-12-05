@@ -138,6 +138,7 @@ fun BookshelfScreen(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
+    onReviewYear: ((Int) -> Unit)? = null,
     onContinueCleanup: () -> Unit = {},
     expandContinueCleanup: Boolean = true,
     onOpenVault: () -> Unit = {},
@@ -603,7 +604,9 @@ fun BookshelfScreen(
                             },
                             onStartCleanup = {
                                 haptics.pageFlipLift()
-                                onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
+                                val review = onReviewYear
+                                if (activeBook.unreviewedCount == 0 && review != null) review(activeBook.year)
+                                else onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
                             },
                             modifier = Modifier.fillMaxWidth()
                         )

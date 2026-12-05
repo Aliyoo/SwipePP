@@ -749,7 +749,6 @@
     <string name="gallery_similarity_kept_count">保留 %1$d 张</string>
     <string name="gallery_similarity_protected_count">%1$d 张受保护 · 已珍藏项不会移入回收站</string>
     <string name="gallery_similarity_no_targets_hint">点选照片并标记移入，或直接保留整组。</string>
-    <string name="treasure_recommendation_more">推荐操作</string>
     <string name="empty_library_partial_title">还没有可显示的照片</string>
     <string name="empty_library_partial_desc">目前只允许访问部分相册。可以选更多照片，也可以先查看示例。</string>
     <string name="settings_open_android">打开 Android 应用设置</string>
@@ -758,4 +757,11 @@
     <string name="settings_recovery_pending">有 %1$d 项操作待核对</string>
     <string name="gallery_cleanup_exact_title">整理 %1$s</string>
     <string name="gallery_hidden_decode_previews">已隐藏 %1$d 项无法读取的预览，未删除原文件。</string>
+    <string name="gallery_cleanup_scope_heading">确认整理范围</string>
+    <string name="gallery_cleanup_scope_frozen">只整理本次所列媒体，不受之后筛选条件变化影响。连拍可能合为一张卡片。</string>
+    <string name="gallery_cleanup_scope_changed">部分媒体已不可访问，请关闭并重新选择。</string>
+    <string name="gallery_cleanup_start_scope">开始整理</string>
+    <string name="vault_review_cleanup_plan">查看清理方案</string>
+    <string name="vault_purge_permanent_count">永久删除 %1$d 项</string>
+    <string name="footprint_book_view_media_short">看照片</string>
 </resources>

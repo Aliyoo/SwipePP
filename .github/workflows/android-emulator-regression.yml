@@ -89,9 +89,10 @@ jobs:
           run_design_review() {
             local apk_package=com.aistudio.flipyear.xkqmvz.deco
             local appearance font night
-            for appearance in light-standard dark-large; do
+            for appearance in light-standard light-large dark-large; do
               case "$appearance" in
                 light-standard) font=1.0; night=no ;;
+                light-large) font=1.5; night=no ;;
                 dark-large) font=1.5; night=yes ;;
               esac
               "$adb" shell pm clear "$apk_package" || true
@@ -106,14 +107,14 @@ jobs:
                 -Pandroid.testInstrumentationRunnerArguments.class=com.example.DesignRemediationDeviceTest
               local result=$?
               set -e
-              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 05-place-book 06-place-media 07-place-book-restored; do
+              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 04b-cleanup-confirm 05-place-book 06-place-media 07-place-book-restored; do
                 if ! "$adb" exec-out run-as "$apk_package" cat "files/remediation-screens/$shot.png" > "$report/$shot.png" 2>/dev/null; then
                   rm -f "$report/$shot.png"
                 fi
               done
               cp -a app/build/outputs/androidTest-results "$report/results" || true
               if [ "$result" != 0 ]; then return "$result"; fi
-              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 05-place-book 06-place-media 07-place-book-restored; do
+              for shot in 01-onboarding 02-library-demo 03-yearbook 04-gallery-scope 04b-cleanup-confirm 05-place-book 06-place-media 07-place-book-restored; do
                 test -s "$report/$shot.png"
               done
             done

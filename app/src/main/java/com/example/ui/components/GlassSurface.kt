@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -66,6 +69,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -629,84 +635,76 @@ fun DecoVermStrip(
     val gold = DecoGold
     val cream = DecoPaperCream
 
-    Row(
-        modifier = modifier
-            .height(height)
-            .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(3.dp),
-                ambientColor = DecoVermShadowInk.copy(alpha = 0.38f),
-                spotColor = DecoVermShadowInk.copy(alpha = 0.45f)
-            )
-            .clip(RoundedCornerShape(3.dp))
-            .background(verm)
-            .drawBehind {
-                // 顶缘纸黄发丝（朱红体的受光边，呼应原型 inset 顶光）
-                drawLine(
-                    color = cream.copy(alpha = 0.22f),
-                    start = Offset(0f, 0.75.dp.toPx()),
-                    end = Offset(size.width, 0.75.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
+    val leftStyle = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
+        fontSize = 20.sp, letterSpacing = 2.8.sp)
+    val rightStyle = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
+        fontSize = 17.sp, letterSpacing = 2.4.sp)
+    val measurement = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    @Composable fun stripAction(
+        label: String, style: TextStyle, color: Color, tag: String?, hit: Modifier, action: () -> Unit
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .weight(leftFlex)
-                .fillMaxHeight()
-                .then(leftTestTag?.let { Modifier.testTag(it) } ?: Modifier)
+            modifier = hit
+                .then(tag?.let { Modifier.testTag(it) } ?: Modifier)
                 .clickable(
+                    role = Role.Button,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(color = cream),
-                    onClick = onLeft
+                    onClick = action
                 )
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            Text(
-                text = leftLabel,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                letterSpacing = 2.8.sp,
-                color = cream,
-                maxLines = 1
-            )
+            Text(label, style = style, color = color, textAlign = TextAlign.Center)
         }
+    }
 
-        // 中缝：1dp 金渐变（上下端透明淡出）
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .padding(vertical = 12.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(gold.copy(alpha = 0f), gold.copy(alpha = 0.80f), gold.copy(alpha = 0f))
+    BoxWithConstraints(modifier
+        .shadow(
+            elevation = 10.dp, shape = RoundedCornerShape(3.dp),
+            ambientColor = DecoVermShadowInk.copy(alpha = 0.38f),
+            spotColor = DecoVermShadowInk.copy(alpha = 0.45f)
+        )
+        .clip(RoundedCornerShape(3.dp))
+        .background(verm)
+        .drawBehind {
+            drawLine(cream.copy(alpha = 0.22f), Offset(0f, 0.75.dp.toPx()),
+                Offset(size.width, 0.75.dp.toPx()), strokeWidth = 1.dp.toPx())
+        }
+    ) {
+        val textWidth = with(density) { (maxWidth - 1.dp).toPx() }
+        val padding = with(density) { 20.dp.toPx() }
+        val unit = textWidth / (1f + leftFlex)
+        val leftMeasure = measurement.measure(leftLabel, style = leftStyle, softWrap = false)
+        val rightMeasure = measurement.measure(rightLabel, style = rightStyle, softWrap = false)
+        val fitsInline = leftMeasure.size.width + padding <= unit * leftFlex &&
+            rightMeasure.size.width + padding <= unit
+        val rowHeight = with(density) {
+            height.coerceAtLeast(12.dp + maxOf(leftMeasure.size.height, rightMeasure.size.height).toDp())
+        }
+        val secondary = cream.copy(alpha = 0.88f)
+        if (fitsInline) {
+            Row(Modifier.fillMaxWidth().height(rowHeight)) {
+                stripAction(leftLabel, leftStyle, cream, leftTestTag,
+                    Modifier.weight(leftFlex).fillMaxHeight(), onLeft)
+                Box(
+                    Modifier.width(1.dp).fillMaxHeight().padding(vertical = 12.dp).background(
+                        Brush.verticalGradient(listOf(Color.Transparent, gold.copy(alpha = 0.80f), Color.Transparent))
                     )
                 )
-        )
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(rightTestTag?.let { Modifier.testTag(it) } ?: Modifier)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(color = cream),
-                    onClick = onRight
-                )
-        ) {
-            Text(
-                text = rightLabel,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                letterSpacing = 2.4.sp,
-                color = cream.copy(alpha = 0.88f),
-                maxLines = 1
-            )
+                stripAction(rightLabel, rightStyle, secondary, rightTestTag,
+                    Modifier.weight(1f).fillMaxHeight(), onRight)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth()) {
+                stripAction(leftLabel, leftStyle, cream, leftTestTag,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp), onLeft)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(gold.copy(alpha = 0.44f)))
+                stripAction(rightLabel, rightStyle, secondary, rightTestTag,
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp), onRight)
+            }
         }
     }
 }

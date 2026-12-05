@@ -64,8 +64,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,7 +122,6 @@ import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
 import com.example.ui.components.BurstGalleryGrid
 import com.example.ui.components.DecoIcon
-import com.example.ui.components.DecoIconControl
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.DecoSealButton
@@ -1031,56 +1028,46 @@ private fun TreasureRecommendationActions(
     onAccept: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val acceptLabel = stringResource(R.string.action_add_treasure)
-    val dismissLabel = stringResource(R.string.action_not_interested)
-    var actionsExpanded by remember(id) { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    @Composable fun accept(modifier: Modifier) {
         Box(
-            modifier = Modifier.weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .semantics(mergeDescendants = true) { contentDescription = acceptLabel }
+            modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(3.dp))
                 .clickable(role = Role.Button, onClick = onAccept)
                 .testTag("treasure_recommendation_accept_$id"),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth()
-                    .heightIn(min = 30.dp)
-                    .clip(RoundedCornerShape(3.dp))
+            Text(
+                text = stringResource(R.string.action_add_treasure),
+                style = DecoType.Action,
+                color = DecoInkOnGround,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clip(RoundedCornerShape(3.dp))
                     .background(DecoGold.copy(alpha = 0.17f))
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = acceptLabel,
-                    style = DecoType.Action,
-                    color = DecoInkOnGround,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clearAndSetSemantics { }
-                )
-            }
-        }
-        Box {
-            DecoIconControl(
-                DecoIconKind.MORE_HORIZ,
-                stringResource(R.string.treasure_recommendation_more),
-                DecoInkOnGround.copy(alpha = 0.80f),
-                onClick = { actionsExpanded = true },
-                modifier = Modifier.testTag("treasure_recommendation_more_$id"),
-                iconSize = 16.dp
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             )
-            DropdownMenu(expanded = actionsExpanded, onDismissRequest = { actionsExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(dismissLabel, style = DecoType.Action) },
-                    onClick = { actionsExpanded = false; onDismiss() },
-                    modifier = Modifier.testTag("treasure_recommendation_not_interested_$id")
-                )
+        }
+    }
+    @Composable fun decline(modifier: Modifier) {
+        Box(
+            modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(3.dp))
+                .clickable(role = Role.Button, onClick = onDismiss)
+                .testTag("treasure_recommendation_not_interested_$id"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(stringResource(R.string.action_not_interested), style = DecoType.Action,
+                color = DecoInkOnGround.copy(alpha = 0.76f), textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= (152f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                accept(Modifier.weight(1.1f))
+                decline(Modifier.weight(1f))
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                accept(Modifier.fillMaxWidth())
+                decline(Modifier.fillMaxWidth())
             }
         }
     }
@@ -1328,9 +1315,10 @@ private fun AnnualTreasureOverview(
                                 } else {
                                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                                         val gap = 8.dp
-                                        val actionCardWidth = 112f * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                                        val actionCardWidth = 156f * LocalDensity.current.fontScale.coerceAtLeast(1f)
                                         val visibleCards = (maxWidth.value / actionCardWidth).toInt().coerceIn(1, 5)
-                                        val cardWidth = (maxWidth - gap * (visibleCards - 1)) / visibleCards
+                                        val cardWidth = ((maxWidth - gap * (visibleCards - 1)) / visibleCards)
+                                            .coerceAtMost(260.dp)
                                         val recommendationListState = rememberLazyListState()
                                         LazyRow(
                                             modifier = Modifier.fillMaxWidth().testTag("treasure_recommendation_track"),

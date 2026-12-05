@@ -358,6 +358,7 @@ fun GalleryScreen(
     var rawSearchKeyword by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable(stateSaver = galleryQuerySaver) { mutableStateOf(TimelineSearchQuery()) }
     var showSearchFilterSheet by remember { mutableStateOf(false) }
+    var pendingCleanupScope by remember { mutableStateOf<GalleryCleanupDraft?>(null) }
     var showDateRangePicker by remember { mutableStateOf(false) }
     var pendingPickerInitialRange by remember { mutableStateOf<DateRangeFilter?>(null) }
 
@@ -866,7 +867,10 @@ fun GalleryScreen(
                                                     }
                                                 )
                                             }
-                                            if (!similarityMode && cleanupPhotoIds.isNotEmpty()) GalleryDrawerAction(
+                                            if (!similarityMode && cleanupPhotoIds.isNotEmpty() &&
+                                                rawSearchKeyword == searchQuery.keyword &&
+                                                semanticSearchResult.status != SemanticSearchStatus.SEARCHING
+                                            ) GalleryDrawerAction(
                                                 text = {
                                                     Column {
                                                         Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround)
@@ -879,7 +883,9 @@ fun GalleryScreen(
                                                 onClick = {
                                                     showTools = false
                                                     hapticEngine.pageFlipLift()
-                                                    onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
+                                                    pendingCleanupScope = GalleryCleanupDraft(
+                                                        cleanupTitle, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds
+                                                    )
                                                 }
                                             )
                                             if (!similarityMode && displayedEntries.isNotEmpty()) GalleryDrawerAction(
@@ -1468,6 +1474,32 @@ fun GalleryScreen(
         }
     }
 
+    pendingCleanupScope?.let { draft ->
+        val stillAvailable = draft.ids.isNotEmpty() && cleanupPhotoIds.containsAll(draft.ids)
+        GalleryActionsDrawer(
+            title = stringResource(R.string.gallery_cleanup_scope_heading),
+            onDismiss = { pendingCleanupScope = null },
+            modifier = Modifier.testTag("gallery_cleanup_scope_drawer")
+        ) {
+            Text(stringResource(R.string.gallery_cleanup_scope_detail, draft.scopeLabel, draft.ids.size),
+                style = DecoType.Reading, color = DecoInkOnGround,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            Text(stringResource(if (stillAvailable) R.string.gallery_cleanup_scope_frozen else R.string.gallery_cleanup_scope_changed),
+                style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.80f),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            GalleryActionButton(
+                text = stringResource(R.string.gallery_cleanup_start_scope),
+                tone = GalleryButtonTone.IMMERSIVE,
+                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
+                enabled = stillAvailable,
+                onClick = {
+                    pendingCleanupScope = null
+                    onStartCustomCleanup(draft.title, draft.ids, true)
+                },
+                modifier = Modifier.fillMaxWidth().testTag("gallery_cleanup_confirm_scope")
+            )
+        }
+    }
     if (showSearchFilterSheet) {
         val availableYears = remember(uiState.yearbooks) {
             uiState.yearbooks.map { it.year }.distinct().sortedDescending()
@@ -1747,3 +1779,5 @@ private fun List<GalleryEntry>.restrictGalleryPhotos(
         }
     }
 }
+
+private data class GalleryCleanupDraft(val title: String, val scopeLabel: String, val ids: Set<Long>)

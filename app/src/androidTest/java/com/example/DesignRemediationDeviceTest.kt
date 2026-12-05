@@ -45,6 +45,9 @@ class DesignRemediationDeviceTest {
         await("gallery_swipe_clean_button")
         compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
         capture("04-gallery-scope")
+        await("gallery_swipe_clean_button").performClick()
+        await("gallery_cleanup_scope_drawer")
+        capture("04b-cleanup-confirm")
         Espresso.pressBack()
 
         await("nav_tab_map").performClick()

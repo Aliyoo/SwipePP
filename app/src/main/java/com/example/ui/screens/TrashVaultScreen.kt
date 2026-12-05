@@ -528,9 +528,11 @@ fun TrashVaultScreen(
                         )
 
                         VaultDecoVermilionButton(
-                            title = stringResource(if (isPartialSelection) R.string.vault_purge_selected else R.string.vault_confirm_purge),
+                            title = stringResource(R.string.vault_review_cleanup_plan),
                             badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
-                            leadingIconKind = DecoIconKind.DELETE_FOREVER,
+                            leadingIconKind = DecoIconKind.VAULT,
+                            danger = false,
+                            wrapTitle = true,
                             onClick = {
                                 savedPurgeSelectionIds = null
                                 savedPurgeTargetIds = null
@@ -786,7 +788,8 @@ private fun VaultPurgeConfirmationSheet(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 VaultDecoVermilionButton(
-                    title = stringResource(outcomeAction),
+                    title = if (isLegacyPermanentDelete && !isMixedSelection)
+                        stringResource(R.string.vault_purge_permanent_count, deviceTargetCount) else stringResource(outcomeAction),
                     leadingIconKind = outcomeIcon,
                     enabled = selectedTargets.isNotEmpty(),
                     danger = isLegacyPermanentDelete,
