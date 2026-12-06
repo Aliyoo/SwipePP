@@ -284,7 +284,7 @@ interface FlipYearDao {
     @Query("DELETE FROM photo_embeddings")
     suspend fun deleteAllEmbeddings(): Int
 
-    @Query("UPDATE photos SET contentLabels = '', contentLabelVersion = 0")
+    @Query("UPDATE photos SET contentLabels = '', contentLabelVersion = 0, qualityScore = 85, visualVariant = 'CRISP'")
     suspend fun resetSmartTagIndexFields(): Int
 
     @Transaction

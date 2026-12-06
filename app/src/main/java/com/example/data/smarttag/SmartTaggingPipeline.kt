@@ -147,6 +147,7 @@ class SmartTaggingPipeline internal constructor(
             }
 
             currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) break
             try {
                 if (labelUpdates.isNotEmpty()) {
                     val committed = dao.applySmartTagBatch(labelUpdates, embeddings, version, staleEmbeddingIds)

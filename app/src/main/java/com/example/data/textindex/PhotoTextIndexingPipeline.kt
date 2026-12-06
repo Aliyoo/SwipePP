@@ -120,6 +120,7 @@ class PhotoTextIndexingPipeline internal constructor(
             }
 
             currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) break
             try {
                 if (updates.isNotEmpty()) {
                     val committed = dao.applyPhotoTextBatch(updates, version)

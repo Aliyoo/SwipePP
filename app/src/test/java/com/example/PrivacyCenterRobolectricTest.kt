@@ -76,6 +76,8 @@ class PrivacyCenterRobolectricTest {
         assertEquals(0, dao.countPhotoEmbeddings())
         assertEquals("", cleared.contentLabels)
         assertEquals(0, cleared.contentLabelVersion)
+        assertEquals(85, cleared.qualityScore)
+        assertEquals("CRISP", cleared.visualVariant)
     }
 
     @Test
