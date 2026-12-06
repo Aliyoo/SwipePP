@@ -35,7 +35,8 @@ class SmartTagAnalyzer(context: Context) {
         val categoryKeys: List<String>,
         val embeddingFp16: ByteArray?,
         val mlKitLabels: List<String>,
-        val usedClip: Boolean
+        val usedClip: Boolean,
+        val qualityAssessment: ImageQualityAssessment? = null
     )
 
     suspend fun analyze(input: Bitmap, includeClip: Boolean = true): SmartTagResult {
@@ -43,6 +44,9 @@ class SmartTagAnalyzer(context: Context) {
             input.copy(Bitmap.Config.ARGB_8888, false) ?: input
         } else {
             input
+        }
+        val qualityAssessment = withContext(Dispatchers.Default) {
+            runCatching { ImageQualityAnalyzer.analyze(bitmap) }.getOrNull()
         }
         var embeddingBytes: ByteArray? = null
         var usedClip = false
@@ -67,7 +71,8 @@ class SmartTagAnalyzer(context: Context) {
             categoryKeys = capped.map { it.key },
             embeddingFp16 = embeddingBytes,
             mlKitLabels = emptyList(),
-            usedClip = usedClip
+            usedClip = usedClip,
+            qualityAssessment = qualityAssessment
         )
     }
 

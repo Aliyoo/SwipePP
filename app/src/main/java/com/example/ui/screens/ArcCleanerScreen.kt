@@ -50,6 +50,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -1047,11 +1048,44 @@ fun ArcCleanerScreen(
                 fun cleanerActionDeck() {
                 // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
                 // SinglePhoto and BurstStack items!
+                @Composable
+                fun skipActionButton() {
+                    if (displayedQueue.size > 1 && !compactLandscape) {
+                        val skipCd = stringResource(R.string.cleaner_action_skip_cd)
+                        TextButton(
+                            onClick = {
+                                val nextPage = (safePage + 1) % displayedQueue.size
+                                scope.launch {
+                                    runCatching { pagerState.animateScrollToPage(nextPage) }
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = skipCd
+                                }
+                                .testTag("arc_skip_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cleaner_action_skip),
+                                style = DecoType.Action,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            DecoIcon(
+                                kind = DecoIconKind.CHEVRON_RIGHT,
+                                color = DecoGold,
+                                iconSize = 12.dp
+                            )
+                        }
+                    }
+                }
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 12.dp))
+                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 68.dp))
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1067,6 +1101,7 @@ fun ArcCleanerScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
@@ -1199,60 +1234,68 @@ fun ArcCleanerScreen(
                                                 .testTag("trash_burst_button")
                                         )
                                     }
+                                    skipActionButton()
                                 }
                             }
 
                             is CleanupCardItem.SinglePhoto -> {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    GalleryActionButton(
-                                        text = stringResource(R.string.action_keep),
-                                        onClick = {
-                                            haptics.swipeKeepConfirm()
-                                            handleKeepSingle(current.photo, false)
-                                        },
-                                        tone = GalleryButtonTone.IMMERSIVE,
-                                        height = singleActionHeight,
-                                        shape = RoundedCornerShape(3.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(singleActionHeight)
-                                            .testTag("arc_keep_button")
-                                    )
-                                    GalleryActionButton(
-                                        text = stringResource(R.string.action_add_treasure),
-                                        onClick = {
-                                            haptics.swipeKeepConfirm()
-                                            handleKeepSingle(current.photo, true)
-                                        },
-                                        tone = GalleryButtonTone.IMMERSIVE,
-                                        height = singleActionHeight,
-                                        shape = RoundedCornerShape(3.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(singleActionHeight)
-                                            .testTag("arc_favorite_button")
-                                    )
-                                    DecoVermStripButton(
-                                        title = stringResource(R.string.action_trash),
-                                        height = singleActionHeight,
-                                        titleFontSize = 14.sp,
-                                        titleLetterSpacing = 0.5.sp,
-                                        horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
-                                        onClick = {
-                                            haptics.swipeDeleteConfirm()
-                                            handleTrashSingle(current.photo)
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(singleActionHeight)
-                                            .testTag("arc_trash_button")
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        GalleryActionButton(
+                                            text = stringResource(R.string.action_keep),
+                                            onClick = {
+                                                haptics.swipeKeepConfirm()
+                                                handleKeepSingle(current.photo, false)
+                                            },
+                                            tone = GalleryButtonTone.IMMERSIVE,
+                                            height = singleActionHeight,
+                                            shape = RoundedCornerShape(3.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(singleActionHeight)
+                                                .testTag("arc_keep_button")
+                                        )
+                                        GalleryActionButton(
+                                            text = stringResource(R.string.action_add_treasure),
+                                            onClick = {
+                                                haptics.swipeKeepConfirm()
+                                                handleKeepSingle(current.photo, true)
+                                            },
+                                            tone = GalleryButtonTone.IMMERSIVE,
+                                            height = singleActionHeight,
+                                            shape = RoundedCornerShape(3.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(singleActionHeight)
+                                                .testTag("arc_favorite_button")
+                                        )
+                                        DecoVermStripButton(
+                                            title = stringResource(R.string.action_trash),
+                                            height = singleActionHeight,
+                                            titleFontSize = 14.sp,
+                                            titleLetterSpacing = 0.5.sp,
+                                            horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
+                                            onClick = {
+                                                haptics.swipeDeleteConfirm()
+                                                handleTrashSingle(current.photo)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(singleActionHeight)
+                                                .testTag("arc_trash_button")
+                                        )
+                                    }
+                                    skipActionButton()
                                 }
                             }
                         }

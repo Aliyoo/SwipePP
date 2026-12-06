@@ -91,6 +91,7 @@ internal fun GallerySimilarityCompare(
     onDismiss: () -> Unit,
     onInspect: (PhotoItemEntity) -> Unit,
     onKeepGroup: () -> Unit,
+    onIgnoreGroup: (() -> Unit)? = null,
     onReviewIndividually: () -> Unit,
     onMove: (PhotoItemEntity, Set<Long>) -> Unit
 ) {
@@ -200,11 +201,26 @@ internal fun GallerySimilarityCompare(
                     Text(stringResource(R.string.gallery_similarity_protected_count, protectedIds.size), style = DecoType.Meta,
                         color = DecoInkOnGround.copy(alpha = 0.76f))
                 }
-                TextButton(onClick = onReviewIndividually, modifier = Modifier.heightIn(min = 48.dp)
-                    .testTag("similarity_open_cleanup_button")) {
-                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold, iconSize = 16.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.similarity_review_individually), style = DecoType.Action, color = DecoGold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TextButton(onClick = onReviewIndividually, modifier = Modifier.heightIn(min = 48.dp)
+                        .testTag("similarity_open_cleanup_button")) {
+                        DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold, iconSize = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.similarity_review_individually), style = DecoType.Action, color = DecoGold)
+                    }
+                    if (onIgnoreGroup != null) {
+                        TextButton(onClick = onIgnoreGroup, modifier = Modifier.heightIn(min = 48.dp)
+                            .testTag("similarity_ignore_group_button")) {
+                            Text(
+                                stringResource(R.string.gallery_similarity_ignore_group),
+                                style = DecoType.Action,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
                 }
             }
 
