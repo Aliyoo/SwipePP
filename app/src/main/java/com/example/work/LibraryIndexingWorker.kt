@@ -22,6 +22,8 @@ import com.example.data.MediaAccessLevel
 import com.example.data.PhotoRepository
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
+import com.example.data.subjectcluster.MobileFaceEmbedder
+import com.example.data.subjectcluster.SubjectClusteringPipeline
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_DECODE_TARGET_MAX_DIM
 import com.example.data.textindex.PhotoTextIndexingPipeline
@@ -34,6 +36,7 @@ internal enum class LibraryIndexingPhase {
     MEDIA_PROBE,
     GPS,
     SMART_TAGS,
+    SUBJECT_CLUSTERS,
     OCR_TEXT
 }
 
@@ -60,6 +63,7 @@ internal interface LibraryIndexingOperations {
     suspend fun backfillMediaProbe(onProgress: (processed: Int, total: Int) -> Unit)
     suspend fun backfillGps(onProgress: (processed: Int, total: Int) -> Unit)
     suspend fun indexSmartTags(onProgress: (processed: Int, total: Int) -> Unit)
+    suspend fun indexSubjectClusters(onProgress: (processed: Int, total: Int) -> Unit)
     suspend fun indexPhotoText(onProgress: (processed: Int, total: Int) -> Unit)
 }
 
@@ -113,6 +117,12 @@ internal class LibraryIndexingRunner(
             }
         }
 
+        attempt(LibraryIndexingPhase.SUBJECT_CLUSTERS) {
+            operations.indexSubjectClusters { processed, total ->
+                onProgress(LibraryIndexingProgress(LibraryIndexingPhase.SUBJECT_CLUSTERS, processed, total))
+            }
+        }
+
         attempt(LibraryIndexingPhase.OCR_TEXT) {
             operations.indexPhotoText { processed, total ->
                 onProgress(LibraryIndexingProgress(LibraryIndexingPhase.OCR_TEXT, processed, total))
@@ -152,6 +162,21 @@ private class AndroidLibraryIndexingOperations(
             dao = dao,
             analyzer = analyzer,
             drawableResolver = { name -> resolveSampleDrawable(name).takeIf { it != 0 } }
+        )
+    }
+    private val faceEmbedderLazy = lazy { MobileFaceEmbedder(context) }
+    private val subjectClusterPipeline by lazy {
+        SubjectClusteringPipeline(
+            dao = dao,
+            decodeBitmap = { photo ->
+                analyzer.decodeBitmapFor(
+                    photo,
+                    drawableResolver = { name -> resolveSampleDrawable(name).takeIf { it != 0 } },
+                    targetMaxDim = 768
+                )
+            },
+            embedSubject = analyzer::embedSubject,
+            detectPersons = faceEmbedderLazy.value::embedFaces
         )
     }
     private val recognizerLazy = lazy { MlKitPhotoTextRecognizer() }
@@ -210,6 +235,19 @@ private class AndroidLibraryIndexingOperations(
         }
     }
 
+    override suspend fun indexSubjectClusters(onProgress: (processed: Int, total: Int) -> Unit) {
+        if (!privacyPreferences.isSmartTagIndexingEnabled()) {
+            onProgress(0, 0)
+            return
+        }
+        subjectClusterPipeline.runPending(
+            includeDevice = repository.checkMediaAccess() != MediaAccessLevel.NONE,
+            shouldContinue = privacyPreferences::isSmartTagIndexingEnabled
+        ) { progress ->
+            onProgress(progress.processed, progress.total)
+        }
+    }
+
     override suspend fun indexPhotoText(onProgress: (processed: Int, total: Int) -> Unit) {
         if (!privacyPreferences.isOcrTextIndexingEnabled()) {
             onProgress(0, 0)
@@ -225,6 +263,7 @@ private class AndroidLibraryIndexingOperations(
 
     fun close() {
         if (analyzerLazy.isInitialized()) analyzer.close()
+        if (faceEmbedderLazy.isInitialized()) faceEmbedderLazy.value.close()
         if (recognizerLazy.isInitialized()) recognizer.close()
     }
 }

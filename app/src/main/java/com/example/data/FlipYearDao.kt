@@ -267,6 +267,83 @@ interface FlipYearDao {
     @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
     suspend fun deleteOrphanedEmbeddings(): Int
 
+    // ---- People and pet subject clustering ----
+
+    @Query(
+        "SELECT p.* FROM photos p LEFT JOIN subject_photo_index s ON s.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND p.contentLabelVersion = :contentVersion " +
+            "AND (',' || p.contentLabels || ',' LIKE '%,PERSON,%' OR ',' || p.contentLabels || ',' LIKE '%,GROUP,%' OR " +
+            "',' || p.contentLabels || ',' LIKE '%,PET,%') " +
+            "AND (s.photoId IS NULL OR s.subjectVersion < :subjectVersion) AND p.id > :afterId ORDER BY p.id LIMIT :limit"
+    )
+    suspend fun getPendingSubjectPhotosAfter(contentVersion: Int, subjectVersion: Int, afterId: Long, limit: Int, includeDevice: Boolean = true): List<PhotoItemEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM photos p LEFT JOIN subject_photo_index s ON s.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND p.contentLabelVersion = :contentVersion " +
+            "AND (',' || p.contentLabels || ',' LIKE '%,PERSON,%' OR ',' || p.contentLabels || ',' LIKE '%,GROUP,%' OR " +
+            "',' || p.contentLabels || ',' LIKE '%,PET,%') " +
+            "AND (s.photoId IS NULL OR s.subjectVersion < :subjectVersion)"
+    )
+    suspend fun countPendingSubjectPhotos(contentVersion: Int, subjectVersion: Int, includeDevice: Boolean = true): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubjectIndex(row: SubjectPhotoIndexEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubjectCluster(cluster: SubjectClusterEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubjectClusters(clusters: List<SubjectClusterEntity>)
+
+    @Query("SELECT * FROM subject_clusters ORDER BY itemCount DESC, updatedAtMillis DESC")
+    suspend fun getSubjectClusters(): List<SubjectClusterEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubjectMembers(rows: List<SubjectClusterMemberEntity>)
+
+    @Query("SELECT * FROM subject_cluster_members WHERE clusterId = :clusterId ORDER BY score DESC")
+    suspend fun getSubjectMembersForCluster(clusterId: Long): List<SubjectClusterMemberEntity>
+
+    @Query("SELECT * FROM subject_cluster_members WHERE photoId = :photoId")
+    suspend fun getSubjectMembershipsForPhoto(photoId: Long): List<SubjectClusterMemberEntity>
+
+    @Query("DELETE FROM subject_cluster_members WHERE photoId = :photoId")
+    suspend fun deleteSubjectMembershipsForPhoto(photoId: Long)
+
+    @Query("DELETE FROM subject_clusters WHERE itemCount = 0 AND NOT EXISTS (SELECT 1 FROM subject_cluster_members m WHERE m.clusterId = subject_clusters.id)")
+    suspend fun deleteEmptySubjectClusters(): Int
+
+    @Query("DELETE FROM subject_cluster_members")
+    suspend fun deleteAllSubjectMembers(): Int
+
+    @Query("DELETE FROM subject_clusters")
+    suspend fun deleteAllSubjectClusters(): Int
+
+    @Query("DELETE FROM subject_photo_index")
+    suspend fun deleteAllSubjectPhotoIndexes(): Int
+
+    @Transaction
+    suspend fun clearSubjectClusteringData() {
+        deleteAllSubjectMembers()
+        deleteAllSubjectClusters()
+        deleteAllSubjectPhotoIndexes()
+    }
+
+    @Transaction
+    suspend fun commitSubjectPhotoIndexing(
+        photoId: Long,
+        subjectVersion: Int,
+        scannedAtMillis: Long,
+        memberships: List<SubjectClusterMemberEntity>,
+        clusters: List<SubjectClusterEntity>
+    ) {
+        if (clusters.isNotEmpty()) upsertSubjectClusters(clusters)
+        deleteSubjectMembershipsForPhoto(photoId)
+        if (memberships.isNotEmpty()) upsertSubjectMembers(memberships)
+        upsertSubjectIndex(SubjectPhotoIndexEntity(photoId, subjectVersion, scannedAtMillis))
+    }
+
     // ---- Privacy center index inventory ----
 
     @Query("SELECT COUNT(*) FROM photos WHERE length(trim(contentLabels)) > 0")
@@ -274,6 +351,9 @@ interface FlipYearDao {
 
     @Query("SELECT COUNT(*) FROM photo_embeddings")
     suspend fun countPhotoEmbeddings(): Int
+
+    @Query("SELECT COUNT(*) FROM subject_clusters")
+    suspend fun countSubjectClusters(): Int
 
     @Query("SELECT COUNT(*) FROM photo_text_index")
     suspend fun countPhotoTextIndexRows(): Int
@@ -291,6 +371,7 @@ interface FlipYearDao {
     suspend fun clearSmartTagIndexData() {
         deleteAllEmbeddings()
         resetSmartTagIndexFields()
+        clearSubjectClusteringData()
     }
 
     // ---- Offline OCR text index ----
@@ -1620,6 +1701,9 @@ interface FlipYearDao {
         deleteEmbeddingsByPhotoIds(listOf(photoId))
         deletePhotoTextStatesForIds(listOf(photoId))
         deletePhotoTextFtsRows(listOf(photoId))
+        // A centroid cannot have one member subtracted losslessly. Clearing the small derived
+        // cluster index is safer than letting a private subject keep influencing future clusters.
+        clearSubjectClusteringData()
     }
 
     @Query(

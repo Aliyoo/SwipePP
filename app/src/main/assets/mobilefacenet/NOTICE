@@ -1,0 +1,5 @@
+MobileFaceNet face detector and recognizer ONNX models
+Source implementation: https://github.com/foamliu/MobileFaceNet
+Export: Qualcomm AI Hub Models mobile_facenet v0.68.0
+License: Apache License 2.0
+The model card notes training with MS-Celeb-1M; review dataset provenance before commercial redistribution.

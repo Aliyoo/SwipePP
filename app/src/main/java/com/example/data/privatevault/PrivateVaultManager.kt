@@ -19,8 +19,10 @@ import com.example.data.PhotoStatus
 import com.example.data.PrivateVaultItemEntity
 import com.example.data.PrivateVaultOperationState
 import com.example.data.SystemMediaState
+import com.example.data.subjectcluster.SubjectClusteringConcurrency
 import com.example.data.privateVaultContentUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -227,7 +229,9 @@ class PrivateVaultManager(
         when {
             state == SystemMediaState.TRASHED || state == SystemMediaState.ABSENT ||
                 (state == SystemMediaState.UNKNOWN && deletionProven) -> {
-                dao.commitPrivateSecuredPhoto(photoId, item.originalContentUri, privateVaultContentUri(photoId))
+                SubjectClusteringConcurrency.mutationLock.withLock {
+                    dao.commitPrivateSecuredPhoto(photoId, item.originalContentUri, privateVaultContentUri(photoId))
+                }
                 dao.upsertPrivateVaultItem(
                     item.copy(state = PrivateVaultOperationState.SECURED.name, updatedAtMillis = System.currentTimeMillis())
                 )

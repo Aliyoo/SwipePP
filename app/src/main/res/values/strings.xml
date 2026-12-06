@@ -816,7 +816,7 @@
     <string name="privacy_index_smart_subtitle">生成内容标签、语义向量和画质信号，用于搜索、珍藏推荐与相似照片；关闭后停止新增，已有结果可手动清除。</string>
     <string name="privacy_index_ocr_title">OCR 文字索引</string>
     <string name="privacy_index_ocr_subtitle">在设备端识别图片文字，用于图中文字搜索与票据分类；关闭后停止新增，已有结果可手动清除。</string>
-    <string name="privacy_index_inventory">本地索引：%1$d 项智能标签 · %2$d 条语义向量 · %3$d 项 OCR · %4$d 项含定位</string>
+    <string name="privacy_index_inventory">本地索引：%1$d 项智能标签 · %2$d 条语义向量 · %3$d 组人物宠物 · %4$d 项 OCR · %5$d 项含定位</string>
     <string name="privacy_index_loading">正在读取本地索引统计…</string>
     <string name="privacy_index_clearing">正在清除本地索引…</string>
     <string name="privacy_index_smart_clear">清除智能索引</string>

@@ -115,7 +115,7 @@ fun AppSettingsSheet(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onToggleSmartTagIndexing: (Boolean) -> Unit = {},
     onToggleOcrTextIndexing: (Boolean) -> Unit = {},
-    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0) },
+    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0, 0) },
     onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onOpenPrivateAlbum: () -> Unit = {},
@@ -673,6 +673,7 @@ fun AppSettingsSheet(
                             R.string.privacy_index_inventory,
                             it.smartTaggedMediaCount,
                             it.embeddingCount,
+                            it.subjectClusterCount,
                             it.ocrIndexedMediaCount,
                             it.locatedMediaCount
                         )

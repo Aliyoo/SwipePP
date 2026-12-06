@@ -17,7 +17,7 @@ class LibraryIndexingRunnerTest {
 
         assertEquals(LibraryIndexingRunStatus.SUCCESS, result.status)
         assertEquals(
-            listOf("recover", "sync", "probe", "gps", "smart", "ocr"),
+            listOf("recover", "sync", "probe", "gps", "smart", "subject", "ocr"),
             operations.calls
         )
     }
@@ -28,7 +28,7 @@ class LibraryIndexingRunnerTest {
         val result = LibraryIndexingRunner(operations).run()
 
         assertEquals(LibraryIndexingRunStatus.SUCCESS, result.status)
-        assertEquals(listOf("smart", "ocr"), operations.calls)
+        assertEquals(listOf("smart", "subject", "ocr"), operations.calls)
     }
 
     @Test
@@ -38,7 +38,7 @@ class LibraryIndexingRunnerTest {
 
         assertEquals(LibraryIndexingRunStatus.RETRY, result.status)
         assertEquals(listOf(LibraryIndexingPhase.SMART_TAGS), result.failedPhases)
-        assertEquals(listOf("recover", "sync", "probe", "gps", "smart", "ocr"), operations.calls)
+        assertEquals(listOf("recover", "sync", "probe", "gps", "smart", "subject", "ocr"), operations.calls)
     }
 
     @Test
@@ -53,7 +53,8 @@ class LibraryIndexingRunnerTest {
                 LibraryIndexingProgress(LibraryIndexingPhase.MEDIA_PROBE, 2, 2),
                 LibraryIndexingProgress(LibraryIndexingPhase.GPS, 3, 3),
                 LibraryIndexingProgress(LibraryIndexingPhase.SMART_TAGS, 4, 4),
-                LibraryIndexingProgress(LibraryIndexingPhase.OCR_TEXT, 5, 5)
+                LibraryIndexingProgress(LibraryIndexingPhase.SUBJECT_CLUSTERS, 5, 5),
+                LibraryIndexingProgress(LibraryIndexingPhase.OCR_TEXT, 6, 6)
             ),
             progress
         )
@@ -91,9 +92,14 @@ class LibraryIndexingRunnerTest {
             onProgress(4, 4)
         }
 
+        override suspend fun indexSubjectClusters(onProgress: (processed: Int, total: Int) -> Unit) {
+            calls += "subject"
+            onProgress(5, 5)
+        }
+
         override suspend fun indexPhotoText(onProgress: (processed: Int, total: Int) -> Unit) {
             calls += "ocr"
-            onProgress(5, 5)
+            onProgress(6, 6)
         }
     }
 }
