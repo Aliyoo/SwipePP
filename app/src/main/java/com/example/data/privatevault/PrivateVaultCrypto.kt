@@ -38,6 +38,7 @@ class AndroidKeystorePrivateVaultKeyProvider(
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
+                .setRandomizedEncryptionRequired(false)
                 .build()
         )
         return generator.generateKey()
