@@ -24,6 +24,7 @@ import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.subjectcluster.MobileFaceEmbedder
 import com.example.data.subjectcluster.SubjectClusteringPipeline
+import com.example.data.subjectcluster.SubjectEmbeddingCrypto
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_DECODE_TARGET_MAX_DIM
 import com.example.data.textindex.PhotoTextIndexingPipeline
@@ -176,7 +177,9 @@ private class AndroidLibraryIndexingOperations(
                 )
             },
             embedSubject = analyzer::embedSubject,
-            detectPersons = faceEmbedderLazy.value::embedFaces
+            detectPersons = faceEmbedderLazy.value::embedFaces,
+            encodeCentroid = SubjectEmbeddingCrypto::encrypt,
+            decodeCentroid = SubjectEmbeddingCrypto::decrypt
         )
     }
     private val recognizerLazy = lazy { MlKitPhotoTextRecognizer() }

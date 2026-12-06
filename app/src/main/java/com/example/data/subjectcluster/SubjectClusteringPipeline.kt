@@ -34,7 +34,9 @@ class SubjectClusteringPipeline(
     private val dao: FlipYearDao,
     private val decodeBitmap: suspend (PhotoItemEntity) -> Bitmap?,
     private val embedSubject: suspend (Bitmap) -> FloatArray?,
-    private val detectPersons: (Bitmap) -> List<MobileFaceEmbedder.FaceEmbedding> = { emptyList() }
+    private val detectPersons: (Bitmap) -> List<MobileFaceEmbedder.FaceEmbedding> = { emptyList() },
+    private val encodeCentroid: (ByteArray) -> ByteArray = { it },
+    private val decodeCentroid: (ByteArray) -> ByteArray = { it }
 ) {
     private data class ClusterState(
         val row: SubjectClusterEntity,
@@ -59,18 +61,23 @@ class SubjectClusteringPipeline(
     ): Int = withContext(Dispatchers.IO) {
         SubjectClusteringConcurrency.mutationLock.withLock {
             dao.pruneInvalidSubjectClusteringData()
+            val storedClusters = dao.getSubjectClusters()
+            val clusters = storedClusters.mapNotNull { row ->
+                runCatching {
+                    val centroid = decodeEmbeddingFp16(decodeCentroid(row.centroidFp16))
+                    if (centroid.isNotEmpty()) ClusterState(row, centroid) else null
+                }.getOrNull()
+            }.toMutableList()
+            if (clusters.size != storedClusters.size) {
+                dao.clearSubjectClusteringData()
+                clusters.clear()
+            }
             val total = dao.countPendingSubjectPhotos(SmartTagHeuristics.CONTENT_LABEL_VERSION, SUBJECT_INDEX_VERSION, includeDevice)
             if (total == 0) {
                 onProgress(Progress())
                 return@withLock 0
             }
             onProgress(Progress(total = total, isRunning = true))
-            val clusters = dao.getSubjectClusters().mapNotNull { row ->
-                runCatching {
-                    val centroid = decodeEmbeddingFp16(row.centroidFp16)
-                    if (centroid.isNotEmpty()) ClusterState(row, centroid) else null
-                }.getOrNull()
-            }.toMutableList()
             var processed = 0
             var afterId = 0L
             while (processed < total) {
@@ -129,7 +136,7 @@ class SubjectClusteringPipeline(
                         state.centroid[i] += embedding[i]
                     }
                     val updated = row.copy(
-                        centroidFp16 = encodeEmbeddingFp16(state.centroid),
+                        centroidFp16 = encodeCentroid(encodeEmbeddingFp16(state.centroid)),
                         coverPhotoId = row.coverPhotoId ?: photo.id,
                         itemCount = newCount,
                         updatedAtMillis = System.currentTimeMillis()
@@ -171,7 +178,7 @@ class SubjectClusteringPipeline(
         val now = System.currentTimeMillis()
         val row = SubjectClusterEntity(
             kind = kind.name,
-            centroidFp16 = encodeEmbeddingFp16(embedding),
+            centroidFp16 = encodeCentroid(encodeEmbeddingFp16(embedding)),
             coverPhotoId = photo.id,
             itemCount = 0,
             createdAtMillis = now,
