@@ -69,11 +69,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
+import com.example.data.privatevault.PrivateVaultDataSource
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
@@ -146,7 +148,13 @@ fun InlineVideoPlayer(
     var scrubFraction by remember(contentUri) { mutableFloatStateOf(0f) }
 
     val exoPlayer = remember(contentUri) {
-        ExoPlayer.Builder(context).build().apply {
+        val builder = ExoPlayer.Builder(context)
+        if (contentUri.startsWith("privatevault://")) {
+            builder.setMediaSourceFactory(
+                ProgressiveMediaSource.Factory(PrivateVaultDataSource.Factory(context))
+            )
+        }
+        builder.build().apply {
             repeatMode = if (pauseAfterCompletion) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
             volume = if (initialMuted) 0f else 1f
             setMediaItem(MediaItem.fromUri(Uri.parse(contentUri)), initialPositionMs.coerceAtLeast(0L))

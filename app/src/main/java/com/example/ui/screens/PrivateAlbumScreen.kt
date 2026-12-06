@@ -1,0 +1,222 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import com.example.R
+import com.example.data.PhotoItemEntity
+import com.example.ui.PrivateVaultUnlocker
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconControl
+import com.example.ui.components.DecoIconKind
+import com.example.ui.components.DecoIconSize
+import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoType
+
+@Composable
+fun PrivateAlbumScreen(
+    photos: List<PhotoItemEntity>,
+    onBack: () -> Unit,
+    onRestorePhoto: (PhotoItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var unlocked by rememberSaveable { mutableStateOf(false) }
+    var previewPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(DecoGround)
+    ) {
+        if (!unlocked) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                DecoIcon(
+                    kind = DecoIconKind.LOCK,
+                    color = DecoGold,
+                    iconSize = 38.dp
+                )
+                Text(
+                    text = stringResource(R.string.private_album_title),
+                    style = DecoType.Page,
+                    color = DecoInkOnGround,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.private_album_locked_body),
+                    style = DecoType.Reading,
+                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center
+                )
+                TextButton(
+                    onClick = {
+                        (context as? FragmentActivity)?.let { activity ->
+                            PrivateVaultUnlocker.authenticate(activity, onUnlocked = { unlocked = true })
+                        }
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(DecoMat)
+                        .testTag("private_album_unlock_button")
+                ) {
+                    Text(stringResource(R.string.private_album_unlock_action), style = DecoType.Action, color = DecoGold)
+                }
+                TextButton(onClick = onBack, modifier = Modifier.testTag("private_album_back_button")) {
+                    Text(stringResource(R.string.action_back), style = DecoType.Action, color = DecoInkOnGround)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DecoIconControl(
+                        kind = DecoIconKind.ARROW_BACK,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = DecoInkOnGround,
+                        onClick = onBack,
+                        modifier = Modifier.testTag("private_album_back_button")
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.private_album_title), style = DecoType.Heading, color = DecoInkOnGround)
+                        Text(
+                            stringResource(R.string.private_album_count, photos.size),
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround.copy(alpha = 0.68f)
+                        )
+                    }
+                    DecoIcon(kind = DecoIconKind.LOCK, color = DecoGold, iconSize = DecoIconSize.Navigation)
+                }
+                if (photos.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            stringResource(R.string.private_album_empty_title),
+                            style = DecoType.Heading,
+                            color = DecoInkOnGround,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            stringResource(R.string.private_album_empty_body),
+                            style = DecoType.Reading,
+                            color = DecoInkOnGround.copy(alpha = 0.68f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize().testTag("private_album_grid")
+                    ) {
+                        items(photos, key = { it.id }) { photo ->
+                            Box(
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(DecoGroundDeep)
+                                    .clickable { previewPhoto = photo }
+                                    .testTag("private_album_item_${photo.id}")
+                            ) {
+                                PhotoArtwork(
+                                    photo = photo,
+                                    contentDescription = photo.caption,
+                                    modifier = Modifier.fillMaxSize(),
+                                    showVideoBadge = true,
+                                    showFormatBadge = false
+                                )
+                                Surface(
+                                    color = DecoMat.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(2.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(5.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { onRestorePhoto(photo) },
+                                        modifier = Modifier.testTag("private_album_restore_${photo.id}")
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.private_album_restore_short),
+                                            style = DecoType.Meta,
+                                            color = DecoGold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    previewPhoto?.let { photo ->
+        val current = photos.firstOrNull { it.id == photo.id }
+        if (current == null) {
+            previewPhoto = null
+        } else {
+            PhotoDetailLightbox(
+                photo = current,
+                photos = photos,
+                initialIndex = photos.indexOfFirst { it.id == current.id }.coerceAtLeast(0),
+                onDismiss = { previewPhoto = null }
+            )
+        }
+    }
+}

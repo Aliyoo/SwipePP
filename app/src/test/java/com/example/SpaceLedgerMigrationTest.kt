@@ -62,7 +62,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -250,6 +250,25 @@ class SpaceLedgerMigrationTest {
                 assertEquals("TRASHED", saved.status)
                 assertEquals(true, saved.isFavorite)
             }
+        }
+    }
+
+    @Test
+    fun v20UpgradeAddsPrivateVaultStateWithoutChangingExistingMedia() = runTest {
+        val name = "history-v20-private-vault"
+        schemaFixture(name, version = 20) {
+            photo(50, false) {
+                put("mediaStoreKey", "external|img_50|v1|g50")
+                put("contentUri", "content://media/external/images/media/50")
+                put("status", "KEPT")
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            val saved = dao.getPhotosByIds(listOf(50L)).single()
+            assertEquals(false, saved.isPrivate)
+            assertEquals("KEPT", saved.status)
+            assertEquals(null, dao.getPrivateVaultItem(50L))
         }
     }
 }

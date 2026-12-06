@@ -118,6 +118,7 @@ fun AppSettingsSheet(
     loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0) },
     onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onOpenPrivateAlbum: () -> Unit = {},
     onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
@@ -651,6 +652,19 @@ fun AppSettingsSheet(
                     title = stringResource(R.string.privacy_share_title),
                     subtitle = stringResource(R.string.privacy_share_subtitle),
                     onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.LOCK,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.private_album_entry_title),
+                    subtitle = stringResource(R.string.private_album_entry_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                        onOpenPrivateAlbum()
+                    },
+                    modifier = Modifier.testTag("privacy_open_private_album")
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
                 Text(

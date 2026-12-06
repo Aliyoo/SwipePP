@@ -879,4 +879,22 @@
     <string name="gallery_similarity_restore_ignored">恢复全部</string>
     <string name="cleaner_action_skip">跳过</string>
     <string name="cleaner_action_skip_cd">暂缓跳过当前卡片</string>
+    <string name="private_album_entry_title">私密影集</string>
+    <string name="private_album_entry_subtitle">加密存放在本机应用私有空间；需设备凭据或生物识别解锁后才可查看。</string>
+    <string name="private_album_title">私密影集</string>
+    <string name="private_album_count">%1$d 项加密媒体</string>
+    <string name="private_album_locked_body">媒体已加密保存在本机应用私有空间，原文件不再出现在普通图库。请使用设备凭据或生物识别解锁。</string>
+    <string name="private_album_unlock_action">解锁查看</string>
+    <string name="private_album_unlock_title">解锁私密影集</string>
+    <string name="private_album_unlock_subtitle">使用设备凭据或生物识别继续</string>
+    <string name="private_album_empty_title">私密影集还是空的</string>
+    <string name="private_album_empty_body">在画廊灯箱中点按锁形印钮，可将普通照片或视频加密移入这里；配对动态照片暂不支持。</string>
+    <string name="private_album_restore_short">还原</string>
+    <string name="private_album_secure_action_cd">加密移入私密影集</string>
+    <string name="private_album_secure_success">已加密移入私密影集</string>
+    <string name="private_album_secure_cancelled">已取消移入私密影集</string>
+    <string name="private_album_secure_failed">无法移入私密影集；该媒体可能不受支持或已被修改</string>
+    <string name="private_album_restore_success">已还原到系统相册</string>
+    <string name="private_album_restore_failed">还原失败，请重试</string>
+    <string name="action_back">返回</string>
 </resources>

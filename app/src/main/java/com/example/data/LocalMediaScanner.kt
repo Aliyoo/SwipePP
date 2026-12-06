@@ -75,7 +75,7 @@ internal class MediaScanQueryException(val collection: MediaCollection, cause: E
 internal class MediaScanAccessException : SecurityException("Media access changed during scan")
 
 class LocalMediaScanner internal constructor(
-    private val context: Context,
+    internal val context: Context,
     private val collectionQuery: MediaCollectionQuery
 ) : DeviceMediaCatalog {
     constructor(context: Context) : this(context, MediaCollectionQuery { uri, projection, sortOrder ->

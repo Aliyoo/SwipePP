@@ -132,6 +132,7 @@ import com.example.ui.screens.FlipbookScreen
 import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.MemoryReviewScreen
+import com.example.ui.screens.PrivateAlbumScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
@@ -170,6 +171,7 @@ object FlipYearRoutes {
     const val GALLERY = "gallery"
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
+    const val PRIVATE_ALBUM = "private_album"
     const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
     fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
     const val FLIPBOOK = "flipbook/{year}"
@@ -324,10 +326,23 @@ fun FlipYearApp(
         }
     )
     val pendingFavoriteConsent by viewModel.pendingFavoriteConsent.collectAsStateWithLifecycle()
+    val pendingPrivateVaultConsent by viewModel.pendingPrivateVaultConsent.collectAsStateWithLifecycle()
+    val privateVaultPhotos by viewModel.privateVaultPhotos.collectAsStateWithLifecycle()
     val memoryReviewUndoRounds by viewModel.memoryReviewUndoRounds.collectAsStateWithLifecycle()
     LaunchedEffect(pendingFavoriteConsent) {
         val request = pendingFavoriteConsent ?: return@LaunchedEffect
         systemFavoriteLauncher.launch(IntentSenderRequest.Builder(request.pendingIntent.intentSender).build())
+    }
+
+    val privateVaultRemovalLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+        onResult = { result ->
+            viewModel.confirmPendingPrivateVaultRemoval(result.resultCode == Activity.RESULT_OK)
+        }
+    )
+    LaunchedEffect(pendingPrivateVaultConsent) {
+        val request = pendingPrivateVaultConsent ?: return@LaunchedEffect
+        privateVaultRemovalLauncher.launch(IntentSenderRequest.Builder(request.pendingIntent.intentSender).build())
     }
 
     val launchWriteIfNeeded: (PendingIntent?) -> Unit = { pendingIntent ->
@@ -716,6 +731,7 @@ fun FlipYearApp(
                                 loadPrivacyIndexSnapshot = viewModel::loadPrivacyIndexSnapshot,
                                 onClearSmartTagIndex = viewModel::requestClearSmartTagIndexData,
                                 onClearOcrTextIndex = viewModel::requestClearPhotoTextIndexData,
+                                onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
                                 onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,
@@ -771,6 +787,7 @@ fun FlipYearApp(
                                 onKeepBestInBurst = viewModel::keepBestInGalleryBurst,
                                 onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
+                                onSecurePrivatePhoto = viewModel::securePhotoInPrivateVault,
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
                                 onLoadDemoArchive = viewModel::loadDemoArchive,
                                 onBulkTrashPhotos = viewModel::bulkTrashPhotos,
@@ -836,6 +853,14 @@ fun FlipYearApp(
                                 onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
                                 onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto
+                            )
+                        }
+
+                        composable(FlipYearRoutes.PRIVATE_ALBUM) {
+                            PrivateAlbumScreen(
+                                photos = privateVaultPhotos,
+                                onBack = { navController.popBackStack() },
+                                onRestorePhoto = viewModel::restorePhotoFromPrivateVault
                             )
                         }
 

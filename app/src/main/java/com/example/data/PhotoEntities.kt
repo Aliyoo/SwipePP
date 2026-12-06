@@ -131,6 +131,7 @@ data class PhotoItemEntity(
     val contentLabels: String = "",
     val contentLabelVersion: Int = 0,
     val ocrReceiptScore: Int = 0,
+    val isPrivate: Boolean = false,
     // Version of the media probe pass (embedded motion photo / animated WebP detection).
     // Rows behind the current version are (re-)probed in the background; scan-time inserts
     // and metadata updates reset it to 0.

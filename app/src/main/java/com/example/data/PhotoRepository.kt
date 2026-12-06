@@ -4,6 +4,9 @@ import android.app.PendingIntent
 import android.net.Uri
 import android.os.Build
 import android.content.SharedPreferences
+import com.example.data.privatevault.PrivateVaultManager
+import com.example.data.privatevault.PrivateVaultRestoreOutcome
+import com.example.data.privatevault.PrivateVaultSecureOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -67,9 +70,11 @@ class PhotoRepository(
     private val catalog: DeviceMediaCatalog = scanner
 ) {
     private val mutationCoordinator = MediaMutationCoordinator(dao, batchEditor)
+    private val privateVaultManager = PrivateVaultManager(scanner.context, dao, scanner)
 
     val allActivePhotos: Flow<List<PhotoItemEntity>> = dao.observeAllActivePhotos()
     val trashedPhotos: Flow<List<PhotoItemEntity>> = dao.observeTrashedPhotos()
+    val privateVaultPhotos: Flow<List<PhotoItemEntity>> = dao.observePrivateVaultPhotos()
     val monthStamps: Flow<List<MonthStampEntity>> = dao.observeMonthStamps()
     private val cleanupStreakMidnightTicker = flow {
         while (true) {
@@ -522,6 +527,33 @@ class PhotoRepository(
     suspend fun clearPhotoTextIndexData() = withContext(Dispatchers.IO) {
         dao.clearPhotoTextIndexData()
     }
+
+    suspend fun securePhotoInPrivateVault(photo: PhotoItemEntity): PrivateVaultSecureOutcome =
+        mutationCoordinator.withLibraryMutation {
+            privateVaultManager.securePhoto(photo)
+        }
+
+    suspend fun finalizePrivateVaultSecuring(photoId: Long, sourceRemovalProven: Boolean = false): Boolean =
+        mutationCoordinator.withLibraryMutation {
+            privateVaultManager.finalizeSecuredPhoto(photoId, sourceRemovalProven)
+        }
+
+    suspend fun restorePhotoFromPrivateVault(photo: PhotoItemEntity): PrivateVaultRestoreOutcome =
+        mutationCoordinator.withLibraryMutation {
+            privateVaultManager.restorePhoto(photo)
+        }
+
+    suspend fun cancelPendingPrivateVaultSecuring(photoId: Long): Boolean =
+        mutationCoordinator.withLibraryMutation {
+            privateVaultManager.cancelPendingSecuring(photoId)
+        }
+
+    suspend fun reconcilePrivateVaultOperations(): Int =
+        mutationCoordinator.withLibraryMutation {
+            privateVaultManager.reconcileInterruptedOperations()
+        }
+
+    fun privateVaultManager(): PrivateVaultManager = privateVaultManager
 
     suspend fun loadDemoArchive() = dao.replaceSampleArchive(
         SampleArchiveSeeder.buildSamplePhotos(), SampleArchiveSeeder.buildInitialStamps()

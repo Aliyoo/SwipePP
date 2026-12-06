@@ -11,24 +11,24 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 
 private const val SEMANTIC_MEDIA_SCOPE =
-    "p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND " +
+    "p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.isPrivate = 0 AND " +
         "((p.isSample = 1 AND length(trim(p.drawableName)) > 0) OR " +
         "(:includeDevice AND p.isSample = 0 AND length(trim(p.contentUri)) > 0))"
 
 @Dao
 interface FlipYearDao {
 
-    @Query("SELECT * FROM photos WHERE status != 'PURGED' AND mediaVisibility != 'CONFIRMED_REMOVED' ORDER BY takenAtMillis DESC")
+    @Query("SELECT * FROM photos WHERE status != 'PURGED' AND mediaVisibility != 'CONFIRMED_REMOVED' AND isPrivate = 0 ORDER BY takenAtMillis DESC")
     fun observeAllActivePhotos(): Flow<List<PhotoItemEntity>>
 
-    @Query("SELECT * FROM photos WHERE status = 'TRASHED' ORDER BY trashedAtMillis DESC")
+    @Query("SELECT * FROM photos WHERE status = 'TRASHED' AND isPrivate = 0 ORDER BY trashedAtMillis DESC")
     fun observeTrashedPhotos(): Flow<List<PhotoItemEntity>>
 
     @Query("SELECT * FROM month_stamps ORDER BY year DESC, month DESC")
     fun observeMonthStamps(): Flow<List<MonthStampEntity>>
 
     @Query("""SELECT COALESCE(SUM(MAX(0, fileSizeBytes - retainedCopyBytes)), 0) AS bytes, COUNT(*) AS count
-        FROM photos WHERE isSample = 0 AND retainedCopyBytes IS NOT NULL AND
+        FROM photos WHERE isSample = 0 AND isPrivate = 0 AND retainedCopyBytes IS NOT NULL AND
         (status = 'TRASHED' OR reclaimStage IN ('SYSTEM_TRASH_PENDING', 'UNKNOWN'))""")
     fun observeCompressionEstimate(): Flow<CompressionEstimate>
 
@@ -91,19 +91,19 @@ interface FlipYearDao {
     suspend fun getSamplePhotoCount(): Int
 
     @Query("""SELECT COUNT(*) FROM photos WHERE month = :month AND day = :day AND year < :currentYear
-        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'""")
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0""")
     suspend fun countOnThisDayPhotos(month: Int, day: Int, currentYear: Int): Int
 
     @Query("""SELECT * FROM photos WHERE month = :month AND day = :day AND year < :currentYear
-        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
         ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC LIMIT 1""")
     suspend fun getOnThisDayWidgetPhoto(month: Int, day: Int, currentYear: Int): PhotoItemEntity?
 
-    @Query("""SELECT * FROM photos WHERE status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'
+    @Query("""SELECT * FROM photos WHERE status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
         ORDER BY isSample ASC, takenAtMillis DESC LIMIT 1""")
     suspend fun getLatestWidgetPhoto(): PhotoItemEntity?
 
-    @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0")
+    @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0 AND isPrivate = 0")
     suspend fun getAllDeviceMediaKeysSync(): List<DeviceMediaKeyRow>
 
     @Query(
@@ -111,7 +111,7 @@ interface FlipYearDao {
             "motionPhotoType, motionVideoUri, motionVideoDurationMs, motionVideoOffset, motionVideoLength, " +
             "pairedMediaStoreKey, takenAtMillis, fileSizeBytes, widthPx, heightPx, caption, bucketName, isFavorite, favoritedAtMillis, " +
             "mediaVisibility, missingSinceMillis, missingScanCount, status, reclaimStage " +
-            "FROM photos WHERE isSample = 0"
+            "FROM photos WHERE isSample = 0 AND isPrivate = 0"
     )
     suspend fun getAllDeviceMediaSyncRowsSync(): List<DeviceMediaSyncRow>
 
@@ -145,19 +145,19 @@ interface FlipYearDao {
         heightPx: Int,
     )
 
-    @Query("SELECT * FROM photos WHERE isSample = 0 AND gpsScanned = 0 AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '') ORDER BY takenAtMillis DESC")
+    @Query("SELECT * FROM photos WHERE isSample = 0 AND isPrivate = 0 AND gpsScanned = 0 AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '') ORDER BY takenAtMillis DESC")
     suspend fun getDeviceMediaMissingLocationSync(): List<PhotoItemEntity>
 
-    @Query("UPDATE photos SET gpsScanned = 0 WHERE isSample = 0 AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '')")
+    @Query("UPDATE photos SET gpsScanned = 0 WHERE isSample = 0 AND isPrivate = 0 AND status != 'PURGED' AND (latitude IS NULL OR longitude IS NULL OR locationName IS NULL OR locationName = '')")
     suspend fun resetGpsScannedForUnlocated()
 
-    @Query("SELECT * FROM photos WHERE year = :year AND month = :month AND status != 'PURGED'")
+    @Query("SELECT * FROM photos WHERE year = :year AND month = :month AND status != 'PURGED' AND isPrivate = 0")
     suspend fun getPhotosForMonth(year: Int, month: Int): List<PhotoItemEntity>
 
     // ---- Media probe (embedded motion photo / animated WebP detection) ----
 
     @Query(
-        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' " +
+        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND isPrivate = 0 " +
             "ORDER BY takenAtMillis DESC LIMIT :limit"
     )
     suspend fun getPhotosPendingMediaProbe(version: Int, limit: Int): List<PhotoItemEntity>
@@ -165,7 +165,7 @@ interface FlipYearDao {
     // Excludes rows that already failed in this pass, so permanently unreadable files at
     // the head of the queue cannot starve every photo behind them.
     @Query(
-        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' " +
+        "SELECT * FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND isPrivate = 0 " +
             "AND id NOT IN (:excludeIds) ORDER BY takenAtMillis DESC LIMIT :limit"
     )
     suspend fun getPhotosPendingMediaProbeExcluding(
@@ -174,7 +174,7 @@ interface FlipYearDao {
         excludeIds: List<Long>
     ): List<PhotoItemEntity>
 
-    @Query("SELECT COUNT(*) FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED'")
+    @Query("SELECT COUNT(*) FROM photos WHERE mediaProbeVersion < :version AND mediaVisibility = 'VISIBLE' AND status != 'PURGED' AND isPrivate = 0")
     suspend fun countPendingMediaProbe(version: Int): Int
 
     @Query(
@@ -218,7 +218,7 @@ interface FlipYearDao {
     }
 
     @Query(
-        "SELECT * FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' " +
+        "SELECT * FROM photos WHERE contentLabelVersion < :version AND status != 'PURGED' AND isPrivate = 0 " +
             "ORDER BY takenAtMillis DESC LIMIT :limit"
     )
     suspend fun getPhotosPendingSmartTagging(version: Int, limit: Int): List<PhotoItemEntity>
@@ -236,7 +236,7 @@ interface FlipYearDao {
     @Query("SELECT COUNT(*) FROM photos p WHERE $SEMANTIC_MEDIA_SCOPE")
     suspend fun countSemanticEligibleMedia(includeDevice: Boolean): Int
 
-    @Query("SELECT id FROM photos WHERE isSample = 0 AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'")
+    @Query("SELECT id FROM photos WHERE isSample = 0 AND isPrivate = 0 AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'")
     suspend fun getVisibleDeviceGalleryIds(): List<Long>
 
     @Query(
@@ -382,7 +382,8 @@ interface FlipYearDao {
         val accepted = updates.filter { update ->
             current[update.photo.id]?.sameIndexSource(update.photo) == true &&
                 current.getValue(update.photo.id).photoStatus !in setOf(PhotoStatus.TRASHED, PhotoStatus.PURGED) &&
-                current.getValue(update.photo.id).mediaVisibility == MediaVisibility.VISIBLE.name
+                current.getValue(update.photo.id).mediaVisibility == MediaVisibility.VISIBLE.name &&
+                !current.getValue(update.photo.id).isPrivate
         }
         if (accepted.isEmpty()) return emptyList()
         val now = nowMillis
@@ -424,6 +425,7 @@ interface FlipYearDao {
             val row = current[update.id] ?: return@filter false
             row.photoStatus !in setOf(PhotoStatus.TRASHED, PhotoStatus.PURGED) &&
                 row.mediaVisibility == MediaVisibility.VISIBLE.name &&
+                !row.isPrivate &&
                 row.contentLabelVersion < version &&
                 (update.expectedSource == null || row.sameIndexSource(update.expectedSource))
         }
@@ -1569,6 +1571,76 @@ interface FlipYearDao {
                 longitude = u.longitude
             )
         }
+    }
+
+    // ---- Private encrypted vault ----
+
+    @Query("SELECT * FROM photos WHERE isPrivate = 1 ORDER BY takenAtMillis DESC")
+    fun observePrivateVaultPhotos(): Flow<List<PhotoItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrivateVaultItem(item: PrivateVaultItemEntity)
+
+    @Query("SELECT * FROM private_vault_items WHERE photoId = :photoId")
+    suspend fun getPrivateVaultItem(photoId: Long): PrivateVaultItemEntity?
+
+    @Query("SELECT * FROM private_vault_items WHERE photoId = :photoId")
+    fun getPrivateVaultItemBlocking(photoId: Long): PrivateVaultItemEntity?
+
+    @Query("SELECT * FROM private_vault_items WHERE state IN (:states)")
+    suspend fun getPrivateVaultItemsInStates(states: List<String>): List<PrivateVaultItemEntity>
+
+    @Query("UPDATE private_vault_items SET state = :state, restoreTargetUri = :restoreTargetUri, restoreDisplayName = :restoreDisplayName, updatedAtMillis = :updatedAtMillis, lastError = :lastError WHERE photoId = :photoId")
+    suspend fun updatePrivateVaultItemState(
+        photoId: Long,
+        state: String,
+        updatedAtMillis: Long,
+        restoreTargetUri: String? = null,
+        restoreDisplayName: String? = null,
+        lastError: String? = null
+    ): Int
+
+    @Query("DELETE FROM private_vault_items WHERE photoId = :photoId")
+    suspend fun deletePrivateVaultItem(photoId: Long)
+
+    @Query(
+        "UPDATE photos SET isPrivate = 1, contentUri = :vaultUri, mediaStoreKey = NULL, " +
+            "motionVideoUri = CASE WHEN motionVideoUri = :originalContentUri THEN :vaultUri ELSE NULL END, " +
+            "contentLabels = '', contentLabelVersion = 0, ocrReceiptScore = 0, " +
+            "mediaVisibility = 'VISIBLE', lastSeenAtMillis = NULL, missingSinceMillis = NULL, missingScanCount = 0 " +
+            "WHERE id = :photoId AND isPrivate = 0 AND contentUri = :originalContentUri"
+    )
+    suspend fun markPhotoPrivateSecured(photoId: Long, originalContentUri: String, vaultUri: String): Int
+
+    @Transaction
+    suspend fun commitPrivateSecuredPhoto(photoId: Long, originalContentUri: String, vaultUri: String) {
+        check(markPhotoPrivateSecured(photoId, originalContentUri, vaultUri) == 1) {
+            "Private vault source changed before commit"
+        }
+        deleteEmbeddingsByPhotoIds(listOf(photoId))
+        deletePhotoTextStatesForIds(listOf(photoId))
+        deletePhotoTextFtsRows(listOf(photoId))
+    }
+
+    @Query(
+        "UPDATE photos SET isPrivate = 0, contentUri = :restoredUri, mediaStoreKey = :mediaStoreKey, " +
+            "motionVideoUri = CASE WHEN motionVideoUri LIKE 'privatevault://media/%' THEN :restoredUri ELSE motionVideoUri END, " +
+            "mediaVisibility = 'VISIBLE', lastSeenAtMillis = :restoredAtMillis, missingSinceMillis = NULL, missingScanCount = 0 " +
+            "WHERE id = :photoId AND isPrivate = 1"
+    )
+    suspend fun markPhotoPrivateRestored(
+        photoId: Long,
+        restoredUri: String,
+        mediaStoreKey: String,
+        restoredAtMillis: Long
+    ): Int
+
+    @Transaction
+    suspend fun commitPrivateRestoredPhoto(photoId: Long, restoredUri: String, mediaStoreKey: String, restoredAtMillis: Long) {
+        check(markPhotoPrivateRestored(photoId, restoredUri, mediaStoreKey, restoredAtMillis) == 1) {
+            "Private vault row changed before restore commit"
+        }
+        deletePrivateVaultItem(photoId)
     }
 
     companion object {
