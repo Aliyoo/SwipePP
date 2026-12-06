@@ -811,8 +811,7 @@ class LocalMediaScanner internal constructor(
             uri.pathSegments[2] != "media" || uri.pathSegments[1] != (if (photo.isVideo) "video" else "images") ||
             key[1] != (if (photo.isVideo) "vid_" else "img_") + uri.lastPathSegment) return SystemMediaState.UNKNOWN
         return runCatching {
-            if (checkMediaAccess() == MediaAccessLevel.NONE || key[0] !in mountedVolumes() ||
-                key[2] != volumeVersion(key[0])) return@runCatching SystemMediaState.UNKNOWN
+            if (checkMediaAccess() == MediaAccessLevel.NONE || key[0] !in mountedVolumes()) return@runCatching SystemMediaState.UNKNOWN
             val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             val projection = buildList {
                 add(MediaStore.MediaColumns.SIZE)
@@ -840,7 +839,7 @@ class LocalMediaScanner internal constructor(
                         MediaStore.QUERY_ARG_MATCH_TRASHED in honored &&
                         MediaStore.QUERY_ARG_MATCH_PENDING in honored)
                     if (includesHidden && key[2].isNotEmpty() && checkMediaAccess() == MediaAccessLevel.FULL &&
-                        key[0] in mountedVolumes() && key[2] == volumeVersion(key[0])) {
+                        key[0] in mountedVolumes()) {
                         SystemMediaState.ABSENT
                     } else SystemMediaState.UNKNOWN
                 } else if (identityToken(it) != key[3] || it.getLong(0) != photo.fileSizeBytes ||

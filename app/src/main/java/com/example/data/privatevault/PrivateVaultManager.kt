@@ -213,13 +213,10 @@ class PrivateVaultManager(
             contentUri = item.originalContentUri,
             mediaStoreKey = item.originalMediaStoreKey
         )
-        var state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
-        if (sourceRemovalProven && state == SystemMediaState.ACTIVE) {
+        if (sourceRemovalProven) {
             runCatching { context.contentResolver.delete(Uri.parse(item.originalContentUri), null, null) }
-            state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
-        } else if (sourceRemovalProven && state == SystemMediaState.UNKNOWN) {
-            state = SystemMediaState.ABSENT
         }
+        val state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
         when (state) {
             SystemMediaState.TRASHED, SystemMediaState.ABSENT -> {
                 dao.commitPrivateSecuredPhoto(photoId, item.originalContentUri, privateVaultContentUri(photoId))
