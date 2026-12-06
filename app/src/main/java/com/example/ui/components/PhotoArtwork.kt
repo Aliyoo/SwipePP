@@ -324,7 +324,15 @@ private fun PrivateVaultVideoPoster(
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(mediaDataSource)
-                    retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    val raw = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 512, 512)
+                    } else {
+                        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
+                    raw?.let { frame ->
+                        if (frame.width <= 512 && frame.height <= 512) frame
+                        else android.graphics.Bitmap.createScaledBitmap(frame, 512, (frame.height * 512f / frame.width).toInt().coerceAtLeast(1), true)
+                    }
                 } finally {
                     retriever.close()
                     mediaDataSource.close()
