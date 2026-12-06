@@ -318,6 +318,13 @@ interface FlipYearDao {
     )
     suspend fun deleteInvalidSubjectMembers(): Int
 
+    @Query(
+        "DELETE FROM subject_photo_index WHERE NOT EXISTS (" +
+            "SELECT 1 FROM photos p WHERE p.id = subject_photo_index.photoId " +
+            "AND p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.isPrivate = 0)"
+    )
+    suspend fun deleteInvalidSubjectPhotoIndexes(): Int
+
     @Query("UPDATE subject_clusters SET itemCount = (SELECT COUNT(*) FROM subject_cluster_members m WHERE m.clusterId = subject_clusters.id)")
     suspend fun recomputeSubjectClusterCounts()
 
@@ -334,6 +341,7 @@ interface FlipYearDao {
     @Transaction
     suspend fun pruneInvalidSubjectClusteringData() {
         deleteInvalidSubjectMembers()
+        deleteInvalidSubjectPhotoIndexes()
         recomputeSubjectClusterCounts()
         recomputeSubjectClusterCovers()
         deleteEmptySubjectClusters()

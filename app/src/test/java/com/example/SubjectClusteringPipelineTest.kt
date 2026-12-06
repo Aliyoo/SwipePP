@@ -124,6 +124,11 @@ class SubjectClusteringPipelineTest {
 
         assertEquals(0, pipeline.runPending(includeDevice = false))
         assertEquals(emptyList<Any>(), database.flipYearDao().getSubjectClusters())
+
+        database.openHelper.writableDatabase.execSQL("UPDATE photos SET status = 'KEPT' WHERE id = 1")
+        assertEquals(1, database.flipYearDao().countPendingSubjectPhotos(8, SubjectClusteringPipeline.SUBJECT_INDEX_VERSION, includeDevice = false))
+        assertEquals(1, pipeline.runPending(includeDevice = false))
+        assertEquals(1, database.flipYearDao().getSubjectClusters().size)
     }
 
     @Test
