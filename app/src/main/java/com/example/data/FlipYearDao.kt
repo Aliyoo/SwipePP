@@ -90,6 +90,19 @@ interface FlipYearDao {
     @Query("SELECT COUNT(*) FROM photos WHERE isSample = 1")
     suspend fun getSamplePhotoCount(): Int
 
+    @Query("""SELECT COUNT(*) FROM photos WHERE month = :month AND day = :day AND year < :currentYear
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'""")
+    suspend fun countOnThisDayPhotos(month: Int, day: Int, currentYear: Int): Int
+
+    @Query("""SELECT * FROM photos WHERE month = :month AND day = :day AND year < :currentYear
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'
+        ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC LIMIT 1""")
+    suspend fun getOnThisDayWidgetPhoto(month: Int, day: Int, currentYear: Int): PhotoItemEntity?
+
+    @Query("""SELECT * FROM photos WHERE status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE'
+        ORDER BY isSample ASC, takenAtMillis DESC LIMIT 1""")
+    suspend fun getLatestWidgetPhoto(): PhotoItemEntity?
+
     @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0")
     suspend fun getAllDeviceMediaKeysSync(): List<DeviceMediaKeyRow>
 
