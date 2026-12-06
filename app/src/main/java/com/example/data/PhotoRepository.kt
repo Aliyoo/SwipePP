@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 
@@ -372,61 +374,63 @@ class PhotoRepository(
     suspend fun backfillMediaProbe(
         onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
     ): MediaProbeBackfillResult = withContext(Dispatchers.IO) {
-        val version = MEDIA_PROBE_VERSION
-        val total = dao.countPendingMediaProbe(version)
-        if (total == 0) return@withContext MediaProbeBackfillResult(0, 0)
+        sharedMediaProbeMutex.withLock {
+            val version = MEDIA_PROBE_VERSION
+            val total = dao.countPendingMediaProbe(version)
+            if (total == 0) return@withContext MediaProbeBackfillResult(0, 0)
 
-        var processed = 0
-        val failedIds = ArrayList<Long>()
-        onProgress(0, total)
-        while (true) {
-            val batch = if (failedIds.isEmpty()) {
-                dao.getPhotosPendingMediaProbe(version, MEDIA_PROBE_BATCH_SIZE)
-            } else {
-                dao.getPhotosPendingMediaProbeExcluding(version, MEDIA_PROBE_BATCH_SIZE, failedIds)
-            }
-            if (batch.isEmpty()) break
-
-            val results = ArrayList<com.example.data.MediaProbeBatchItem>(batch.size)
-            val probedOnlyIds = ArrayList<Long>(batch.size)
-            for (subChunk in batch.chunked(MEDIA_PROBE_CONCURRENCY)) {
-                val resolved = coroutineScope {
-                    subChunk.map { item ->
-                        async {
-                            val outcome = try {
-                                scanner.probeImageMedia(item, item.caption.takeIf { it.isNotBlank() }) to null
-                            } catch (t: Throwable) {
-                                // IO failures (permission not yet granted, transient read errors)
-                                // must NOT be recorded as probed — the row stays pending and is
-                                // retried on a later pass.
-                                null to t
-                            }
-                            Triple(item.id, outcome.first, outcome.second)
-                        }
-                    }.map { it.await() }
+            var processed = 0
+            val failedIds = ArrayList<Long>()
+            onProgress(0, total)
+            while (true) {
+                val batch = if (failedIds.isEmpty()) {
+                    dao.getPhotosPendingMediaProbe(version, MEDIA_PROBE_BATCH_SIZE)
+                } else {
+                    dao.getPhotosPendingMediaProbeExcluding(version, MEDIA_PROBE_BATCH_SIZE, failedIds)
                 }
-                for ((id, probe, error) in resolved) {
-                    when {
-                        error != null -> failedIds.add(id)
-                        probe != null -> results.add(
-                            com.example.data.MediaProbeBatchItem(
-                                id = id,
-                                isAnimated = probe.isAnimated,
-                                motionPhotoType = probe.motionPhotoType,
-                                motionVideoUri = probe.motionVideoUri,
-                                motionVideoOffset = probe.motionVideoOffset,
-                                motionVideoLength = probe.motionVideoLength
+                if (batch.isEmpty()) break
+
+                val results = ArrayList<com.example.data.MediaProbeBatchItem>(batch.size)
+                val probedOnlyIds = ArrayList<Long>(batch.size)
+                for (subChunk in batch.chunked(MEDIA_PROBE_CONCURRENCY)) {
+                    val resolved = coroutineScope {
+                        subChunk.map { item ->
+                            async {
+                                val outcome = try {
+                                    scanner.probeImageMedia(item, item.caption.takeIf { it.isNotBlank() }) to null
+                                } catch (t: Throwable) {
+                                    // IO failures (permission not yet granted, transient read errors)
+                                    // must NOT be recorded as probed — the row stays pending and is
+                                    // retried on a later pass.
+                                    null to t
+                                }
+                                Triple(item.id, outcome.first, outcome.second)
+                            }
+                        }.map { it.await() }
+                    }
+                    for ((id, probe, error) in resolved) {
+                        when {
+                            error != null -> failedIds.add(id)
+                            probe != null -> results.add(
+                                com.example.data.MediaProbeBatchItem(
+                                    id = id,
+                                    isAnimated = probe.isAnimated,
+                                    motionPhotoType = probe.motionPhotoType,
+                                    motionVideoUri = probe.motionVideoUri,
+                                    motionVideoOffset = probe.motionVideoOffset,
+                                    motionVideoLength = probe.motionVideoLength
+                                )
                             )
-                        )
-                        else -> probedOnlyIds.add(id)
+                            else -> probedOnlyIds.add(id)
+                        }
                     }
                 }
+                dao.applyMediaProbeBatch(results, probedOnlyIds, version)
+                processed += results.size + probedOnlyIds.size
+                onProgress(processed, total)
             }
-            dao.applyMediaProbeBatch(results, probedOnlyIds, version)
-            processed += results.size + probedOnlyIds.size
-            onProgress(processed, total)
+            MediaProbeBackfillResult(processed, failedIds.size)
         }
-        MediaProbeBackfillResult(processed, failedIds.size)
     }
 
     /**
@@ -438,66 +442,68 @@ class PhotoRepository(
         forceRescanUnlocated: Boolean = false,
         onProgress: (processed: Int, total: Int, newlyLocated: Int) -> Unit
     ): Int = withContext(Dispatchers.IO) {
-        if (forceRescanUnlocated) {
-            dao.resetGpsScannedForUnlocated()
-        }
-        val pending = dao.getDeviceMediaMissingLocationSync()
-        val total = pending.size
-        if (total == 0) {
-            onProgress(0, 0, 0)
-            return@withContext 0
-        }
-
-        var processed = 0
-        var newlyLocated = 0
-        onProgress(0, total, 0)
-
-        // Start with a snappy 16-item first batch so initial pins populate rapidly,
-        // then scale to 64-item transactions to keep SQLite & Room emissions ultra-smooth.
-        var cursor = 0
-        var isFirstBatch = true
-        while (cursor < total) {
-            val batchSize = if (isFirstBatch) 16 else 64
-            isFirstBatch = false
-            val end = (cursor + batchSize).coerceAtMost(total)
-            val batch = pending.subList(cursor, end)
-            cursor = end
-
-            val locatedUpdates = ArrayList<LocationBatchUpdate>(batch.size)
-            val unlocatedIds = ArrayList<Long>(batch.size)
-
-            // Bounded concurrency (6 parallel IO readers) keeps EXIF/video reads fast without starving Coil
-            for (subChunk in batch.chunked(6)) {
-                val resolvedPairs = coroutineScope {
-                    subChunk.map { item ->
-                        async {
-                            item.id to scanner.resolveLocationForItem(item)
-                        }
-                    }.map { it.await() }
-                }
-                for ((id, geo) in resolvedPairs) {
-                    processed++
-                    if (geo != null) {
-                        locatedUpdates.add(
-                            LocationBatchUpdate(
-                                id = id,
-                                locationName = geo.locationName,
-                                latitude = geo.latitude,
-                                longitude = geo.longitude
-                            )
-                        )
-                        newlyLocated++
-                    } else {
-                        unlocatedIds.add(id)
-                    }
-                }
+        sharedGpsBackfillMutex.withLock {
+            if (forceRescanUnlocated) {
+                dao.resetGpsScannedForUnlocated()
+            }
+            val pending = dao.getDeviceMediaMissingLocationSync()
+            val total = pending.size
+            if (total == 0) {
+                onProgress(0, 0, 0)
+                return@withContext 0
             }
 
-            // Single Room transaction per batch -> 1 Flow invalidation per 64 photos instead of 64!
-            dao.applyGpsBatch(located = locatedUpdates, unlocatedIds = unlocatedIds)
-            onProgress(processed, total, newlyLocated)
+            var processed = 0
+            var newlyLocated = 0
+            onProgress(0, total, 0)
+
+            // Start with a snappy 16-item first batch so initial pins populate rapidly,
+            // then scale to 64-item transactions to keep SQLite & Room emissions ultra-smooth.
+            var cursor = 0
+            var isFirstBatch = true
+            while (cursor < total) {
+                val batchSize = if (isFirstBatch) 16 else 64
+                isFirstBatch = false
+                val end = (cursor + batchSize).coerceAtMost(total)
+                val batch = pending.subList(cursor, end)
+                cursor = end
+
+                val locatedUpdates = ArrayList<LocationBatchUpdate>(batch.size)
+                val unlocatedIds = ArrayList<Long>(batch.size)
+
+                // Bounded concurrency (6 parallel IO readers) keeps EXIF/video reads fast without starving Coil
+                for (subChunk in batch.chunked(6)) {
+                    val resolvedPairs = coroutineScope {
+                        subChunk.map { item ->
+                            async {
+                                item.id to scanner.resolveLocationForItem(item)
+                            }
+                        }.map { it.await() }
+                    }
+                    for ((id, geo) in resolvedPairs) {
+                        processed++
+                        if (geo != null) {
+                            locatedUpdates.add(
+                                LocationBatchUpdate(
+                                    id = id,
+                                    locationName = geo.locationName,
+                                    latitude = geo.latitude,
+                                    longitude = geo.longitude
+                                )
+                            )
+                            newlyLocated++
+                        } else {
+                            unlocatedIds.add(id)
+                        }
+                    }
+                }
+
+                // Single Room transaction per batch -> 1 Flow invalidation per 64 photos instead of 64!
+                dao.applyGpsBatch(located = locatedUpdates, unlocatedIds = unlocatedIds)
+                onProgress(processed, total, newlyLocated)
+            }
+            newlyLocated
         }
-        newlyLocated
     }
 
     suspend fun loadDemoArchive() = dao.replaceSampleArchive(
@@ -1063,6 +1069,8 @@ class PhotoRepository(
         internal const val SYSTEM_TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
         private const val MEDIA_PROBE_BATCH_SIZE = 48
         private const val MEDIA_PROBE_CONCURRENCY = 8
+        private val sharedMediaProbeMutex = Mutex()
+        private val sharedGpsBackfillMutex = Mutex()
         fun yearMonthKey(year: Int, month: Int): String =
             "%04d-%02d".format(year, month)
     }

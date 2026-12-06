@@ -15,6 +15,7 @@ import com.example.data.CleanupStatsEntity
 import com.example.data.CompressionPreset
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
+import com.example.data.LibraryPreferenceKeys
 import com.example.data.MediaCollection
 import com.example.data.MediaScanAccess
 import com.example.data.MediaScanAccessException
@@ -48,10 +49,12 @@ import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.ClipEmbedder
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_ERROR_BATCH_WRITE_FAILED
+import com.example.data.textindex.OCR_DECODE_TARGET_MAX_DIM
 import com.example.data.textindex.OCR_ERROR_RECOGNIZER_UNAVAILABLE
 import com.example.data.textindex.PhotoTextIndexingPipeline
 import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
+import com.example.work.LibraryIndexingWorker
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
 import com.example.ui.domain.LibraryDerivationEngine
@@ -102,7 +105,6 @@ internal const val SEMANTIC_STRONG_LIFT = 0.042f
 internal const val SEMANTIC_RAW_FLOOR = 0.435f
 internal const val SEMANTIC_MATCH_CAP = 200
 internal const val OCR_TEXT_DIRECT_MATCH_SCORE = 1f
-private const val OCR_DECODE_TARGET_MAX_DIM = 1600
 
 internal data class CachedEmbeddingRow(
     val photoId: Long,
@@ -245,7 +247,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         dao = database.flipYearDao(),
         scanner = scanner,
         batchEditor = batchEditor,
-        cleanupStreakPrefs = application.getSharedPreferences("flipyear_cleanup_progress", android.content.Context.MODE_PRIVATE)
+        cleanupStreakPrefs = application.getSharedPreferences(LibraryPreferenceKeys.CLEANUP_PROGRESS_PREFS, android.content.Context.MODE_PRIVATE)
     )
 
     val recoveryOperations = database.flipYearDao().observeRecoveryOperations()
@@ -355,7 +357,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var smartTagRunGeneration = 0L
 
     private var snackbarDismissJob: Job? = null
-    private val systemSyncPrefs = application.getSharedPreferences("flipyear_system_sync", Context.MODE_PRIVATE)
+    private val systemSyncPrefs = application.getSharedPreferences(LibraryPreferenceKeys.SYSTEM_SYNC_PREFS, Context.MODE_PRIVATE)
     private val pendingFavoriteConsentFlow = MutableStateFlow<PendingFavoriteConsent?>(null)
     val pendingFavoriteConsent: StateFlow<PendingFavoriteConsent?> = pendingFavoriteConsentFlow
     private var favoriteMigrationPromptedThisSession = false
@@ -941,6 +943,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
         val request = scanAccess.scope
         val runId = ++scanRunId
+        // Persist the backstop before scanning starts so process death during the scan is still recoverable.
+        LibraryIndexingWorker.enqueueIndexingBackstop(getApplication())
         scanJob = viewModelScope.launch {
             isScanningDevice.value = true
             try {
@@ -1069,11 +1073,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun isSystemFavoriteMigrationComplete(): Boolean {
-        return systemSyncPrefs.getBoolean(KEY_SYSTEM_FAVORITE_MIGRATION_DONE, false)
+        return systemSyncPrefs.getBoolean(LibraryPreferenceKeys.SYSTEM_FAVORITE_MIGRATION_DONE, false)
     }
 
     private fun markSystemFavoriteMigrationComplete() {
-        systemSyncPrefs.edit().putBoolean(KEY_SYSTEM_FAVORITE_MIGRATION_DONE, true).apply()
+        systemSyncPrefs.edit().putBoolean(LibraryPreferenceKeys.SYSTEM_FAVORITE_MIGRATION_DONE, true).apply()
     }
 
     private suspend fun migrateLegacyFavoritesIfNeeded(candidates: List<PhotoItemEntity>) {
@@ -3470,7 +3474,6 @@ private fun undoSnapshotFromCleanupAction(action: CleanupSessionActionEntity): U
 
 private const val PRECOMPUTED_LARGE_PHOTO_THRESHOLD_BYTES = 3_000_000L
 private const val FAVORITE_CONSENT_CHUNK_SIZE = 1_000
-private const val KEY_SYSTEM_FAVORITE_MIGRATION_DONE = "system_favorite_migration_done_v1"
 
 /**
  * Single-pass background indexing of Gallery metadata & monthly timeline clusters.

@@ -8,7 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Serializes library scans and compression publication within one repository.
+ * Serializes library scans and compression publication across repository instances in this process.
  * External MediaStore I/O remains outside Room transactions.
  */
 internal class MediaMutationCoordinator(
@@ -18,7 +18,7 @@ internal class MediaMutationCoordinator(
 ) {
     private val operationJournal = MediaOperationJournal(dao)
     private val compressionRecovery = CompressionRecovery(dao, artifacts)
-    private val mutationMutex = Mutex()
+    private val mutationMutex = sharedMutationMutex
 
     suspend fun <T> withLibraryMutation(block: suspend () -> T): T =
         mutationMutex.withLock { block() }
@@ -96,5 +96,9 @@ internal class MediaMutationCoordinator(
         mutationMutex.withLock {
             dao.acknowledgeRecoveryOperation(operationId, System.currentTimeMillis())
         }
+    }
+
+    private companion object {
+        private val sharedMutationMutex = Mutex()
     }
 }

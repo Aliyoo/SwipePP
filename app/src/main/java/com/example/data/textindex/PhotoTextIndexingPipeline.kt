@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 
 internal const val OCR_ERROR_RECOGNIZER_UNAVAILABLE = "ocr_recognizer_unavailable"
 internal const val OCR_ERROR_BATCH_WRITE_FAILED = "ocr_batch_write_failed"
+internal const val OCR_DECODE_TARGET_MAX_DIM = 1600
 
 /**
  * Incremental on-device OCR indexer. Empty OCR results are persisted as completed work, while
@@ -36,7 +37,7 @@ class PhotoTextIndexingPipeline internal constructor(
         }
     )
 
-    private val runLock = Mutex()
+    private val runLock = sharedRunLock
     private val failures = mutableMapOf<Long, PhotoItemEntity>()
 
     data class Progress(
@@ -144,5 +145,6 @@ class PhotoTextIndexingPipeline internal constructor(
         const val BATCH_SIZE = 16
         const val INTER_ITEM_DELAY_MS = 20L
         const val MAX_CONSECUTIVE_FAILURES = 4
+        private val sharedRunLock = Mutex()
     }
 }

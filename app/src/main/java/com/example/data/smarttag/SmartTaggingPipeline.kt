@@ -33,7 +33,7 @@ class SmartTaggingPipeline internal constructor(
         analyzer.decodeBitmapFor(photo, drawableResolver)?.let { analyzer.analyze(it) }
     })
 
-    private val runLock = Mutex()
+    private val runLock = sharedRunLock
     private val failures = mutableMapOf<Long, PhotoItemEntity>()
 
     data class Progress(
@@ -179,5 +179,6 @@ class SmartTaggingPipeline internal constructor(
         private const val FIRST_BATCH_SIZE = 12
         private const val BATCH_SIZE = 24
         private const val INTER_ITEM_DELAY_MS = 24L
+        private val sharedRunLock = Mutex()
     }
 }
