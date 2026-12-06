@@ -176,16 +176,17 @@ class SubjectClusteringPipeline(
         }
         if (best != null && bestScore >= threshold) return best
         val now = System.currentTimeMillis()
+        val initial = FloatArray(embedding.size)
         val row = SubjectClusterEntity(
             kind = kind.name,
-            centroidFp16 = encodeCentroid(encodeEmbeddingFp16(embedding)),
+            centroidFp16 = encodeCentroid(encodeEmbeddingFp16(initial)),
             coverPhotoId = photo.id,
             itemCount = 0,
             createdAtMillis = now,
             updatedAtMillis = now
         )
         val id = dao.insertSubjectCluster(row)
-        val state = ClusterState(row.copy(id = id), embedding.copyOf())
+        val state = ClusterState(row.copy(id = id), initial)
         clusters.add(state)
         return state
     }
