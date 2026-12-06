@@ -309,7 +309,7 @@ class MobileFaceEmbedder(private val context: Context) {
         private const val PRE_NMS_CONFIDENCE = 0.02f
         private const val NMS_THRESHOLD = 0.4f
         private const val TOP_K = 5000
-        private const val KEEP_TOP_K = 5
+        private const val KEEP_TOP_K = 20
         private const val VAR_XY = 0.1f
         private const val VAR_WH = 0.2f
         private val STEPS = intArrayOf(8, 16, 32)
