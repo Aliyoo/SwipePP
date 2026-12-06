@@ -58,6 +58,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.isSafelyCompressibleImage
+import com.example.data.isSafelyCompressibleVideo
 import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoMat
@@ -83,12 +84,18 @@ fun BatchCompressBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedPreset by remember { mutableStateOf(CompressionPreset.NEAR_LOSSLESS) }
 
-    val imageTargets = remember(selectedPhotos) { selectedPhotos.filter { !it.isVideo && isSafelyCompressibleImage(it) } }
-    val skippedVideoCount = selectedPhotos.count { it.isVideo }
-    val protectedCount = selectedPhotos.count { !it.isVideo && !isSafelyCompressibleImage(it) }
-    val totalImageBytes = remember(imageTargets) { imageTargets.sumOf { it.fileSizeBytes } }
-    val estimatedSavedBytes = (totalImageBytes * selectedPreset.estimatedSavingsRatio).toLong()
-    val estimatedAfterBytes = (totalImageBytes - estimatedSavedBytes).coerceAtLeast(0L)
+    val mediaTargets = remember(selectedPhotos) {
+        selectedPhotos.filter { if (it.isVideo) isSafelyCompressibleVideo(it) else isSafelyCompressibleImage(it) }
+    }
+    val videoTargetCount = mediaTargets.count { it.isVideo }
+    val unsupportedCount = selectedPhotos.size - mediaTargets.size
+    val totalMediaBytes = remember(mediaTargets) { mediaTargets.sumOf { it.fileSizeBytes } }
+    val estimatedSavedBytes = (totalMediaBytes * selectedPreset.estimatedSavingsRatio).toLong()
+    val estimatedAfterBytes = (totalMediaBytes - estimatedSavedBytes).coerceAtLeast(0L)
+    val targetSummary = stringResource(R.string.batch_compress_target_count, mediaTargets.size) +
+        (if (videoTargetCount > 0) stringResource(R.string.batch_compress_video_count, videoTargetCount) else "") +
+        (if (unsupportedCount > 0) stringResource(R.string.batch_compress_unsupported_count, unsupportedCount) else "") +
+        stringResource(R.string.batch_compress_current_size, formatStorageSize(totalMediaBytes))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -121,12 +128,7 @@ fun BatchCompressBottomSheet(
                         color = InkPrimary
                     )
                     Text(
-                        text = buildString {
-                            append("${imageTargets.size} 张可压缩照片")
-                            if (skippedVideoCount > 0) append(" · 跳过 $skippedVideoCount 个视频")
-                            if (protectedCount > 0) append(" · 保护 $protectedCount 个 Live/特殊格式")
-                            if (skippedVideoCount == 0 && protectedCount == 0) append(" · 当前共 ${formatStorageSize(totalImageBytes)}")
-                        },
+                        text = targetSummary,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         color = InkSecondary
@@ -145,6 +147,14 @@ fun BatchCompressBottomSheet(
                         )
                     }
                 }
+            }
+
+            if (videoTargetCount > 0) {
+                Text(
+                    text = stringResource(R.string.batch_compress_video_note),
+                    style = DecoType.Meta,
+                    color = InkTertiary
+                )
             }
 
             // Live estimated savings highlight card
@@ -182,7 +192,7 @@ fun BatchCompressBottomSheet(
                             color = InkSecondary
                         )
                         Text(
-                            text = "${formatStorageSize(totalImageBytes)} → ${formatStorageSize(estimatedAfterBytes)}",
+                            text = "${formatStorageSize(totalMediaBytes)} → ${formatStorageSize(estimatedAfterBytes)}",
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
@@ -291,14 +301,14 @@ fun BatchCompressBottomSheet(
             }
 
             GalleryActionButton(
-                text = if (imageTargets.isNotEmpty()) {
-                    "开始压缩 ${imageTargets.size} 张照片 (${selectedPreset.title})"
+                text = if (mediaTargets.isNotEmpty()) {
+                    stringResource(R.string.batch_compress_start_media, mediaTargets.size, selectedPreset.title)
                 } else {
-                    "所选项目中暂无可压缩照片"
+                    stringResource(R.string.compress_no_compressible_media)
                 },
                 leadingIconKind = DecoIconKind.COMPRESS,
                 tone = GalleryButtonTone.IMMERSIVE,
-                enabled = imageTargets.isNotEmpty(),
+                enabled = mediaTargets.isNotEmpty(),
                 onClick = { onConfirmCompress(selectedPreset) },
                 modifier = Modifier
                     .fillMaxWidth()

@@ -41,6 +41,7 @@ import com.example.data.YearbookCollageExporter
 import com.example.data.YearbookCoverConfigEntity
 import com.example.data.YearbookCoverMode
 import com.example.data.isSafelyCompressibleImage
+import com.example.data.isSafelyCompressibleVideo
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
@@ -2728,10 +2729,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         photos: List<PhotoItemEntity>,
         preset: CompressionPreset
     ): PendingIntent? {
-        val imageTargets = photos.filter { !it.isVideo }
-        if (!canActOnMedia(imageTargets)) return null
-        if (imageTargets.isEmpty()) {
-            showSnackbar("所选项目中暂无可压缩的照片")
+        val mediaTargets = photos.filter {
+            if (it.isVideo) isSafelyCompressibleVideo(it) else isSafelyCompressibleImage(it)
+        }
+        if (!canActOnMedia(mediaTargets)) return null
+        if (mediaTargets.isEmpty()) {
+            showSnackbar(getApplication<Application>().getString(R.string.compress_no_compressible_media))
             return null
         }
         executeBatchCompress(photos = photos, preset = preset)
@@ -2836,15 +2839,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             if (!validateSelection(photos)) return@launch
-            val imageCount = photos.count { !it.isVideo && isSafelyCompressibleImage(it) }
+            val mediaCount = photos.count {
+                if (it.isVideo) isSafelyCompressibleVideo(it) else isSafelyCompressibleImage(it)
+            }
             batchTaskProgress.value = BatchTaskProgress(
-                message = "正在批量压缩 (0/$imageCount)",
+                message = getApplication<Application>().getString(R.string.compress_batch_progress, 0, mediaCount),
                 processed = 0,
-                total = imageCount
+                total = mediaCount
             )
             try {
                 val request = scanAccess.scope
-                val hasDevicePhotos = photos.any { !it.isSample && !it.isVideo }
+                val hasDevicePhotos = photos.any { !it.isSample }
                 val result = repository.compressPhotosNearLossless(
                     photos = photos,
                     preset = preset,
@@ -2853,7 +2858,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     }
                 ) { processed, total, _ ->
                     batchTaskProgress.value = BatchTaskProgress(
-                        message = "正在批量压缩 ($processed/$total)",
+                        message = getApplication<Application>().getString(R.string.compress_batch_progress, processed, total),
                         processed = processed,
                         total = total
                     )
@@ -2866,18 +2871,18 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     compressedCount > 0 -> buildString {
                         append(getApplication<Application>().getString(R.string.compress_estimated_savings, compressedCount, savedMb))
                         if (result.skippedAlreadyOptimalCount > 0) {
-                            append("（${result.skippedAlreadyOptimalCount} 张已是最优跳过）")
+                            append(getApplication<Application>().getString(R.string.compress_optimal_media_suffix, result.skippedAlreadyOptimalCount))
                         }
                         if (result.skippedProtectedCount > 0) {
-                            append("；已保护 ${result.skippedProtectedCount} 个 Live/特殊格式")
+                            append(getApplication<Application>().getString(R.string.compress_protected_unsupported_suffix, result.skippedProtectedCount))
                         }
                     }
                     result.skippedProtectedCount > 0 ->
-                        "已保护 ${result.skippedProtectedCount} 个 Live/特殊格式，未进行破坏性压缩"
+                        getApplication<Application>().getString(R.string.compress_only_protected, result.skippedProtectedCount)
                     result.skippedAlreadyOptimalCount > 0 ->
-                        "所选 ${result.skippedAlreadyOptimalCount} 张照片体积已最优，无需重复压缩"
+                        getApplication<Application>().getString(R.string.compress_all_optimal, result.skippedAlreadyOptimalCount)
                     else ->
-                        "未能压缩所选照片，请确认存储空间充足"
+                        getApplication<Application>().getString(R.string.compress_none_failed)
                 }
                 showSnackbar(summary, durationMs = 4500L)
                 if (result.failedCount > 0) recoverFailedCompression()

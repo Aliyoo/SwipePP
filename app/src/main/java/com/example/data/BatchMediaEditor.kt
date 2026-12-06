@@ -7,12 +7,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.location.Geocoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.ext.SdkExtensions
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -28,28 +30,32 @@ enum class CompressionPreset(
     val subtitle: String,
     val jpegQuality: Int,
     val maxLongEdgePx: Int,
-    val estimatedSavingsRatio: Float
+    val estimatedSavingsRatio: Float,
+    val videoBitrateRatio: Float
 ) {
     NEAR_LOSSLESS(
         title = "极臻近无损",
         subtitle = "90% JPEG 品质 · 长边最多 4096px · 尽量保留 EXIF",
         jpegQuality = 90,
         maxLongEdgePx = 4096,
-        estimatedSavingsRatio = 0.42f
+        estimatedSavingsRatio = 0.42f,
+        videoBitrateRatio = 0.68f
     ),
     BALANCED(
         title = "均衡轻量化",
         subtitle = "长边缩到 2560px · 兼顾高清画质与省空间",
         jpegQuality = 84,
         maxLongEdgePx = 2560,
-        estimatedSavingsRatio = 0.62f
+        estimatedSavingsRatio = 0.62f,
+        videoBitrateRatio = 0.50f
     ),
     COMPACT(
         title = "极致省空间",
         subtitle = "长边缩到 1920px · 适合日常浏览，释放最大空间",
         jpegQuality = 76,
         maxLongEdgePx = 1920,
-        estimatedSavingsRatio = 0.76f
+        estimatedSavingsRatio = 0.76f,
+        videoBitrateRatio = 0.34f
     )
 }
 
@@ -66,7 +72,6 @@ data class CompressedPhotoUpdate(
 data class BatchCompressionResult(
     val compressedUpdates: List<CompressedPhotoUpdate>,
     val skippedAlreadyOptimalCount: Int,
-    val skippedVideoCount: Int,
     val failedCount: Int,
     val skippedProtectedCount: Int = 0
 ) {
@@ -178,6 +183,15 @@ fun isSafelyCompressibleImage(photo: PhotoItemEntity): Boolean {
         (photo.imageFormatKind == ImageFormat.UNKNOWN && photo.mimeType?.equals("image/jpeg", ignoreCase = true) == true)
 }
 
+
+fun isSafelyCompressibleVideo(photo: PhotoItemEntity): Boolean {
+    if (!photo.isVideo) return false
+    if (photo.isSample) return true
+    if (photo.durationMs <= 0L) return false
+    return photo.contentUri?.startsWith("content://") == true &&
+        photo.mimeType?.startsWith("video/", ignoreCase = true) == true
+}
+
 fun isDirectExifWritableImage(photo: PhotoItemEntity): Boolean {
     return isSafelyCompressibleImage(photo) && !photo.isSample
 }
@@ -268,22 +282,24 @@ class BatchMediaEditor(private val context: Context) {
         journal: MediaOperationJournal?,
         onProgress: (processed: Int, total: Int, savedBytesSoFar: Long) -> Unit
     ): BatchCompressionResult = withContext(Dispatchers.IO) {
-        val imageTargets = photos.filter { !it.isVideo && isSafelyCompressibleImage(it) }
-        val skippedVideos = photos.count { it.isVideo }
-        val skippedProtected = photos.count { !it.isVideo && !isSafelyCompressibleImage(it) }
-        val updates = ArrayList<CompressedPhotoUpdate>(imageTargets.size)
+        val mediaTargets = photos.filter {
+            if (it.isVideo) isSafelyCompressibleVideo(it) else isSafelyCompressibleImage(it)
+        }
+        val skippedProtected = photos.size - mediaTargets.size
+        val updates = ArrayList<CompressedPhotoUpdate>(mediaTargets.size)
         var skippedOptimal = 0
         var failed = 0
         var processed = 0
         var savedSoFar = 0L
 
-        onProgress(0, imageTargets.size, 0L)
+        onProgress(0, mediaTargets.size, 0L)
 
-        for (photo in imageTargets) {
+        for (photo in mediaTargets) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val outcome = when {
                 photo.isSample -> compressSamplePhotoMetadata(photo, preset)
                 photo.contentUri?.startsWith("content://") != true -> SingleCompressOutcome.Failed
+                photo.isVideo -> compressDeviceVideoSafeCopy(photo, preset, journal)
                 else -> compressDevicePhotoSafeCopy(photo, preset, journal)
             }
 
@@ -296,13 +312,12 @@ class BatchMediaEditor(private val context: Context) {
                 SingleCompressOutcome.Failed -> failed++
             }
             processed++
-            onProgress(processed, imageTargets.size, savedSoFar)
+            onProgress(processed, mediaTargets.size, savedSoFar)
         }
 
         BatchCompressionResult(
             compressedUpdates = updates,
             skippedAlreadyOptimalCount = skippedOptimal,
-            skippedVideoCount = skippedVideos,
             failedCount = failed,
             skippedProtectedCount = skippedProtected
         )
@@ -479,6 +494,173 @@ class BatchMediaEditor(private val context: Context) {
         )
     }
 
+    private fun targetVideoBitrate(photo: PhotoItemEntity, preset: CompressionPreset): Int? {
+        if (photo.durationMs <= 0L || photo.fileSizeBytes <= 0L) return null
+        val totalBitrate = (photo.fileSizeBytes * 8_000L) / photo.durationMs
+        val target = (totalBitrate.toDouble() * preset.videoBitrateRatio).toLong() - 128_000L
+        return target.coerceIn(450_000L, 12_000_000L).toInt()
+    }
+
+    private data class VideoStreamInfo(val width: Int, val height: Int, val durationMs: Long)
+
+    private fun probeVideoInfo(uri: Uri): VideoStreamInfo? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            VideoStreamInfo(
+                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
+                durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            )
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
+
+    private suspend fun compressDeviceVideoSafeCopy(
+        photo: PhotoItemEntity,
+        preset: CompressionPreset,
+        journal: MediaOperationJournal?
+    ): SingleCompressOutcome {
+        val uri = runCatching { Uri.parse(photo.contentUri) }.getOrNull() ?: return SingleCompressOutcome.Failed
+        val bitrate = targetVideoBitrate(photo, preset) ?: return SingleCompressOutcome.Failed
+        val tempFile = File.createTempFile("swipepp_vcmp_${photo.id}_", ".mp4", context.cacheDir)
+        try {
+            val transcoded = VideoCompressionEngine(context).transcodeToCache(uri, tempFile, bitrate)
+            if (!transcoded) return SingleCompressOutcome.Failed
+            val compressedBytes = tempFile.length()
+            val transcodedInfo = probeVideoInfo(Uri.fromFile(tempFile))
+            val maxDurationDriftMs = max(500L, (photo.durationMs * 0.10).toLong())
+            if (transcodedInfo == null || transcodedInfo.durationMs <= 0L ||
+                abs(transcodedInfo.durationMs - photo.durationMs) > maxDurationDriftMs
+            ) {
+                return SingleCompressOutcome.Failed
+            }
+            if (compressedBytes <= 0L || compressedBytes >= (photo.fileSizeBytes * 0.96).toLong()) {
+                return SingleCompressOutcome.SkippedOptimal
+            }
+
+            val resolver = context.contentResolver
+            val outputInfo = probeVideoInfo(uri)
+            val safeBaseName = photo.caption
+                .substringBeforeLast('.')
+                .replace(Regex("[^A-Za-z0-9_\\-\\u4e00-\\u9fa5]"), "_")
+                .take(32)
+                .ifBlank { "SwipePP_${photo.id}" }
+            val operationId = java.util.UUID.randomUUID().toString()
+            val displayName = "${safeBaseName}_vcmp_$operationId.mp4"
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.DATE_TAKEN, photo.takenAtMillis)
+                put(MediaStore.Video.Media.WIDTH, outputInfo?.width ?: photo.widthPx)
+                put(MediaStore.Video.Media.HEIGHT, outputInfo?.height ?: photo.heightPx)
+                put(MediaStore.Video.Media.DURATION, outputInfo?.durationMs ?: photo.durationMs)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && photo.isFavorite) {
+                    put(MediaStore.MediaColumns.IS_FAVORITE, 1)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val targetFolder = photo.bucketName?.takeIf { it.isNotBlank() } ?: "SwipePP"
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$targetFolder")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+            }
+
+            journal?.beginCompression(operationId, photo, displayName, "VIDEO_COMPRESSION")
+            val newUri = runCatching {
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                resolver.insert(collection, values)
+            }.getOrNull()
+            if (newUri == null) {
+                journal?.needsReconciliation(operationId, "MediaStore insert did not return a URI")
+                return SingleCompressOutcome.Failed
+            }
+            val originalRef = MediaStoreMediaRef.parse(uri.toString())
+            val targetRef = MediaStoreMediaRef.parse(newUri.toString())
+            if (originalRef == null || targetRef == null || originalRef.mayBeSameMedia(targetRef)) {
+                journal?.needsReconciliation(operationId, "MediaStore did not return a distinct video URI")
+                return SingleCompressOutcome.Failed
+            }
+            journal?.targetCreated(operationId, newUri.toString())
+
+            suspend fun failCopy(reason: String): SingleCompressOutcome {
+                val removed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    runCatching { compressionArtifacts.deleteOwned(newUri.toString(), displayName) }.getOrDefault(false)
+                if (removed) journal?.targetRemoved(operationId, newUri.toString(), reason)
+                else journal?.needsReconciliation(operationId, reason)
+                return SingleCompressOutcome.Failed
+            }
+
+            val writeSuccess = runCatching {
+                resolver.openOutputStream(newUri, "w")?.use { out ->
+                    tempFile.inputStream().use { input -> input.copyTo(out) }
+                    out.flush()
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            if (!writeSuccess) return failCopy("Compressed video copy write failed")
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val published = runCatching {
+                    resolver.update(newUri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) > 0
+                }.getOrDefault(false)
+                if (!published) return failCopy("Compressed video publication failed")
+            }
+            val newMediaKey = LocalMediaScanner(context).publishedVideoKey(newUri)
+                ?: return failCopy("Compressed video media key unavailable")
+            val verified = runCatching {
+                val expected = tempFile.inputStream().use { compressionSha256(it) }
+                resolver.openInputStream(newUri)?.use { compressionSha256(it).contentEquals(expected) } == true
+            }.getOrDefault(false)
+            if (!verified) return failCopy("Compressed video content verification failed")
+            journal?.fileVerified(operationId, newUri.toString())
+
+            val finalInfo = runCatching { probeVideoInfo(newUri) }.getOrNull() ?: outputInfo
+            val suffix = context.getString(R.string.compressed_media_suffix)
+            val defaultName = context.getString(R.string.video_default_name)
+            val newCopy = photo.copy(
+                id = 0,
+                mediaStoreKey = newMediaKey,
+                retainedCopyBytes = null,
+                mimeType = "video/mp4",
+                contentUri = newUri.toString(),
+                fileSizeBytes = compressedBytes,
+                widthPx = finalInfo?.width?.takeIf { it > 0 } ?: photo.widthPx,
+                heightPx = finalInfo?.height?.takeIf { it > 0 } ?: photo.heightPx,
+                durationMs = finalInfo?.durationMs?.takeIf { it > 0 } ?: photo.durationMs,
+                status = PhotoStatus.KEPT.name,
+                trashedAtMillis = null,
+                trashSource = TrashSource.NONE.name,
+                reclaimStage = ReclaimStage.NONE.name,
+                systemTrashedAtMillis = null,
+                spaceReleaseVerifiedAtMillis = null,
+                mediaVisibility = MediaVisibility.VISIBLE.name,
+                missingSinceMillis = null,
+                missingScanCount = 0,
+                lastSeenAtMillis = null,
+                contentLabels = "",
+                contentLabelVersion = 0,
+                mediaProbeVersion = 0,
+                caption = if (photo.caption.contains(suffix)) photo.caption else "${photo.caption.ifBlank { defaultName }} · $suffix"
+            )
+            return SingleCompressOutcome.Compressed(
+                CompressedPhotoUpdate(
+                    id = photo.id,
+                    newSizeBytes = compressedBytes,
+                    newWidthPx = newCopy.widthPx,
+                    newHeightPx = newCopy.heightPx,
+                    savedBytes = (photo.fileSizeBytes - compressedBytes).coerceAtLeast(0L),
+                    newCompressedPhoto = newCopy,
+                    journalOperationId = operationId.takeIf { journal != null }
+                )
+            )
+        } finally {
+            tempFile.delete()
+        }
+    }
+
     /**
      * Safe non-destructive compression: writes compressed JPEG + preserved EXIF to a brand-new
      * MediaStore file instead of overwriting the original in place. The original photo is moved
@@ -634,9 +816,9 @@ class BatchMediaEditor(private val context: Context) {
                     journal?.needsReconciliation(operationId, "MediaStore insert did not return a URI")
                     return SingleCompressOutcome.Failed
                 }
-                val originalRef = MediaStoreImageRef.parse(uri.toString())
-                val targetRef = MediaStoreImageRef.parse(newUri.toString())
-                if (originalRef == null || targetRef == null || originalRef.mayBeSameImage(targetRef)) {
+                val originalRef = MediaStoreMediaRef.parse(uri.toString())
+                val targetRef = MediaStoreMediaRef.parse(newUri.toString())
+                if (originalRef == null || targetRef == null || originalRef.mayBeSameMedia(targetRef)) {
                     journal?.needsReconciliation(operationId, "MediaStore did not return a distinct image URI")
                     return SingleCompressOutcome.Failed
                 }
