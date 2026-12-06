@@ -14,11 +14,13 @@ import com.example.ui.FlipYearApp
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.resolveIsDarkTheme
+import com.example.widget.DecoMemoryWidgetProvider
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val themePreferences = ThemePreferences(applicationContext)
+        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),

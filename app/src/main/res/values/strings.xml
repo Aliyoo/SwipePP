@@ -70,6 +70,17 @@
     <string name="cover_tap_flip_hint">点封面翻阅月历</string>
     <string name="calendar_day_jump_hint">点击任意日期直达当天整理</string>
     <string name="cd_open_vault_metric">前往回收站查看待清理项目</string>
+    <string name="widget_description">那年今日与整理进度</string>
+    <string name="widget_artwork_cd">回忆照片缩略图</string>
+    <string name="widget_memory_title">那年今日</string>
+    <string name="widget_today_title">今日影集</string>
+    <string name="widget_memory_line">历史上的今天留下了 %1$d 项回忆</string>
+    <string name="widget_fallback_line">今天没有往年回忆，继续整理当下</string>
+    <string name="widget_empty_line">扫描本地照片后，这里会出现每日回忆</string>
+    <string name="widget_stats_line">已整理释放 %1$s · 连续 %2$d 天</string>
+    <string name="widget_stats_line_no_streak">已整理释放 %1$s · 今天可以继续整理</string>
+    <string name="widget_stats_line_no_streak_preview">已整理释放 0 MB · 今天可以继续整理</string>
+    <string name="widget_action_line">点按继续整理</string>
     <string name="batch_compress_title">批量压缩</string>
     <string name="batch_compress_target_count">%1$d 项可压缩媒体</string>
     <string name="batch_compress_video_count"> · 含 %1$d 个视频</string>
