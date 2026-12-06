@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -20,7 +21,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 internal class VideoCompressionEngine(private val context: Context) {
     suspend fun transcodeToCache(
         sourceUri: Uri,
