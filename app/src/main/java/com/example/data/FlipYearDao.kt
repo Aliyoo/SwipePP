@@ -340,11 +340,18 @@ interface FlipYearDao {
 
     @Transaction
     suspend fun pruneInvalidSubjectClusteringData() {
-        deleteInvalidSubjectMembers()
+        val removedMembers = deleteInvalidSubjectMembers()
         deleteInvalidSubjectPhotoIndexes()
-        recomputeSubjectClusterCounts()
-        recomputeSubjectClusterCovers()
-        deleteEmptySubjectClusters()
+        if (removedMembers > 0) {
+            // Centroid sums cannot subtract a removed member losslessly; rebuild the derived index.
+            deleteAllSubjectMembers()
+            deleteAllSubjectClusters()
+            deleteAllSubjectPhotoIndexes()
+        } else {
+            recomputeSubjectClusterCounts()
+            recomputeSubjectClusterCovers()
+            deleteEmptySubjectClusters()
+        }
     }
 
     @Query("DELETE FROM subject_cluster_members")
