@@ -175,7 +175,7 @@ class PrivateVaultManager(
 
         when (val removal = removeOriginalAfterVerification(photo)) {
             is OriginalRemovalOutcome.Removed -> {
-                if (!finalizeSecuredPhoto(photo.id, sourceRemovalProven = true)) {
+                if (!finalizeSecuredPhoto(photo.id, sourceDeletionProven = true)) {
                     PrivateVaultSecureOutcome.Failed(PrivateVaultFailure.SOURCE_REMOVAL_INCOMPLETE)
                 } else {
                     PrivateVaultSecureOutcome.Secured
@@ -193,7 +193,11 @@ class PrivateVaultManager(
         }
     }
 
-    suspend fun finalizeSecuredPhoto(photoId: Long, sourceRemovalProven: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+    suspend fun finalizeSecuredPhoto(
+        photoId: Long,
+        sourceDeletionProven: Boolean = false,
+        retrySourceRemoval: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
         val item = dao.getPrivateVaultItem(photoId) ?: return@withContext false
         if (item.state == PrivateVaultOperationState.SECURED.name) return@withContext true
         if (item.state !in setOf(
@@ -213,12 +217,16 @@ class PrivateVaultManager(
             contentUri = item.originalContentUri,
             mediaStoreKey = item.originalMediaStoreKey
         )
-        if (sourceRemovalProven) {
-            runCatching { context.contentResolver.delete(Uri.parse(item.originalContentUri), null, null) }
+        var deletionProven = sourceDeletionProven
+        if (retrySourceRemoval) {
+            deletionProven = deletionProven || runCatching {
+                context.contentResolver.delete(Uri.parse(item.originalContentUri), null, null) > 0
+            }.getOrDefault(false)
         }
         val state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
-        when (state) {
-            SystemMediaState.TRASHED, SystemMediaState.ABSENT -> {
+        when {
+            state == SystemMediaState.TRASHED || state == SystemMediaState.ABSENT ||
+                (state == SystemMediaState.UNKNOWN && deletionProven) -> {
                 dao.commitPrivateSecuredPhoto(photoId, item.originalContentUri, privateVaultContentUri(photoId))
                 dao.upsertPrivateVaultItem(
                     item.copy(state = PrivateVaultOperationState.SECURED.name, updatedAtMillis = System.currentTimeMillis())

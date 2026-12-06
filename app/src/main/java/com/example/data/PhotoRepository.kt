@@ -533,10 +533,13 @@ class PhotoRepository(
             privateVaultManager.securePhoto(photo)
         }
 
-    suspend fun finalizePrivateVaultSecuring(photoId: Long, sourceRemovalProven: Boolean = false): Boolean =
-        mutationCoordinator.withLibraryMutation {
-            privateVaultManager.finalizeSecuredPhoto(photoId, sourceRemovalProven)
-        }
+    suspend fun finalizePrivateVaultSecuring(
+        photoId: Long,
+        sourceDeletionProven: Boolean = false,
+        retrySourceRemoval: Boolean = false
+    ): Boolean = mutationCoordinator.withLibraryMutation {
+        privateVaultManager.finalizeSecuredPhoto(photoId, sourceDeletionProven, retrySourceRemoval)
+    }
 
     suspend fun restorePhotoFromPrivateVault(photo: PhotoItemEntity): PrivateVaultRestoreOutcome =
         mutationCoordinator.withLibraryMutation {

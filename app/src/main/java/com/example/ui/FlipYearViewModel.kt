@@ -1233,7 +1233,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         pendingPrivateVaultConsentFlow.value = null
         viewModelScope.launch {
             val secured = if (granted) {
-                repository.finalizePrivateVaultSecuring(pending.photoId, sourceRemovalProven = true)
+                repository.finalizePrivateVaultSecuring(
+                    pending.photoId,
+                    sourceDeletionProven = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                    retrySourceRemoval = true
+                )
             } else {
                 false
             }
