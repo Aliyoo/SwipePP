@@ -24,7 +24,7 @@ interface PrivateVaultKeyProvider {
 }
 
 class AndroidKeystorePrivateVaultKeyProvider(
-    private val alias: String = "swipepp_private_vault_master"
+    private val alias: String = "swipepp_private_vault_master_v2"
 ) : PrivateVaultKeyProvider {
     override fun key(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
