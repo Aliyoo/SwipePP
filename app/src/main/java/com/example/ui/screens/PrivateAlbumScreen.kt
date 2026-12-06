@@ -72,7 +72,10 @@ fun PrivateAlbumScreen(
             if (event == Lifecycle.Event.ON_STOP) unlocked = false
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            (context as? FragmentActivity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
     SideEffect {
         val window = (context as? FragmentActivity)?.window
