@@ -229,9 +229,16 @@ class SubjectClusteringPipeline(
         private const val PET_THRESHOLD = 0.82f
 
         fun cosine(first: FloatArray, second: FloatArray): Float {
-            var score = 0f
-            for (i in 0 until min(first.size, second.size)) score += first[i] * second[i]
-            return score
+            var dot = 0f
+            var firstNorm = 0f
+            var secondNorm = 0f
+            for (i in 0 until min(first.size, second.size)) {
+                dot += first[i] * second[i]
+                firstNorm += first[i] * first[i]
+                secondNorm += second[i] * second[i]
+            }
+            val scale = sqrt(firstNorm) * sqrt(secondNorm)
+            return if (scale <= 0f) 0f else dot / scale
         }
 
         fun normalize(value: FloatArray) {
