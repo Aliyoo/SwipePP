@@ -410,6 +410,98 @@ class CleanupSessionPersistenceTest {
     }
 
     @Test
+    fun albumAssignmentSessionAndUndoActionCommitTogether() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(
+            listOf(
+                PhotoItemEntity(
+                    id = 9L,
+                    year = 2026,
+                    month = 11,
+                    day = 30,
+                    takenAtMillis = 9L,
+                    fileSizeBytes = 700L,
+                    widthPx = 10,
+                    heightPx = 10,
+                    status = PhotoStatus.UNREVIEWED.name,
+                    bucketName = "旧相册"
+                )
+            )
+        )
+        dao.createCleanupSession(session("album-assign"), listOf("single_9"))
+        val action = CleanupSessionActionEntity(
+            sessionId = "album-assign",
+            actionId = "9",
+            snapshotId = 9L,
+            cardKey = "single_9",
+            operationId = "9",
+            photoStatesJson = "[]",
+            description = "undo",
+            actionLabel = "undo",
+            createdAtMillis = 2_000L
+        )
+
+        dao.commitCleanupPhotoAlbumDecision(
+            ids = listOf(9L),
+            status = PhotoStatus.KEPT.name,
+            cleanupStreakDays = null,
+            targetAlbumName = "旅行日记",
+            targetYear = 2025,
+            targetMonth = 3,
+            sessionId = "album-assign",
+            cardKey = "single_9",
+            keptDelta = 1,
+            favoritedDelta = 0,
+            processedAtMillis = 2_000L,
+            action = action
+        )
+
+        dao.getPhotosByIds(listOf(9L)).single().let { row ->
+            assertEquals(PhotoStatus.KEPT.name, row.status)
+            assertEquals("旅行日记", row.bucketName)
+            assertEquals(2025, row.year)
+            assertEquals(3, row.month)
+        }
+        assertTrue(dao.getCleanupSessionCards("album-assign").single { it.cardKey == "single_9" }.processed)
+        assertEquals(listOf(action), dao.getActiveCleanupSessionActions("album-assign"))
+        assertEquals(1, dao.getActiveCleanupSession()!!.keptCount)
+
+        dao.rollbackCleanupDecisionAndRestorePhotoStates(
+            restores = listOf(
+                PhotoRestoreSpec(
+                    photoId = 9L,
+                    status = PhotoStatus.UNREVIEWED.name,
+                    trashedAtMillis = null,
+                    isFavorite = false,
+                    favoritedAtMillis = null,
+                    bucketName = "旧相册",
+                    year = 2026,
+                    month = 11
+                )
+            ),
+            sessionId = "album-assign",
+            cardKey = "single_9",
+            keptDelta = 1,
+            favoritedDelta = 0,
+            trashedDelta = 0,
+            trashedBytesDelta = 0L,
+            trashedPhotoIds = emptySet(),
+            snapshotId = 9L,
+            updatedAtMillis = 3_000L
+        )
+
+        dao.getPhotosByIds(listOf(9L)).single().let { row ->
+            assertEquals(PhotoStatus.UNREVIEWED.name, row.status)
+            assertEquals("旧相册", row.bucketName)
+            assertEquals(2026, row.year)
+            assertEquals(11, row.month)
+        }
+        assertFalse(dao.getCleanupSessionCards("album-assign").single { it.cardKey == "single_9" }.processed)
+        assertEquals(0, dao.getActiveCleanupSession()!!.keptCount)
+        assertEquals(emptyList<CleanupSessionActionEntity>(), dao.getActiveCleanupSessionActions("album-assign"))
+    }
+
+    @Test
     fun restoredQueueKeepsPersistedOrderAndAppendsNewMedia() {
         fun photo(id: Long) = PhotoItemEntity(
             id = id,

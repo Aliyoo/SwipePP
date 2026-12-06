@@ -52,6 +52,16 @@
     <string name="bulk_move_album_label">自定义相册名称</string>
     <string name="bulk_move_album_placeholder">输入新建或已有相册名，例如：京都秋色</string>
     <string name="bulk_move_date_toggle">同步重新归档至指定年份/月份影集</string>
+    <string name="bulk_move_selected_summary">已选 %1$d 项媒体 · 共 %2$s</string>
+    <string name="bulk_move_quick_pick_title">快速选择目标相册</string>
+    <string name="bulk_move_confirm_count">确认移动 (%1$d)</string>
+    <string name="cleaner_assign_sheet_title">归入相册</string>
+    <string name="cleaner_assign_confirm_count">保留并归入 (%1$d)</string>
+    <string name="cleaner_action_assign_album">归入相册</string>
+    <string name="cleaner_action_assign_album_cd">保留当前内容并归入相册</string>
+    <string name="cleaner_assign_description">已撤回归入相册操作</string>
+    <string name="cleaner_assign_action_label">撤销：归入相册 %1$d 项</string>
+    <string name="cleaner_assign_success">已保留 %1$d 项并归入「%2$s」</string>
     <string name="map_tile_all_failed">当前视口的在线瓦片均加载失败</string>
     <string name="action_offline_vector">离线矢量</string>
     <string name="cd_timeline_month_stamp">时间轴月度摘要印章</string>

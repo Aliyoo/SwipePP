@@ -118,6 +118,7 @@ import com.example.ui.screens.cleaner.BurstComparisonSheet
 import com.example.ui.screens.cleaner.CleanupCompletedCelebration
 import com.example.ui.screens.cleaner.DecoVermStripButton
 import com.example.ui.screens.cleaner.ModernArcSwipeCard
+import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
@@ -222,6 +223,9 @@ fun ArcCleanerScreen(
     onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean, (Boolean) -> Unit) -> Unit,
     onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, (Boolean) -> Unit) -> Unit,
     onTrashEntireStack: (CleanupCardItem.BurstStack, (Boolean) -> Unit) -> Unit,
+    onAssignPhotosToAlbum: (List<PhotoItemEntity>, String, String?, Int?, Int?, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, done -> done(false) },
+    existingAlbums: List<String> = emptyList(),
+    availableYears: List<Int> = emptyList(),
     onSelectBestInStack: (String, Long) -> Unit,
     onUndoSession: (Boolean) -> String?,
     onOpenVaultForSession: (Set<Long>) -> Unit = {},
@@ -359,6 +363,7 @@ fun ArcCleanerScreen(
     }
 
     var inspectingStack by remember { mutableStateOf<CleanupCardItem.BurstStack?>(null) }
+    var assignmentTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var lightboxContextPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
     var resumeBurstGroupIdAfterLightbox by remember { mutableStateOf<String?>(null) }
@@ -1049,34 +1054,60 @@ fun ArcCleanerScreen(
                 // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
                 // SinglePhoto and BurstStack items!
                 @Composable
-                fun skipActionButton() {
-                    if (displayedQueue.size > 1 && !compactLandscape) {
-                        val skipCd = stringResource(R.string.cleaner_action_skip_cd)
+                fun secondaryActionRow(onAssign: () -> Unit) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val assignCd = stringResource(R.string.cleaner_action_assign_album_cd)
                         TextButton(
-                            onClick = {
-                                val nextPage = (safePage + 1) % displayedQueue.size
-                                scope.launch {
-                                    runCatching { pagerState.animateScrollToPage(nextPage) }
-                                }
-                            },
+                            onClick = onAssign,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
-                                .semantics {
-                                    contentDescription = skipCd
-                                }
-                                .testTag("arc_skip_button")
+                                .semantics { contentDescription = assignCd }
+                                .testTag("arc_assign_album_button")
                         ) {
-                            Text(
-                                text = stringResource(R.string.cleaner_action_skip),
-                                style = DecoType.Action,
-                                color = DecoInkOnGround.copy(alpha = 0.72f)
-                            )
-                            Spacer(Modifier.width(4.dp))
                             DecoIcon(
-                                kind = DecoIconKind.CHEVRON_RIGHT,
+                                kind = DecoIconKind.FOLDER,
                                 color = DecoGold,
                                 iconSize = 12.dp
                             )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.cleaner_action_assign_album),
+                                style = DecoType.Action,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                        }
+                        if (displayedQueue.size > 1 && !compactLandscape) {
+                            val skipCd = stringResource(R.string.cleaner_action_skip_cd)
+                            TextButton(
+                                onClick = {
+                                    val nextPage = (safePage + 1) % displayedQueue.size
+                                    scope.launch {
+                                        runCatching { pagerState.animateScrollToPage(nextPage) }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        contentDescription = skipCd
+                                    }
+                                    .testTag("arc_skip_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_action_skip),
+                                    style = DecoType.Action,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                DecoIcon(
+                                    kind = DecoIconKind.CHEVRON_RIGHT,
+                                    color = DecoGold,
+                                    iconSize = 12.dp
+                                )
+                            }
                         }
                     }
                 }
@@ -1234,7 +1265,7 @@ fun ArcCleanerScreen(
                                                 .testTag("trash_burst_button")
                                         )
                                     }
-                                    skipActionButton()
+                                    secondaryActionRow { assignmentTarget = current }
                                 }
                             }
 
@@ -1295,7 +1326,7 @@ fun ArcCleanerScreen(
                                                 .testTag("arc_trash_button")
                                         )
                                     }
-                                    skipActionButton()
+                                    secondaryActionRow { assignmentTarget = current }
                                 }
                             }
                         }
@@ -1376,6 +1407,40 @@ fun ArcCleanerScreen(
                 }
             }
         }
+    }
+
+    assignmentTarget?.let { target ->
+        val photos = when (target) {
+            is CleanupCardItem.SinglePhoto -> listOf(target.photo)
+            is CleanupCardItem.BurstStack -> target.photos
+        }
+        BulkMoveDestinationSheet(
+            selectedCount = photos.size,
+            selectedBytes = photos.sumOf { it.fileSizeBytes },
+            existingAlbums = existingAlbums,
+            availableYears = availableYears.ifEmpty { listOf(target.primaryPhoto.year) },
+            defaultYear = target.primaryPhoto.year,
+            defaultMonth = target.primaryPhoto.month,
+            title = stringResource(R.string.cleaner_assign_sheet_title),
+            confirmText = stringResource(R.string.cleaner_assign_confirm_count, photos.size),
+            requireAlbum = true,
+            allowDateRetarget = false,
+            onDismiss = { assignmentTarget = null },
+            onConfirmMove = { albumName, targetYear, targetMonth ->
+                assignmentTarget = null
+                if (!canActOnMedia(photos)) return@BulkMoveDestinationSheet
+                haptics.swipeKeepConfirm()
+                commitDecision(
+                    SessionDecisionRecord(
+                        cardKey = target.stableKey,
+                        keptDelta = photos.size,
+                        treasuredKeptDelta = photos.count { it.isFavorite }
+                    )
+                ) { done ->
+                    onAssignPhotosToAlbum(photos, target.stableKey, albumName, targetYear, targetMonth, done)
+                }
+            }
+        )
     }
 
     lightboxPhoto?.let { photo ->
