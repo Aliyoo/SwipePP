@@ -102,7 +102,7 @@ jobs:
             # connectedDebugAndroidTest uninstalls its APKs before returning; keep this
             # signed test pair installed until the original test screenshots are pulled.
             bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-            app_apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
+            app_apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name 'app-x86_64-debug.apk' -print -quit)
             test_apk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
             test -f "$app_apk"
             test -f "$test_apk"
