@@ -311,8 +311,33 @@ interface FlipYearDao {
     @Query("DELETE FROM subject_cluster_members WHERE photoId = :photoId")
     suspend fun deleteSubjectMembershipsForPhoto(photoId: Long)
 
+    @Query(
+        "DELETE FROM subject_cluster_members WHERE NOT EXISTS (" +
+            "SELECT 1 FROM photos p WHERE p.id = subject_cluster_members.photoId " +
+            "AND p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.isPrivate = 0)"
+    )
+    suspend fun deleteInvalidSubjectMembers(): Int
+
+    @Query("UPDATE subject_clusters SET itemCount = (SELECT COUNT(*) FROM subject_cluster_members m WHERE m.clusterId = subject_clusters.id)")
+    suspend fun recomputeSubjectClusterCounts()
+
+    @Query(
+        "UPDATE subject_clusters SET coverPhotoId = (" +
+            "SELECT m.photoId FROM subject_cluster_members m WHERE m.clusterId = subject_clusters.id " +
+            "ORDER BY m.score DESC, m.updatedAtMillis DESC LIMIT 1)"
+    )
+    suspend fun recomputeSubjectClusterCovers()
+
     @Query("DELETE FROM subject_clusters WHERE itemCount = 0 AND NOT EXISTS (SELECT 1 FROM subject_cluster_members m WHERE m.clusterId = subject_clusters.id)")
     suspend fun deleteEmptySubjectClusters(): Int
+
+    @Transaction
+    suspend fun pruneInvalidSubjectClusteringData() {
+        deleteInvalidSubjectMembers()
+        recomputeSubjectClusterCounts()
+        recomputeSubjectClusterCovers()
+        deleteEmptySubjectClusters()
+    }
 
     @Query("DELETE FROM subject_cluster_members")
     suspend fun deleteAllSubjectMembers(): Int

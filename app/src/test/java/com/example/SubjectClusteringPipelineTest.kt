@@ -114,6 +114,19 @@ class SubjectClusteringPipelineTest {
     }
 
     @Test
+    fun purgedPhotoMembershipIsPrunedEvenWhenNoPhotosArePending() = runTest {
+        insertPetPhoto(1)
+        val pipeline = pipeline(redPhotoIds = setOf(1L))
+        assertEquals(1, pipeline.runPending(includeDevice = false))
+        assertEquals(1, database.flipYearDao().getSubjectClusters().size)
+
+        database.openHelper.writableDatabase.execSQL("UPDATE photos SET status = 'PURGED' WHERE id = 1")
+
+        assertEquals(0, pipeline.runPending(includeDevice = false))
+        assertEquals(emptyList<Any>(), database.flipYearDao().getSubjectClusters())
+    }
+
+    @Test
     fun securingPhotoIntoPrivateVaultClearsDerivedSubjectClusters() = runTest {
         insertPetPhoto(1)
         val pipeline = pipeline(redPhotoIds = setOf(1L))

@@ -58,6 +58,7 @@ class SubjectClusteringPipeline(
         onProgress: suspend (Progress) -> Unit = {}
     ): Int = withContext(Dispatchers.IO) {
         SubjectClusteringConcurrency.mutationLock.withLock {
+            dao.pruneInvalidSubjectClusteringData()
             val total = dao.countPendingSubjectPhotos(SmartTagHeuristics.CONTENT_LABEL_VERSION, SUBJECT_INDEX_VERSION, includeDevice)
             if (total == 0) {
                 onProgress(Progress())
