@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import com.example.data.textindex.PhotoTextSearchProcessor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -108,6 +109,7 @@ interface FlipYearDao {
             "motionVideoOffset = :motionVideoOffset, motionVideoLength = :motionVideoLength, " +
             "contentLabels = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN '' ELSE contentLabels END, " +
             "contentLabelVersion = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN 0 ELSE contentLabelVersion END, " +
+            "ocrReceiptScore = CASE WHEN fileSizeBytes != :fileSizeBytes OR widthPx != :widthPx OR heightPx != :heightPx OR durationMs != :durationMs OR mimeType IS NOT :mimeType THEN 0 ELSE ocrReceiptScore END, " +
             "pairedMediaStoreKey = :pairedMediaStoreKey, fileSizeBytes = :fileSizeBytes, " +
             "widthPx = :widthPx, heightPx = :heightPx, mediaProbeVersion = 0 " +
             "WHERE mediaStoreKey = :mediaStoreKey AND isSample = 0"
@@ -251,6 +253,108 @@ interface FlipYearDao {
 
     @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
     suspend fun deleteOrphanedEmbeddings(): Int
+
+    // ---- Offline OCR text index ----
+
+    @Query(
+        "SELECT p.* FROM photos p LEFT JOIN photo_text_index t ON t.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND " +
+            "(t.photoId IS NULL OR t.ocrVersion < :version) AND p.id > :afterId " +
+            "ORDER BY p.id LIMIT :limit"
+    )
+    suspend fun getPendingPhotoTextAfter(version: Int, afterId: Long, limit: Int, includeDevice: Boolean = true): List<PhotoItemEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM photos p LEFT JOIN photo_text_index t ON t.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND (t.photoId IS NULL OR t.ocrVersion < :version)"
+    )
+    suspend fun countPhotosPendingPhotoText(version: Int, includeDevice: Boolean = true): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPhotoTextStates(rows: List<PhotoTextIndexEntity>)
+
+    @Query("DELETE FROM photo_text_index WHERE photoId IN (:ids)")
+    suspend fun deletePhotoTextStatesForIds(ids: List<Long>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPhotoTextFtsRows(rows: List<PhotoTextFtsEntity>)
+
+    @Query("DELETE FROM photo_text_fts WHERE rowid IN (:ids)")
+    suspend fun deletePhotoTextFtsRows(ids: List<Long>)
+
+    @Query("SELECT photoId FROM photo_text_index WHERE mediaStoreKey = :mediaStoreKey AND sourceSignature != :sourceSignature")
+    suspend fun getStalePhotoTextIndexIdsForMediaKey(mediaStoreKey: String, sourceSignature: String): List<Long>
+
+    @Query("DELETE FROM photo_text_index WHERE mediaStoreKey = :mediaStoreKey AND sourceSignature != :sourceSignature")
+    suspend fun deleteStalePhotoTextIndexForMediaKey(mediaStoreKey: String, sourceSignature: String)
+
+    @Query("DELETE FROM photo_text_index WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_text_index.photoId)")
+    suspend fun deleteOrphanedPhotoTextStates(): Int
+
+    @Query("DELETE FROM photo_text_fts WHERE rowid NOT IN (SELECT id FROM photos)")
+    suspend fun deleteOrphanedPhotoTextFtsRows(): Int
+
+    @Query("UPDATE photos SET ocrReceiptScore = :score WHERE id = :photoId")
+    suspend fun updatePhotoOcrReceiptScore(photoId: Long, score: Int)
+
+    @Query("SELECT rowid FROM photo_text_fts WHERE photo_text_fts MATCH :term")
+    suspend fun searchPhotoTextIdsForTerm(term: String): List<Long>
+
+    /**
+     * Android SQLite builds do not consistently enable FTS3 boolean operator syntax, so strict
+     * multi-term matching is implemented as indexed single-term lookups plus set intersection.
+     */
+    suspend fun searchPhotoTextIdsMatchingAll(terms: List<String>): List<Long> {
+        var intersection: Set<Long>? = null
+        for (term in terms.distinct()) {
+            if (term.isBlank()) continue
+            val hits = searchPhotoTextIdsForTerm(term).toSet()
+            intersection = intersection?.intersect(hits) ?: hits
+            if (intersection.isEmpty()) break
+        }
+        return intersection?.toList().orEmpty()
+    }
+
+    @Transaction
+    suspend fun applyPhotoTextBatch(
+        updates: List<PhotoTextBatchUpdate>,
+        version: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<Long> {
+        val expectedById = updates.associateBy { it.photo.id }
+        val current = expectedById.keys.chunked(SQLITE_BIND_CHUNK)
+            .flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        val accepted = updates.filter { update ->
+            current[update.photo.id]?.sameIndexSource(update.photo) == true &&
+                current.getValue(update.photo.id).photoStatus !in setOf(PhotoStatus.TRASHED, PhotoStatus.PURGED) &&
+                current.getValue(update.photo.id).mediaVisibility == MediaVisibility.VISIBLE.name
+        }
+        if (accepted.isEmpty()) return emptyList()
+        val now = nowMillis
+        upsertPhotoTextStates(
+            accepted.map { update ->
+                PhotoTextIndexEntity(
+                    photoId = update.photo.id,
+                    mediaStoreKey = update.photo.mediaStoreKey,
+                    sourceSignature = update.photo.ocrSourceSignature(),
+                    ocrText = PhotoTextSearchProcessor.cappedOcrText(update.ocrText),
+                    ocrVersion = version,
+                    updatedAtMillis = now
+                )
+            }
+        )
+        val ftsRows = accepted.mapNotNull { update ->
+            val document = PhotoTextSearchProcessor.ftsDocument(update.ocrText)
+            if (document.isBlank()) null else PhotoTextFtsEntity(update.photo.id, document)
+        }
+        if (ftsRows.isNotEmpty()) upsertPhotoTextFtsRows(ftsRows)
+        val emptyIds = accepted.filter { PhotoTextSearchProcessor.ftsDocument(it.ocrText).isBlank() }.map { it.photo.id }
+        emptyIds.chunked(SQLITE_BIND_CHUNK).forEach { deletePhotoTextFtsRows(it) }
+        for (update in accepted) {
+            updatePhotoOcrReceiptScore(update.photo.id, update.receiptScore)
+        }
+        return accepted.map { it.photo.id }
+    }
 
     @Transaction
     suspend fun applySmartTagBatch(
@@ -1020,6 +1124,9 @@ interface FlipYearDao {
     suspend fun markCleanupSessionActionUndone(sessionId: String, snapshotId: Long, undoneAtMillis: Long): Int
 
 
+    @Query("SELECT id FROM photos WHERE isSample = 1")
+    suspend fun getSamplePhotoIds(): List<Long>
+
     @Query("DELETE FROM photos WHERE isSample = 1")
     suspend fun deleteSamplePhotos(): Int
 
@@ -1030,6 +1137,12 @@ interface FlipYearDao {
     @Transaction
     suspend fun removeSampleArchive(): Int {
         removeSampleOnlyStamps()
+        val sampleIds = getSamplePhotoIds()
+        sampleIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            deleteEmbeddingsByPhotoIds(chunk)
+            deletePhotoTextStatesForIds(chunk)
+            deletePhotoTextFtsRows(chunk)
+        }
         return deleteSamplePhotos()
     }
 
@@ -1056,6 +1169,11 @@ interface FlipYearDao {
     suspend fun updateDeviceMediaMetadataBatch(items: List<PhotoItemEntity>) {
         for (item in items) {
             val key = item.mediaStoreKey ?: continue
+            val staleTextIds = getStalePhotoTextIndexIdsForMediaKey(key, item.ocrSourceSignature())
+            if (staleTextIds.isNotEmpty()) {
+                deletePhotoTextFtsRows(staleTextIds)
+                deleteStalePhotoTextIndexForMediaKey(key, item.ocrSourceSignature())
+            }
             updateDeviceMediaMetadata(
                 mediaStoreKey = key,
                 durationMs = item.durationMs,

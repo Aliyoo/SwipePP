@@ -1,7 +1,9 @@
 package com.example.data
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -128,6 +130,7 @@ data class PhotoItemEntity(
     val gpsScanned: Boolean = false,
     val contentLabels: String = "",
     val contentLabelVersion: Int = 0,
+    val ocrReceiptScore: Int = 0,
     // Version of the media probe pass (embedded motion photo / animated WebP detection).
     // Rows behind the current version are (re-)probed in the background; scan-time inserts
     // and metadata updates reset it to 0.
@@ -257,6 +260,32 @@ data class PhotoEmbeddingEntity(
     override fun hashCode(): Int = photoId.hashCode()
 }
 
+@Entity(
+    tableName = "photo_text_index",
+    indices = [Index(value = ["mediaStoreKey"])]
+)
+data class PhotoTextIndexEntity(
+    @PrimaryKey val photoId: Long,
+    val mediaStoreKey: String?,
+    val sourceSignature: String,
+    val ocrText: String,
+    val ocrVersion: Int,
+    val updatedAtMillis: Long
+)
+
+@Fts4
+@Entity(tableName = "photo_text_fts")
+data class PhotoTextFtsEntity(
+    @PrimaryKey @ColumnInfo(name = "rowid") val rowId: Long,
+    val searchText: String
+)
+
+data class PhotoTextBatchUpdate(
+    val photo: PhotoItemEntity,
+    val ocrText: String,
+    val receiptScore: Int
+)
+
 data class SmartTagBatchUpdate(
     val id: Long,
     val labelsCsv: String,
@@ -272,6 +301,19 @@ internal fun PhotoItemEntity.sameIndexSource(other: PhotoItemEntity): Boolean =
         takenAtMillis == other.takenAtMillis && fileSizeBytes == other.fileSizeBytes &&
         widthPx == other.widthPx && heightPx == other.heightPx && mimeType == other.mimeType &&
         durationMs == other.durationMs
+
+internal fun PhotoItemEntity.ocrSourceSignature(): String = listOf(
+    mediaStoreKey.orEmpty(),
+    contentUri.orEmpty(),
+    drawableName.orEmpty(),
+    isSample.toString(),
+    takenAtMillis.toString(),
+    fileSizeBytes.toString(),
+    widthPx.toString(),
+    heightPx.toString(),
+    durationMs.toString(),
+    mimeType.orEmpty()
+).joinToString("|")
 
 data class DeviceMediaKeyRow(
     val id: Long,
