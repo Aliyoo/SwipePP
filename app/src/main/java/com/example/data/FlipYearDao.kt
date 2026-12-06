@@ -814,7 +814,7 @@ interface FlipYearDao {
     @Query("SELECT * FROM media_operation_journal WHERE stage NOT IN ('COMPLETED', 'FAILED', 'ACKNOWLEDGED') ORDER BY createdAtMillis")
     suspend fun getUnresolvedMediaOperations(): List<MediaOperationJournalEntity>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM photos WHERE contentUri = :targetUri OR mediaStoreKey = :targetKey)")
+    @Query("SELECT EXISTS(SELECT 1 FROM photos WHERE contentUri = :targetUri OR mediaStoreKey = :targetKey OR mediaStoreKey LIKE '%|' || :targetKey || '|%')")
     suspend fun isCompressionArtifactIndexed(targetUri: String, targetKey: String): Boolean
 
     @Query("UPDATE media_operation_journal SET stage = :nextStage, targetContentUri = :targetUri, updatedAtMillis = :now, lastError = :error WHERE operationId = :operationId AND stage = :expectedStage")
@@ -1458,7 +1458,7 @@ interface FlipYearDao {
         require(operations.map { it.targetContentUri }.distinct().size == operations.size)
         for (op in operations) {
             val index = originalPhotoIdsToTrash.indexOf(op.sourcePhotoId)
-            check(index >= 0 && op.operationType == "COMPRESSION" &&
+            check(index >= 0 && op.operationType in listOf("COMPRESSION", "VIDEO_COMPRESSION") &&
                 op.stage == MediaOperationStage.FILE_VERIFIED.name &&
                 !op.targetContentUri.isNullOrBlank() &&
                 op.sourceContentUri != op.targetContentUri &&

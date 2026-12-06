@@ -11,20 +11,21 @@ import android.provider.MediaStore
 import java.io.IOException
 import java.util.UUID
 
-internal data class MediaStoreImageRef(val volume: String, val id: Long) {
-    fun mayBeSameImage(other: MediaStoreImageRef): Boolean =
-        id == other.id && (volume == other.volume || volume == "external" || other.volume == "external")
+internal data class MediaStoreMediaRef(val volume: String, val id: Long, val mediaPath: String) {
+    fun mayBeSameMedia(other: MediaStoreMediaRef): Boolean =
+        id == other.id && mediaPath == other.mediaPath &&
+            (volume == other.volume || volume == "external" || other.volume == "external")
 
     companion object {
-        fun parse(rawUri: String): MediaStoreImageRef? {
+        fun parse(rawUri: String): MediaStoreMediaRef? {
             val uri = Uri.parse(rawUri)
             val path = uri.pathSegments
             if (uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY ||
                 uri.query != null || uri.fragment != null || path.size != 4 ||
-                path[1] != "images" || path[2] != "media"
+                path[1] !in setOf("images", "video") || path[2] != "media"
             ) return null
             val id = path[3].toLongOrNull()?.takeIf { it > 0 } ?: return null
-            return MediaStoreImageRef(path[0], id)
+            return MediaStoreMediaRef(path[0], id, path[1])
         }
     }
 }
@@ -44,25 +45,26 @@ internal data class CompressionRecoveryReport(val unresolvedCount: Int, val fail
 
 internal class CompressionRecovery(private val dao: FlipYearDao, private val artifacts: CompressionArtifactStore) {
     suspend fun inspect(entry: MediaOperationJournalEntity): CompressionRecoveryOutcome {
-        if (entry.operationType != "COMPRESSION") return CompressionRecoveryOutcome.UNVERIFIED
+        val isVideo = entry.operationType == "VIDEO_COMPRESSION"
+        if (entry.operationType != "COMPRESSION" && !isVideo) return CompressionRecoveryOutcome.UNVERIFIED
         val operationId = runCatching { UUID.fromString(entry.operationId).toString() }.getOrNull()
-        if (operationId != entry.operationId || !entry.targetDisplayName.endsWith("_cmp_${operationId}.jpg")) {
+        if (operationId != entry.operationId || !entry.targetDisplayName.endsWith(if (isVideo) "_vcmp_${operationId}.mp4" else "_cmp_${operationId}.jpg")) {
             return CompressionRecoveryOutcome.UNVERIFIED
         }
-        val original = MediaStoreImageRef.parse(entry.sourceContentUri) ?: return CompressionRecoveryOutcome.UNVERIFIED
+        val original = MediaStoreMediaRef.parse(entry.sourceContentUri) ?: return CompressionRecoveryOutcome.UNVERIFIED
         val recordedTarget = entry.targetContentUri?.let {
-            MediaStoreImageRef.parse(it) ?: return CompressionRecoveryOutcome.UNVERIFIED
+            MediaStoreMediaRef.parse(it) ?: return CompressionRecoveryOutcome.UNVERIFIED
         }
-        if (recordedTarget != null && original.mayBeSameImage(recordedTarget)) return CompressionRecoveryOutcome.UNVERIFIED
+        if (recordedTarget != null && original.mayBeSameMedia(recordedTarget)) return CompressionRecoveryOutcome.UNVERIFIED
 
         val found = artifacts.find(entry)
         if (found.isEmpty()) return CompressionRecoveryOutcome.MISSING
         val artifact = found.singleOrNull()?.takeIf { it.isOwnedOutput } ?: return CompressionRecoveryOutcome.UNVERIFIED
-        val target = MediaStoreImageRef.parse(artifact.uri) ?: return CompressionRecoveryOutcome.UNVERIFIED
-        if (original.mayBeSameImage(target) || (recordedTarget != null && !recordedTarget.mayBeSameImage(target))) {
+        val target = MediaStoreMediaRef.parse(artifact.uri) ?: return CompressionRecoveryOutcome.UNVERIFIED
+        if (original.mayBeSameMedia(target) || (recordedTarget != null && !recordedTarget.mayBeSameMedia(target))) {
             return CompressionRecoveryOutcome.UNVERIFIED
         }
-        if (dao.isCompressionArtifactIndexed(artifact.uri, "img_${target.id}")) return CompressionRecoveryOutcome.INDEXED
+        if (dao.isCompressionArtifactIndexed(artifact.uri, if (isVideo) "vid_${target.id}" else "img_${target.id}")) return CompressionRecoveryOutcome.INDEXED
 
         if (!artifacts.deleteOwned(artifact.uri, entry.targetDisplayName)) return CompressionRecoveryOutcome.CHECK_FAILED
         return CompressionRecoveryOutcome.REMOVED
@@ -77,7 +79,8 @@ internal class MediaStoreCompressionArtifacts(private val context: Context) : Co
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return listOf(CompressionArtifact(entry.targetContentUri.orEmpty(), isOwnedOutput = false))
         }
-        val uri = entry.targetContentUri?.let(Uri::parse) ?: MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val videoArtifact = entry.operationType == "VIDEO_COMPRESSION"
+        val uri = entry.targetContentUri?.let(Uri::parse) ?: if (videoArtifact) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val selection = if (entry.targetContentUri == null) "${MediaStore.MediaColumns.DISPLAY_NAME} = ?" else null
         val args = if (selection != null) arrayOf(entry.targetDisplayName) else null
         val projection = arrayOf(
@@ -102,14 +105,14 @@ internal class MediaStoreCompressionArtifacts(private val context: Context) : Co
                     val artifactUri = if (volume.isNullOrBlank()) {
                         ""
                     } else {
-                        ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volume), it.getLong(0)).toString()
+                        ContentUris.withAppendedId(if (videoArtifact) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume), it.getLong(0)).toString()
                     }
                     add(CompressionArtifact(
                         uri = artifactUri,
                         isOwnedOutput = it.getString(2) == entry.targetDisplayName &&
                             it.getString(3) == context.packageName &&
-                            it.getString(4) == "image/jpeg" &&
-                            it.getString(5)?.startsWith("${Environment.DIRECTORY_PICTURES}/") == true
+                            (it.getString(4) == if (videoArtifact) "video/mp4" else "image/jpeg") &&
+                            it.getString(5)?.startsWith(if (videoArtifact) "${Environment.DIRECTORY_MOVIES}/" else "${Environment.DIRECTORY_PICTURES}/") == true
                     ))
                     if (size > 1) break
                 }
@@ -124,7 +127,8 @@ internal class MediaStoreCompressionArtifacts(private val context: Context) : Co
         val target = Uri.parse(uri)
         val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
             "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.MIME_TYPE} = ?"
-        val args = arrayOf(displayName, context.packageName, "image/jpeg")
+        val videoArtifact = displayName.endsWith(".mp4")
+        val args = arrayOf(displayName, context.packageName, if (videoArtifact) "video/mp4" else "image/jpeg")
         val removed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             resolver.delete(target, matchingArguments(selection, args))
         } else {

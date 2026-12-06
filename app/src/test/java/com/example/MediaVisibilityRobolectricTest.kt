@@ -351,6 +351,34 @@ class MediaVisibilityRobolectricTest {
     }
 
     @Test
+    fun videoCompressionJournalCompletesAtomicallyWithSourceStaging() = runTest {
+        val dao = db.flipYearDao()
+        val source = photo(1L).copy(
+            mediaStoreKey = "vid_1",
+            contentUri = "content://media/external/video/media/1",
+            mimeType = "video/mp4",
+            mediaType = com.example.data.MediaType.VIDEO.name,
+            durationMs = 4_000L
+        )
+        val copy = source.copy(
+            id = 2L,
+            mediaStoreKey = "vid_2",
+            contentUri = "content://media/external/video/media/2",
+            fileSizeBytes = 500L
+        )
+        dao.insertPhotos(listOf(source))
+        val journal = com.example.data.MediaOperationJournal(dao)
+        journal.beginCompression("op-video-1", source, "copy_vcmp.mp4", "VIDEO_COMPRESSION")
+        journal.targetCreated("op-video-1", copy.contentUri!!)
+        journal.fileVerified("op-video-1", copy.contentUri!!)
+        dao.applySafeCompressedPhotosBatch(listOf(copy), listOf(source.id), 5_000L, listOf("op-video-1"))
+        assertEquals("COMPLETED", dao.getMediaOperation("op-video-1")!!.stage)
+        assertEquals(0, journal.pendingCount())
+        assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
+        assertEquals(500L, dao.observeCompressionEstimate().first().bytes)
+    }
+
+    @Test
     fun interruptedCompressionJournalDoesNotStageOriginal() = runTest {
         val dao = db.flipYearDao()
         val source = photo(1L).copy(contentUri = "content://media/images/1")

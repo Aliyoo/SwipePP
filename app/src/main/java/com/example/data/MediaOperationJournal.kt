@@ -34,11 +34,11 @@ data class MediaOperationJournalEntity(
 
 /** File mutations stay outside the database transaction; stages are persisted before and after them. */
 class MediaOperationJournal(private val dao: FlipYearDao) {
-    suspend fun beginCompression(operationId: String, photo: PhotoItemEntity, targetDisplayName: String) {
+    suspend fun beginCompression(operationId: String, photo: PhotoItemEntity, targetDisplayName: String, operationType: String = "COMPRESSION") {
         val now = System.currentTimeMillis()
         dao.insertMediaOperation(MediaOperationJournalEntity(
             operationId = operationId,
-            operationType = "COMPRESSION",
+            operationType = operationType,
             sourcePhotoId = photo.id,
             sourceContentUri = requireNotNull(photo.contentUri),
             targetDisplayName = targetDisplayName,

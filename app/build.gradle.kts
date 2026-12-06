@@ -126,6 +126,7 @@ dependencies {
   implementation(libs.mlkit.text.recognition.chinese)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.ui)
+  implementation(libs.androidx.media3.transformer)
   // implementation(libs.maps.compose)
   // implementation(libs.play.services.maps)
   // implementation(libs.converter.moshi)

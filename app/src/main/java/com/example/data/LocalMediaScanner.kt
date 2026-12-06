@@ -276,7 +276,11 @@ class LocalMediaScanner internal constructor(
         return "d${number(MediaStore.MediaColumns.DATE_ADDED)}-${number(MediaStore.MediaColumns.DATE_TAKEN)}-${number(MediaStore.MediaColumns.SIZE)}"
     }
 
-    internal fun publishedImageKey(uri: Uri): String? = runCatching {
+    internal fun publishedImageKey(uri: Uri): String? = publishedMediaKey(uri, "img_")
+
+    internal fun publishedVideoKey(uri: Uri): String? = publishedMediaKey(uri, "vid_")
+
+    private fun publishedMediaKey(uri: Uri, keyPrefix: String): String? = runCatching {
         val volume = requireNotNull(uri.pathSegments.firstOrNull())
         val version = volumeVersion(volume)
         val columns = buildList {
@@ -287,7 +291,7 @@ class LocalMediaScanner internal constructor(
         }.toTypedArray()
         context.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst() && version == volumeVersion(volume)) {
-                "$volume|img_${ContentUris.parseId(uri)}|$version|${identityToken(cursor)}"
+                "$volume|${keyPrefix}${ContentUris.parseId(uri)}|$version|${identityToken(cursor)}"
             } else null
         }
     }.getOrNull()

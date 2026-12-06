@@ -87,7 +87,7 @@ class CompressionRecoveryRobolectricTest {
         )
         store.rows[originalAlias.operationId] = listOf(CompressionArtifact(originalAlias.targetContentUri!!, isOwnedOutput = true))
         store.rows[indexed.operationId] = listOf(CompressionArtifact("content://media/external_primary/images/media/30", isOwnedOutput = true))
-        dao.insertPhotos(listOf(photo(id = 2, key = "img_30", uri = indexed.targetContentUri!!)))
+        dao.insertPhotos(listOf(photo(id = 2, key = "external|img_30|volume-version|identity", uri = indexed.targetContentUri!!)))
 
         coordinator.reconcileInterruptedCompressionOperations()
         assertTrue(store.deleted.isEmpty())
