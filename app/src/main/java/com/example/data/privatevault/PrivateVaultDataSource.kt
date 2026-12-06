@@ -2,13 +2,16 @@ package com.example.data.privatevault
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import com.example.data.FlipYearDatabase
 import java.io.IOException
 
+@OptIn(markerClass = [UnstableApi::class])
 class PrivateVaultDataSource(private val context: Context) : BaseDataSource(false) {
     private var access: PrivateVaultCrypto.PrivateVaultRandomAccess? = null
     private var uri: Uri? = null
