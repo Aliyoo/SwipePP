@@ -16,6 +16,7 @@ import androidx.work.workDataOf
 import com.example.data.BatchMediaEditor
 import com.example.data.FlipYearDatabase
 import com.example.data.LibraryPreferenceKeys
+import com.example.data.LibraryPrivacyPreferences
 import com.example.data.LocalMediaScanner
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoRepository
@@ -143,6 +144,7 @@ private class AndroidLibraryIndexingOperations(
         cleanupStreakPrefs = context.getSharedPreferences(LibraryPreferenceKeys.CLEANUP_PROGRESS_PREFS, Context.MODE_PRIVATE)
     )
     private val systemSyncPrefs = context.getSharedPreferences(LibraryPreferenceKeys.SYSTEM_SYNC_PREFS, Context.MODE_PRIVATE)
+    private val privacyPreferences = LibraryPrivacyPreferences(context)
     private val analyzerLazy = lazy { SmartTagAnalyzer(context) }
     private val analyzer by analyzerLazy
     private val smartTagPipeline by lazy {
@@ -196,13 +198,27 @@ private class AndroidLibraryIndexingOperations(
     }
 
     override suspend fun indexSmartTags(onProgress: (processed: Int, total: Int) -> Unit) {
-        smartTagPipeline.runPending(includeDevice = repository.checkMediaAccess() != MediaAccessLevel.NONE) { progress ->
+        if (!privacyPreferences.isSmartTagIndexingEnabled()) {
+            onProgress(0, 0)
+            return
+        }
+        smartTagPipeline.runPending(
+            includeDevice = repository.checkMediaAccess() != MediaAccessLevel.NONE,
+            shouldContinue = privacyPreferences::isSmartTagIndexingEnabled
+        ) { progress ->
             onProgress(progress.attempted, progress.total)
         }
     }
 
     override suspend fun indexPhotoText(onProgress: (processed: Int, total: Int) -> Unit) {
-        photoTextPipeline.runPending(includeDevice = repository.checkMediaAccess() != MediaAccessLevel.NONE) { progress ->
+        if (!privacyPreferences.isOcrTextIndexingEnabled()) {
+            onProgress(0, 0)
+            return
+        }
+        photoTextPipeline.runPending(
+            includeDevice = repository.checkMediaAccess() != MediaAccessLevel.NONE,
+            shouldContinue = privacyPreferences::isOcrTextIndexingEnabled
+        ) { progress ->
             onProgress(progress.attempted, progress.total)
         }
     }

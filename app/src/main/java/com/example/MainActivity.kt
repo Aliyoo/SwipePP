@@ -60,7 +60,9 @@ class MainActivity : ComponentActivity() {
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
                     onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,
                     onToggleShakeUndo = themePreferences::setShakeUndoEnabled,
-                    onToggleCleanupStreak = themePreferences::setShowCleanupStreak
+                    onToggleCleanupStreak = themePreferences::setShowCleanupStreak,
+                    onToggleSmartTagIndexing = themePreferences::setSmartTagIndexingEnabled,
+                    onToggleOcrTextIndexing = themePreferences::setOcrTextIndexingEnabled
                 )
             }
         }

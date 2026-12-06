@@ -219,6 +219,8 @@ fun FlipYearApp(
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onToggleShakeUndo: (Boolean) -> Unit = {},
     onToggleCleanupStreak: (Boolean) -> Unit = {},
+    onToggleSmartTagIndexing: (Boolean) -> Unit = {},
+    onToggleOcrTextIndexing: (Boolean) -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val published by viewModel.uiState.collectAsStateWithLifecycle()
@@ -703,6 +705,17 @@ fun FlipYearApp(
                                 onToggleShowEmptyMonths = onToggleShowEmptyMonths,
                                 onToggleShakeUndo = onToggleShakeUndo,
                                 onToggleCleanupStreak = onToggleCleanupStreak,
+                                onToggleSmartTagIndexing = { enabled ->
+                                    onToggleSmartTagIndexing(enabled)
+                                    viewModel.applySmartTagIndexingEnabled(enabled)
+                                },
+                                onToggleOcrTextIndexing = { enabled ->
+                                    onToggleOcrTextIndexing(enabled)
+                                    viewModel.applyOcrTextIndexingEnabled(enabled)
+                                },
+                                loadPrivacyIndexSnapshot = viewModel::loadPrivacyIndexSnapshot,
+                                onClearSmartTagIndex = viewModel::requestClearSmartTagIndexData,
+                                onClearOcrTextIndex = viewModel::requestClearPhotoTextIndexData,
                                 onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,
@@ -789,7 +802,7 @@ fun FlipYearApp(
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerSession(session)
                                 },
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
-                                onContinuePictureIndex = viewModel::startSmartTagBackfill,
+                                onContinuePictureIndex = viewModel::requestSmartTagIndexingFromSearch,
                                 onGalleryExit = viewModel::onGalleryExit,
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
                                 onStartCustomCleanup = { sessionTitle, photoIds, includeRev ->

@@ -267,6 +267,32 @@ interface FlipYearDao {
     @Query("DELETE FROM photo_embeddings WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_embeddings.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
     suspend fun deleteOrphanedEmbeddings(): Int
 
+    // ---- Privacy center index inventory ----
+
+    @Query("SELECT COUNT(*) FROM photos WHERE length(trim(contentLabels)) > 0")
+    suspend fun countSmartTaggedMedia(): Int
+
+    @Query("SELECT COUNT(*) FROM photo_embeddings")
+    suspend fun countPhotoEmbeddings(): Int
+
+    @Query("SELECT COUNT(*) FROM photo_text_index")
+    suspend fun countPhotoTextIndexRows(): Int
+
+    @Query("SELECT COUNT(*) FROM photos WHERE latitude IS NOT NULL AND longitude IS NOT NULL")
+    suspend fun countLocatedMedia(): Int
+
+    @Query("DELETE FROM photo_embeddings")
+    suspend fun deleteAllEmbeddings(): Int
+
+    @Query("UPDATE photos SET contentLabels = '', contentLabelVersion = 0, qualityScore = 85, visualVariant = 'CRISP'")
+    suspend fun resetSmartTagIndexFields(): Int
+
+    @Transaction
+    suspend fun clearSmartTagIndexData() {
+        deleteAllEmbeddings()
+        resetSmartTagIndexFields()
+    }
+
     // ---- Offline OCR text index ----
 
     @Query(
@@ -306,6 +332,22 @@ interface FlipYearDao {
 
     @Query("DELETE FROM photo_text_fts WHERE rowid NOT IN (SELECT id FROM photos)")
     suspend fun deleteOrphanedPhotoTextFtsRows(): Int
+
+    @Query("DELETE FROM photo_text_index")
+    suspend fun deleteAllPhotoTextStates(): Int
+
+    @Query("DELETE FROM photo_text_fts")
+    suspend fun deleteAllPhotoTextFtsRows(): Int
+
+    @Query("UPDATE photos SET ocrReceiptScore = 0")
+    suspend fun resetPhotoOcrReceiptScores(): Int
+
+    @Transaction
+    suspend fun clearPhotoTextIndexData() {
+        deleteAllPhotoTextStates()
+        deleteAllPhotoTextFtsRows()
+        resetPhotoOcrReceiptScores()
+    }
 
     @Query("UPDATE photos SET ocrReceiptScore = :score WHERE id = :photoId")
     suspend fun updatePhotoOcrReceiptScore(photoId: Long, score: Int)

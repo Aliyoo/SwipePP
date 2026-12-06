@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.content.Context
+import com.example.data.LibraryPrivacyPreferences
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,7 +136,9 @@ data class UserPreferences(
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
     val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
     val shakeUndoEnabled: Boolean = true,
-    val showCleanupStreak: Boolean = true
+    val showCleanupStreak: Boolean = true,
+    val smartTagIndexingEnabled: Boolean = true,
+    val ocrTextIndexingEnabled: Boolean = true
 )
 
 fun resolveIsDarkTheme(mode: AppThemeMode, isSystemInDarkTheme: Boolean): Boolean =
@@ -166,6 +169,7 @@ fun isReducedMotionEnabled(context: Context): Boolean {
  * before frame 1 with zero white flash or layout jump on cold launch.
  */
 class ThemePreferences(context: Context) {
+    private val privacyPreferences = LibraryPrivacyPreferences(context)
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val initialThemeMode =
@@ -194,7 +198,9 @@ class ThemePreferences(context: Context) {
                 prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
             ),
             shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, true),
-            showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true)
+            showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true),
+            smartTagIndexingEnabled = privacyPreferences.isSmartTagIndexingEnabled(),
+            ocrTextIndexingEnabled = privacyPreferences.isOcrTextIndexingEnabled()
         )
     )
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
@@ -257,6 +263,18 @@ class ThemePreferences(context: Context) {
         if (_userPreferences.value.showCleanupStreak == enabled) return
         _userPreferences.value = _userPreferences.value.copy(showCleanupStreak = enabled)
         prefs.edit().putBoolean(KEY_SHOW_CLEANUP_STREAK, enabled).apply()
+    }
+
+    fun setSmartTagIndexingEnabled(enabled: Boolean) {
+        if (_userPreferences.value.smartTagIndexingEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(smartTagIndexingEnabled = enabled)
+        privacyPreferences.setSmartTagIndexingEnabled(enabled)
+    }
+
+    fun setOcrTextIndexingEnabled(enabled: Boolean) {
+        if (_userPreferences.value.ocrTextIndexingEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(ocrTextIndexingEnabled = enabled)
+        privacyPreferences.setOcrTextIndexingEnabled(enabled)
     }
 
     fun markOnboardingGuideSeen() {
