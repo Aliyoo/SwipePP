@@ -829,6 +829,7 @@
     <string name="privacy_index_clear_confirm_action">清除</string>
     <string name="privacy_index_keep_action">保留</string>
     <string name="privacy_index_clear_failed">清除本地索引失败，请重试</string>
+    <string name="privacy_smart_index_disabled_notice">智能索引已在隐私中心关闭，请先重新开启</string>
     <string name="privacy_smart_index_cleared">已清除智能索引</string>
     <string name="privacy_smart_index_cleared_rebuild">已清除智能索引，将在后台重建</string>
     <string name="privacy_ocr_index_cleared">已清除 OCR 索引</string>

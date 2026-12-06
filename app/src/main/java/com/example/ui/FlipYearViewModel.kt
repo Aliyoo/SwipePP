@@ -1315,7 +1315,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun loadPrivacyIndexSnapshot(): PrivacyIndexSnapshot = repository.privacyIndexSnapshot()
 
-    suspend fun clearSmartTagIndexData() {
+    fun requestClearSmartTagIndexData(onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                clearSmartTagIndexData()
+            } finally {
+                onComplete()
+            }
+        }
+    }
+
+    private suspend fun clearSmartTagIndexData() {
         smartTagJob?.cancel()
         smartTagJob?.join()
         try {
@@ -1338,7 +1348,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (rebuild) startSmartTagBackfill()
     }
 
-    suspend fun clearPhotoTextIndexData() {
+    fun requestClearPhotoTextIndexData(onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                clearPhotoTextIndexData()
+            } finally {
+                onComplete()
+            }
+        }
+    }
+
+    private suspend fun clearPhotoTextIndexData() {
         photoTextJob?.cancel()
         photoTextJob?.join()
         try {
@@ -1429,6 +1449,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startSmartTagBackfill() = runSmartTagBackfill(retryFailuresOnly = false)
+
+    fun requestSmartTagIndexingFromSearch() {
+        if (!privacyPreferences.isSmartTagIndexingEnabled()) {
+            showSnackbar(getApplication<Application>().getString(R.string.privacy_smart_index_disabled_notice))
+        } else {
+            startSmartTagBackfill()
+        }
+    }
 
     fun retryFailedSmartTags() = runSmartTagBackfill(retryFailuresOnly = true)
 

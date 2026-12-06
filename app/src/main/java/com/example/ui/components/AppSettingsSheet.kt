@@ -45,7 +45,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +87,6 @@ import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
-import kotlinx.coroutines.launch
 
 private enum class PrivacyClearTarget { SMART_TAGS, OCR_TEXT }
 
@@ -118,8 +116,8 @@ fun AppSettingsSheet(
     onToggleSmartTagIndexing: (Boolean) -> Unit = {},
     onToggleOcrTextIndexing: (Boolean) -> Unit = {},
     loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0) },
-    onClearSmartTagIndex: suspend () -> Unit = {},
-    onClearOcrTextIndex: suspend () -> Unit = {},
+    onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
@@ -138,7 +136,6 @@ fun AppSettingsSheet(
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
     var privacyRefreshKey by remember { mutableStateOf(0) }
     val privacySnapshot by produceState<PrivacyIndexSnapshot?>(initialValue = null, privacyRefreshKey) {
         value = loadPrivacyIndexSnapshot()
@@ -853,15 +850,12 @@ fun AppSettingsSheet(
                     TextButton(
                         onClick = {
                             pendingPrivacyClear = null
-                            scope.launch {
-                                clearingPrivacyTarget = target
-                                try {
-                                    if (target == PrivacyClearTarget.SMART_TAGS) onClearSmartTagIndex() else onClearOcrTextIndex()
-                                } finally {
-                                    clearingPrivacyTarget = null
-                                    privacyRefreshKey++
-                                }
+                            clearingPrivacyTarget = target
+                            val complete = {
+                                clearingPrivacyTarget = null
+                                privacyRefreshKey = privacyRefreshKey + 1
                             }
+                            if (target == PrivacyClearTarget.SMART_TAGS) onClearSmartTagIndex(complete) else onClearOcrTextIndex(complete)
                         }
                     ) { Text(stringResource(R.string.privacy_index_clear_confirm_action)) }
                 },

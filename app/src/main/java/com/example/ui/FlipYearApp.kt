@@ -714,8 +714,8 @@ fun FlipYearApp(
                                     viewModel.applyOcrTextIndexingEnabled(enabled)
                                 },
                                 loadPrivacyIndexSnapshot = viewModel::loadPrivacyIndexSnapshot,
-                                onClearSmartTagIndex = viewModel::clearSmartTagIndexData,
-                                onClearOcrTextIndex = viewModel::clearPhotoTextIndexData,
+                                onClearSmartTagIndex = viewModel::requestClearSmartTagIndexData,
+                                onClearOcrTextIndex = viewModel::requestClearPhotoTextIndexData,
                                 onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,
@@ -802,7 +802,7 @@ fun FlipYearApp(
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerSession(session)
                                 },
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
-                                onContinuePictureIndex = viewModel::startSmartTagBackfill,
+                                onContinuePictureIndex = viewModel::requestSmartTagIndexingFromSearch,
                                 onGalleryExit = viewModel::onGalleryExit,
                                 onSelectionModeChanged = { isGallerySelectionMode = it },
                                 onStartCustomCleanup = { sessionTitle, photoIds, includeRev ->
