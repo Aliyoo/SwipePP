@@ -38,6 +38,8 @@ class SubjectClusteringPipeline(
 ) {
     private data class ClusterState(
         val row: SubjectClusterEntity,
+        // Running sum of member embeddings. Cosine similarity is scale-invariant, and
+        // keeping the sum preserves equal weighting as members are added.
         val centroid: FloatArray
     )
 
@@ -123,9 +125,8 @@ class SubjectClusteringPipeline(
                 if (!alreadyCounted) {
                     val newCount = row.itemCount + 1
                     for (i in embedding.indices) {
-                        state.centroid[i] = (state.centroid[i] * row.itemCount + embedding[i]) / newCount
+                        state.centroid[i] += embedding[i]
                     }
-                    normalize(state.centroid)
                     val updated = row.copy(
                         centroidFp16 = encodeEmbeddingFp16(state.centroid),
                         coverPhotoId = row.coverPhotoId ?: photo.id,

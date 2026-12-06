@@ -102,6 +102,18 @@ class SubjectClusteringPipelineTest {
     }
 
     @Test
+    fun clusterVectorKeepsEqualWeightEmbeddingSum() = runTest {
+        insertPetPhoto(1)
+        insertPetPhoto(2)
+        val pipeline = pipeline(redPhotoIds = setOf(1L, 2L))
+
+        assertEquals(2, pipeline.runPending(includeDevice = false))
+
+        val vector = com.example.data.smarttag.decodeEmbeddingFp16(database.flipYearDao().getSubjectClusters().single().centroidFp16)
+        assertTrue(vector[0] > 1.5f)
+    }
+
+    @Test
     fun securingPhotoIntoPrivateVaultClearsDerivedSubjectClusters() = runTest {
         insertPetPhoto(1)
         val pipeline = pipeline(redPhotoIds = setOf(1L))
