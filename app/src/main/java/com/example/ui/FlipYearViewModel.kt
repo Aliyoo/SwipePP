@@ -47,6 +47,8 @@ import com.example.data.isSafelyCompressibleImage
 import com.example.data.isSafelyCompressibleVideo
 import com.example.data.privatevault.PrivateVaultRestoreOutcome
 import com.example.data.privatevault.PrivateVaultSecureOutcome
+import androidx.biometric.BiometricManager
+import android.app.KeyguardManager
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
@@ -1197,7 +1199,20 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun securePhotoInPrivateVault(photo: PhotoItemEntity) {
-        if (!canActOnMedia(listOf(photo))) return
+        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+        val canUnlock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.from(getApplication()).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        } else {
+            getApplication<Application>().getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        }
+        if (!canUnlock || !repository.hasMediaLocationAccess() || !canActOnMedia(listOf(photo))) {
+            showSnackbar(getApplication<Application>().getString(R.string.private_album_secure_failed))
+            return
+        }
         viewModelScope.launch {
             when (val outcome = repository.securePhotoInPrivateVault(photo)) {
                 PrivateVaultSecureOutcome.Secured -> showSnackbar(
