@@ -75,7 +75,7 @@
     <string name="batch_compress_video_count"> · 含 %1$d 个视频</string>
     <string name="batch_compress_unsupported_count"> · 跳过 %1$d 个不支持项目</string>
     <string name="batch_compress_current_size"> · 当前共 %1$s</string>
-    <string name="batch_compress_video_note">视频将安全转码为 H.264/AAC；只有确实更小时才会替换入库，原件仍保留在回收站。</string>
+    <string name="batch_compress_video_note">视频将安全转码为兼容的 MP4；只有确实更小时才会替换入库，原件仍保留在回收站。</string>
     <string name="compress_no_compressible_media">所选项目中暂无可压缩的媒体</string>
     <string name="batch_compress_start_media">开始压缩 %1$d 项媒体 (%2$s)</string>
     <string name="compress_batch_progress">正在批量压缩 (%1$d/%2$d)</string>
