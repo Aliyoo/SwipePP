@@ -169,7 +169,7 @@ object SmartTagHeuristics {
     const val MAX_TAGS_PER_PHOTO = 3
     // Stored with derived labels and embeddings. Bump when the vision model, quality
     // assessment, or preprocessing changes so older rows re-index cleanly.
-    const val CONTENT_LABEL_VERSION = 7
+    const val CONTENT_LABEL_VERSION = 8
 }
 
 fun PhotoItemEntity.smartCategories(): List<SmartCategory> = SmartCategory.keysInCsv(contentLabels)
