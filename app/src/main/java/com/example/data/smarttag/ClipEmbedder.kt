@@ -12,7 +12,7 @@ import kotlin.math.sqrt
 
 /**
  * On-device Chinese-CLIP RN50 dual encoder:
- * - vision tower (`cnclip_vision_fp16.onnx`): input `image` [1,3,224,224] fp32, direct 224x224
+ * - vision tower (`cnclip_vision_w8.onnx`): weight-only int8 quantized RN50 with fp16 activations; input `image` [1,3,224,224] fp32, direct 224x224
  *   rescale + CLIP mean/std normalization; output `unnorm_image_features` [1,1024]
  * - text tower (`cnclip_text_int8.onnx`): input `text` [1,52] int64 wordpiece ids (see
  *   [CnClipTokenizer]); output `unnorm_text_features` [1,1024]
@@ -398,7 +398,7 @@ class ClipEmbedder(private val context: Context) {
         const val EMBEDDING_DIM = 1024
         const val VISION_INPUT_NAME = "image"
         const val TEXT_INPUT_NAME = "text"
-        const val VISION_MODEL_ASSET = "cnclip_vision_fp16.onnx"
+        const val VISION_MODEL_ASSET = "cnclip_vision_w8.onnx"
         const val TEXT_MODEL_ASSET = "cnclip_text_int8.onnx"
         const val CATEGORY_TABLE_ASSET = "clip_categories.bin"
         private val CHANNEL_MEAN = floatArrayOf(0.48145466f, 0.4578275f, 0.40821073f)
