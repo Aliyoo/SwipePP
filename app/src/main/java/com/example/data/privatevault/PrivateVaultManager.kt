@@ -213,10 +213,12 @@ class PrivateVaultManager(
             contentUri = item.originalContentUri,
             mediaStoreKey = item.originalMediaStoreKey
         )
-        val state = if (sourceRemovalProven) {
-            SystemMediaState.ABSENT
-        } else {
-            scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
+        var state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
+        if (sourceRemovalProven && state == SystemMediaState.ACTIVE) {
+            runCatching { context.contentResolver.delete(Uri.parse(item.originalContentUri), null, null) }
+            state = scanner.querySystemMediaState(statePhoto, reportQueryFailure = false)
+        } else if (sourceRemovalProven && state == SystemMediaState.UNKNOWN) {
+            state = SystemMediaState.ABSENT
         }
         when (state) {
             SystemMediaState.TRASHED, SystemMediaState.ABSENT -> {
@@ -269,11 +271,12 @@ class PrivateVaultManager(
                 lastError = null
             )
         )
-        val temp = File.createTempFile("private_restore_", ".bin", context.cacheDir)
+        var temp: File? = null
         var targetUri: Uri? = null
         try {
-            store.decryptToFile(item.encryptedFileName, temp)
-            if (sha256(temp.inputStream()) != item.plainSha256) throw IOException("Restore plaintext hash mismatch")
+            temp = File.createTempFile("private_restore_", ".bin", context.cacheDir)
+            store.decryptToFile(item.encryptedFileName, temp!!)
+            if (sha256(temp!!.inputStream()) != item.plainSha256) throw IOException("Restore plaintext hash mismatch")
             targetUri = insertRestoredMedia(photo, restoreDisplayName)
                 ?: throw IOException("MediaStore insert failed")
             dao.upsertPrivateVaultItem(
@@ -285,7 +288,7 @@ class PrivateVaultManager(
                 )
             )
             val written = context.contentResolver.openOutputStream(targetUri, "w")?.use { output ->
-                temp.inputStream().use { input -> input.copyTo(output, 128 * 1024) }
+                temp!!.inputStream().use { input -> input.copyTo(output, 128 * 1024) }
                 true
             } == true
             if (!written) throw IOException("MediaStore write failed")
@@ -314,7 +317,7 @@ class PrivateVaultManager(
                 if (targetUri == null) PrivateVaultFailure.DECRYPTION_FAILED else PrivateVaultFailure.MEDIASTORE_PUBLISH_FAILED
             )
         } finally {
-            temp.delete()
+            temp?.delete()
         }
     }
 
@@ -362,6 +365,9 @@ class PrivateVaultManager(
                 context.contentResolver.openInputStream(Uri.parse(target))?.use { sha256(it) }
             }.getOrNull()
             if (targetHash == item.plainSha256) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isPendingMedia(Uri.parse(target))) {
+                    runCatching { publishRestoredMedia(Uri.parse(target), photo.isVideo) }
+                }
                 val key = if (photo.isVideo) scanner.publishedVideoKey(Uri.parse(target)) else scanner.publishedImageKey(Uri.parse(target))
                 if (key != null) {
                     dao.commitPrivateRestoredPhoto(item.photoId, target, key, System.currentTimeMillis())
@@ -432,6 +438,9 @@ class PrivateVaultManager(
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, photo.mimeType ?: if (photo.isVideo) "video/mp4" else "image/jpeg")
             put(MediaStore.MediaColumns.DATE_TAKEN, photo.takenAtMillis)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && photo.isFavorite) {
+                put(MediaStore.MediaColumns.IS_FAVORITE, 1)
+            }
             if (photo.widthPx > 0) put(MediaStore.MediaColumns.WIDTH, photo.widthPx)
             if (photo.heightPx > 0) put(MediaStore.MediaColumns.HEIGHT, photo.heightPx)
             if (photo.isVideo && photo.durationMs > 0) put(MediaStore.MediaColumns.DURATION, photo.durationMs)
@@ -459,6 +468,15 @@ class PrivateVaultManager(
         val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
         val updated = context.contentResolver.update(uri, values, null, null)
         if (updated <= 0) throw IOException(if (isVideo) "Video publication failed" else "Image publication failed")
+    }
+
+    private fun isPendingMedia(uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null, null, null)?.use { cursor ->
+                cursor.moveToFirst() && cursor.getInt(0) == 1
+            } == true
+        }.getOrDefault(false)
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
