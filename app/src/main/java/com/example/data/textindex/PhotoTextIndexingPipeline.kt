@@ -50,13 +50,15 @@ class PhotoTextIndexingPipeline internal constructor(
 
     suspend fun runPending(
         includeDevice: Boolean,
+        shouldContinue: () -> Boolean = { true },
         onProgress: suspend (Progress) -> Unit = {}
     ): Int = withContext(Dispatchers.IO) {
-        runLock.withLock { runPendingLocked(includeDevice, onProgress) }
+        runLock.withLock { runPendingLocked(includeDevice, shouldContinue, onProgress) }
     }
 
     private suspend fun runPendingLocked(
         includeDevice: Boolean,
+        shouldContinue: () -> Boolean,
         onProgress: suspend (Progress) -> Unit
     ): Int {
         val version = PhotoTextSearchProcessor.OCR_TEXT_VERSION
@@ -76,6 +78,7 @@ class PhotoTextIndexingPipeline internal constructor(
         var lastError: String? = null
         while (attempted < total) {
             currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) break
             val batchLimit = minOf(total - attempted, if (attempted == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
             val batch = dao.getPendingPhotoTextAfter(version, afterId, batchLimit, includeDevice)
             if (batch.isEmpty()) break
@@ -85,6 +88,7 @@ class PhotoTextIndexingPipeline internal constructor(
             var recognizerUnavailable = false
             for (photo in batch) {
                 currentCoroutineContext().ensureActive()
+                if (!shouldContinue()) break
                 afterId = photo.id
                 attempted++
                 val text = try {

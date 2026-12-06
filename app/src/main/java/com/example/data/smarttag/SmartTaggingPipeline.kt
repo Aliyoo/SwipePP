@@ -53,14 +53,16 @@ class SmartTaggingPipeline internal constructor(
     suspend fun runPending(
         includeDevice: Boolean,
         retryFailuresOnly: Boolean = false,
+        shouldContinue: () -> Boolean = { true },
         onProgress: suspend (Progress) -> Unit = {}
     ): Int = withContext(Dispatchers.IO) {
-        runLock.withLock { runPendingLocked(includeDevice, retryFailuresOnly, onProgress) }
+        runLock.withLock { runPendingLocked(includeDevice, retryFailuresOnly, shouldContinue, onProgress) }
     }
 
     private suspend fun runPendingLocked(
         includeDevice: Boolean,
         retryFailuresOnly: Boolean,
+        shouldContinue: () -> Boolean,
         onProgress: suspend (Progress) -> Unit
     ): Int {
         val version = SmartTagHeuristics.CONTENT_LABEL_VERSION
@@ -85,6 +87,7 @@ class SmartTaggingPipeline internal constructor(
         var afterId = 0L
         while (attempted < total) {
             currentCoroutineContext().ensureActive()
+            if (!shouldContinue()) break
             val batchLimit = minOf(total - attempted, if (attempted == 0) FIRST_BATCH_SIZE else BATCH_SIZE)
             val batch = retryTargets?.subList(attempted, attempted + batchLimit)
                 ?: dao.getPendingSmartTaggingAfter(version, afterId, batchLimit, includeDevice)
@@ -97,6 +100,7 @@ class SmartTaggingPipeline internal constructor(
 
             for (photo in batch) {
                 currentCoroutineContext().ensureActive()
+                if (!shouldContinue()) break
                 afterId = photo.id
                 attempted++
                 val result = try {

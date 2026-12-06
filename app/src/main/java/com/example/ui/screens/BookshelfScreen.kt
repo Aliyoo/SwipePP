@@ -61,6 +61,7 @@ import com.example.data.CollageExportResult
 import com.example.data.CollageSlotTransform
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
+import com.example.data.PrivacyIndexSnapshot
 import com.example.data.YearbookCoverMode
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.BackgroundWorkKind
@@ -136,6 +137,11 @@ fun BookshelfScreen(
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onToggleShakeUndo: (Boolean) -> Unit = {},
     onToggleCleanupStreak: (Boolean) -> Unit = {},
+    onToggleSmartTagIndexing: (Boolean) -> Unit = {},
+    onToggleOcrTextIndexing: (Boolean) -> Unit = {},
+    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0) },
+    onClearSmartTagIndex: suspend () -> Unit = {},
+    onClearOcrTextIndex: suspend () -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
     onReviewYear: ((Int) -> Unit)? = null,
@@ -697,6 +703,11 @@ fun BookshelfScreen(
             onToggleShowEmptyMonths = onToggleShowEmptyMonths,
             onToggleShakeUndo = onToggleShakeUndo,
             onToggleCleanupStreak = onToggleCleanupStreak,
+            onToggleSmartTagIndexing = onToggleSmartTagIndexing,
+            onToggleOcrTextIndexing = onToggleOcrTextIndexing,
+            loadPrivacyIndexSnapshot = loadPrivacyIndexSnapshot,
+            onClearSmartTagIndex = onClearSmartTagIndex,
+            onClearOcrTextIndex = onClearOcrTextIndex,
             onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
             onSelectDefaultStartTab = onSelectDefaultStartTab,
             onSelectGalleryGridDensity = onSelectGalleryGridDensity,

@@ -16,6 +16,8 @@ import com.example.data.CompressionPreset
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
 import com.example.data.LibraryPreferenceKeys
+import com.example.data.LibraryPrivacyPreferences
+import com.example.data.PrivacyIndexSnapshot
 import com.example.data.MediaCollection
 import com.example.data.MediaScanAccess
 import com.example.data.MediaScanAccessException
@@ -271,11 +273,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
     private val restoredCleanerUndoSessionIds = mutableSetOf<String>()
     private val mediaFilter = MutableStateFlow(MediaFilter.ALL)
+    private val themePreferences = ThemePreferences(application)
+    private val privacyPreferences = LibraryPrivacyPreferences(application)
     private val timelineSortOrder = MutableStateFlow(
-        ThemePreferences(application).userPreferences.value.timelineSortOrder
+        themePreferences.userPreferences.value.timelineSortOrder
     )
     private val defaultYearbookCoverStyle = MutableStateFlow(
-        ThemePreferences(application).userPreferences.value.yearbookCoverStyle
+        themePreferences.userPreferences.value.yearbookCoverStyle
     )
     private val access = MutableStateFlow(MediaAccessSnapshot())
     val mediaAccessSnapshot: StateFlow<MediaAccessSnapshot> = access
@@ -311,6 +315,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val recommendationFeedbackMutex = Mutex()
     private val cleanerSessionMutations = Channel<CleanerSessionMutation>(Channel.UNLIMITED)
     private var gpsBackfillJob: Job? = null
+    /**
+     * Background ML content tagging (ML Kit object/scene labels + on-device MobileCLIP
+     * zero-shot categories). Idempotent: only rows behind the current taxonomy version
+     * are processed, so repeated calls after incremental syncs are cheap.
+     */
     private var smartTagJob: Job? = null
     private var photoTextJob: Job? = null
     @Volatile private var photoTextRerunRequested = false
@@ -1283,12 +1292,73 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /**
-     * Background ML content tagging (ML Kit object/scene labels + on-device MobileCLIP
-     * zero-shot categories). Idempotent: only rows behind the current taxonomy version
-     * are processed, so repeated calls after incremental syncs are cheap.
-     */
     private var mediaProbeJob: Job? = null
+
+    fun applySmartTagIndexingEnabled(enabled: Boolean) {
+        if (enabled) {
+            startSmartTagBackfill()
+        } else {
+            smartTagJob?.cancel()
+            smartTagProgress.value = SmartTagIndexProgress()
+            clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
+        }
+    }
+
+    fun applyOcrTextIndexingEnabled(enabled: Boolean) {
+        if (enabled) {
+            startPhotoTextBackfill()
+        } else {
+            photoTextJob?.cancel()
+            clearBackgroundFailure(BackgroundWorkKind.OCR_TEXT)
+        }
+    }
+
+    suspend fun loadPrivacyIndexSnapshot(): PrivacyIndexSnapshot = repository.privacyIndexSnapshot()
+
+    suspend fun clearSmartTagIndexData() {
+        smartTagJob?.cancel()
+        smartTagJob?.join()
+        try {
+            repository.clearSmartTagIndexData()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            android.util.Log.w("FlipYearViewModel", "clear smart index failed", error)
+            showSnackbar(getApplication<Application>().getString(R.string.privacy_index_clear_failed))
+            return
+        }
+        smartTagProgress.value = SmartTagIndexProgress()
+        clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
+        val rebuild = privacyPreferences.isSmartTagIndexingEnabled()
+        showSnackbar(
+            getApplication<Application>().getString(
+                if (rebuild) R.string.privacy_smart_index_cleared_rebuild else R.string.privacy_smart_index_cleared
+            )
+        )
+        if (rebuild) startSmartTagBackfill()
+    }
+
+    suspend fun clearPhotoTextIndexData() {
+        photoTextJob?.cancel()
+        photoTextJob?.join()
+        try {
+            repository.clearPhotoTextIndexData()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Exception) {
+            android.util.Log.w("FlipYearViewModel", "clear OCR index failed", error)
+            showSnackbar(getApplication<Application>().getString(R.string.privacy_index_clear_failed))
+            return
+        }
+        clearBackgroundFailure(BackgroundWorkKind.OCR_TEXT)
+        val rebuild = privacyPreferences.isOcrTextIndexingEnabled()
+        showSnackbar(
+            getApplication<Application>().getString(
+                if (rebuild) R.string.privacy_ocr_index_cleared_rebuild else R.string.privacy_ocr_index_cleared
+            )
+        )
+        if (rebuild) startPhotoTextBackfill()
+    }
 
     /**
      * Background media probe (embedded motion photos / animated WebP). Silent by design:
@@ -1314,6 +1384,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     /** Background on-device OCR text indexing. Silent unless items remain genuinely unreadable. */
     fun startPhotoTextBackfill() {
+        if (!privacyPreferences.isOcrTextIndexingEnabled()) {
+            clearBackgroundFailure(BackgroundWorkKind.OCR_TEXT)
+            return
+        }
         val existingJob = photoTextJob
         if (existingJob?.isActive == true && !existingJob.isCancelled) {
             photoTextRerunRequested = true
@@ -1328,7 +1402,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 do {
                     photoTextRerunRequested = false
                     photoTextPipeline.runPending(
-                        includeDevice = semanticIndexScope.value.includeDevice
+                        includeDevice = semanticIndexScope.value.includeDevice,
+                        shouldContinue = privacyPreferences::isOcrTextIndexingEnabled
                     ) { progress ->
                         failedCount = progress.failed
                         lastError = progress.lastError
@@ -1358,6 +1433,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun retryFailedSmartTags() = runSmartTagBackfill(retryFailuresOnly = true)
 
     private fun runSmartTagBackfill(retryFailuresOnly: Boolean) {
+        if (!privacyPreferences.isSmartTagIndexingEnabled()) {
+            smartTagProgress.value = SmartTagIndexProgress()
+            clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
+            return
+        }
         // Warm up independently of vision inference, which uses a different mutex.
         if (!smartTagWarmupDone) {
             smartTagWarmupDone = true
@@ -1380,7 +1460,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     smartTagFailureRetryRequested = false
                     val processed = smartTagPipeline.runPending(
                         includeDevice = semanticIndexScope.value.includeDevice,
-                        retryFailuresOnly = retryOnly
+                        retryFailuresOnly = retryOnly,
+                        shouldContinue = privacyPreferences::isSmartTagIndexingEnabled
                     ) { progress ->
                         kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
                             if (generation == smartTagRunGeneration) {

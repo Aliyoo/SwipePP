@@ -506,6 +506,23 @@ class PhotoRepository(
         }
     }
 
+    suspend fun privacyIndexSnapshot(): PrivacyIndexSnapshot = withContext(Dispatchers.IO) {
+        PrivacyIndexSnapshot(
+            smartTaggedMediaCount = dao.countSmartTaggedMedia(),
+            embeddingCount = dao.countPhotoEmbeddings(),
+            ocrIndexedMediaCount = dao.countPhotoTextIndexRows(),
+            locatedMediaCount = dao.countLocatedMedia()
+        )
+    }
+
+    suspend fun clearSmartTagIndexData() = withContext(Dispatchers.IO) {
+        dao.clearSmartTagIndexData()
+    }
+
+    suspend fun clearPhotoTextIndexData() = withContext(Dispatchers.IO) {
+        dao.clearPhotoTextIndexData()
+    }
+
     suspend fun loadDemoArchive() = dao.replaceSampleArchive(
         SampleArchiveSeeder.buildSamplePhotos(), SampleArchiveSeeder.buildInitialStamps()
     )

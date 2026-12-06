@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -37,9 +38,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.MediaAccessLevel
+import com.example.data.PrivacyIndexSnapshot
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.AppThemeMode
@@ -80,6 +88,9 @@ import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
+import kotlinx.coroutines.launch
+
+private enum class PrivacyClearTarget { SMART_TAGS, OCR_TEXT }
 
 /**
  * 摩登画报 editorial preferences drawer（deco-app.html 造型语法）：
@@ -104,6 +115,11 @@ fun AppSettingsSheet(
     onToggleShowEmptyMonths: (Boolean) -> Unit,
     onToggleShakeUndo: (Boolean) -> Unit = {},
     onToggleCleanupStreak: (Boolean) -> Unit = {},
+    onToggleSmartTagIndexing: (Boolean) -> Unit = {},
+    onToggleOcrTextIndexing: (Boolean) -> Unit = {},
+    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0) },
+    onClearSmartTagIndex: suspend () -> Unit = {},
+    onClearOcrTextIndex: suspend () -> Unit = {},
     onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
@@ -122,6 +138,13 @@ fun AppSettingsSheet(
     val haptic = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var privacyRefreshKey by remember { mutableStateOf(0) }
+    val privacySnapshot by produceState<PrivacyIndexSnapshot?>(initialValue = null, privacyRefreshKey) {
+        value = loadPrivacyIndexSnapshot()
+    }
+    var pendingPrivacyClear by remember { mutableStateOf<PrivacyClearTarget?>(null) }
+    var clearingPrivacyTarget by remember { mutableStateOf<PrivacyClearTarget?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -607,7 +630,109 @@ fun AppSettingsSheet(
                 )
             }
 
-            // Section 3: Library & Maintenance
+            // Section 3: Privacy Center
+            SettingsSectionGroup(title = stringResource(R.string.privacy_center_title)) {
+                SettingsActionRow(
+                    iconKind = DecoIconKind.SHIELD,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_local_processing_title),
+                    subtitle = stringResource(R.string.privacy_local_processing_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.INFO,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_network_exposure_title),
+                    subtitle = stringResource(R.string.privacy_network_exposure_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.SHARE,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_share_title),
+                    subtitle = stringResource(R.string.privacy_share_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                Text(
+                    text = privacySnapshot?.let {
+                        stringResource(
+                            R.string.privacy_index_inventory,
+                            it.smartTaggedMediaCount,
+                            it.embeddingCount,
+                            it.ocrIndexedMediaCount,
+                            it.locatedMediaCount
+                        )
+                    } ?: stringResource(R.string.privacy_index_loading),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = InkSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_index_inventory")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsSwitchRow(
+                    title = stringResource(R.string.privacy_index_smart_title),
+                    subtitle = stringResource(R.string.privacy_index_smart_subtitle),
+                    checked = preferences.smartTagIndexingEnabled,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSmartTagIndexing(it)
+                    },
+                    modifier = Modifier.testTag("privacy_smart_index_switch")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_index_smart_clear),
+                    subtitle = if (clearingPrivacyTarget == PrivacyClearTarget.SMART_TAGS) {
+                        stringResource(R.string.privacy_index_clearing)
+                    } else if (preferences.smartTagIndexingEnabled) {
+                        stringResource(R.string.privacy_index_clear_rebuild_subtitle)
+                    } else {
+                        stringResource(R.string.privacy_index_clear_disabled_subtitle)
+                    },
+                    onClick = { pendingPrivacyClear = PrivacyClearTarget.SMART_TAGS },
+                    enabled = clearingPrivacyTarget == null,
+                    modifier = Modifier.testTag("privacy_clear_smart_index")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsSwitchRow(
+                    title = stringResource(R.string.privacy_index_ocr_title),
+                    subtitle = stringResource(R.string.privacy_index_ocr_subtitle),
+                    checked = preferences.ocrTextIndexingEnabled,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleOcrTextIndexing(it)
+                    },
+                    modifier = Modifier.testTag("privacy_ocr_index_switch")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_index_ocr_clear),
+                    subtitle = if (clearingPrivacyTarget == PrivacyClearTarget.OCR_TEXT) {
+                        stringResource(R.string.privacy_index_clearing)
+                    } else if (preferences.ocrTextIndexingEnabled) {
+                        stringResource(R.string.privacy_index_clear_rebuild_subtitle)
+                    } else {
+                        stringResource(R.string.privacy_index_clear_disabled_subtitle)
+                    },
+                    onClick = { pendingPrivacyClear = PrivacyClearTarget.OCR_TEXT },
+                    enabled = clearingPrivacyTarget == null,
+                    modifier = Modifier.testTag("privacy_clear_ocr_index")
+                )
+            }
+
+            // Section 4: Library & Maintenance
             SettingsSectionGroup(title = stringResource(R.string.settings_section_library)) {
                 val scanSubtitle = when {
                     isScanningDevice -> stringResource(R.string.settings_scanning_media)
@@ -707,6 +832,45 @@ fun AppSettingsSheet(
                 }
             }
             }
+        }
+
+        pendingPrivacyClear?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingPrivacyClear = null },
+                title = { Text(stringResource(R.string.privacy_index_clear_confirm_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            if (target == PrivacyClearTarget.SMART_TAGS) {
+                                R.string.privacy_index_clear_confirm_smart
+                            } else {
+                                R.string.privacy_index_clear_confirm_ocr
+                            }
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingPrivacyClear = null
+                            scope.launch {
+                                clearingPrivacyTarget = target
+                                try {
+                                    if (target == PrivacyClearTarget.SMART_TAGS) onClearSmartTagIndex() else onClearOcrTextIndex()
+                                } finally {
+                                    clearingPrivacyTarget = null
+                                    privacyRefreshKey++
+                                }
+                            }
+                        }
+                    ) { Text(stringResource(R.string.privacy_index_clear_confirm_action)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingPrivacyClear = null }) {
+                        Text(stringResource(R.string.privacy_index_keep_action))
+                    }
+                }
+            )
         }
     }
 }
@@ -905,6 +1069,44 @@ private fun <T> SettingsSegmentedCapsule(
     }
 }
 
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(text = title, style = DecoType.Section, color = InkPrimary)
+            Text(text = subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = InkSecondary)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                checkedTrackColor = DecoGold,
+                uncheckedThumbColor = DecoGold,
+                uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
+            )
+        )
+    }
+}
+
 /**
  * 维护动作行：图标圆钮方章化（金描边小方章 3dp；警示行朱红方章）。
  */
@@ -914,7 +1116,7 @@ private fun SettingsActionRow(
     iconTint: Color,
     title: String,
     subtitle: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     sealTint: Color = DecoGold,
     titleColor: Color = InkPrimary,
     modifier: Modifier = Modifier,
@@ -924,7 +1126,9 @@ private fun SettingsActionRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(
+                if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, onClick = onClick)
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -959,10 +1163,12 @@ private fun SettingsActionRow(
                 color = InkSecondary
             )
         }
-        DecoIcon(
-            kind = DecoIconKind.CHEVRON_RIGHT,
-            color = InkTertiary,
-            iconSize = 18.dp
-        )
+        if (onClick != null) {
+            DecoIcon(
+                kind = DecoIconKind.CHEVRON_RIGHT,
+                color = InkTertiary,
+                iconSize = 18.dp
+            )
+        }
     }
 }
