@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +22,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -28,11 +31,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
+import com.example.data.privatevault.PrivateVaultFileStore
+import com.example.data.privatevault.PrivateVaultMediaDataSource
+import com.example.data.FlipYearDatabase
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SurfaceMuted
 
@@ -148,6 +158,14 @@ fun PhotoArtwork(
                     enableCrossfade = enableCrossfade
                 )
             }
+            if (photo.isVideo && contentUri.startsWith("privatevault://")) {
+                PrivateVaultVideoPoster(
+                    photo = photo,
+                    contentDescription = contentDescription,
+                    contentScale = contentScale,
+                    modifier = modifier
+                )
+            } else {
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
@@ -156,6 +174,7 @@ fun PhotoArtwork(
                 contentScale = contentScale,
                 modifier = modifier.background(SurfaceMuted)
             )
+            }
         } else {
             Image(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
@@ -200,6 +219,15 @@ fun PhotoArtwork(
                     enableCrossfade = enableCrossfade
                 )
             }
+            if (photo.isVideo && contentUri.startsWith("privatevault://")) {
+                PrivateVaultVideoPoster(
+                    photo = photo,
+                    contentDescription = contentDescription,
+                    contentScale = contentScale,
+                    colorFilter = variant?.colorFilter,
+                    modifier = imageModifier
+                )
+            } else {
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
@@ -209,6 +237,7 @@ fun PhotoArtwork(
                 colorFilter = variant?.colorFilter,
                 modifier = imageModifier
             )
+            }
         } else {
             Image(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
@@ -273,6 +302,53 @@ fun PhotoArtwork(
             }
         }
     }
+}
+
+@Composable
+private fun PrivateVaultVideoPoster(
+    photo: PhotoItemEntity,
+    contentDescription: String?,
+    modifier: Modifier,
+    contentScale: ContentScale,
+    colorFilter: ColorFilter? = null
+) {
+    val context = LocalContext.current
+    val frame by produceState<Bitmap?>(initialValue = null, photo.id) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+                val item = dao.getPrivateVaultItem(photo.id) ?: return@runCatching null
+                val store = PrivateVaultFileStore(context)
+                val access = store.openRandomAccess(item.encryptedFileName)
+                val mediaDataSource = PrivateVaultMediaDataSource(access)
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(mediaDataSource)
+                    val raw = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                        retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 512, 512)
+                    } else {
+                        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
+                    raw?.let { frame ->
+                        if (frame.width <= 512 && frame.height <= 512) frame
+                        else android.graphics.Bitmap.createScaledBitmap(frame, 512, (frame.height * 512f / frame.width).toInt().coerceAtLeast(1), true)
+                    }
+                } finally {
+                    retriever.close()
+                    mediaDataSource.close()
+                }
+            }.getOrNull()
+        }
+    }
+    frame?.let { bitmap ->
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            colorFilter = colorFilter,
+            modifier = modifier
+        )
+    } ?: Box(modifier = modifier.background(SurfaceMuted))
 }
 
 private data class VariantStyle(

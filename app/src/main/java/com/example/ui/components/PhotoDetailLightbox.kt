@@ -139,6 +139,7 @@ fun PhotoDetailLightbox(
     onKeep: ((PhotoItemEntity, Boolean) -> Unit)? = null,
     onTrash: ((PhotoItemEntity) -> Unit)? = null,
     onRestore: ((PhotoItemEntity) -> Unit)? = null,
+    onSecurePrivate: ((PhotoItemEntity) -> Unit)? = null,
     photos: List<PhotoItemEntity> = listOf(photo),
     initialIndex: Int = 0,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
@@ -155,6 +156,7 @@ fun PhotoDetailLightbox(
         val latestOnKeep by rememberUpdatedState(onKeep)
         val latestOnTrash by rememberUpdatedState(onTrash)
         val latestOnRestore by rememberUpdatedState(onRestore)
+        val latestOnSecurePrivate by rememberUpdatedState(onSecurePrivate)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
         val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
         val latestNestedNavigation by rememberUpdatedState(nestedNavigation)
@@ -169,6 +171,7 @@ fun PhotoDetailLightbox(
                     onKeep = latestOnKeep,
                     onTrash = latestOnTrash,
                     onRestore = latestOnRestore,
+                    onSecurePrivate = latestOnSecurePrivate,
                     onToggleFavorite = latestOnToggleFavorite,
                     livePhotoSource = latestLivePhotoSource,
                     nestedNavigation = latestNestedNavigation
@@ -221,6 +224,7 @@ fun PhotoDetailLightbox(
             onKeep = onKeep,
             onTrash = onTrash,
             onRestore = onRestore,
+            onSecurePrivate = onSecurePrivate,
             onToggleFavorite = onToggleFavorite,
             livePhotoSource = livePhotoSource,
             nestedNavigation = nestedNavigation
@@ -238,6 +242,7 @@ private fun PhotoDetailLightboxContent(
     onKeep: ((PhotoItemEntity, Boolean) -> Unit)?,
     onTrash: ((PhotoItemEntity) -> Unit)?,
     onRestore: ((PhotoItemEntity) -> Unit)?,
+    onSecurePrivate: ((PhotoItemEntity) -> Unit)?,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
     livePhotoSource: List<PhotoItemEntity>?,
     nestedNavigation: Boolean
@@ -425,6 +430,15 @@ private fun PhotoDetailLightboxContent(
                         haptics.swipeKeepConfirm()
                         onKeep(targetPhoto, false)
                         advanceOrDismiss()
+                    }
+                } else null,
+                onSecurePrivate = if (!targetPhoto.isPrivate && !targetPhoto.isSample &&
+                    targetPhoto.contentUri?.startsWith("content://") == true && onSecurePrivate != null
+                ) {
+                    {
+                        haptics.undoPulse()
+                        onSecurePrivate(targetPhoto)
+                        removeCurrentOrDismiss()
                     }
                 } else null,
                 onOpenExif = {
@@ -920,6 +934,7 @@ private fun LightboxBottomHud(
     onFavorite: (() -> Unit)?,
     onKeep: (() -> Unit)?,
     onOpenExif: (() -> Unit)? = null,
+    onSecurePrivate: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null
 ) {
     val hasActions = onRestore != null || onTrash != null || onFavorite != null || onKeep != null
@@ -1053,6 +1068,18 @@ private fun LightboxBottomHud(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
+                        }
+                        if (onSecurePrivate != null) {
+                            ObsidianIconOrb(
+                                iconKind = DecoIconKind.LOCK,
+                                contentDescription = stringResource(R.string.private_album_secure_action_cd),
+                                onClick = onSecurePrivate,
+                                color = ObsidianOverlayGlass,
+                                borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(3.dp),
+                                iconSize = 18.dp,
+                                modifier = Modifier.testTag("lightbox_private_secure_button")
+                            )
                         }
                         if (onShare != null) {
                             ObsidianIconOrb(

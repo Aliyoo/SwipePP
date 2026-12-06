@@ -24,9 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecommendationFeedbackEntity::class,
         MediaOperationJournalEntity::class,
         SimilarityGroupEntity::class,
-        SimilarityEdgeEntity::class
+        SimilarityEdgeEntity::class,
+        PrivateVaultItemEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -333,6 +334,28 @@ abstract class FlipYearDatabase : RoomDatabase() {
                 db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `photo_text_fts` USING FTS4(`searchText` TEXT NOT NULL)")
             }
         }
+        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE photos ADD COLUMN isPrivate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `private_vault_items` (" +
+                        "`photoId` INTEGER NOT NULL PRIMARY KEY, " +
+                        "`operationId` TEXT NOT NULL, " +
+                        "`state` TEXT NOT NULL, " +
+                        "`originalContentUri` TEXT NOT NULL, " +
+                        "`originalMediaStoreKey` TEXT, " +
+                        "`originalDisplayName` TEXT NOT NULL, " +
+                        "`encryptedFileName` TEXT NOT NULL, " +
+                        "`plainSha256` TEXT NOT NULL, " +
+                        "`plainBytes` INTEGER NOT NULL, " +
+                        "`restoreTargetUri` TEXT, " +
+                        "`restoreDisplayName` TEXT, " +
+                        "`createdAtMillis` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "`lastError` TEXT)"
+                )
+            }
+        }
 
 
         private val MIGRATION_6_7 = object : Migration(6, 7) {
@@ -357,7 +380,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
                     .build()
                     .also { INSTANCE = it }
             }

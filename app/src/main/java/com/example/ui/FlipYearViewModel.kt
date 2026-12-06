@@ -45,6 +45,10 @@ import com.example.data.YearbookCoverConfigEntity
 import com.example.data.YearbookCoverMode
 import com.example.data.isSafelyCompressibleImage
 import com.example.data.isSafelyCompressibleVideo
+import com.example.data.privatevault.PrivateVaultRestoreOutcome
+import com.example.data.privatevault.PrivateVaultSecureOutcome
+import androidx.biometric.BiometricManager
+import android.app.KeyguardManager
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
@@ -369,7 +373,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val systemSyncPrefs = application.getSharedPreferences(LibraryPreferenceKeys.SYSTEM_SYNC_PREFS, Context.MODE_PRIVATE)
     private val pendingFavoriteConsentFlow = MutableStateFlow<PendingFavoriteConsent?>(null)
     val pendingFavoriteConsent: StateFlow<PendingFavoriteConsent?> = pendingFavoriteConsentFlow
+    private val pendingPrivateVaultConsentFlow = MutableStateFlow<PendingPrivateVaultConsent?>(null)
+    val pendingPrivateVaultConsent: StateFlow<PendingPrivateVaultConsent?> = pendingPrivateVaultConsentFlow
+    val privateVaultPhotos = repository.privateVaultPhotos
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var favoriteMigrationPromptedThisSession = false
+
+    data class PendingPrivateVaultConsent(
+        val photoId: Long,
+        val pendingIntent: PendingIntent
+    )
 
     private var pendingBatchWriteTask: PendingBatchWriteTask? = null
 
@@ -968,6 +981,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 val compressionError = runScanRecoveryStep(ScanErrorKind.COMPRESSION_RECOVERY_FAILED)
+                runCatching { repository.reconcilePrivateVaultOperations() }
                 if (level == MediaAccessLevel.NONE) throw MediaScanAccessException()
                 val hadDeviceMediaBeforeScan = uiState.value.hasDeviceMedia
                 hasMediaLocationPermission.value = repository.hasMediaLocationAccess()
@@ -1181,6 +1195,71 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch { pending.onApproved() }
         } else {
             pending.onCancelled()
+        }
+    }
+
+    fun securePhotoInPrivateVault(photo: PhotoItemEntity) {
+        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+        val canUnlock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.from(getApplication()).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+        } else {
+            getApplication<Application>().getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        }
+        if (!canUnlock || !repository.hasMediaLocationAccess() || !canActOnMedia(listOf(photo))) {
+            showSnackbar(getApplication<Application>().getString(R.string.private_album_secure_failed))
+            return
+        }
+        viewModelScope.launch {
+            when (val outcome = repository.securePhotoInPrivateVault(photo)) {
+                PrivateVaultSecureOutcome.Secured -> showSnackbar(
+                    getApplication<Application>().getString(R.string.private_album_secure_success)
+                )
+                is PrivateVaultSecureOutcome.NeedsUserConsent -> {
+                    pendingPrivateVaultConsentFlow.value = PendingPrivateVaultConsent(photo.id, outcome.pendingIntent)
+                }
+                is PrivateVaultSecureOutcome.Failed -> showSnackbar(
+                    getApplication<Application>().getString(R.string.private_album_secure_failed)
+                )
+            }
+        }
+    }
+
+    fun confirmPendingPrivateVaultRemoval(granted: Boolean) {
+        val pending = pendingPrivateVaultConsentFlow.value ?: return
+        pendingPrivateVaultConsentFlow.value = null
+        viewModelScope.launch {
+            val secured = if (granted) {
+                repository.finalizePrivateVaultSecuring(
+                    pending.photoId,
+                    sourceDeletionProven = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                    retrySourceRemoval = true
+                )
+            } else {
+                false
+            }
+            if (!granted && !secured) {
+                repository.cancelPendingPrivateVaultSecuring(pending.photoId)
+            }
+            showSnackbar(
+                getApplication<Application>().getString(
+                    if (secured) R.string.private_album_secure_success else R.string.private_album_secure_cancelled
+                )
+            )
+        }
+    }
+
+    fun restorePhotoFromPrivateVault(photo: PhotoItemEntity) {
+        viewModelScope.launch {
+            val success = repository.restorePhotoFromPrivateVault(photo) is PrivateVaultRestoreOutcome.Restored
+            showSnackbar(
+                getApplication<Application>().getString(
+                    if (success) R.string.private_album_restore_success else R.string.private_album_restore_failed
+                )
+            )
         }
     }
 

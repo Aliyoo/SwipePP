@@ -358,6 +358,7 @@ fun GalleryScreen(
     onGalleryExit: () -> Unit = {},
     onSelectionModeChanged: (Boolean) -> Unit = {},
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
+    onSecurePrivatePhoto: (PhotoItemEntity) -> Unit = {},
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onStartMemoryReview: () -> Unit = {},
     onStartSimilarityIndex: () -> Unit = {},
@@ -1677,7 +1678,8 @@ fun GalleryScreen(
             },
             onKeep = onKeepPhoto,
             onTrash = onTrashPhoto,
-            onToggleFavorite = onToggleFavorite
+            onToggleFavorite = onToggleFavorite,
+            onSecurePrivate = onSecurePrivatePhoto
         )
     }
 }

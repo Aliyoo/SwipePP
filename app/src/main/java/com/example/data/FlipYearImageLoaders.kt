@@ -19,6 +19,7 @@ import coil.request.videoFrameMillis
 import coil.request.videoFrameOption
 import coil.size.Precision
 import coil.size.Scale
+import com.example.data.privatevault.PrivateVaultImageFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
@@ -151,6 +152,7 @@ object FlipYearImageLoaders {
                 val budget = computeBudget(appCtx)
                 ImageLoader.Builder(appCtx)
                     .components {
+                        add(PrivateVaultImageFetcher.Factory(appCtx))
                         add(VideoFrameDecoder.Factory())
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             add(ImageDecoderDecoder.Factory())
