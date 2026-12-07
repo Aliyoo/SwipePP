@@ -62,7 +62,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22, FlipYearDatabase.MIGRATION_22_23).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -70,6 +70,30 @@ class SpaceLedgerMigrationTest {
             check(room)
         } finally {
             room.close()
+        }
+    }
+
+    @Test
+    fun migrationResetsNonCameraQualityFalsePositives() = runTest {
+        val name = "quality-subtype-v16"
+        schemaFixture(name) {
+            photo(1, false) {
+                put("mediaSubtype", "SCREENSHOT")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+            }
+            photo(2, false) {
+                put("mediaSubtype", "CAMERA")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val photos = room.flipYearDao().getPhotosByIds(listOf(1, 2)).associateBy { it.id }
+            assertEquals(85, photos.getValue(1).qualityScore)
+            assertEquals("CRISP", photos.getValue(1).visualVariant)
+            assertEquals(28, photos.getValue(2).qualityScore)
+            assertEquals("OVEREXPOSED", photos.getValue(2).visualVariant)
         }
     }
 

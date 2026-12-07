@@ -20,10 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -50,49 +47,6 @@ import com.example.ui.theme.SurfaceMuted
 private val VideoBadgeShape = RoundedCornerShape(2.dp)
 private val VideoBadgeColor = Color(0xCC10131A)
 
-private val VariantSlightTilt = VariantStyle(
-    colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.92f) }),
-    scale = 1.12f,
-    rotation = -3.8f,
-    shiftFractionX = 0.04f
-)
-private val VariantDarkExposure = VariantStyle(
-    colorFilter = ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                0.68f, 0f, 0f, 0f, -14f,
-                0f, 0.68f, 0f, 0f, -14f,
-                0f, 0f, 0.70f, 0f, -10f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-    ),
-    scale = 1.05f,
-    rotation = 1.2f,
-    shiftFractionX = -0.02f
-)
-private val VariantOverexposed = VariantStyle(
-    colorFilter = ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                1.22f, 0f, 0f, 0f, 26f,
-                0f, 1.20f, 0f, 0f, 24f,
-                0f, 0f, 1.16f, 0f, 20f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-    ),
-    scale = 1.06f,
-    rotation = 1.8f,
-    shiftFractionX = 0.03f
-)
-private val VariantSoftCrop = VariantStyle(
-    colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.84f) }),
-    scale = 1.26f,
-    rotation = 2.4f,
-    shiftFractionX = -0.06f
-)
-
 @DrawableRes
 fun resolveSampleDrawable(name: String?): Int {
     return when (name) {
@@ -118,15 +72,6 @@ fun PhotoArtwork(
     enableCrossfade: Boolean = false,
     badgeBottomPadding: Dp = 6.dp
 ) {
-    val variant: VariantStyle? = when (photo.visualVariant) {
-        "CRISP" -> null
-        "SLIGHT_TILT" -> VariantSlightTilt
-        "DARK_EXPOSURE" -> VariantDarkExposure
-        "OVEREXPOSED" -> VariantOverexposed
-        "SOFT_CROP" -> VariantSoftCrop
-        else -> null
-    }
-
     val mediaBadgeLabel = when {
         photo.isLivePhoto -> "LIVE"
         photo.isAnimated -> if (photo.imageFormatKind == com.example.data.ImageFormat.WEBP) "WEBP" else "GIF"
@@ -136,7 +81,7 @@ fun PhotoArtwork(
         else -> null
     }
     val needsOverlayBox = (showVideoBadge && photo.isVideo) ||
-        (showFormatBadge && mediaBadgeLabel != null) || variant != null
+        (showFormatBadge && mediaBadgeLabel != null)
     val epoch = com.example.ui.LocalMediaAccessEpoch.current
     val contentUri = photo.contentUri
     val previews = com.example.ui.LocalMediaPreviewAvailability.current
@@ -191,18 +136,7 @@ fun PhotoArtwork(
             .background(SurfaceMuted)
             .clipToBounds()
     ) {
-        val imageModifier = if (variant == null) {
-            Modifier.fillMaxSize()
-        } else {
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = variant.scale
-                    scaleY = variant.scale
-                    rotationZ = variant.rotation
-                    translationX = size.width * variant.shiftFractionX
-                }
-        }
+        val imageModifier = Modifier.fillMaxSize()
 
         if (!contentUri.isNullOrBlank()) {
             val context = LocalContext.current
@@ -224,7 +158,6 @@ fun PhotoArtwork(
                     photo = photo,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
-                    colorFilter = variant?.colorFilter,
                     modifier = imageModifier
                 )
             } else {
@@ -234,7 +167,6 @@ fun PhotoArtwork(
                 onError = { previews?.report(photo, it.result.throwable) },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                colorFilter = variant?.colorFilter,
                 modifier = imageModifier
             )
             }
@@ -243,7 +175,6 @@ fun PhotoArtwork(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                colorFilter = variant?.colorFilter,
                 modifier = imageModifier
             )
         }
@@ -309,8 +240,7 @@ private fun PrivateVaultVideoPoster(
     photo: PhotoItemEntity,
     contentDescription: String?,
     modifier: Modifier,
-    contentScale: ContentScale,
-    colorFilter: ColorFilter? = null
+    contentScale: ContentScale
 ) {
     val context = LocalContext.current
     val frame by produceState<Bitmap?>(initialValue = null, photo.id) {
@@ -345,15 +275,7 @@ private fun PrivateVaultVideoPoster(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = contentDescription,
             contentScale = contentScale,
-            colorFilter = colorFilter,
             modifier = modifier
         )
     } ?: Box(modifier = modifier.background(SurfaceMuted))
 }
-
-private data class VariantStyle(
-    val colorFilter: ColorFilter?,
-    val scale: Float,
-    val rotation: Float,
-    val shiftFractionX: Float
-)

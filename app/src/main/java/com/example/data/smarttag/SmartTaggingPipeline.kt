@@ -3,6 +3,7 @@ package com.example.data.smarttag
 import android.util.Log
 import com.example.data.FlipYearDao
 import com.example.data.PhotoEmbeddingEntity
+import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.SmartTagBatchUpdate
 import com.example.data.sameIndexSource
@@ -121,7 +122,9 @@ class SmartTaggingPipeline internal constructor(
                     modelUnavailable = true
                     break
                 }
-                val quality = result.qualityAssessment?.takeIf { !photo.isSample && !photo.isVideo }
+                val quality = result.qualityAssessment?.takeIf {
+                    !photo.isSample && !photo.isVideo && photo.supportsVisualQualityAssessment()
+                }
                 labelUpdates.add(
                     SmartTagBatchUpdate(
                         id = photo.id,
@@ -176,6 +179,16 @@ class SmartTaggingPipeline internal constructor(
     }
 
     companion object {
+        internal fun PhotoItemEntity.supportsVisualQualityAssessment(): Boolean =
+            mediaSubtypeKind !in CAMERA_QUALITY_EXCLUDED_SUBTYPES
+
+        private val CAMERA_QUALITY_EXCLUDED_SUBTYPES = setOf(
+            MediaSubtype.SCREENSHOT,
+            MediaSubtype.LONG_SCREENSHOT,
+            MediaSubtype.SCREEN_RECORD,
+            MediaSubtype.DOCUMENT
+        )
+
         // NOTE: decoded bitmaps are never recycled here — resource drawables share a single
         // framework-cached Bitmap instance, and recycling it corrupts both later inference
         // and any UI currently rendering the same drawable. The small 512px decodes are

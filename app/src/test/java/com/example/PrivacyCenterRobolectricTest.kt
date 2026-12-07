@@ -3,10 +3,13 @@ package com.example
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FlipYearDatabase
+import com.example.data.MediaSubtype
 import com.example.data.PhotoEmbeddingEntity
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoTextBatchUpdate
 import com.example.data.SmartTagBatchUpdate
+import com.example.data.smarttag.ImageQualityAnalyzer
+import com.example.data.smarttag.ImageQualityAssessment
 import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.SmartTaggingPipeline
@@ -78,6 +81,29 @@ class PrivacyCenterRobolectricTest {
         assertEquals(0, cleared.contentLabelVersion)
         assertEquals(85, cleared.qualityScore)
         assertEquals("CRISP", cleared.visualVariant)
+    }
+
+    @Test
+    fun screenshotMediaDoesNotReceiveCameraExposureQualityPenalty() = runTest {
+        val dao = db.flipYearDao()
+        val camera = photo(10).copy(mediaSubtype = MediaSubtype.CAMERA.name)
+        val screenshot = photo(11).copy(mediaSubtype = MediaSubtype.SCREENSHOT.name)
+        val chatPhoto = photo(12).copy(mediaSubtype = MediaSubtype.CHAT_SAVE.name)
+        dao.insertPhotos(listOf(camera, screenshot, chatPhoto))
+        val overexposed = ImageQualityAssessment(28, ImageQualityAnalyzer.VARIANT_OVEREXPOSED, 10.0, 245.0, 12.0)
+        val pipeline = SmartTaggingPipeline(dao) {
+            SmartTagAnalyzer.SmartTagResult(emptyList(), null, emptyList(), true, overexposed)
+        }
+
+        assertEquals(3, pipeline.runPending(includeDevice = true))
+
+        val photos = dao.getPhotosByIds(listOf(10, 11, 12)).associateBy { it.id }
+        assertEquals(28, photos.getValue(10).qualityScore)
+        assertEquals(ImageQualityAnalyzer.VARIANT_OVEREXPOSED, photos.getValue(10).visualVariant)
+        assertEquals(85, photos.getValue(11).qualityScore)
+        assertEquals(ImageQualityAnalyzer.VARIANT_CRISP, photos.getValue(11).visualVariant)
+        assertEquals(28, photos.getValue(12).qualityScore)
+        assertEquals(ImageQualityAnalyzer.VARIANT_OVEREXPOSED, photos.getValue(12).visualVariant)
     }
 
     @Test

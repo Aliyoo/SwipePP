@@ -30,7 +30,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubjectClusterMemberEntity::class,
         SubjectPhotoIndexEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -362,6 +362,19 @@ abstract class FlipYearDatabase : RoomDatabase() {
 
 
 
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Camera exposure/blur heuristics are meaningless for screenshots, screen
+                // recordings and document-like images: their large flat white areas are
+                // intentional, not camera overexposure. Reset earlier false positives to
+                // the neutral values used when smart indexing is cleared.
+                db.execSQL(
+                    "UPDATE photos SET qualityScore = 85, visualVariant = 'CRISP' " +
+                        "WHERE mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'SCREEN_RECORD', 'DOCUMENT')"
+                )
+            }
+        }
+
         internal val MIGRATION_21_22 = object : Migration(21, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -407,7 +420,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                     .build()
                     .also { INSTANCE = it }
             }
