@@ -321,12 +321,12 @@ class LibraryIndexingWorker(
     }
 
     companion object {
-        private const val KEY_FAILED_PHASES = "failed_phases"
-        private const val KEY_PROGRESS_PHASE = "progress_phase"
-        private const val KEY_PROGRESS_PROCESSED = "progress_processed"
-        private const val KEY_PROGRESS_TOTAL = "progress_total"
-        private const val PERIODIC_WORK_NAME = "library_maintenance_periodic"
-        private const val BACKSTOP_WORK_NAME = "library_indexing_backstop"
+        const val KEY_FAILED_PHASES = "failed_phases"
+        const val KEY_PROGRESS_PHASE = "progress_phase"
+        const val KEY_PROGRESS_PROCESSED = "progress_processed"
+        const val KEY_PROGRESS_TOTAL = "progress_total"
+        const val PERIODIC_WORK_NAME = "library_maintenance_periodic"
+        const val BACKSTOP_WORK_NAME = "library_indexing_backstop"
         private const val MAX_WORK_RETRIES = 4
 
         fun enqueuePeriodicMaintenance(context: Context) {
@@ -343,10 +343,8 @@ class LibraryIndexingWorker(
         }
 
         fun enqueueIndexingBackstop(context: Context) {
-            val request = OneTimeWorkRequestBuilder<LibraryIndexingWorker>()
+            val request = indexingRequest()
                 .setInitialDelay(10, TimeUnit.MINUTES)
-                .setConstraints(backgroundConstraints())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 BACKSTOP_WORK_NAME,
@@ -354,6 +352,19 @@ class LibraryIndexingWorker(
                 request
             )
         }
+
+        /** Starts the resumable indexing pass immediately, replacing stale failed/enqueued backstop work. */
+        fun enqueueIndexingNow(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                BACKSTOP_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                indexingRequest().build()
+            )
+        }
+
+        private fun indexingRequest() = OneTimeWorkRequestBuilder<LibraryIndexingWorker>()
+            .setConstraints(backgroundConstraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
 
         private fun backgroundConstraints(): Constraints = Constraints.Builder()
             .setRequiresBatteryNotLow(true)
