@@ -35,6 +35,7 @@ class SubjectClusteringPipeline(
     private val decodeBitmap: suspend (PhotoItemEntity) -> Bitmap?,
     private val embedSubject: suspend (Bitmap) -> FloatArray?,
     private val detectPersons: (Bitmap) -> List<MobileFaceEmbedder.FaceEmbedding> = { emptyList() },
+    private val ensureEmbeddingModelReady: suspend () -> Boolean = { true },
     private val encodeCentroid: (ByteArray) -> ByteArray = { it },
     private val decodeCentroid: (ByteArray) -> ByteArray = { it }
 ) {
@@ -75,6 +76,12 @@ class SubjectClusteringPipeline(
             val total = dao.countPendingSubjectPhotos(SmartTagHeuristics.CONTENT_LABEL_VERSION, SUBJECT_INDEX_VERSION, includeDevice)
             if (total == 0) {
                 onProgress(Progress())
+                return@withLock 0
+            }
+            if (!ensureEmbeddingModelReady()) {
+                // Pet embeddings depend on the downloadable CLIP vision model. Do not mark mixed
+                // person/pet photos as scanned while that model is unavailable.
+                onProgress(Progress(total = total, isRunning = false))
                 return@withLock 0
             }
             onProgress(Progress(total = total, isRunning = true))

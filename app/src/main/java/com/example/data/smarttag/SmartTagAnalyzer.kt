@@ -104,6 +104,9 @@ class SmartTagAnalyzer(context: Context) {
         }
     }
 
+    /** Ensures the downloadable vision model exists before subject clustering scans photos. */
+    suspend fun ensureVisionModelReady(): Boolean = ensureVisionModel()
+
     private suspend fun ensureVisionModel(): Boolean {
         if (visionModelReady && modelDistribution.installedFileOrNull(ModelDistributionManager.CN_CLIP_VISION) != null) return true
         return try {

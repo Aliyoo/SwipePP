@@ -178,6 +178,7 @@ private class AndroidLibraryIndexingOperations(
             },
             embedSubject = analyzer::embedSubject,
             detectPersons = faceEmbedderLazy.value::embedFaces,
+            ensureEmbeddingModelReady = analyzer::ensureVisionModelReady,
             encodeCentroid = SubjectEmbeddingCrypto::encrypt,
             decodeCentroid = SubjectEmbeddingCrypto::decrypt
         )
