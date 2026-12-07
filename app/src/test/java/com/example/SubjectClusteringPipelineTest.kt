@@ -175,6 +175,26 @@ class SubjectClusteringPipelineTest {
         assertEquals(1, database.flipYearDao().countPendingSubjectPhotos(8, SubjectClusteringPipeline.SUBJECT_INDEX_VERSION, includeDevice = false))
     }
 
+
+    @Test
+    fun unavailableEmbeddingModelStillAllowsPersonOnlyClustering() = runTest {
+        insertPetPhoto(1, labels = "PERSON")
+        val embedding = FloatArray(MobileFaceEmbedder.EMBEDDING_DIM) { if (it == 0) 1f else 0f }
+        val pipeline = SubjectClusteringPipeline(
+            dao = database.flipYearDao(),
+            decodeBitmap = { Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888) },
+            embedSubject = { embedding },
+            detectPersons = { listOf(MobileFaceEmbedder.FaceEmbedding(embedding.copyOf(), 0.99f, RectF())) },
+            ensureEmbeddingModelReady = { false }
+        )
+
+        assertEquals(1, pipeline.runPending(includeDevice = false))
+
+        val cluster = database.flipYearDao().getSubjectClusters().single()
+        assertEquals("PERSON", cluster.kind)
+        assertEquals(1, cluster.itemCount)
+    }
+
     private suspend fun insertPetPhoto(id: Long, labels: String = "PET") {
         database.flipYearDao().insertPhotos(
             listOf(

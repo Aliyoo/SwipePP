@@ -78,12 +78,7 @@ class SubjectClusteringPipeline(
                 onProgress(Progress())
                 return@withLock 0
             }
-            if (!ensureEmbeddingModelReady()) {
-                // Pet embeddings depend on the downloadable CLIP vision model. Do not mark mixed
-                // person/pet photos as scanned while that model is unavailable.
-                onProgress(Progress(total = total, isRunning = false))
-                return@withLock 0
-            }
+            val embeddingModelReady = ensureEmbeddingModelReady()
             onProgress(Progress(total = total, isRunning = true))
             var processed = 0
             var afterId = 0L
@@ -102,7 +97,7 @@ class SubjectClusteringPipeline(
                     currentCoroutineContext().ensureActive()
                     afterId = photo.id
                     if (!shouldContinue()) break
-                    if (processPhoto(photo, clusters)) processed++
+                    if (processPhoto(photo, clusters, embeddingModelReady)) processed++
                     onProgress(Progress(processed, total, isRunning = true))
                 }
             }
@@ -112,8 +107,13 @@ class SubjectClusteringPipeline(
         }
     }
 
-    private suspend fun processPhoto(photo: PhotoItemEntity, clusters: MutableList<ClusterState>): Boolean {
+    private suspend fun processPhoto(
+        photo: PhotoItemEntity,
+        clusters: MutableList<ClusterState>,
+        embeddingModelReady: Boolean
+    ): Boolean {
         val kinds = photoKinds(photo)
+        if (!embeddingModelReady && SubjectKind.PET in kinds) return false
         val memberships = ArrayList<SubjectClusterMemberEntity>()
         val touched = LinkedHashMap<Long, SubjectClusterEntity>()
         if (kinds.isNotEmpty()) {
