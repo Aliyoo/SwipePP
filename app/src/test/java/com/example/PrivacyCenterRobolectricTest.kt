@@ -107,6 +107,27 @@ class PrivacyCenterRobolectricTest {
     }
 
     @Test
+    fun smartDetectedDocumentResetsCameraQualityFalsePositive() = runTest {
+        val dao = db.flipYearDao()
+        val receipt = photo(13).copy(
+            mediaSubtype = MediaSubtype.CHAT_SAVE.name,
+            qualityScore = 28,
+            visualVariant = ImageQualityAnalyzer.VARIANT_OVEREXPOSED
+        )
+        dao.insertPhotos(listOf(receipt))
+        val overexposed = ImageQualityAssessment(28, ImageQualityAnalyzer.VARIANT_OVEREXPOSED, 10.0, 245.0, 12.0)
+        val pipeline = SmartTaggingPipeline(dao) {
+            SmartTagAnalyzer.SmartTagResult(listOf("DOCUMENT"), null, emptyList(), true, overexposed)
+        }
+
+        assertEquals(1, pipeline.runPending(includeDevice = true))
+
+        val saved = dao.getPhotosByIds(listOf(13)).single()
+        assertEquals(85, saved.qualityScore)
+        assertEquals(ImageQualityAnalyzer.VARIANT_CRISP, saved.visualVariant)
+    }
+
+    @Test
     fun clearPhotoTextIndexRemovesFtsRowsAndReceiptScores() = runTest {
         val dao = db.flipYearDao()
         val source = photo(2)
