@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.Index
@@ -285,6 +286,14 @@ data class SubjectPhotoIndexEntity(
 )
 
 enum class SubjectKind { PERSON, PET }
+
+data class SubjectClusterPhotoRow(
+    val clusterId: Long,
+    val clusterKind: String,
+    val coverPhotoId: Long?,
+    val clusterItemCount: Int,
+    @Embedded val photo: PhotoItemEntity
+)
 
 @Entity(tableName = "photo_embeddings")
 data class PhotoEmbeddingEntity(

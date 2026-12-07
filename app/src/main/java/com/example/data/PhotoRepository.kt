@@ -76,6 +76,7 @@ class PhotoRepository(
     val allActivePhotos: Flow<List<PhotoItemEntity>> = dao.observeAllActivePhotos()
     val trashedPhotos: Flow<List<PhotoItemEntity>> = dao.observeTrashedPhotos()
     val privateVaultPhotos: Flow<List<PhotoItemEntity>> = dao.observePrivateVaultPhotos()
+    val subjectClusterPhotos: Flow<List<SubjectClusterPhotoRow>> = dao.observeSubjectClusterPhotos()
     val monthStamps: Flow<List<MonthStampEntity>> = dao.observeMonthStamps()
     private val cleanupStreakMidnightTicker = flow {
         while (true) {

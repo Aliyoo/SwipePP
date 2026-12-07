@@ -896,5 +896,15 @@
     <string name="private_album_secure_failed">无法移入私密影集；该媒体可能不受支持或已被修改</string>
     <string name="private_album_restore_success">已还原到系统相册</string>
     <string name="private_album_restore_failed">还原失败，请重试</string>
+    <string name="subject_albums_title">人物与宠物</string>
+    <string name="subject_albums_subtitle">%1$d 组本地聚类</string>
+    <string name="subject_albums_person_label">人物 %1$d</string>
+    <string name="subject_albums_pet_label">宠物 %1$d</string>
+    <string name="subject_albums_kind_person">人物</string>
+    <string name="subject_albums_kind_pet">宠物</string>
+    <string name="subject_albums_photo_count">%1$d 张照片</string>
+    <string name="subject_albums_empty_title">暂未发现人物或宠物</string>
+    <string name="subject_albums_empty_body">智能索引在后台识别含人物或宠物的照片后，会自动在这里整理本地聚类。识别和聚类均在设备端完成。</string>
+    <string name="gallery_open_subject_albums">人物与宠物</string>
     <string name="action_back">返回</string>
 </resources>

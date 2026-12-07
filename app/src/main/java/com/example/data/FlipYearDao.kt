@@ -308,6 +308,17 @@ interface FlipYearDao {
     @Query("SELECT * FROM subject_cluster_members WHERE photoId = :photoId")
     suspend fun getSubjectMembershipsForPhoto(photoId: Long): List<SubjectClusterMemberEntity>
 
+    @Query(
+        "SELECT p.*, m.clusterId AS clusterId, c.kind AS clusterKind, c.coverPhotoId AS coverPhotoId, " +
+            "c.itemCount AS clusterItemCount " +
+            "FROM subject_cluster_members m " +
+            "INNER JOIN subject_clusters c ON c.id = m.clusterId " +
+            "INNER JOIN photos p ON p.id = m.photoId " +
+            "WHERE p.status NOT IN ('TRASHED', 'PURGED') AND p.mediaVisibility = 'VISIBLE' AND p.isPrivate = 0 " +
+            "ORDER BY c.itemCount DESC, c.updatedAtMillis DESC, c.id, m.score DESC"
+    )
+    fun observeSubjectClusterPhotos(): Flow<List<SubjectClusterPhotoRow>>
+
     @Query("DELETE FROM subject_cluster_members WHERE photoId = :photoId")
     suspend fun deleteSubjectMembershipsForPhoto(photoId: Long)
 
