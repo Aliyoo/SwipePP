@@ -1,6 +1,7 @@
 package com.example.work
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
 import androidx.work.BackoffPolicy
@@ -28,6 +29,7 @@ import com.example.data.subjectcluster.SubjectEmbeddingCrypto
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_DECODE_TARGET_MAX_DIM
 import com.example.data.textindex.PhotoTextIndexingPipeline
+import com.example.data.textindex.SharedPreferencesPhotoTextFailureStore
 import com.example.ui.components.resolveSampleDrawable
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -195,7 +197,16 @@ private class AndroidLibraryIndexingOperations(
                     targetMaxDim = OCR_DECODE_TARGET_MAX_DIM
                 )
             },
-            recognizeText = { bitmap -> recognizer.recognize(bitmap) }
+            recognizeText = { bitmap -> recognizer.recognize(bitmap) },
+            failureStore = SharedPreferencesPhotoTextFailureStore(context),
+            probeRecognizer = {
+                val probeBitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                try {
+                    recognizer.recognize(probeBitmap) != null
+                } finally {
+                    probeBitmap.recycle()
+                }
+            }
         )
     }
 

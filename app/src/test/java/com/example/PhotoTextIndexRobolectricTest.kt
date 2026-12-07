@@ -1,12 +1,17 @@
 package com.example
 
+import android.graphics.Bitmap
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoTextBatchUpdate
+import com.example.data.textindex.OCR_ERROR_DECODE_FAILED
+import com.example.data.textindex.PhotoTextFailureStore
 import com.example.data.textindex.PhotoTextIndexingPipeline
+import com.example.data.textindex.ocrCompatibleBitmap
 import com.example.data.textindex.PhotoTextSearchProcessor
+import com.example.data.textindex.SharedPreferencesPhotoTextFailureStore
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -124,6 +129,101 @@ class PhotoTextIndexRobolectricTest {
 
         assertTrue(dao.getPhotosByIds(listOf(5)).isEmpty())
         assertTrue(dao.searchPhotoTextIdsMatchingAll(PhotoTextSearchProcessor.ftsTerms("发票")).isEmpty())
+    }
+
+    @Test
+    fun ocrCompatibilityUsesArgbAndSkipsTinyBitmaps() {
+        val rgb565 = Bitmap.createBitmap(64, 64, Bitmap.Config.RGB_565)
+        val compatible = ocrCompatibleBitmap(rgb565)
+        assertEquals(Bitmap.Config.ARGB_8888, compatible?.config)
+        val tiny = Bitmap.createBitmap(16, 64, Bitmap.Config.ARGB_8888)
+        assertEquals(null, ocrCompatibleBitmap(tiny))
+    }
+
+    @Test
+    fun indexingPipelineClassifiesDecodeFailureSeparately() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(6)))
+        val pipeline = PhotoTextIndexingPipeline(
+            dao = dao,
+            decodeBitmap = { null },
+            recognizeText = { "" }
+        )
+        var lastError: String? = null
+
+        pipeline.runPending(includeDevice = true) { progress ->
+            if (!progress.isRunning) lastError = progress.lastError
+        }
+
+        assertEquals(OCR_ERROR_DECODE_FAILED, lastError)
+    }
+
+    @Test
+    fun repeatedDecodeFailuresCompleteAsEmptyAfterRetry() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(7)))
+        val store = object : PhotoTextFailureStore {
+            private var count = 0
+            override fun failureAttempts(photo: PhotoItemEntity): Int = count
+            override fun recordFailure(photo: PhotoItemEntity) { count++ }
+            override fun clear(photo: PhotoItemEntity) { count = 0 }
+            override fun clearAll() { count = 0 }
+        }
+        val pipeline = PhotoTextIndexingPipeline(
+            dao = dao,
+            decodeBitmap = { null },
+            recognizeText = { "" },
+            failureStore = store
+        )
+
+        pipeline.runPending(includeDevice = true)
+        assertEquals(1, dao.countPhotosPendingPhotoText(PhotoTextSearchProcessor.OCR_TEXT_VERSION, true))
+        pipeline.runPending(includeDevice = true)
+
+        assertEquals(0, dao.countPhotosPendingPhotoText(PhotoTextSearchProcessor.OCR_TEXT_VERSION, true))
+        db.openHelper.readableDatabase.query("SELECT ocrText FROM photo_text_index WHERE photoId = 7").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("", cursor.getString(0))
+        }
+    }
+
+    @Test
+    fun repeatedRecognizerFailuresCompleteAsEmptyAfterRetryWhenProbeIsHealthy() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(listOf(photo(8)))
+        val store = object : PhotoTextFailureStore {
+            private var count = 0
+            override fun failureAttempts(photo: PhotoItemEntity): Int = count
+            override fun recordFailure(photo: PhotoItemEntity) { count++ }
+            override fun clear(photo: PhotoItemEntity) { count = 0 }
+            override fun clearAll() { count = 0 }
+        }
+        val pipeline = PhotoTextIndexingPipeline(
+            dao = dao,
+            decodeBitmap = { Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888) },
+            recognizeText = { null },
+            failureStore = store,
+            probeRecognizer = { true }
+        )
+
+        pipeline.runPending(includeDevice = true)
+        assertEquals(1, dao.countPhotosPendingPhotoText(PhotoTextSearchProcessor.OCR_TEXT_VERSION, true))
+        pipeline.runPending(includeDevice = true)
+
+        assertEquals(0, dao.countPhotosPendingPhotoText(PhotoTextSearchProcessor.OCR_TEXT_VERSION, true))
+    }
+
+    @Test
+    fun sharedFailureStoreCanBeResetWithClearedIndex() {
+        val store = SharedPreferencesPhotoTextFailureStore(ApplicationProvider.getApplicationContext())
+        val source = photo(9)
+        store.clearAll()
+
+        store.recordFailure(source)
+        assertEquals(1, store.failureAttempts(source))
+        store.clearAll()
+
+        assertEquals(0, store.failureAttempts(source))
     }
 
     @Test
