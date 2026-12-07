@@ -714,9 +714,8 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_index_inventory")
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
-                val indexingWork = backstopWorkInfos.firstOrNull {
-                    it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.FAILED
-                } ?: periodicWorkInfos.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                val indexingWork = (backstopWorkInfos + periodicWorkInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    ?: backstopWorkInfos.firstOrNull { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.FAILED }
                 val indexingStatusText = when {
                     indexingWork == null -> stringResource(R.string.privacy_background_index_idle)
                     indexingWork.state == WorkInfo.State.FAILED -> stringResource(R.string.privacy_background_index_failed)
