@@ -92,6 +92,9 @@ import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
+import com.example.work.LibraryIndexingWorker
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -145,6 +148,13 @@ fun AppSettingsSheet(
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+    val workManager = remember(context) { WorkManager.getInstance(context) }
+    val backstopWorkInfos by remember(workManager) {
+        workManager.getWorkInfosForUniqueWorkFlow(LibraryIndexingWorker.BACKSTOP_WORK_NAME)
+    }.collectAsState(initial = emptyList())
+    val periodicWorkInfos by remember(workManager) {
+        workManager.getWorkInfosForUniqueWorkFlow(LibraryIndexingWorker.PERIODIC_WORK_NAME)
+    }.collectAsState(initial = emptyList())
     val settingsScope = rememberCoroutineScope()
     val modelManager = remember(context) { ModelDistributionManager(context) }
     var modelStateRefresh by remember { mutableStateOf(0) }
@@ -702,6 +712,41 @@ fun AppSettingsSheet(
                     lineHeight = 17.sp,
                     color = InkSecondary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_index_inventory")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                val indexingWork = (backstopWorkInfos + periodicWorkInfos).firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    ?: (backstopWorkInfos + periodicWorkInfos).firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                    ?: backstopWorkInfos.firstOrNull { it.state == WorkInfo.State.FAILED }
+                val indexingStatusText = when {
+                    indexingWork == null -> stringResource(R.string.privacy_background_index_idle)
+                    indexingWork.state == WorkInfo.State.FAILED -> stringResource(R.string.privacy_background_index_failed)
+                    indexingWork.state != WorkInfo.State.RUNNING -> stringResource(R.string.privacy_background_index_waiting)
+                    else -> {
+                        val phaseLabel = when (indexingWork.progress.getString(LibraryIndexingWorker.KEY_PROGRESS_PHASE)) {
+                            "MEDIA_SYNC" -> stringResource(R.string.index_phase_media_sync)
+                            "MEDIA_PROBE" -> stringResource(R.string.index_phase_media_probe)
+                            "GPS" -> stringResource(R.string.index_phase_gps)
+                            "SMART_TAGS" -> stringResource(R.string.index_phase_smart_tags)
+                            "SUBJECT_CLUSTERS" -> stringResource(R.string.index_phase_subject_clusters)
+                            "OCR_TEXT" -> stringResource(R.string.index_phase_ocr_text)
+                            else -> stringResource(R.string.index_phase_media_sync)
+                        }
+                        val processed = indexingWork.progress.getInt(LibraryIndexingWorker.KEY_PROGRESS_PROCESSED, 0)
+                        val total = indexingWork.progress.getInt(LibraryIndexingWorker.KEY_PROGRESS_TOTAL, 0)
+                        stringResource(R.string.privacy_background_index_running, phaseLabel, processed, total)
+                    }
+                }
+                SettingsActionRow(
+                    iconKind = DecoIconKind.REFRESH,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_background_index_retry),
+                    subtitle = indexingStatusText,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        LibraryIndexingWorker.enqueueIndexingNow(context)
+                    },
+                    enabled = indexingWork?.state != WorkInfo.State.RUNNING,
+                    modifier = Modifier.testTag("privacy_continue_background_index")
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
                 SettingsSwitchRow(
