@@ -749,6 +749,7 @@ fun AppSettingsSheet(
                     subtitle = stringResource(R.string.privacy_model_delete_subtitle),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSmartTagIndexing(false)
                         settingsScope.launch {
                             withContext(Dispatchers.IO) { modelManager.deleteCnClipModels() }
                             modelStateRefresh++
