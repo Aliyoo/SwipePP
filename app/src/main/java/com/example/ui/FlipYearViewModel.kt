@@ -1545,12 +1545,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
             return
         }
-        // Warm up independently of vision inference, which uses a different mutex.
+        // Warm the local category table without downloading the on-demand text model.
         if (!smartTagWarmupDone) {
             smartTagWarmupDone = true
             viewModelScope.launch {
                 smartTagAnalyzer.neutralConceptBaseline()
-                smartTagAnalyzer.encodeText("照片")
             }
         }
         if (smartTagJob?.isActive == true) {

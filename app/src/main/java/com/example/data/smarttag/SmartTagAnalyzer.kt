@@ -12,6 +12,7 @@ import android.util.Log
 import android.util.Size
 import androidx.core.graphics.drawable.toBitmap
 import com.example.data.PhotoItemEntity
+import com.example.data.modeldist.ModelDistributionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,6 +29,9 @@ class SmartTagAnalyzer(context: Context) {
 
     private val appContext = context.applicationContext
     private val clipEmbedder = ClipEmbedder(appContext)
+    private val modelDistribution = ModelDistributionManager(appContext)
+    @Volatile private var visionModelReady = false
+    @Volatile private var textModelReady = false
     private val visionMutex = Mutex()
     private val textMutex = Mutex()
 
@@ -85,8 +89,9 @@ class SmartTagAnalyzer(context: Context) {
         return analysis.embedding.takeIf { !analysis.isLowInfo && it.size == ClipEmbedder.EMBEDDING_DIM }
     }
 
-    private suspend fun runClip(bitmap: Bitmap): ClipEmbedder.ClipAnalysis? =
-        withContext(Dispatchers.Default) {
+    private suspend fun runClip(bitmap: Bitmap): ClipEmbedder.ClipAnalysis? {
+        if (!ensureVisionModel()) return null
+        return withContext(Dispatchers.Default) {
             visionMutex.withLock {
                 try {
                     clipEmbedder.analyze(bitmap).also { if (it == null) clipEmbedder.closeVision() }
@@ -97,13 +102,41 @@ class SmartTagAnalyzer(context: Context) {
                 }
             }
         }
+    }
+
+    private suspend fun ensureVisionModel(): Boolean {
+        if (visionModelReady && modelDistribution.installedFileOrNull(ModelDistributionManager.CN_CLIP_VISION) != null) return true
+        return try {
+            modelDistribution.ensureInstalled(ModelDistributionManager.CN_CLIP_VISION)
+            visionModelReady = true
+            true
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Log.w(TAG, "CLIP vision model unavailable", t)
+            false
+        }
+    }
+
+    private suspend fun ensureTextModel(): Boolean {
+        if (textModelReady && modelDistribution.installedFileOrNull(ModelDistributionManager.CN_CLIP_TEXT) != null) return true
+        return try {
+            modelDistribution.ensureInstalled(ModelDistributionManager.CN_CLIP_TEXT)
+            textModelReady = true
+            true
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            Log.w(TAG, "CLIP text model unavailable", t)
+            false
+        }
+    }
 
     /**
      * Encodes a free-text query into the shared embedding space for semantic search,
      * independent of any in-flight vision indexing work.
      */
-    suspend fun encodeText(query: String): FloatArray? =
-        withContext(Dispatchers.Default) {
+    suspend fun encodeText(query: String): FloatArray? {
+        if (query.isBlank() || !ensureTextModel()) return null
+        return withContext(Dispatchers.Default) {
             textMutex.withLock {
                 try {
                     clipEmbedder.encodeText(query).also {
@@ -116,6 +149,7 @@ class SmartTagAnalyzer(context: Context) {
                 }
             }
         }
+    }
 
     /**
      * Returns the unnormalized mean vector of 60 neutral Chinese concepts used to cancel
