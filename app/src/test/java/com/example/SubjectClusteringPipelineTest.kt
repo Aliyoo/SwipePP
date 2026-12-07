@@ -163,6 +163,38 @@ class SubjectClusteringPipelineTest {
         assertEquals(1, dao.countPendingSubjectPhotos(8, SubjectClusteringPipeline.SUBJECT_INDEX_VERSION, includeDevice = false))
     }
 
+
+    @Test
+    fun unavailableEmbeddingModelLeavesMixedSubjectPhotosPending() = runTest {
+        insertPetPhoto(1, labels = "PERSON,PET")
+        val pipeline = pipeline(redPhotoIds = setOf(1L), embeddingModelReady = false)
+
+        assertEquals(0, pipeline.runPending(includeDevice = false))
+
+        assertEquals(emptyList<Any>(), database.flipYearDao().getSubjectClusters())
+        assertEquals(1, database.flipYearDao().countPendingSubjectPhotos(8, SubjectClusteringPipeline.SUBJECT_INDEX_VERSION, includeDevice = false))
+    }
+
+
+    @Test
+    fun unavailableEmbeddingModelStillAllowsPersonOnlyClustering() = runTest {
+        insertPetPhoto(1, labels = "PERSON")
+        val embedding = FloatArray(MobileFaceEmbedder.EMBEDDING_DIM) { if (it == 0) 1f else 0f }
+        val pipeline = SubjectClusteringPipeline(
+            dao = database.flipYearDao(),
+            decodeBitmap = { Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888) },
+            embedSubject = { embedding },
+            detectPersons = { listOf(MobileFaceEmbedder.FaceEmbedding(embedding.copyOf(), 0.99f, RectF())) },
+            ensureEmbeddingModelReady = { false }
+        )
+
+        assertEquals(1, pipeline.runPending(includeDevice = false))
+
+        val cluster = database.flipYearDao().getSubjectClusters().single()
+        assertEquals("PERSON", cluster.kind)
+        assertEquals(1, cluster.itemCount)
+    }
+
     private suspend fun insertPetPhoto(id: Long, labels: String = "PET") {
         database.flipYearDao().insertPhotos(
             listOf(
@@ -186,7 +218,7 @@ class SubjectClusteringPipelineTest {
         )
     }
 
-    private fun pipeline(redPhotoIds: Set<Long>): SubjectClusteringPipeline {
+    private fun pipeline(redPhotoIds: Set<Long>, embeddingModelReady: Boolean = true): SubjectClusteringPipeline {
         val bitmaps = database.flipYearDao().let { _ ->
             mutableMapOf<Long, Bitmap>()
         }
@@ -203,7 +235,8 @@ class SubjectClusteringPipelineTest {
                 val vector = FloatArray(1024)
                 if (Color.red(pixel) > Color.blue(pixel)) vector[0] = 1f else vector[1] = 1f
                 vector
-            }
+            },
+            ensureEmbeddingModelReady = { embeddingModelReady }
         )
     }
 }

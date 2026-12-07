@@ -41,10 +41,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
@@ -67,6 +70,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PrivacyIndexSnapshot
+import com.example.data.modeldist.ModelDistributionManager
+import com.example.data.modeldist.ModelDownloadPhase
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.AppThemeMode
@@ -87,6 +92,9 @@ import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private enum class PrivacyClearTarget { SMART_TAGS, OCR_TEXT }
 
@@ -135,6 +143,17 @@ fun AppSettingsSheet(
     deviceVideoCount: Int = totalVideoCount
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+    val settingsScope = rememberCoroutineScope()
+    val modelManager = remember(context) { ModelDistributionManager(context) }
+    var modelStateRefresh by remember { mutableStateOf(0) }
+    val installedModels by produceState<Pair<Boolean, Boolean>?>(initialValue = null, modelStatuses, modelStateRefresh) {
+        value = withContext(Dispatchers.IO) {
+            (modelManager.installedFileOrNull(ModelDistributionManager.CN_CLIP_VISION) != null) to
+                (modelManager.installedFileOrNull(ModelDistributionManager.CN_CLIP_TEXT) != null)
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
     var privacyRefreshKey by remember { mutableStateOf(0) }
@@ -696,6 +715,50 @@ fun AppSettingsSheet(
                     modifier = Modifier.testTag("privacy_smart_index_switch")
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                val visionStatus = modelStatuses[ModelDistributionManager.CN_CLIP_VISION.id]
+                val textStatus = modelStatuses[ModelDistributionManager.CN_CLIP_TEXT.id]
+                val activeStatuses = listOfNotNull(visionStatus, textStatus)
+                val modelStatusText = when {
+                    activeStatuses.any { it.phase == ModelDownloadPhase.DOWNLOADING } -> {
+                        val downloading = activeStatuses.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+                        val downloaded = downloading.sumOf { it.downloadedBytes }
+                        val total = downloading.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                        stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt())
+                    }
+                    activeStatuses.any { it.phase == ModelDownloadPhase.FAILED } ->
+                        stringResource(R.string.privacy_model_download_failed)
+                    (visionStatus?.phase == ModelDownloadPhase.READY || installedModels?.first == true) &&
+                        (textStatus?.phase == ModelDownloadPhase.READY || installedModels?.second == true) ->
+                        stringResource(R.string.privacy_model_download_ready)
+                    else -> stringResource(R.string.privacy_model_download_on_demand)
+                }
+                Text(
+                    text = modelStatusText,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = InkSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_model_download_status")
+                )
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_model_delete_title),
+                    subtitle = stringResource(R.string.privacy_model_delete_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSmartTagIndexing(false)
+                        settingsScope.launch {
+                            withContext(Dispatchers.IO) { modelManager.deleteCnClipModels() }
+                            modelStateRefresh++
+                        }
+                    },
+                    modifier = Modifier.testTag("privacy_delete_semantic_models")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+
                 SettingsActionRow(
                     iconKind = DecoIconKind.DELETE,
                     iconTint = DecoVermInk,

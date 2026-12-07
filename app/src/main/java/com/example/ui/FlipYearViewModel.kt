@@ -325,6 +325,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
      * are processed, so repeated calls after incremental syncs are cheap.
      */
     private var smartTagJob: Job? = null
+    private var textModelPrefetchJob: Job? = null
     private var photoTextJob: Job? = null
     @Volatile private var photoTextRerunRequested = false
     private var similarityIndexJob: Job? = null
@@ -1545,12 +1546,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             clearBackgroundFailure(BackgroundWorkKind.SMART_TAGS)
             return
         }
-        // Warm up independently of vision inference, which uses a different mutex.
+        // Warm the local category table without downloading the on-demand text model.
         if (!smartTagWarmupDone) {
             smartTagWarmupDone = true
             viewModelScope.launch {
                 smartTagAnalyzer.neutralConceptBaseline()
-                smartTagAnalyzer.encodeText("照片")
             }
         }
         if (smartTagJob?.isActive == true) {
@@ -1618,8 +1618,25 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     /** Computes semantic matches through the bounded embedding index, then unions direct OCR FTS hits. */
     suspend fun computeSemanticSearchResult(keyword: String, scope: SemanticIndexScope): SemanticSearchResult {
+        val textModelInstalled = smartTagAnalyzer.isTextModelInstalled()
+        if (!textModelInstalled) {
+            // Do not block OCR/direct matches behind a multi-megabyte model download. Fetch it
+            // concurrently; GalleryScreen restarts the semantic pass when the model becomes READY.
+            if (textModelPrefetchJob?.isActive != true) {
+                textModelPrefetchJob = viewModelScope.launch { smartTagAnalyzer.ensureTextModelReady() }
+            }
+        }
         val semanticResult = try {
-            semanticIndex.search(scope, SmartTagHeuristics.CONTENT_LABEL_VERSION, keyword, smartTagAnalyzer::encodeText)
+            if (textModelInstalled) {
+                semanticIndex.search(scope, SmartTagHeuristics.CONTENT_LABEL_VERSION, keyword) { query ->
+                    smartTagAnalyzer.encodeText(query, allowDownload = false)
+                }
+            } else {
+                SemanticSearchResult(
+                    status = SemanticSearchStatus.EMPTY_NO_MATCH,
+                    textModelUnavailable = true
+                )
+            }
         } catch (t: Exception) {
             if (t is CancellationException) throw t
             android.util.Log.w("FlipYearViewModel", "semantic index lookup failed", t)

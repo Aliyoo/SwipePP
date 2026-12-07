@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import com.example.data.modeldist.ModelDistributionManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -24,6 +25,8 @@ import kotlin.math.sqrt
  * behind background vision indexing or vision model initialization.
  */
 class ClipEmbedder(private val context: Context) {
+
+    private val modelDistribution = ModelDistributionManager(context)
 
     class ModelUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -121,44 +124,14 @@ class ClipEmbedder(private val context: Context) {
         }
     }
 
-    private fun modelFileForAsset(asset: String): java.io.File = synchronized(modelFileLocks.computeIfAbsent(asset) { Any() }) {
-        // Model files are large and must never enter cloud backup or the Java heap.
-        val dir = java.io.File(context.noBackupFilesDir, "onnx_models").apply { mkdirs() }
-        val out = java.io.File(dir, asset)
-        val expectedHash = context.assets.open(asset).use { sha256(it) }
-        if (out.isFile && runCatching {
-                out.inputStream().use { sha256(it) }.contentEquals(expectedHash)
-            }.getOrDefault(false)) {
-            return@synchronized out
+    private fun modelFileForAsset(asset: String): java.io.File {
+        val model = when (asset) {
+            VISION_MODEL_ASSET -> ModelDistributionManager.CN_CLIP_VISION
+            TEXT_MODEL_ASSET -> ModelDistributionManager.CN_CLIP_TEXT
+            else -> throw ModelUnavailableException("Unknown CLIP model: $asset")
         }
-        val tmp = java.io.File.createTempFile("model-", ".tmp", dir)
-        try {
-            context.assets.open(asset).use { input ->
-                java.io.FileOutputStream(tmp).use { output ->
-                    input.copyTo(output, bufferSize = 256 * 1024)
-                    output.fd.sync()
-                }
-            }
-            check(tmp.inputStream().use { sha256(it) }.contentEquals(expectedHash)) {
-                "Model asset checksum mismatch: $asset"
-            }
-            // Same-directory replacement; retain the previous model if publishing fails.
-            check(tmp.renameTo(out)) { "Unable to publish model asset: $asset" }
-            out
-        } finally {
-            if (tmp.exists()) tmp.delete()
-        }
-    }
-
-    private fun sha256(input: java.io.InputStream): ByteArray {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(256 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            if (read > 0) digest.update(buffer, 0, read)
-        }
-        return digest.digest()
+        return modelDistribution.installedFileOrNull(model)
+            ?: throw ModelUnavailableException("CLIP model is not installed: $asset")
     }
 
     private fun loadCategoryTable(): CategoryTable {
@@ -393,7 +366,6 @@ class ClipEmbedder(private val context: Context) {
     }
 
     companion object {
-        private val modelFileLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
         const val INPUT_SIZE = 224
         const val EMBEDDING_DIM = 1024
         const val VISION_INPUT_NAME = "image"

@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +80,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.modeldist.ModelDistributionManager
+import com.example.data.modeldist.ModelDownloadPhase
 import com.example.data.CompressionPreset
 import com.example.data.ImageFormat
 import com.example.data.MediaSubtype
@@ -601,7 +604,9 @@ fun GalleryScreen(
 
     var semanticRetryNonce by remember { mutableIntStateOf(0) }
     val visualQuery = parsedSearchKeyword.semanticQuery.takeIf { isGalleryActive }.orEmpty()
-    val semanticResultState = remember(visualQuery, semanticIndexScope, semanticRetryNonce) {
+    val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+    val textModelReady = modelStatuses[ModelDistributionManager.CN_CLIP_TEXT.id]?.phase == ModelDownloadPhase.READY
+    val semanticResultState = remember(visualQuery, semanticIndexScope, semanticRetryNonce, textModelReady) {
         mutableStateOf(
             SemanticSearchResult(
                 status = when {

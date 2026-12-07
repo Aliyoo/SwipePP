@@ -35,6 +35,7 @@ class SubjectClusteringPipeline(
     private val decodeBitmap: suspend (PhotoItemEntity) -> Bitmap?,
     private val embedSubject: suspend (Bitmap) -> FloatArray?,
     private val detectPersons: (Bitmap) -> List<MobileFaceEmbedder.FaceEmbedding> = { emptyList() },
+    private val ensureEmbeddingModelReady: suspend () -> Boolean = { true },
     private val encodeCentroid: (ByteArray) -> ByteArray = { it },
     private val decodeCentroid: (ByteArray) -> ByteArray = { it }
 ) {
@@ -77,6 +78,7 @@ class SubjectClusteringPipeline(
                 onProgress(Progress())
                 return@withLock 0
             }
+            val embeddingModelReady = ensureEmbeddingModelReady()
             onProgress(Progress(total = total, isRunning = true))
             var processed = 0
             var afterId = 0L
@@ -95,7 +97,7 @@ class SubjectClusteringPipeline(
                     currentCoroutineContext().ensureActive()
                     afterId = photo.id
                     if (!shouldContinue()) break
-                    if (processPhoto(photo, clusters)) processed++
+                    if (processPhoto(photo, clusters, embeddingModelReady)) processed++
                     onProgress(Progress(processed, total, isRunning = true))
                 }
             }
@@ -105,8 +107,13 @@ class SubjectClusteringPipeline(
         }
     }
 
-    private suspend fun processPhoto(photo: PhotoItemEntity, clusters: MutableList<ClusterState>): Boolean {
+    private suspend fun processPhoto(
+        photo: PhotoItemEntity,
+        clusters: MutableList<ClusterState>,
+        embeddingModelReady: Boolean
+    ): Boolean {
         val kinds = photoKinds(photo)
+        if (!embeddingModelReady && SubjectKind.PET in kinds) return false
         val memberships = ArrayList<SubjectClusterMemberEntity>()
         val touched = LinkedHashMap<Long, SubjectClusterEntity>()
         if (kinds.isNotEmpty()) {
