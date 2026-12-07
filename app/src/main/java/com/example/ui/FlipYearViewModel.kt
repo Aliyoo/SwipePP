@@ -1632,7 +1632,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     smartTagAnalyzer.encodeText(query, allowDownload = false)
                 }
             } else {
-                SemanticSearchResult(status = SemanticSearchStatus.SEARCHING)
+                SemanticSearchResult(
+                    status = SemanticSearchStatus.EMPTY_NO_MATCH,
+                    textModelUnavailable = true
+                )
             }
         } catch (t: Exception) {
             if (t is CancellationException) throw t
