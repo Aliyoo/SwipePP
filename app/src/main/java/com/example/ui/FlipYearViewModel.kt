@@ -4,6 +4,7 @@ import com.example.R
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.content.IntentSender
 import androidx.lifecycle.AndroidViewModel
@@ -55,9 +56,11 @@ import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.ClipEmbedder
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_ERROR_BATCH_WRITE_FAILED
+import com.example.data.textindex.OCR_ERROR_DECODE_FAILED
 import com.example.data.textindex.OCR_DECODE_TARGET_MAX_DIM
 import com.example.data.textindex.OCR_ERROR_RECOGNIZER_UNAVAILABLE
 import com.example.data.textindex.PhotoTextIndexingPipeline
+import com.example.data.textindex.SharedPreferencesPhotoTextFailureStore
 import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
 import com.example.work.LibraryIndexingWorker
@@ -343,6 +346,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
     private val photoTextRecognizerLazy = lazy { MlKitPhotoTextRecognizer() }
     private val photoTextRecognizer by photoTextRecognizerLazy
+    private val photoTextFailureStore by lazy { SharedPreferencesPhotoTextFailureStore(application) }
     private val photoTextPipeline by lazy {
         PhotoTextIndexingPipeline(
             dao = database.flipYearDao(),
@@ -353,7 +357,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     targetMaxDim = OCR_DECODE_TARGET_MAX_DIM
                 )
             },
-            recognizeText = { bitmap -> photoTextRecognizer.recognize(bitmap) }
+            recognizeText = { bitmap -> photoTextRecognizer.recognize(bitmap) },
+            failureStore = photoTextFailureStore,
+            probeRecognizer = {
+                val probeBitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                try {
+                    photoTextRecognizer.recognize(probeBitmap) != null
+                } finally {
+                    probeBitmap.recycle()
+                }
+            }
         )
     }
     private var smartTagIndexedOnce = false
@@ -1443,6 +1456,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         photoTextJob?.join()
         try {
             repository.clearPhotoTextIndexData()
+            photoTextFailureStore.clearAll()
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
@@ -1513,6 +1527,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     val app = getApplication<Application>()
                     val detail = when (lastError) {
                         OCR_ERROR_RECOGNIZER_UNAVAILABLE -> app.getString(R.string.ocr_text_recognizer_unavailable)
+                        OCR_ERROR_DECODE_FAILED -> app.getString(R.string.ocr_text_decode_failed)
                         OCR_ERROR_BATCH_WRITE_FAILED -> app.getString(R.string.ocr_text_batch_write_failed)
                         else -> lastError ?: app.getString(R.string.ocr_text_partial_failed)
                     }

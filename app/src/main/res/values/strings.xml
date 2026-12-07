@@ -196,6 +196,7 @@
     <string name="ocr_text_partial_failed">部分图片文字暂时无法识别</string>
     <string name="ocr_text_index_failed">图中文字索引失败</string>
     <string name="ocr_text_recognizer_unavailable">文字识别暂不可用，保留待重试状态</string>
+    <string name="ocr_text_decode_failed">部分图片无法解码，重试后仍失败将按无文字完成</string>
     <string name="ocr_text_batch_write_failed">文字索引批量写入失败</string>
     <string name="smart_tag_index_complete_notice">智能标签索引完成，可在筛选中按内容标签查找</string>
     <string name="gallery_semantic_searching">正在查找相关画面…</string>
