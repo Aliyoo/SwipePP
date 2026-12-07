@@ -78,22 +78,40 @@ class SpaceLedgerMigrationTest {
         val name = "quality-subtype-v16"
         schemaFixture(name) {
             photo(1, false) {
+                put("mediaType", "IMAGE")
                 put("mediaSubtype", "SCREENSHOT")
                 put("qualityScore", 28)
                 put("visualVariant", "OVEREXPOSED")
             }
             photo(2, false) {
+                put("mediaType", "IMAGE")
                 put("mediaSubtype", "CAMERA")
                 put("qualityScore", 28)
                 put("visualVariant", "OVEREXPOSED")
             }
+            photo(3, false) {
+                put("mediaType", "VIDEO")
+                put("mediaSubtype", "SCREEN_RECORD")
+                put("qualityScore", 90)
+                put("visualVariant", "CRISP")
+            }
+            photo(4, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CHAT_SAVE")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+                put("contentLabels", "DOCUMENT")
+            }
         }
         withMigratedDatabase(name) { room ->
-            val photos = room.flipYearDao().getPhotosByIds(listOf(1, 2)).associateBy { it.id }
+            val photos = room.flipYearDao().getPhotosByIds(listOf(1, 2, 3, 4)).associateBy { it.id }
             assertEquals(85, photos.getValue(1).qualityScore)
             assertEquals("CRISP", photos.getValue(1).visualVariant)
             assertEquals(28, photos.getValue(2).qualityScore)
             assertEquals("OVEREXPOSED", photos.getValue(2).visualVariant)
+            assertEquals(90, photos.getValue(3).qualityScore)
+            assertEquals(85, photos.getValue(4).qualityScore)
+            assertEquals("CRISP", photos.getValue(4).visualVariant)
         }
     }
 

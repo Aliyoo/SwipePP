@@ -364,13 +364,15 @@ abstract class FlipYearDatabase : RoomDatabase() {
 
         internal val MIGRATION_22_23 = object : Migration(22, 23) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Camera exposure/blur heuristics are meaningless for screenshots, screen
-                // recordings and document-like images: their large flat white areas are
-                // intentional, not camera overexposure. Reset earlier false positives to
-                // the neutral values used when smart indexing is cleared.
+                // Camera exposure/blur heuristics are meaningless for screenshots and
+                // document-like images: their large flat white areas are intentional, not
+                // camera overexposure. Reset earlier false positives to the neutral values
+                // used when smart indexing is cleared. Videos keep their unscored 90 value.
                 db.execSQL(
                     "UPDATE photos SET qualityScore = 85, visualVariant = 'CRISP' " +
-                        "WHERE mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'SCREEN_RECORD', 'DOCUMENT')"
+                        "WHERE mediaType = 'IMAGE' AND (" +
+                        "mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'DOCUMENT') OR " +
+                        "(',' || contentLabels || ',') LIKE '%,DOCUMENT,%')"
                 )
             }
         }
