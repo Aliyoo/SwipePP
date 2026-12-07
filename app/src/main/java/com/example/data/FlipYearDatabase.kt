@@ -25,9 +25,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MediaOperationJournalEntity::class,
         SimilarityGroupEntity::class,
         SimilarityEdgeEntity::class,
-        PrivateVaultItemEntity::class
+        PrivateVaultItemEntity::class,
+        SubjectClusterEntity::class,
+        SubjectClusterMemberEntity::class,
+        SubjectPhotoIndexEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -358,6 +361,30 @@ abstract class FlipYearDatabase : RoomDatabase() {
         }
 
 
+
+        internal val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `subject_clusters` (" +
+                        "`id` INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, " +
+                        "`kind` TEXT NOT NULL, `centroidFp16` BLOB NOT NULL, " +
+                        "`coverPhotoId` INTEGER, `itemCount` INTEGER NOT NULL, " +
+                        "`createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `subject_cluster_members` (" +
+                        "`clusterId` INTEGER NOT NULL, `photoId` INTEGER NOT NULL, " +
+                        "`score` REAL NOT NULL, `faceIndex` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`clusterId`, `photoId`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_subject_cluster_members_photoId` ON `subject_cluster_members`(`photoId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `subject_photo_index` (" +
+                        "`photoId` INTEGER NOT NULL PRIMARY KEY, `subjectVersion` INTEGER NOT NULL, `scannedAtMillis` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photos ADD COLUMN mimeType TEXT")
@@ -380,7 +407,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
                     .build()
                     .also { INSTANCE = it }
             }

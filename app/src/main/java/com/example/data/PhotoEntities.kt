@@ -249,6 +249,43 @@ data class SimilarityEdgeEntity(
     val score: Float
 )
 
+
+@Entity(tableName = "subject_clusters")
+data class SubjectClusterEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String,
+    val centroidFp16: ByteArray,
+    val coverPhotoId: Long? = null,
+    val itemCount: Int = 0,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
+) {
+    override fun equals(other: Any?): Boolean = other is SubjectClusterEntity && other.id == id
+    override fun hashCode(): Int = id.hashCode()
+}
+
+@Entity(
+    tableName = "subject_cluster_members",
+    primaryKeys = ["clusterId", "photoId"],
+    indices = [Index(value = ["photoId"])]
+)
+data class SubjectClusterMemberEntity(
+    val clusterId: Long,
+    val photoId: Long,
+    val score: Float,
+    val faceIndex: Int,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "subject_photo_index")
+data class SubjectPhotoIndexEntity(
+    @PrimaryKey val photoId: Long,
+    val subjectVersion: Int,
+    val scannedAtMillis: Long
+)
+
+enum class SubjectKind { PERSON, PET }
+
 @Entity(tableName = "photo_embeddings")
 data class PhotoEmbeddingEntity(
     @PrimaryKey val photoId: Long,

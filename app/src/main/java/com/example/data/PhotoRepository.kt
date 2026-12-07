@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.content.SharedPreferences
 import com.example.data.privatevault.PrivateVaultManager
+import com.example.data.subjectcluster.SubjectClusteringConcurrency
 import com.example.data.privatevault.PrivateVaultRestoreOutcome
 import com.example.data.privatevault.PrivateVaultSecureOutcome
 import kotlinx.coroutines.Dispatchers
@@ -515,13 +516,16 @@ class PhotoRepository(
         PrivacyIndexSnapshot(
             smartTaggedMediaCount = dao.countSmartTaggedMedia(),
             embeddingCount = dao.countPhotoEmbeddings(),
+            subjectClusterCount = dao.countSubjectClusters(),
             ocrIndexedMediaCount = dao.countPhotoTextIndexRows(),
             locatedMediaCount = dao.countLocatedMedia()
         )
     }
 
     suspend fun clearSmartTagIndexData() = withContext(Dispatchers.IO) {
-        dao.clearSmartTagIndexData()
+        SubjectClusteringConcurrency.mutationLock.withLock {
+            dao.clearSmartTagIndexData()
+        }
     }
 
     suspend fun clearPhotoTextIndexData() = withContext(Dispatchers.IO) {

@@ -76,6 +76,15 @@ class SmartTagAnalyzer(context: Context) {
         )
     }
 
+    /** Returns the shared vision embedding for a tightly cropped subject candidate. */
+    suspend fun embedSubject(input: Bitmap): FloatArray? {
+        val bitmap = if (input.config != Bitmap.Config.ARGB_8888) {
+            input.copy(Bitmap.Config.ARGB_8888, false) ?: input
+        } else input
+        val analysis = runClip(bitmap) ?: return null
+        return analysis.embedding.takeIf { !analysis.isLowInfo && it.size == ClipEmbedder.EMBEDDING_DIM }
+    }
+
     private suspend fun runClip(bitmap: Bitmap): ClipEmbedder.ClipAnalysis? =
         withContext(Dispatchers.Default) {
             visionMutex.withLock {
