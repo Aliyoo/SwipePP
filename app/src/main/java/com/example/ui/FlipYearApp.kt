@@ -331,6 +331,9 @@ fun FlipYearApp(
     val pendingPrivateVaultConsent by viewModel.pendingPrivateVaultConsent.collectAsStateWithLifecycle()
     val privateVaultPhotos by viewModel.privateVaultPhotos.collectAsStateWithLifecycle()
     val subjectClusterPhotos by viewModel.subjectClusterPhotos.collectAsStateWithLifecycle()
+    val visibleSubjectClusterPhotos = remember(subjectClusterPhotos, access) {
+        subjectClusterPhotos.filter { access.allows(it.photo) }
+    }
     val memoryReviewUndoRounds by viewModel.memoryReviewUndoRounds.collectAsStateWithLifecycle()
     LaunchedEffect(pendingFavoriteConsent) {
         val request = pendingFavoriteConsent ?: return@LaunchedEffect
@@ -870,7 +873,7 @@ fun FlipYearApp(
 
                         composable(FlipYearRoutes.SUBJECT_ALBUMS) {
                             SubjectAlbumsScreen(
-                                rows = subjectClusterPhotos,
+                                rows = visibleSubjectClusterPhotos,
                                 onBack = { navController.popBackStack() }
                             )
                         }
