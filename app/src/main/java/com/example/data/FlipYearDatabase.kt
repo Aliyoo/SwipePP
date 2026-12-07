@@ -30,7 +30,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubjectClusterMemberEntity::class,
         SubjectPhotoIndexEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -362,6 +362,125 @@ abstract class FlipYearDatabase : RoomDatabase() {
 
 
 
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Camera exposure/blur heuristics are meaningless for screenshots and
+                // document-like images: their large flat white areas are intentional, not
+                // camera overexposure. Reset earlier false positives to the neutral values
+                // used when smart indexing is cleared. Videos keep their unscored 90 value.
+                db.execSQL(
+                    "UPDATE photos SET qualityScore = 85, visualVariant = 'CRISP' " +
+                        "WHERE mediaType = 'IMAGE' AND (" +
+                        "mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'DOCUMENT') OR " +
+                        "(',' || contentLabels || ',') LIKE '%,DOCUMENT,%')"
+                )
+                refreshAutomaticBestInStack(db)
+                refreshSimilarityRepresentatives(db)
+            }
+        }
+
+        private data class BurstMemberCandidate(
+            val id: Long,
+            val qualityScore: Int,
+            val takenAtMillis: Long,
+            val isBestInStack: Boolean,
+            val isUserPinned: Boolean,
+            val isTrashed: Boolean
+        )
+
+        private data class SimilarityRepresentativeCandidate(
+            val id: Long,
+            val qualityScore: Int,
+            val isBestInStack: Boolean,
+            val isFavorite: Boolean
+        )
+
+        private fun refreshAutomaticBestInStack(db: SupportSQLiteDatabase) {
+            val groupIds = ArrayList<String>()
+            db.query(
+                "SELECT DISTINCT burstGroupId FROM photos " +
+                    "WHERE burstGroupId IS NOT NULL AND length(trim(burstGroupId)) > 0"
+            ).use { cursor ->
+                while (cursor.moveToNext()) groupIds += cursor.getString(0)
+            }
+            for (groupId in groupIds) {
+                val members = ArrayList<BurstMemberCandidate>()
+                db.query(
+                    "SELECT id, qualityScore, takenAtMillis, isBestInStack, bestInStackUserPinned, status FROM photos " +
+                        "WHERE burstGroupId = ? AND status != 'PURGED'",
+                    arrayOf<Any>(groupId)
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        members += BurstMemberCandidate(
+                            id = cursor.getLong(0),
+                            qualityScore = cursor.getInt(1),
+                            takenAtMillis = cursor.getLong(2),
+                            isBestInStack = cursor.getInt(3) != 0,
+                            isUserPinned = cursor.getInt(4) != 0,
+                            isTrashed = cursor.getString(5) == "TRASHED"
+                        )
+                    }
+                }
+                if (members.any { it.isUserPinned }) continue
+                val activeMembers = members.filter { !it.isTrashed }
+                if (activeMembers.size < 2) continue
+                val maxQuality = activeMembers.maxOf { it.qualityScore }
+                val tied = activeMembers.filter { it.qualityScore == maxQuality }
+                val best = tied.firstOrNull { it.isBestInStack } ?: tied.minByOrNull { it.takenAtMillis } ?: continue
+                if (activeMembers.any { it.isBestInStack != (it.id == best.id) }) {
+                    db.execSQL(
+                        "UPDATE photos SET isBestInStack = CASE WHEN id = ? THEN 1 ELSE 0 END, " +
+                            "bestInStackUserPinned = 0 WHERE burstGroupId = ?",
+                        arrayOf<Any>(best.id, groupId)
+                    )
+                }
+            }
+        }
+
+        private fun refreshSimilarityRepresentatives(db: SupportSQLiteDatabase) {
+            val groups = ArrayList<Pair<String, List<Long>>>()
+            db.query("SELECT groupId, photoIdsCsv FROM similarity_groups").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val ids = cursor.getString(1).split(',')
+                        .mapNotNull { it.trim().toLongOrNull() }
+                        .distinct()
+                    if (ids.isNotEmpty()) groups += cursor.getString(0) to ids
+                }
+            }
+            for ((groupId, ids) in groups) {
+                val candidates = ArrayList<SimilarityRepresentativeCandidate>()
+                for (chunk in ids.chunked(500)) {
+                    val placeholders = chunk.joinToString(",") { "?" }
+                    val args = chunk.map { it as Any }.toTypedArray()
+                    db.query(
+                        "SELECT id, qualityScore, isBestInStack, isFavorite FROM photos " +
+                            "WHERE id IN ($placeholders) AND status NOT IN ('TRASHED', 'PURGED') " +
+                            "AND isPrivate = 0 AND mediaVisibility = 'VISIBLE'",
+                        args
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            candidates += SimilarityRepresentativeCandidate(
+                                id = cursor.getLong(0),
+                                qualityScore = cursor.getInt(1),
+                                isBestInStack = cursor.getInt(2) != 0,
+                                isFavorite = cursor.getInt(3) != 0
+                            )
+                        }
+                    }
+                }
+                val best = candidates.minWithOrNull(
+                    compareByDescending<SimilarityRepresentativeCandidate> { it.isFavorite }
+                        .thenByDescending { it.isBestInStack }
+                        .thenByDescending { it.qualityScore }
+                        .thenBy { it.id }
+                ) ?: continue
+                db.execSQL(
+                    "UPDATE similarity_groups SET representativePhotoId = ? WHERE groupId = ?",
+                    arrayOf<Any>(best.id, groupId)
+                )
+            }
+        }
+
         internal val MIGRATION_21_22 = object : Migration(21, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -407,7 +526,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                     .build()
                     .also { INSTANCE = it }
             }

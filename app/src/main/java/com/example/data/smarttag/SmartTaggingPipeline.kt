@@ -3,6 +3,7 @@ package com.example.data.smarttag
 import android.util.Log
 import com.example.data.FlipYearDao
 import com.example.data.PhotoEmbeddingEntity
+import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.SmartTagBatchUpdate
 import com.example.data.sameIndexSource
@@ -121,14 +122,33 @@ class SmartTaggingPipeline internal constructor(
                     modelUnavailable = true
                     break
                 }
-                val quality = result.qualityAssessment?.takeIf { !photo.isSample && !photo.isVideo }
+                val isUnmanagedImage = !photo.isSample && !photo.isVideo
+                val isCameraQualityEligible = isUnmanagedImage &&
+                    photo.supportsVisualQualityAssessment() &&
+                    SmartCategory.DOCUMENT.key !in result.categoryKeys
+                val qualityScore: Int?
+                val visualVariant: String?
+                when {
+                    isCameraQualityEligible -> {
+                        qualityScore = result.qualityAssessment?.qualityScore
+                        visualVariant = result.qualityAssessment?.visualVariant
+                    }
+                    isUnmanagedImage -> {
+                        qualityScore = NEUTRAL_IMAGE_QUALITY_SCORE
+                        visualVariant = ImageQualityAnalyzer.VARIANT_CRISP
+                    }
+                    else -> {
+                        qualityScore = null
+                        visualVariant = null
+                    }
+                }
                 labelUpdates.add(
                     SmartTagBatchUpdate(
                         id = photo.id,
                         labelsCsv = result.categoryKeys.joinToString(","),
                         expectedSource = photo,
-                        qualityScore = quality?.qualityScore,
-                        visualVariant = quality?.visualVariant
+                        qualityScore = qualityScore,
+                        visualVariant = visualVariant
                     )
                 )
                 val embBytes = result.embeddingFp16
@@ -176,6 +196,16 @@ class SmartTaggingPipeline internal constructor(
     }
 
     companion object {
+        internal fun PhotoItemEntity.supportsVisualQualityAssessment(): Boolean =
+            mediaSubtypeKind !in CAMERA_QUALITY_EXCLUDED_SUBTYPES
+
+        private val CAMERA_QUALITY_EXCLUDED_SUBTYPES = setOf(
+            MediaSubtype.SCREENSHOT,
+            MediaSubtype.LONG_SCREENSHOT,
+            MediaSubtype.SCREEN_RECORD,
+            MediaSubtype.DOCUMENT
+        )
+
         // NOTE: decoded bitmaps are never recycled here — resource drawables share a single
         // framework-cached Bitmap instance, and recycling it corrupts both later inference
         // and any UI currently rendering the same drawable. The small 512px decodes are
@@ -183,6 +213,7 @@ class SmartTaggingPipeline internal constructor(
         private const val TAG = "SmartTaggingPipeline"
         private const val FIRST_BATCH_SIZE = 12
         private const val BATCH_SIZE = 24
+        private const val NEUTRAL_IMAGE_QUALITY_SCORE = 85
         private const val INTER_ITEM_DELAY_MS = 24L
         private val sharedRunLock = Mutex()
     }

@@ -62,7 +62,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22, FlipYearDatabase.MIGRATION_22_23).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -70,6 +70,152 @@ class SpaceLedgerMigrationTest {
             check(room)
         } finally {
             room.close()
+        }
+    }
+
+    @Test
+    fun migrationResetsNonCameraQualityFalsePositives() = runTest {
+        val name = "quality-subtype-v16"
+        schemaFixture(name) {
+            photo(1, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "SCREENSHOT")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+            }
+            photo(2, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+            }
+            photo(3, false) {
+                put("mediaType", "VIDEO")
+                put("mediaSubtype", "SCREEN_RECORD")
+                put("qualityScore", 90)
+                put("visualVariant", "CRISP")
+            }
+            photo(4, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CHAT_SAVE")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+                put("contentLabels", "DOCUMENT")
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val photos = room.flipYearDao().getPhotosByIds(listOf(1, 2, 3, 4)).associateBy { it.id }
+            assertEquals(85, photos.getValue(1).qualityScore)
+            assertEquals("CRISP", photos.getValue(1).visualVariant)
+            assertEquals(28, photos.getValue(2).qualityScore)
+            assertEquals("OVEREXPOSED", photos.getValue(2).visualVariant)
+            assertEquals(90, photos.getValue(3).qualityScore)
+            assertEquals(85, photos.getValue(4).qualityScore)
+            assertEquals("CRISP", photos.getValue(4).visualVariant)
+        }
+    }
+
+    @Test
+    fun migrationRefreshesSimilarityRepresentativeAfterQualityReset() = runTest {
+        val name = "quality-similarity-v16"
+        schemaFixture(name) {
+            for ((id, quality) in listOf(10L to 28, 11L to 80)) {
+                photo(id, false) {
+                    put("mediaType", "IMAGE")
+                    put("mediaSubtype", if (id == 10L) "SCREENSHOT" else "CAMERA")
+                    put("mediaVisibility", "VISIBLE")
+                    put("qualityScore", quality)
+                    put("visualVariant", if (id == 10L) "OVEREXPOSED" else "CRISP")
+                }
+            }
+            execSQL(
+                "INSERT INTO similarity_groups VALUES " +
+                    "('sim-test',1,11,'10,11',2,2000,100)"
+            )
+        }
+        withMigratedDatabase(name) { room ->
+            val groups = room.flipYearDao().getSimilarityEdgesForGroups(listOf("sim-test"))
+            assertEquals(emptyList<com.example.data.SimilarityEdgeEntity>(), groups)
+            val group = room.openHelper.readableDatabase
+                .query("SELECT representativePhotoId FROM similarity_groups WHERE groupId = 'sim-test'")
+                .use { cursor ->
+                    cursor.moveToFirst()
+                    cursor.getLong(0)
+                }
+            assertEquals(10L, group)
+        }
+    }
+
+    @Test
+    fun migrationRefreshesAutomaticBestInBurstAfterQualityReset() = runTest {
+        val name = "quality-burst-v16"
+        schemaFixture(name) {
+            photo(20, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("contentLabels", "DOCUMENT")
+                put("burstGroupId", "burst-quality")
+                put("qualityScore", 28)
+                put("visualVariant", "OVEREXPOSED")
+                put("takenAtMillis", 100)
+                put("isBestInStack", 0)
+            }
+            photo(21, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-quality")
+                put("qualityScore", 80)
+                put("visualVariant", "CRISP")
+                put("takenAtMillis", 200)
+                put("isBestInStack", 1)
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val photos = room.flipYearDao().getPhotosByIds(listOf(20, 21)).associateBy { it.id }
+            assertEquals(85, photos.getValue(20).qualityScore)
+            assertEquals(true, photos.getValue(20).isBestInStack)
+            assertEquals(false, photos.getValue(20).bestInStackUserPinned)
+            assertEquals(false, photos.getValue(21).isBestInStack)
+        }
+    }
+
+    @Test
+    fun migrationPreservesTrashedUserPinnedBurstBest() = runTest {
+        val name = "quality-burst-trashed-pin-v16"
+        schemaFixture(name, version = 19) {
+            photo(30, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("status", "TRASHED")
+                put("qualityScore", 68)
+                put("isBestInStack", 1)
+                put("bestInStackUserPinned", 1)
+            }
+            photo(31, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("qualityScore", 80)
+            }
+            photo(32, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("qualityScore", 85)
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val photos = room.flipYearDao().getPhotosByIds(listOf(30, 31, 32)).associateBy { it.id }
+            assertEquals(true, photos.getValue(30).isBestInStack)
+            assertEquals(true, photos.getValue(30).bestInStackUserPinned)
+            assertEquals(false, photos.getValue(31).isBestInStack)
+            assertEquals(false, photos.getValue(32).isBestInStack)
         }
     }
 

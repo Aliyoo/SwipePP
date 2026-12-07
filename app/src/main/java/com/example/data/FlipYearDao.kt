@@ -567,14 +567,17 @@ interface FlipYearDao {
         if (verifiedEmbeddings.isNotEmpty()) upsertEmbeddings(verifiedEmbeddings)
 
         accepted.mapNotNull { current[it.id]?.burstGroupId }.distinct().forEach { groupId ->
-            val members = getBurstMembers(groupId).filter { it.photoStatus != PhotoStatus.TRASHED }
-            if (members.size >= 2 && members.none { it.bestInStackUserPinned }) {
-                val maxQuality = members.maxOf { it.qualityScore }
-                val tied = members.filter { it.qualityScore == maxQuality }
-                val best = tied.firstOrNull { it.isBestInStack }
-                    ?: tied.minByOrNull { it.takenAtMillis }
-                if (best != null && members.any { it.isBestInStack != (it.id == best.id) }) {
-                    setAutoBestInStack(groupId, best.id)
+            val members = getBurstMembers(groupId)
+            if (members.none { it.bestInStackUserPinned }) {
+                val activeMembers = members.filter { it.photoStatus != PhotoStatus.TRASHED }
+                if (activeMembers.size >= 2) {
+                    val maxQuality = activeMembers.maxOf { it.qualityScore }
+                    val tied = activeMembers.filter { it.qualityScore == maxQuality }
+                    val best = tied.firstOrNull { it.isBestInStack }
+                        ?: tied.minByOrNull { it.takenAtMillis }
+                    if (best != null && activeMembers.any { it.isBestInStack != (it.id == best.id) }) {
+                        setAutoBestInStack(groupId, best.id)
+                    }
                 }
             }
         }
