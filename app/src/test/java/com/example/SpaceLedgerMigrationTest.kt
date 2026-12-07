@@ -116,6 +116,37 @@ class SpaceLedgerMigrationTest {
     }
 
     @Test
+    fun migrationRefreshesSimilarityRepresentativeAfterQualityReset() = runTest {
+        val name = "quality-similarity-v16"
+        schemaFixture(name) {
+            for ((id, quality) in listOf(10L to 28, 11L to 80)) {
+                photo(id, false) {
+                    put("mediaType", "IMAGE")
+                    put("mediaSubtype", if (id == 10L) "SCREENSHOT" else "CAMERA")
+                    put("mediaVisibility", "VISIBLE")
+                    put("qualityScore", quality)
+                    put("visualVariant", if (id == 10L) "OVEREXPOSED" else "CRISP")
+                }
+            }
+            execSQL(
+                "INSERT INTO similarity_groups VALUES " +
+                    "('sim-test',1,11,'10,11',2,2000,100)"
+            )
+        }
+        withMigratedDatabase(name) { room ->
+            val groups = room.flipYearDao().getSimilarityEdgesForGroups(listOf("sim-test"))
+            assertEquals(emptyList<com.example.data.SimilarityEdgeEntity>(), groups)
+            val group = room.openHelper.readableDatabase
+                .query("SELECT representativePhotoId FROM similarity_groups WHERE groupId = 'sim-test'")
+                .use { cursor ->
+                    cursor.moveToFirst()
+                    cursor.getLong(0)
+                }
+            assertEquals(10L, group)
+        }
+    }
+
+    @Test
     fun sampleOnlyLegacyBalanceIsNotCountedAsVerified() = runTest {
         val name = "demo-v16"
         schemaFixture(name) {

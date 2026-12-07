@@ -374,6 +374,58 @@ abstract class FlipYearDatabase : RoomDatabase() {
                         "mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'DOCUMENT') OR " +
                         "(',' || contentLabels || ',') LIKE '%,DOCUMENT,%')"
                 )
+                refreshSimilarityRepresentatives(db)
+            }
+        }
+
+        private data class SimilarityRepresentativeCandidate(
+            val id: Long,
+            val qualityScore: Int,
+            val isBestInStack: Boolean,
+            val isFavorite: Boolean
+        )
+
+        private fun refreshSimilarityRepresentatives(db: SupportSQLiteDatabase) {
+            val groups = ArrayList<Pair<String, List<Long>>>()
+            db.query("SELECT groupId, photoIdsCsv FROM similarity_groups").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val ids = cursor.getString(1).split(',')
+                        .mapNotNull { it.trim().toLongOrNull() }
+                        .distinct()
+                    if (ids.isNotEmpty()) groups += cursor.getString(0) to ids
+                }
+            }
+            for ((groupId, ids) in groups) {
+                val candidates = ArrayList<SimilarityRepresentativeCandidate>()
+                for (chunk in ids.chunked(500)) {
+                    val placeholders = chunk.joinToString(",") { "?" }
+                    val args = chunk.map { it as Any }.toTypedArray()
+                    db.query(
+                        "SELECT id, qualityScore, isBestInStack, isFavorite FROM photos " +
+                            "WHERE id IN ($placeholders) AND status NOT IN ('TRASHED', 'PURGED') " +
+                            "AND isPrivate = 0 AND mediaVisibility = 'VISIBLE'",
+                        args
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            candidates += SimilarityRepresentativeCandidate(
+                                id = cursor.getLong(0),
+                                qualityScore = cursor.getInt(1),
+                                isBestInStack = cursor.getInt(2) != 0,
+                                isFavorite = cursor.getInt(3) != 0
+                            )
+                        }
+                    }
+                }
+                val best = candidates.minWithOrNull(
+                    compareByDescending<SimilarityRepresentativeCandidate> { it.isFavorite }
+                        .thenByDescending { it.isBestInStack }
+                        .thenByDescending { it.qualityScore }
+                        .thenBy { it.id }
+                ) ?: continue
+                db.execSQL(
+                    "UPDATE similarity_groups SET representativePhotoId = ? WHERE groupId = ?",
+                    arrayOf<Any>(best.id, groupId)
+                )
             }
         }
 
