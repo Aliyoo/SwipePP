@@ -374,9 +374,18 @@ abstract class FlipYearDatabase : RoomDatabase() {
                         "mediaSubtype IN ('SCREENSHOT', 'LONG_SCREENSHOT', 'DOCUMENT') OR " +
                         "(',' || contentLabels || ',') LIKE '%,DOCUMENT,%')"
                 )
+                refreshAutomaticBestInStack(db)
                 refreshSimilarityRepresentatives(db)
             }
         }
+
+        private data class BurstMemberCandidate(
+            val id: Long,
+            val qualityScore: Int,
+            val takenAtMillis: Long,
+            val isBestInStack: Boolean,
+            val isUserPinned: Boolean
+        )
 
         private data class SimilarityRepresentativeCandidate(
             val id: Long,
@@ -384,6 +393,45 @@ abstract class FlipYearDatabase : RoomDatabase() {
             val isBestInStack: Boolean,
             val isFavorite: Boolean
         )
+
+        private fun refreshAutomaticBestInStack(db: SupportSQLiteDatabase) {
+            val groupIds = ArrayList<String>()
+            db.query(
+                "SELECT DISTINCT burstGroupId FROM photos " +
+                    "WHERE burstGroupId IS NOT NULL AND length(trim(burstGroupId)) > 0"
+            ).use { cursor ->
+                while (cursor.moveToNext()) groupIds += cursor.getString(0)
+            }
+            for (groupId in groupIds) {
+                val members = ArrayList<BurstMemberCandidate>()
+                db.query(
+                    "SELECT id, qualityScore, takenAtMillis, isBestInStack, bestInStackUserPinned FROM photos " +
+                        "WHERE burstGroupId = ? AND status NOT IN ('TRASHED', 'PURGED')",
+                    arrayOf<Any>(groupId)
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        members += BurstMemberCandidate(
+                            id = cursor.getLong(0),
+                            qualityScore = cursor.getInt(1),
+                            takenAtMillis = cursor.getLong(2),
+                            isBestInStack = cursor.getInt(3) != 0,
+                            isUserPinned = cursor.getInt(4) != 0
+                        )
+                    }
+                }
+                if (members.size < 2 || members.any { it.isUserPinned }) continue
+                val maxQuality = members.maxOf { it.qualityScore }
+                val tied = members.filter { it.qualityScore == maxQuality }
+                val best = tied.firstOrNull { it.isBestInStack } ?: tied.minByOrNull { it.takenAtMillis } ?: continue
+                if (members.any { it.isBestInStack != (it.id == best.id) }) {
+                    db.execSQL(
+                        "UPDATE photos SET isBestInStack = CASE WHEN id = ? THEN 1 ELSE 0 END, " +
+                            "bestInStackUserPinned = 0 WHERE burstGroupId = ?",
+                        arrayOf<Any>(best.id, groupId)
+                    )
+                }
+            }
+        }
 
         private fun refreshSimilarityRepresentatives(db: SupportSQLiteDatabase) {
             val groups = ArrayList<Pair<String, List<Long>>>()
