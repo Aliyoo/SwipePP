@@ -361,6 +361,7 @@ fun GalleryScreen(
     onSecurePrivatePhoto: (PhotoItemEntity) -> Unit = {},
     onStartCustomCleanup: (title: String, photoIds: Set<Long>, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onStartMemoryReview: () -> Unit = {},
+    onOpenSubjectAlbums: () -> Unit = {},
     onStartSimilarityIndex: () -> Unit = {},
     onCancelSimilarityIndex: () -> Unit = {},
     onClearSimilarityIndex: () -> Unit = {},
@@ -901,6 +902,17 @@ fun GalleryScreen(
                                             onDismiss = { showTools = false },
                                             modifier = Modifier.testTag("gallery_tools_drawer")
                                         ) {
+                                            GalleryDrawerAction(
+                                                text = { Text(stringResource(R.string.gallery_open_subject_albums),
+                                                    style = DecoType.Action, color = DecoInkOnGround) },
+                                                leadingIcon = { DecoIcon(DecoIconKind.ALBUM, DecoGold) },
+                                                modifier = Modifier.testTag("gallery_open_subject_albums_button"),
+                                                onClick = {
+                                                    showTools = false
+                                                    hapticEngine.pageFlipLift()
+                                                    onOpenSubjectAlbums()
+                                                }
+                                            )
                                             resumableGalleryCleanup?.let { session ->
                                                 GalleryDrawerAction(
                                                     text = {

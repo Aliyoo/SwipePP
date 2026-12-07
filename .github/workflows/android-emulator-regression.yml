@@ -23,9 +23,9 @@ jobs:
       matrix:
         include:
           - api: 29
-            classes: com.example.CompressionRecoveryDeviceTest,com.example.PrivateVaultDeviceTest
+            classes: com.example.CompressionRecoveryDeviceTest,com.example.PrivateVaultDeviceTest,com.example.SubjectAlbumsScreenDeviceTest
           - api: 34
-            classes: com.example.CompressionRecoveryDeviceTest,com.example.MediaStoreIdentityTest,com.example.PrivateVaultDeviceTest
+            classes: com.example.CompressionRecoveryDeviceTest,com.example.MediaStoreIdentityTest,com.example.PrivateVaultDeviceTest,com.example.SubjectAlbumsScreenDeviceTest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

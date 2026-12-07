@@ -377,6 +377,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     val pendingPrivateVaultConsent: StateFlow<PendingPrivateVaultConsent?> = pendingPrivateVaultConsentFlow
     val privateVaultPhotos = repository.privateVaultPhotos
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val subjectClusterPhotos = repository.subjectClusterPhotos
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private var favoriteMigrationPromptedThisSession = false
 
     data class PendingPrivateVaultConsent(

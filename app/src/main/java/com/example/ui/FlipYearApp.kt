@@ -133,6 +133,7 @@ import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.MemoryReviewScreen
 import com.example.ui.screens.PrivateAlbumScreen
+import com.example.ui.screens.SubjectAlbumsScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
@@ -172,6 +173,7 @@ object FlipYearRoutes {
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
     const val PRIVATE_ALBUM = "private_album"
+    const val SUBJECT_ALBUMS = "subject_albums"
     const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
     fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
     const val FLIPBOOK = "flipbook/{year}"
@@ -328,6 +330,10 @@ fun FlipYearApp(
     val pendingFavoriteConsent by viewModel.pendingFavoriteConsent.collectAsStateWithLifecycle()
     val pendingPrivateVaultConsent by viewModel.pendingPrivateVaultConsent.collectAsStateWithLifecycle()
     val privateVaultPhotos by viewModel.privateVaultPhotos.collectAsStateWithLifecycle()
+    val subjectClusterPhotos by viewModel.subjectClusterPhotos.collectAsStateWithLifecycle()
+    val visibleSubjectClusterPhotos = remember(subjectClusterPhotos, access) {
+        subjectClusterPhotos.filter { access.allows(it.photo) }
+    }
     val memoryReviewUndoRounds by viewModel.memoryReviewUndoRounds.collectAsStateWithLifecycle()
     LaunchedEffect(pendingFavoriteConsent) {
         val request = pendingFavoriteConsent ?: return@LaunchedEffect
@@ -849,6 +855,7 @@ fun FlipYearApp(
                                 onResetGlobalMediaFilter = { viewModel.setMediaFilter(MediaFilter.ALL) },
                                 onConsumeTreasureGalleryRequest = viewModel::consumeTreasureGalleryRequest,
                                 onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview()) },
+                                onOpenSubjectAlbums = { navController.navigate(FlipYearRoutes.SUBJECT_ALBUMS) },
                                 onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
                                 onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
@@ -861,6 +868,13 @@ fun FlipYearApp(
                                 photos = privateVaultPhotos,
                                 onBack = { navController.popBackStack() },
                                 onRestorePhoto = viewModel::restorePhotoFromPrivateVault
+                            )
+                        }
+
+                        composable(FlipYearRoutes.SUBJECT_ALBUMS) {
+                            SubjectAlbumsScreen(
+                                rows = visibleSubjectClusterPhotos,
+                                onBack = { navController.popBackStack() }
                             )
                         }
 

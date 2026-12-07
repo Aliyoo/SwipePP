@@ -7,8 +7,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
+import com.example.data.SubjectClusterEntity
+import com.example.data.SubjectClusterMemberEntity
 import com.example.data.subjectcluster.MobileFaceEmbedder
 import com.example.data.subjectcluster.SubjectClusteringPipeline
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -161,6 +164,31 @@ class SubjectClusteringPipelineTest {
 
         assertEquals(emptyList<Any>(), dao.getSubjectClusters())
         assertEquals(1, dao.countPendingSubjectPhotos(8, SubjectClusteringPipeline.SUBJECT_INDEX_VERSION, includeDevice = false))
+    }
+
+    @Test
+    fun subjectAlbumObservationJoinsValidPhotosAndHidesPurgedRows() = runTest {
+        insertPetPhoto(1)
+        val dao = database.flipYearDao()
+        val clusterId = dao.insertSubjectCluster(
+            SubjectClusterEntity(
+                kind = "PET",
+                centroidFp16 = byteArrayOf(0),
+                coverPhotoId = 1,
+                itemCount = 1,
+                createdAtMillis = 1,
+                updatedAtMillis = 1
+            )
+        )
+        dao.upsertSubjectMembers(listOf(SubjectClusterMemberEntity(clusterId, 1, 0.9f, -1, 1)))
+
+        val rows = dao.observeSubjectClusterPhotos().first()
+        assertEquals(1, rows.size)
+        assertEquals(clusterId, rows.single().clusterId)
+        assertEquals(1L, rows.single().photo.id)
+
+        database.openHelper.writableDatabase.execSQL("UPDATE photos SET status = 'PURGED' WHERE id = 1")
+        assertEquals(emptyList<Any>(), dao.observeSubjectClusterPhotos().first())
     }
 
     private suspend fun insertPetPhoto(id: Long, labels: String = "PET") {
