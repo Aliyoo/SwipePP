@@ -384,7 +384,8 @@ abstract class FlipYearDatabase : RoomDatabase() {
             val qualityScore: Int,
             val takenAtMillis: Long,
             val isBestInStack: Boolean,
-            val isUserPinned: Boolean
+            val isUserPinned: Boolean,
+            val isTrashed: Boolean
         )
 
         private data class SimilarityRepresentativeCandidate(
@@ -405,8 +406,8 @@ abstract class FlipYearDatabase : RoomDatabase() {
             for (groupId in groupIds) {
                 val members = ArrayList<BurstMemberCandidate>()
                 db.query(
-                    "SELECT id, qualityScore, takenAtMillis, isBestInStack, bestInStackUserPinned FROM photos " +
-                        "WHERE burstGroupId = ? AND status NOT IN ('TRASHED', 'PURGED')",
+                    "SELECT id, qualityScore, takenAtMillis, isBestInStack, bestInStackUserPinned, status FROM photos " +
+                        "WHERE burstGroupId = ? AND status != 'PURGED'",
                     arrayOf<Any>(groupId)
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
@@ -415,15 +416,18 @@ abstract class FlipYearDatabase : RoomDatabase() {
                             qualityScore = cursor.getInt(1),
                             takenAtMillis = cursor.getLong(2),
                             isBestInStack = cursor.getInt(3) != 0,
-                            isUserPinned = cursor.getInt(4) != 0
+                            isUserPinned = cursor.getInt(4) != 0,
+                            isTrashed = cursor.getString(5) == "TRASHED"
                         )
                     }
                 }
-                if (members.size < 2 || members.any { it.isUserPinned }) continue
-                val maxQuality = members.maxOf { it.qualityScore }
-                val tied = members.filter { it.qualityScore == maxQuality }
+                if (members.any { it.isUserPinned }) continue
+                val activeMembers = members.filter { !it.isTrashed }
+                if (activeMembers.size < 2) continue
+                val maxQuality = activeMembers.maxOf { it.qualityScore }
+                val tied = activeMembers.filter { it.qualityScore == maxQuality }
                 val best = tied.firstOrNull { it.isBestInStack } ?: tied.minByOrNull { it.takenAtMillis } ?: continue
-                if (members.any { it.isBestInStack != (it.id == best.id) }) {
+                if (activeMembers.any { it.isBestInStack != (it.id == best.id) }) {
                     db.execSQL(
                         "UPDATE photos SET isBestInStack = CASE WHEN id = ? THEN 1 ELSE 0 END, " +
                             "bestInStackUserPinned = 0 WHERE burstGroupId = ?",

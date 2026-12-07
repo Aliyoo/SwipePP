@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
 import com.example.data.SmartTagBatchUpdate
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -77,6 +78,31 @@ class SmartTagBurstBestRobolectricTest {
         assertFalse(members.getValue(1).isBestInStack)
         assertTrue(members.getValue(2).isBestInStack)
         assertFalse(members.getValue(2).bestInStackUserPinned)
+    }
+
+    @Test
+    fun smartTagBatchPreservesTrashedUserPinnedBurstBest() = runTest {
+        val dao = db.flipYearDao()
+        val pinnedTrashed = photo(21, "trashed-pinned", qualityScore = 68, isBestInStack = true, bestInStackUserPinned = true)
+            .copy(status = PhotoStatus.TRASHED.name)
+        val firstActive = photo(22, "trashed-pinned", qualityScore = 64)
+        val secondActive = photo(23, "trashed-pinned", qualityScore = 65)
+        dao.insertPhotos(listOf(pinnedTrashed, firstActive, secondActive))
+
+        dao.applySmartTagBatch(
+            updates = listOf(
+                SmartTagBatchUpdate(id = 22, labelsCsv = "", qualityScore = 91, visualVariant = "CRISP"),
+                SmartTagBatchUpdate(id = 23, labelsCsv = "", qualityScore = 90, visualVariant = "CRISP")
+            ),
+            embeddings = emptyList(),
+            version = 7
+        )
+
+        val members = dao.getBurstMembers("trashed-pinned").associateBy { it.id }
+        assertTrue(members.getValue(21).isBestInStack)
+        assertTrue(members.getValue(21).bestInStackUserPinned)
+        assertFalse(members.getValue(22).isBestInStack)
+        assertFalse(members.getValue(23).isBestInStack)
     }
 
     @Test

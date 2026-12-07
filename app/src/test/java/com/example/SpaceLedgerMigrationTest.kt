@@ -182,6 +182,44 @@ class SpaceLedgerMigrationTest {
     }
 
     @Test
+    fun migrationPreservesTrashedUserPinnedBurstBest() = runTest {
+        val name = "quality-burst-trashed-pin-v16"
+        schemaFixture(name, version = 19) {
+            photo(30, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("status", "TRASHED")
+                put("qualityScore", 68)
+                put("isBestInStack", 1)
+                put("bestInStackUserPinned", 1)
+            }
+            photo(31, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("qualityScore", 80)
+            }
+            photo(32, false) {
+                put("mediaType", "IMAGE")
+                put("mediaSubtype", "CAMERA")
+                put("mediaVisibility", "VISIBLE")
+                put("burstGroupId", "burst-trashed-pin")
+                put("qualityScore", 85)
+            }
+        }
+        withMigratedDatabase(name) { room ->
+            val photos = room.flipYearDao().getPhotosByIds(listOf(30, 31, 32)).associateBy { it.id }
+            assertEquals(true, photos.getValue(30).isBestInStack)
+            assertEquals(true, photos.getValue(30).bestInStackUserPinned)
+            assertEquals(false, photos.getValue(31).isBestInStack)
+            assertEquals(false, photos.getValue(32).isBestInStack)
+        }
+    }
+
+    @Test
     fun sampleOnlyLegacyBalanceIsNotCountedAsVerified() = runTest {
         val name = "demo-v16"
         schemaFixture(name) {
