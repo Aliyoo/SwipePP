@@ -87,7 +87,8 @@ internal fun DecoVermStripButton(
     // 三等分次级底栏（连拍「整组舍弃」）需收窄字号避免 4 字截断并与邻钮字号齐平
     titleFontSize: TextUnit = 20.sp,
     titleLetterSpacing: TextUnit = 2.sp,
-    horizontalPadding: Dp = 14.dp
+    horizontalPadding: Dp = 14.dp,
+    centerTitle: Boolean = false
 ) {
     val palette = LocalFlipYearPalette.current
     val gold = palette.decoGold
@@ -187,7 +188,8 @@ internal fun DecoVermStripButton(
                     .fillMaxSize()
                     .padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = if (centerTitle) Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                else Arrangement.spacedBy(10.dp)
             ) {
                 if (leadingIconKind != null) {
                     DecoIcon(

@@ -18,6 +18,7 @@ import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
 import com.example.data.MediaAccessLevel
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -147,12 +148,23 @@ class StockRuntimeAuditDeviceTest {
                 await("app has full access") {
                     true.takeIf { LocalMediaScanner(context).checkMediaAccess() == MediaAccessLevel.FULL }
                 }
+                // Some MediaStore providers replace DATE_TAKEN when scanning MP4s without a creation tag.
+                // Locate the exact disposable URI in the resulting index, independently of its indexed month.
                 val video = await("real indexed MP4 with the exact test URI") {
-                    runBlocking { dao.getPhotosForMonth(2026, 10) }.firstOrNull { row ->
-                        row.isVideo && !row.isSample && row.durationMs >= 10_000 &&
+                    runBlocking { dao.observeAllActivePhotos().first() }.firstOrNull { row ->
+                        row.isVideo && !row.isSample &&
                             row.contentUri?.substringAfterLast('/') == uri.lastPathSegment
                     }
                 }
+                val metadata = android.media.MediaMetadataRetriever()
+                try {
+                    metadata.setDataSource(context, uri)
+                    check(metadata.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.let { it >= 10_000 } == true)
+                } finally {
+                    metadata.release()
+                }
+                println("AUDIT_LOCAL_VIDEO date=${video.year}-${video.month} indexedDurationMs=${video.durationMs}")
                 verifyReviewVideo(video, "105-stock-local")
             }
         } finally {
@@ -175,7 +187,10 @@ class StockRuntimeAuditDeviceTest {
                     if (find(label, prefix = true) != null) break
                     shell("input swipe 540 1840 540 960 430")
                 }
-                tap(label, prefix = true)
+                val opened = await("visible private album settings action") {
+                    true.takeIf { clickAccessibilityAction(label) }
+                }
+                check(opened)
                 val unlock = context.getString(R.string.private_album_unlock_action)
                 await("private album initially locked") { find(unlock) }
                 shot("106-stock-private-locked")
@@ -218,7 +233,7 @@ class StockRuntimeAuditDeviceTest {
     }
 
     private fun verifyReviewVideo(video: PhotoItemEntity, prefix: String) {
-        check(context.getSharedPreferences("memory_review_year_2026", Context.MODE_PRIVATE)
+        check(context.getSharedPreferences("memory_review_year_${video.year}", Context.MODE_PRIVATE)
             .edit().putString("mode", "random").putString("ids", video.id.toString())
             .putLong("current_id", video.id).putString("round_id", "ui-audit-single-video")
             .commit())
@@ -246,6 +261,20 @@ class StockRuntimeAuditDeviceTest {
         println("AUDIT_STOCK_VIDEO pause and resume changed actual elapsed time")
     }
 
+    private fun clickAccessibilityAction(text: String): Boolean {
+        fun tryClick(node: AccessibilityNodeInfo): Boolean {
+            for (i in 0 until node.childCount) {
+                if (node.getChild(i)?.let(::tryClick) == true) return true
+            }
+            val exact = node.text?.toString()?.trim()
+            val description = node.contentDescription?.toString()?.trim()
+            if (!node.isVisibleToUser || !node.isEnabled || !node.isClickable) return false
+            return (listOfNotNull(exact, description).any { it.startsWith(text) }) &&
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        return inst.uiAutomation.rootInActiveWindow?.let(::tryClick) == true
+    }
+
     private fun playbackSeconds(): Int? {
         val time = Regex("""(\d{1,2}):(\d{2})\s*/\s*\d{1,2}:\d{2}""")
         return nodes().asSequence().flatMap { it.labels.asSequence() }.mapNotNull { text ->
@@ -253,11 +282,15 @@ class StockRuntimeAuditDeviceTest {
         }.firstOrNull()
     }
 
-    private fun cleanerKeep(labels: List<String>) =
-        nodes().filter { node -> node.bounds.centerY() > 1600 &&
-            node.bounds.height() in 40..350 && node.bounds.centerX() < 410 &&
-            node.labels.any { it in labels }
-        }.maxByOrNull { it.bounds.width() }
+    private fun cleanerKeep(labels: List<String>): Target? {
+        val targets = nodes()
+        return targets.firstOrNull { it.resource?.substringAfterLast('/') in
+            setOf("arc_keep_button", "keep_all_burst_button") }
+            ?: targets.filter { node -> node.bounds.centerY() > 1600 &&
+                node.bounds.height() in 40..350 && node.bounds.centerX() < 410 &&
+                node.labels.any { it in labels }
+            }.maxByOrNull { it.bounds.width() }
+    }
 
     private fun videoTarget(label: String) =
         nodes().filter { node ->
