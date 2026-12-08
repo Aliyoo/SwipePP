@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -110,14 +111,16 @@ internal fun ModernArcSwipeCard(
     onFavoriteAction: () -> Unit,
     onTapCard: () -> Unit,
     onOpenFullscreen: (PhotoItemEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalDragOffsetY: MutableFloatState? = null
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     // 拖拽位移：普通 MutableFloatState（仅 graphicsLayer/drawBehind 绘制期读取，拖拽帧零重组）。
     // 指针事件直接同步写入，不再每个 move 事件 launch 一个 snapTo 协程（120Hz 下每秒上百个）；
     // 松手回弹/飞出由可取消的 settleJob 用 animate() 驱动并继承手指速度
-    var dragOffsetY by remember(item.stableKey) { mutableFloatStateOf(0f) }
+    val localDragOffsetY = remember(item.stableKey) { mutableFloatStateOf(0f) }
+    val dragOffsetYState = externalDragOffsetY ?: localDragOffsetY
     val settleJobRef = remember(item.stableKey) { AtomicReference<Job?>(null) }
     var crossedDirection by remember(item.stableKey) { mutableIntStateOf(0) }
     var isCommitting by remember(item.stableKey) { mutableStateOf(false) }
@@ -125,9 +128,9 @@ internal fun ModernArcSwipeCard(
     val videoPlaybackMemory = remember(item.stableKey) { CleanerVideoPlaybackMemory() }
 
     val arcDropBasePx = with(density) { 42.dp.toPx() }
-    val trashThresholdPx = with(density) { 104.dp.toPx() }
-    val keepThresholdPx = with(density) { 98.dp.toPx() }
-    val flingMinDistancePx = with(density) { 54.dp.toPx() }
+    val trashThresholdPx = with(density) { 78.dp.toPx() }
+    val keepThresholdPx = with(density) { 76.dp.toPx() }
+    val flingMinDistancePx = with(density) { 42.dp.toPx() }
     val maxUpDragPx = with(density) { 260.dp.toPx() }
     val maxDownDragPx = with(density) { 180.dp.toPx() }
     val exitUpPx = with(density) { 420.dp.toPx() }
@@ -139,23 +142,23 @@ internal fun ModernArcSwipeCard(
         crossedDirection = 0
         showFavoriteHeartBurst = false
         settleJobRef.getAndSet(null)?.cancel()
-        dragOffsetY = 0f
+        dragOffsetYState.floatValue = 0f
     }
 
     suspend fun animateDragTo(target: Float, initialVelocity: Float, spec: AnimationSpec<Float>) {
         animate(
-            initialValue = dragOffsetY,
+            initialValue = dragOffsetYState.floatValue,
             targetValue = target,
             initialVelocity = initialVelocity,
             animationSpec = spec
-        ) { value, _ -> dragOffsetY = value }
+        ) { value, _ -> dragOffsetYState.floatValue = value }
     }
 
     val showTrashOverlay by remember(item.stableKey, trashThresholdPx) {
-        derivedStateOf { (-dragOffsetY / trashThresholdPx) > 0.08f }
+        derivedStateOf { (-dragOffsetYState.floatValue / trashThresholdPx) > 0.08f }
     }
     val showKeepOverlay by remember(item.stableKey, keepThresholdPx) {
-        derivedStateOf { (dragOffsetY / keepThresholdPx) > 0.08f }
+        derivedStateOf { (dragOffsetYState.floatValue / keepThresholdPx) > 0.08f }
     }
 
     val palette = LocalFlipYearPalette.current
@@ -210,7 +213,7 @@ internal fun ModernArcSwipeCard(
                 val pageOffset = pageOffsetProvider()
                 val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1.5f)
                 val clampedAbs = absOffset.coerceIn(0f, 1f)
-                val dragY = dragOffsetY
+                val dragY = dragOffsetYState.floatValue
                 val trashProgress = (-dragY / trashThresholdPx).coerceIn(0f, 1f)
 
                 val arcDropPx = (pageOffset * pageOffset) * arcDropBasePx
@@ -243,7 +246,7 @@ internal fun ModernArcSwipeCard(
                         if (!change.pressed) {
                             if (lockAxis == 1 && !isCommitting) {
                                 val velocityY = velocityTracker.calculateVelocity().y
-                                val currentY = dragOffsetY
+                                val currentY = dragOffsetYState.floatValue
                                 crossedDirection = 0
                                 val shouldTrash = currentY < -trashThresholdPx ||
                                     (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx)
@@ -259,7 +262,7 @@ internal fun ModernArcSwipeCard(
                                                 // 卡片随队列移除卸载（scope 取消）；此前提交后立即 snapTo(0f)
                                                 // 会在卸载前闪现 1 帧居中回弹。仅当宿主未移除该卡时才复位
                                                 delay(COMMIT_UNMOUNT_GRACE_MS)
-                                                dragOffsetY = 0f
+                                                dragOffsetYState.floatValue = 0f
                                             } finally {
                                                 isCommitting = false
                                             }
@@ -270,7 +273,7 @@ internal fun ModernArcSwipeCard(
                                                 animateDragTo(exitDownPx, velocityY, spring(stiffness = Spring.StiffnessMediumLow))
                                                 onSwipeDownKeep()
                                                 delay(COMMIT_UNMOUNT_GRACE_MS)
-                                                dragOffsetY = 0f
+                                                dragOffsetYState.floatValue = 0f
                                             } finally {
                                                 isCommitting = false
                                             }
@@ -304,7 +307,7 @@ internal fun ModernArcSwipeCard(
                         if (lockAxis == 1 && !isCommitting) {
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
-                            val next = (dragOffsetY + delta.y).coerceIn(-maxUpDragPx, maxDownDragPx)
+                            val next = (dragOffsetYState.floatValue + delta.y).coerceIn(-maxUpDragPx, maxDownDragPx)
                             val nextDir = when {
                                 next < -trashThresholdPx -> -1
                                 next > keepThresholdPx -> 1
@@ -315,7 +318,7 @@ internal fun ModernArcSwipeCard(
                             }
                             crossedDirection = nextDir
                             settleJobRef.getAndSet(null)?.cancel()
-                            dragOffsetY = next
+                            dragOffsetYState.floatValue = next
                         }
                     }
                 }
@@ -552,7 +555,7 @@ internal fun ModernArcSwipeCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .drawBehind {
-                                val p = (-dragOffsetY / trashThresholdPx).coerceIn(0f, 1f)
+                                val p = (-dragOffsetYState.floatValue / trashThresholdPx).coerceIn(0f, 1f)
                                 drawRect(color = decoVerm.copy(alpha = p * 0.55f))
                             },
                         contentAlignment = Alignment.Center
@@ -590,7 +593,7 @@ internal fun ModernArcSwipeCard(
                         modifier = Modifier
                             .fillMaxSize()
                             .drawBehind {
-                                val p = (dragOffsetY / keepThresholdPx).coerceIn(0f, 1f)
+                                val p = (dragOffsetYState.floatValue / keepThresholdPx).coerceIn(0f, 1f)
                                 drawRect(color = decoGold.copy(alpha = p * 0.42f))
                             },
                         contentAlignment = Alignment.Center
