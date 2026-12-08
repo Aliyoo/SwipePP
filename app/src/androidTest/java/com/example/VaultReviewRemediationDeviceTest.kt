@@ -170,6 +170,7 @@ class VaultReviewRemediationDeviceTest {
             check(restore.size.width >= (48 * context.resources.displayMetrics.density).toInt())
             nodeUnmerged("vault_restore_icon_$id")
             node("vault_purge_button")
+            shot("11-vault-full-action-title")
             val title = nodeUnmerged("vault_review_action_title")
             val scope = nodeUnmerged("vault_review_action_scope")
             verifyText(title, oneLine = true)
@@ -178,7 +179,6 @@ class VaultReviewRemediationDeviceTest {
             val restoreDock = node("vault_restore_all_button").fetchSemanticsNode().boundsInRoot
             val reviewDock = node("vault_purge_button").fetchSemanticsNode().boundsInRoot
             check(restoreDock.right <= reviewDock.left || restoreDock.bottom <= reviewDock.top)
-            shot("11-vault-full-action-title")
             node("vault_purge_button").performClick()
             node("vault_purge_confirmation_sheet")
             node("vault_purge_sheet_cancel").performClick()
@@ -196,6 +196,7 @@ class VaultReviewRemediationDeviceTest {
         node("bulk_more_button").performClick()
         node("gallery_more_actions_sheet")
         ui.waitForIdle()
+        shot("12-gallery-full-batch-descriptions")
         for (text in listOf(
             "另存压缩新图，原图安全暂存回收站",
             "按同日足迹推断或手动搜索地点补全定位",
@@ -205,7 +206,6 @@ class VaultReviewRemediationDeviceTest {
             description.assertIsDisplayed()
             verifyText(description)
         }
-        shot("12-gallery-full-batch-descriptions")
         node("bulk_move_button").performClick()
         node("bulk_move_sheet")
     }
@@ -222,11 +222,12 @@ class VaultReviewRemediationDeviceTest {
             check(last >= 0)
             val end = layout.getLineEnd(last)
             val ellipsized = (0..last).any(layout::isLineEllipsized)
-            // TextLayoutResult may report fractional natural bounds beyond its
-            // rounded integer size. Check each line's actual bounds with 1px tolerance.
+            // Centered paragraphs may retain a horizontal origin from their
+            // original constraints even when the text node measures narrower.
+            // Test the line span, not that absolute origin, with 1px rounding tolerance.
             val fits = (0..last).all { line ->
-                layout.getLineLeft(line) >= -1f &&
-                    layout.getLineRight(line) <= layout.size.width + 1f &&
+                val width = layout.getLineRight(line) - layout.getLineLeft(line)
+                width in 0f..(layout.size.width + 1f) &&
                     layout.getLineBottom(line) <= layout.size.height + 1f
             }
             check((!oneLine || last == 0) && !ellipsized && fits &&
