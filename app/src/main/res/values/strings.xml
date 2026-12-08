@@ -874,6 +874,7 @@
     <string name="lightbox_exif_resolution">分辨率</string>
     <string name="lightbox_exif_size">文件大小</string>
     <string name="lightbox_exif_format">格式</string>
+    <string name="lightbox_exif_format_unrecognized">未识别</string>
     <string name="lightbox_exif_album">所属相册</string>
     <string name="lightbox_exif_quality">画质评估</string>
     <string name="lightbox_exif_taken_at">拍摄时间</string>
