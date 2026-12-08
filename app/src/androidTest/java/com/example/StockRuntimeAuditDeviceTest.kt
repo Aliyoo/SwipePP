@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
@@ -49,9 +50,11 @@ class StockRuntimeAuditDeviceTest {
                 .filter { it.isSample && it.locationName == "京都 · 祇园" }.map { it.id }.toSet()
             assertEquals(expected, session.customPhotoIds)
             val keep = listOf(context.getString(R.string.action_keep), context.getString(R.string.cleaner_keep_all))
-            await("on-screen cleaner keep action") { nodes().firstOrNull { n -> n.labels.any { value -> value in keep } } }
+            await("on-screen cleaner keep action") { cleanerKeep(keep) }
             shot("92-stock-cleaner")
-            val hit = await("keep action") { nodes().firstOrNull { n -> n.labels.any { it in keep } } }
+            // A parent card and its action label can both expose "保留".
+            // Tap the actual bottom action, not the center of the card's merged node.
+            val hit = await("bottom keep action") { cleanerKeep(keep) }
             touch(hit.bounds)
             val left = await("one card persisted") {
                 runBlocking { dao.getCleanupSessionCards(session.sessionId) }
@@ -64,7 +67,7 @@ class StockRuntimeAuditDeviceTest {
             tap(context.getString(R.string.gallery_tools))
             shot("93-stock-gallery-resume")
             tap(context.getString(R.string.cleanup_resume_action), prefix = true)
-            await("the resumed cleaner is displayed") { nodes().firstOrNull { n -> n.labels.any { it in keep } } }
+            await("the resumed cleaner is displayed") { cleanerKeep(keep) }
             assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
             assertEquals(left, runBlocking { dao.getCleanupSessionCards(session.sessionId) }.filterNot { it.processed }.map { it.cardKey })
             shot("94-stock-cleaner-resumed")
@@ -97,29 +100,34 @@ class StockRuntimeAuditDeviceTest {
     @Test fun physicalAnnualSampleVideoPlayback() {
         ActivityScenario.launch(MainActivity::class.java).use {
             tap(context.getString(R.string.action_load_demo_first))
+            // Seed a saved round with one actual demo video from that year. Random
+            // queue ordering and neighbor animations must not select our tap target.
+            val video = await("2026 bundled video") {
+                runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()) }
+                    .firstOrNull { it.year == 2026 && it.isVideo }
+            }
+            check(context.getSharedPreferences("memory_review_year_2026", Context.MODE_PRIVATE)
+                .edit().putString("mode", "random").putString("ids", video.id.toString())
+                .putLong("current_id", video.id).putString("round_id", "ui-audit-single-video")
+                .commit())
             tap(context.getString(R.string.action_browse_calendar))
             tap(context.getString(R.string.flipbook_start_memory_review))
-            tap(context.getString(R.string.memory_review_random_title), prefix = true)
             val play = context.getString(R.string.cd_play_video)
             val pause = context.getString(R.string.video_pause)
-            val next = context.getString(R.string.memory_review_next)
-            for (index in 0 until 17) {
-                if (find(play) != null) break
-                tap(next)
-            }
-            val card = await("video card play action") { find(play) }
+            val card = await("enabled poster playback target for ${video.caption}") { videoTarget(play) }
             shot("97-stock-review-video-poster")
+            checkNotNull(videoTarget(play))
             touch(card.bounds)
-            await("video button switches to pause") { find(pause) }
+            await("video button switches to pause") { videoTarget(pause) }
             val first = await("video time advances") { playbackSeconds()?.takeIf { it > 0 } }
-            tap(pause)
-            await("paused video offers play") { find(play) }
+            touch(await("video pause target") { videoTarget(pause) }.bounds)
+            await("paused video offers play") { videoTarget(play) }
             shot("98-stock-review-video-paused")
             val paused = await("paused time displayed") { playbackSeconds() }
             check(paused >= first) { "Playback returned to start before pause" }
             SystemClock.sleep(1_200)
             assertEquals(paused, playbackSeconds())
-            tap(play)
+            touch(await("video resume target") { videoTarget(play) }.bounds)
             await("restarted playback advances beyond paused time") {
                 playbackSeconds()?.takeIf { it > paused }
             }
@@ -133,6 +141,17 @@ class StockRuntimeAuditDeviceTest {
             time.find(text)?.destructured?.let { (mins, secs) -> mins.toInt() * 60 + secs.toInt() }
         }.firstOrNull()
     }
+
+    private fun cleanerKeep(labels: List<String>) =
+        nodes().filter { node -> node.bounds.centerY() > 1600 &&
+            node.bounds.height() in 40..350 && node.bounds.centerX() < 410 &&
+            node.labels.any { it in labels }
+        }.maxByOrNull { it.bounds.width() }
+
+    private fun videoTarget(label: String) =
+        nodes().filter { node ->
+            node.bounds.height() > 800 && node.bounds.width() > 550 && node.labels.contains(label)
+        }.minByOrNull { it.bounds.width().toLong() * it.bounds.height() }
 
     private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect)
     private fun nodes(): List<Target> {

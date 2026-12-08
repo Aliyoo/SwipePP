@@ -290,11 +290,11 @@ class FullUiAuditDeviceTest {
         requireFreshDemo()
         tap("customize_cover_button_2026")
         shot("101-yearbook-cover-workshop", "yearbook_cover_studio_sheet")
-        scroll("cover_mode_collage").performClick()
-        scroll("collage_studio_canvas")
+        tap("cover_mode_collage")
+        bringIntoView("collage_studio_canvas")
         shot("102-yearbook-collage-canvas", "collage_studio_canvas")
-        scroll("collage_shuffle_button").performClick()
-        scroll("collage_studio_canvas")
+        bringIntoView("collage_shuffle_button").performClick()
+        bringIntoView("collage_studio_canvas")
         shot("103-yearbook-collage-randomize", "collage_studio_canvas")
         Espresso.pressBack()
         gone("yearbook_cover_studio_sheet")
@@ -337,6 +337,12 @@ class FullUiAuditDeviceTest {
     private fun scroll(tag: String): SemanticsNodeInteraction {
         ui.waitUntil(timeoutMillis = 25_000) { exists(tag) }
         return ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun bringIntoView(tag: String): SemanticsNodeInteraction {
+        ui.waitUntil(timeoutMillis = 25_000) { exists(tag) }
+        val node = ui.onNodeWithTag(tag)
+        return try { node.assertIsDisplayed() } catch (_: AssertionError) { scroll(tag) }
     }
 
     private fun gone(tag: String) = ui.waitUntil(timeoutMillis = 25_000) { !exists(tag) }
