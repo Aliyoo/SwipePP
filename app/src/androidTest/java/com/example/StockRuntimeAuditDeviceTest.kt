@@ -1,11 +1,16 @@
 package com.example
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.lifecycle.Lifecycle
+import com.example.data.PhotoItemEntity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,33 +111,128 @@ class StockRuntimeAuditDeviceTest {
                 runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()) }
                     .firstOrNull { it.year == 2026 && it.isVideo }
             }
-            check(context.getSharedPreferences("memory_review_year_2026", Context.MODE_PRIVATE)
-                .edit().putString("mode", "random").putString("ids", video.id.toString())
-                .putLong("current_id", video.id).putString("round_id", "ui-audit-single-video")
-                .commit())
-            tap(context.getString(R.string.action_browse_calendar))
-            tap(context.getString(R.string.flipbook_start_memory_review))
-            val play = context.getString(R.string.cd_play_video)
-            val pause = context.getString(R.string.video_pause)
-            val card = await("enabled poster playback target for ${video.caption}") { videoTarget(play) }
-            shot("97-stock-review-video-poster")
-            checkNotNull(videoTarget(play))
-            touch(card.bounds)
-            await("video button switches to pause") { videoTarget(pause) }
-            val first = await("video time advances") { playbackSeconds()?.takeIf { it > 0 } }
-            touch(await("video pause target") { videoTarget(pause) }.bounds)
-            await("paused video offers play") { videoTarget(play) }
-            shot("98-stock-review-video-paused")
-            val paused = await("paused time displayed") { playbackSeconds() }
-            check(paused >= first) { "Playback returned to start before pause" }
-            SystemClock.sleep(1_200)
-            assertEquals(paused, playbackSeconds())
-            touch(await("video resume target") { videoTarget(play) }.bounds)
-            await("restarted playback advances beyond paused time") {
-                playbackSeconds()?.takeIf { it > paused }
-            }
-            println("AUDIT_STOCK_VIDEO pause and resume changed actual elapsed time")
+            verifyReviewVideo(video, "97-stock-review")
         }
+    }
+
+    @Test fun fullMediaPermissionAndPhysicalLocalVideoPlayback() {
+        val resolver = context.contentResolver
+        val videoDate = java.time.Instant.parse("2026-10-21T12:00:00Z").toEpochMilli()
+        val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = requireNotNull(resolver.insert(collection, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "SwipePP-QA-${java.util.UUID.randomUUID()}.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Movies/SwipePPAudit/")
+            put(MediaStore.Video.Media.DATE_TAKEN, videoDate)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        try {
+            inst.context.assets.open("ui_audit_motion.mp4").use { input ->
+                requireNotNull(resolver.openOutputStream(uri)).use { input.copyTo(it) }
+            }
+            assertEquals(1, resolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null))
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap(context.getString(R.string.action_grant_media))
+                val allow = await("system dialog allows the full library") {
+                    nodes().firstOrNull { n ->
+                        n.resource?.substringAfterLast('/') in setOf("permission_allow_all_button", "permission_allow_button") ||
+                            n.labels.any { it.equals("Allow all", ignoreCase = true) }
+                    }
+                }
+                shot("104-stock-full-media-permission")
+                touch(allow.bounds)
+                await("app has full access") {
+                    true.takeIf { LocalMediaScanner(context).checkMediaAccess() == MediaAccessLevel.FULL }
+                }
+                val video = await("real indexed MP4 with the exact test URI") {
+                    runBlocking { dao.getPhotosForMonth(2026, 10) }.firstOrNull { row ->
+                        row.isVideo && !row.isSample && row.durationMs >= 10_000 &&
+                            row.contentUri?.substringAfterLast('/') == uri.lastPathSegment
+                    }
+                }
+                verifyReviewVideo(video, "105-stock-local")
+            }
+        } finally {
+            // Never remove any other file, even if the scanner imported extra test media.
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun privateAlbumCredentialUnlockAndRelock() {
+        // Only this disposable API 34 emulator; no account, real credential or media is used.
+        val fakePin = "942816"
+        check(shellResult("locksettings set-pin $fakePin").contains("set", ignoreCase = true))
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                tap(context.getString(R.string.action_load_demo_first))
+                tap(context.getString(R.string.cd_open_settings))
+                val label = context.getString(R.string.private_album_entry_title)
+                for (attempt in 0 until 6) {
+                    if (find(label, prefix = true) != null) break
+                    shell("input swipe 540 1840 540 960 430")
+                }
+                tap(label, prefix = true)
+                val unlock = context.getString(R.string.private_album_unlock_action)
+                await("private album initially locked") { find(unlock) }
+                shot("106-stock-private-locked")
+                tap(unlock)
+                val pin = await("device credential prompt") {
+                    nodes().firstOrNull { n ->
+                        n.editable || n.labels.any { it.equals("Use PIN", true) || it.equals("Use screen lock", true) }
+                    }
+                }
+                if (!pin.editable) {
+                    touch(pin.bounds)
+                    await("PIN entry after choosing device credential") { nodes().firstOrNull { it.editable } }
+                }
+                shell("input text $fakePin")
+                shell("input keyevent KEYCODE_ENTER")
+                await("private album empty after valid device credential") {
+                    find(context.getString(R.string.private_album_empty_title))
+                }
+                scenario.onActivity { activity ->
+                    check(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                }
+                // Do not capture or export any unlocked screen; assert the secure flag instead.
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                await("private album relocks after background") { find(unlock) }
+                shot("107-stock-private-relocked")
+            }
+        } finally {
+            check(shellResult("locksettings clear --old $fakePin").contains("cleared", ignoreCase = true))
+        }
+    }
+
+    private fun verifyReviewVideo(video: PhotoItemEntity, prefix: String) {
+        check(context.getSharedPreferences("memory_review_year_2026", Context.MODE_PRIVATE)
+            .edit().putString("mode", "random").putString("ids", video.id.toString())
+            .putLong("current_id", video.id).putString("round_id", "ui-audit-single-video")
+            .commit())
+        tap(context.getString(R.string.action_browse_calendar))
+        tap(context.getString(R.string.flipbook_start_memory_review))
+        val play = context.getString(R.string.cd_play_video)
+        val pause = context.getString(R.string.video_pause)
+        val card = await("enabled poster playback target for ${video.caption}") { videoTarget(play) }
+        shot("$prefix-video-poster")
+        checkNotNull(videoTarget(play))
+        touch(card.bounds)
+        await("video button switches to pause") { videoTarget(pause) }
+        val first = await("video time advances") { playbackSeconds()?.takeIf { it > 0 } }
+        touch(await("video pause target") { videoTarget(pause) }.bounds)
+        await("paused video offers play") { videoTarget(play) }
+        shot("$prefix-video-paused")
+        val paused = await("paused time displayed") { playbackSeconds() }
+        check(paused >= first) { "Playback returned to start before pause" }
+        SystemClock.sleep(1_200)
+        assertEquals(paused, playbackSeconds())
+        touch(await("video resume target") { videoTarget(play) }.bounds)
+        await("restarted playback advances beyond paused time") {
+            playbackSeconds()?.takeIf { it > paused }
+        }
+        println("AUDIT_STOCK_VIDEO pause and resume changed actual elapsed time")
     }
 
     private fun playbackSeconds(): Int? {
@@ -153,7 +253,7 @@ class StockRuntimeAuditDeviceTest {
             node.bounds.height() > 800 && node.bounds.width() > 550 && node.labels.contains(label)
         }.minByOrNull { it.bounds.width().toLong() * it.bounds.height() }
 
-    private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect)
+    private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect, val editable: Boolean)
     private fun nodes(): List<Target> {
         val result = mutableListOf<Target>()
         fun collect(current: AccessibilityNodeInfo) {
@@ -161,7 +261,7 @@ class StockRuntimeAuditDeviceTest {
             if (current.isVisibleToUser && current.isEnabled) {
                 val b = Rect().also(current::getBoundsInScreen)
                 if (!b.isEmpty) result += Target((listOfNotNull(current.text?.toString(), current.contentDescription?.toString()) + current.actionList.mapNotNull { it.label?.toString() })
-                    .map { it.replace(Regex("\\s+"), " ").trim() }, current.viewIdResourceName, b)
+                    .map { it.replace(Regex("\\s+"), " ").trim() }, current.viewIdResourceName, b, current.isEditable)
             }
         }
         inst.uiAutomation.rootInActiveWindow?.let(::collect)
@@ -173,9 +273,11 @@ class StockRuntimeAuditDeviceTest {
     private fun tap(label: String, prefix: Boolean = false) = touch(await(label) { find(label, prefix) }.bounds)
     private fun touch(rect: Rect) = shell("input tap ${rect.centerX()} ${rect.centerY()}")
     private fun shell(command: String) {
-        ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+        shellResult(command)
         SystemClock.sleep(450)
     }
+    private fun shellResult(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
     private fun <T : Any> await(label: String, block: () -> T?): T {
         val deadline = SystemClock.elapsedRealtime() + 20_000
         while (SystemClock.elapsedRealtime() < deadline) {

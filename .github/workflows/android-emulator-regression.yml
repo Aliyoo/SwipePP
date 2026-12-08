@@ -101,6 +101,9 @@ jobs:
             local appearance font night app_apk test_apk
             # connectedDebugAndroidTest uninstalls its APKs before returning; keep this
             # signed test pair installed until the original test screenshots are pulled.
+            # Deterministic animated H.264 video, created for this disposable run.
+            ffmpeg -hide_banner -loglevel error -f lavfi -i 'testsrc2=duration=16:size=640x360:rate=24' \
+              -an -c:v libx264 -pix_fmt yuv420p -y app/src/androidTest/assets/ui_audit_motion.mp4
             bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
             app_apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name 'app-x86_64-debug.apk' -print -quit)
             test_apk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
@@ -114,7 +117,8 @@ jobs:
               annualReviewAndSettings footprintLocationBookGridAndLightbox
               trashEmptyThenMultiselectPreviewCancelAndRestore settingsPrivacyAndPrivateAlbumLock
               annualReviewWalkThroughAndYearScope galleryHorizontalTabsAndComparison trashMediaRecoveryRecord
-              permissionPromptDenialAndDemoFallback physicalAnnualSampleVideoPlayback yearbookCoverWorkshopAndCollagePreview)
+              permissionPromptDenialAndDemoFallback physicalAnnualSampleVideoPlayback yearbookCoverWorkshopAndCollagePreview
+              fullMediaPermissionAndPhysicalLocalVideoPlayback privateAlbumCredentialUnlockAndRelock)
             "$adb" shell wm size 1080x2340
             "$adb" shell wm density 420
             for appearance in light-standard light-large dark-large; do
@@ -133,7 +137,7 @@ jobs:
                 "$adb" shell wm dismiss-keyguard || true
                 case_class=com.example.FullUiAuditDeviceTest
                 case "$case_method" in
-                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback)
+                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback|fullMediaPermissionAndPhysicalLocalVideoPlayback|privateAlbumCredentialUnlockAndRelock)
                     case_class=com.example.StockRuntimeAuditDeviceTest ;;
                 esac
                 set +e
