@@ -90,12 +90,15 @@ class VaultReviewRemediationDeviceTest {
         check(hint.top >= title.bottom && kotlin.math.abs(hint.left - title.left) <= 2f) {
             "Expected left-aligned hint below header: $title / $hint"
         }
+        shot("06-cover-suggestion-header")
         node("cover_smart_sequence_hint").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { readLayout ->
             val result = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             check(readLayout(result))
-            check(result.single().lineCount == 1 && !result.single().hasVisualOverflow)
+            val layout = result.single()
+            check(layout.lineCount == 1 && !layout.isLineEllipsized(0) &&
+                layout.getLineEnd(0, visibleEnd = true) == layout.layoutInput.text.length
+            ) { "Hint incomplete: ${layout.lineCount} lines, ${layout.size}, ${layout.layoutInput.text}" }
         }
-        shot("06-cover-suggestion-header")
     }
 
     private fun openDemo() {

@@ -361,7 +361,7 @@ class ArcCleanerUndoRobolectricTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun compactLargeTextKeepsTitleSizeAndThreeActionsReadable() {
+    fun compactLargeTextReflowsActionsAndKeepsTitleReadable() {
         val video = samplePhoto(11L, 1_000L).copy(
             mediaType = MediaType.VIDEO.name,
             durationMs = 24_000,
@@ -410,17 +410,24 @@ class ArcCleanerUndoRobolectricTest {
         val keep = composeRule.onNodeWithTag("arc_keep_button").fetchSemanticsNode().boundsInRoot
         val favorite = composeRule.onNodeWithTag("arc_favorite_button").fetchSemanticsNode().boundsInRoot
         val trash = composeRule.onNodeWithTag("arc_trash_button").fetchSemanticsNode().boundsInRoot
-        assertEquals(keep.top, trash.top, 1f)
+        assertEquals(keep.top, favorite.top, 1f)
+        check(keep.right <= favorite.left && trash.top >= favorite.bottom)
+        assertEquals(keep.left, trash.left, 1f)
+        assertEquals(favorite.right, trash.right, 1f)
         assertEquals(keep.height, favorite.height, 1f)
         assertEquals(keep.height, trash.height, 1f)
         composeRule.onNodeWithTag("cleaner_media_type_badge", useUnmergedTree = true)
             .assertTextEquals("视频")
-        val actionLayout = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("移入回收站", useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
-                check(getLayout(actionLayout))
-            }
-        assertEveryCharacterLaidOut(actionLayout.single(), "移入回收站")
+        for (label in listOf("保留", "收入珍藏", "移入回收站")) {
+            val actionLayout = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+                    check(getLayout(actionLayout))
+                }
+            val layout = actionLayout.single()
+            assertEveryCharacterLaidOut(layout, label)
+            assertEquals("Action should fit its row: $label", 1, layout.lineCount)
+        }
     }
 
     @Test

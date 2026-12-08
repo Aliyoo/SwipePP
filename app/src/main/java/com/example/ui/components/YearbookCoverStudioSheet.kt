@@ -817,7 +817,7 @@ fun YearbookCoverStudioSheet(
                                 text = "点任一照片可定格",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = DecoInkOnGround.copy(alpha = 0.72f),
-                                modifier = Modifier.testTag("cover_smart_sequence_hint")
+                                modifier = Modifier.fillMaxWidth().testTag("cover_smart_sequence_hint")
                             )
                         }
 

@@ -48,9 +48,10 @@ class CleanerActionRemediationDeviceTest {
             val expected = runBlocking { dao.getPhotosForMonth(2026, 10) }
                 .filter { it.isSample && it.locationName == "京都 · 祇园" }.map { it.id }.toSet()
             assertEquals(expected, session.customPhotoIds)
-            val keep = bottomAction(R.string.action_keep)
-            val treasure = bottomAction(R.string.action_add_treasure)
-            val trash = bottomAction(R.string.action_trash)
+            val keep = bottomAction("arc_keep_button")
+            val treasure = bottomAction("arc_favorite_button")
+            val trash = bottomAction("arc_trash_button")
+            shot("07-cleaner-actions")
             val font = InstrumentationRegistry.getArguments().getString("expectedFontScale")!!.toFloat()
             check(keep.right <= treasure.left && kotlin.math.abs(keep.centerY() - treasure.centerY()) <= 2)
             if (font >= 1.25f) {
@@ -61,7 +62,6 @@ class CleanerActionRemediationDeviceTest {
             } else {
                 check(treasure.right <= trash.left && kotlin.math.abs(keep.centerY() - trash.centerY()) <= 2)
             }
-            shot("07-cleaner-actions")
             touch(keep)
             val remaining = await("keep persists one decision") {
                 runBlocking { dao.getCleanupSessionCards(session.sessionId) }
@@ -72,16 +72,11 @@ class CleanerActionRemediationDeviceTest {
         }
     }
 
-    private fun bottomAction(id: Int): Rect {
-        val label = context.getString(id)
-        return await("bottom action: $label") {
-            nodes().filter { n -> n.clickable && label in n.labels &&
-                n.bounds.top > 1300 && n.bounds.height() in 75..300
-            }.maxByOrNull { it.bounds.width() }?.bounds
-        }
-    }
+    private fun bottomAction(tag: String): Rect = await("bottom action: $tag") {
+        nodes().singleOrNull { it.resource?.substringAfterLast('/') == tag }?.bounds
+    }.also { check(it.top > 1200 && it.height() in 80..300) { "Invalid $tag bounds: $it" } }
 
-    private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect, val clickable: Boolean)
+    private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect)
     private fun nodes(): List<Target> {
         val result = mutableListOf<Target>()
         fun collect(current: AccessibilityNodeInfo) {
@@ -89,7 +84,7 @@ class CleanerActionRemediationDeviceTest {
             if (current.isVisibleToUser && current.isEnabled) {
                 val b = Rect().also(current::getBoundsInScreen)
                 if (!b.isEmpty) result += Target((listOfNotNull(current.text?.toString(), current.contentDescription?.toString()) + current.actionList.mapNotNull { it.label?.toString() })
-                    .map { it.replace(Regex("\\s+"), " ").trim() }, current.viewIdResourceName, b, current.isClickable)
+                    .map { it.replace(Regex("\\s+"), " ").trim() }, current.viewIdResourceName, b)
             }
         }
         inst.uiAutomation.rootInActiveWindow?.let(::collect)
@@ -110,7 +105,7 @@ class CleanerActionRemediationDeviceTest {
             block()?.let { return it }
             SystemClock.sleep(200)
         }
-        error("Not found: $label; visible=" + nodes().flatMap { it.labels }.take(28))
+        error("Not found: $label; visible=" + nodes().filter { it.bounds.top > 1000 }.joinToString { "${it.resource} ${it.labels} ${it.bounds}" }.take(3000))
     }
     private fun shot(stem: String) {
         repeat(5) {
