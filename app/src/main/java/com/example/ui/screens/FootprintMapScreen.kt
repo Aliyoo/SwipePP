@@ -324,7 +324,7 @@ fun FootprintMapScreen(
         widthPx = mapViewportSize.width.toFloat(),
         heightPx = mapViewportSize.height.toFloat(),
         insetTopPx = (overlayHeightPx - frame.topPx).coerceAtLeast(0).toFloat(),
-        insetBottomPx = (overviewBottomOcclusion - frame.bottomPx).coerceAtLeast(0).toFloat(),
+        insetBottomPx = (overviewBottomOcclusion - frame.bottomPx).coerceAtLeast(0f),
         units = density
     )
     var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
