@@ -75,7 +75,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -1076,13 +1075,13 @@ private fun VaultDecoMediaCard(
                     }
                 }
 
-                // 单卡还原方章：38dp 正方 / 1.5dp 金描边 / 竖排两字，48dp 可点区
+                // 单卡还原用同一枚图标，不让固定大小的方章挤压放大后的文字。保留 48dp 点击区。
                 Box(
                     contentAlignment = Alignment.TopStart,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .size(48.dp)
-                        .clickable(onClick = onRestore)
+                        .clickable(role = Role.Button, onClick = onRestore)
                         .semantics { contentDescription = restoreLabel }
                         .testTag("restore_photo_${photo.id}")
                 ) {
@@ -1095,14 +1094,11 @@ private fun VaultDecoMediaCard(
                             .background(Color.Black.copy(alpha = 0.35f))
                             .border(1.5.dp, gold, VaultTileShape)
                     ) {
-                        Text(
-                            text = stringResource(R.string.vault_restore_glyph),
-                            fontSize = 12.sp,
-                            lineHeight = 14.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                        DecoIcon(
+                            kind = DecoIconKind.RESTORE,
                             color = DecoPaperCream,
-                            textAlign = TextAlign.Center
+                            iconSize = 19.dp,
+                            modifier = Modifier.testTag("vault_restore_icon_${photo.id}")
                         )
                     }
                 }
@@ -1418,8 +1414,9 @@ private fun VaultDecoVermilionButton(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        val stackBadgeBelowTitle = !badgeText.isNullOrBlank() && LocalConfiguration.current.fontScale >= 1.75f
-        if (stackBadgeBelowTitle) {
+        // The scope/size can grow independently of the title. Give it its own line
+        // even at default text size, where the action shares one row with Restore.
+        if (!badgeText.isNullOrBlank()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1443,17 +1440,18 @@ private fun VaultDecoVermilionButton(
                         color = cream,
                         maxLines = if (wrapTitle) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("vault_review_action_title")
                     )
                 }
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = VaultTileShape,
                     color = Color.Transparent,
                     border = BorderStroke(1.dp, cream.copy(alpha = 0.32f))
                 ) {
                     Text(
-                        text = badgeText.orEmpty(),
+                        text = badgeText,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1462,6 +1460,7 @@ private fun VaultDecoVermilionButton(
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("vault_review_action_scope")
                     )
                 }
             }
@@ -1487,24 +1486,7 @@ private fun VaultDecoVermilionButton(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (!badgeText.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = VaultTileShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, cream.copy(alpha = 0.32f))
-                    ) {
-                        Text(
-                            text = badgeText,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cream.copy(alpha = 0.92f),
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
+
             }
         }
     }
