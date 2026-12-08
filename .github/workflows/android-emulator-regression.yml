@@ -119,7 +119,8 @@ jobs:
               annualReviewWalkThroughAndYearScope galleryHorizontalTabsAndComparison trashMediaRecoveryRecord
               permissionPromptDenialAndDemoFallback physicalAnnualSampleVideoPlayback yearbookCoverWorkshopAndCollagePreview
               fullMediaPermissionAndPhysicalLocalVideoPlayback privateAlbumCredentialUnlockAndRelock
-              footprintLayerRecenterAndPhotoMetadata galleryBulkMoveEditAndCancel)
+              footprintLayerRecenterAndPhotoMetadata galleryBulkMoveEditAndCancel
+              embeddedMotionPhotoPlaysFromItsCard)
             "$adb" shell wm size 1080x2340
             "$adb" shell wm density 420
             for appearance in light-standard light-large dark-large; do
@@ -138,7 +139,7 @@ jobs:
                 "$adb" shell wm dismiss-keyguard || true
                 case_class=com.example.FullUiAuditDeviceTest
                 case "$case_method" in
-                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback|fullMediaPermissionAndPhysicalLocalVideoPlayback|privateAlbumCredentialUnlockAndRelock)
+                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback|fullMediaPermissionAndPhysicalLocalVideoPlayback|privateAlbumCredentialUnlockAndRelock|embeddedMotionPhotoPlaysFromItsCard)
                     case_class=com.example.StockRuntimeAuditDeviceTest ;;
                 esac
                 set +e

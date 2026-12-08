@@ -173,6 +173,54 @@ class StockRuntimeAuditDeviceTest {
         }
     }
 
+    @Test fun embeddedMotionPhotoPlaysFromItsCard() {
+        requireDisposableAuditAvd()
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = requireNotNull(resolver.insert(collection, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "SwipePP-QA-${java.util.UUID.randomUUID()}_motionphoto.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/SwipePPAudit/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        try {
+            requireNotNull(resolver.openOutputStream(uri)).use { output ->
+                val poster = Bitmap.createBitmap(240, 136, Bitmap.Config.ARGB_8888)
+                try {
+                    poster.eraseColor(android.graphics.Color.rgb(33, 92, 73))
+                    check(poster.compress(Bitmap.CompressFormat.JPEG, 90, output))
+                } finally {
+                    poster.recycle()
+                }
+                // The app probes the appended ISO-BMFF motion track in the JPEG.
+                inst.context.assets.open("ui_audit_motion.mp4").use { input -> input.copyTo(output) }
+            }
+            assertEquals(1, resolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null))
+            ActivityScenario.launch(MainActivity::class.java).use {
+                tap(context.getString(R.string.action_grant_media))
+                val allow = await("system allows full library for motion fixture") {
+                    nodes().firstOrNull { n ->
+                        n.resource?.substringAfterLast('/') in setOf("permission_allow_all_button", "permission_allow_button") ||
+                            n.labels.any { it.equals("Allow all", ignoreCase = true) }
+                    }
+                }
+                touch(allow.bounds)
+                val motion = await("embedded JPEG/MP4 probe publishes the exact motion photo", timeoutMs = 45_000L) {
+                    runBlocking { dao.observeAllActivePhotos().first() }.firstOrNull { row ->
+                        !row.isSample && row.isLivePhoto &&
+                            row.motionPhotoKind == com.example.data.MotionPhotoType.EMBEDDED &&
+                            row.contentUri?.substringAfterLast('/') == uri.lastPathSegment
+                    }
+                }
+                verifyReviewVideo(motion, "119-stock-embedded-motion")
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
     @Test fun privateAlbumCredentialUnlockAndRelock() {
         requireDisposableAuditAvd()
         // Only this disposable API 34 emulator; no account, real credential or media is used.
@@ -245,8 +293,8 @@ class StockRuntimeAuditDeviceTest {
             .commit())
         tap(context.getString(R.string.action_browse_calendar))
         tap(context.getString(R.string.flipbook_start_memory_review))
-        val play = context.getString(R.string.cd_play_video)
-        val pause = context.getString(R.string.video_pause)
+        val play = context.getString(if (video.isLivePhoto) R.string.memory_review_play_motion_photo else R.string.cd_play_video)
+        val pause = context.getString(if (video.isLivePhoto) R.string.memory_review_pause_motion_photo else R.string.video_pause)
         val card = await("enabled poster playback target for ${video.caption}") { videoTarget(play) }
         shot("$prefix-video-poster")
         checkNotNull(videoTarget(play))
@@ -314,8 +362,8 @@ class StockRuntimeAuditDeviceTest {
     }
     private fun shellResult(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
-    private fun <T : Any> await(label: String, block: () -> T?): T {
-        val deadline = SystemClock.elapsedRealtime() + 20_000
+    private fun <T : Any> await(label: String, timeoutMs: Long = 20_000L, block: () -> T?): T {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             block()?.let { return it }
             SystemClock.sleep(200)
