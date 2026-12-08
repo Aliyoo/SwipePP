@@ -114,7 +114,7 @@ jobs:
               annualReviewAndSettings footprintLocationBookGridAndLightbox
               trashEmptyThenMultiselectPreviewCancelAndRestore settingsPrivacyAndPrivateAlbumLock
               annualReviewWalkThroughAndYearScope galleryHorizontalTabsAndComparison trashMediaRecoveryRecord
-              permissionPromptDenialAndDemoFallback annualReviewVideoTapPlayPause)
+              permissionPromptDenialAndDemoFallback physicalAnnualSampleVideoPlayback yearbookCoverWorkshopAndCollagePreview)
             "$adb" shell wm size 1080x2340
             "$adb" shell wm density 420
             for appearance in light-standard light-large dark-large; do
@@ -133,7 +133,7 @@ jobs:
                 "$adb" shell wm dismiss-keyguard || true
                 case_class=com.example.FullUiAuditDeviceTest
                 case "$case_method" in
-                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback)
+                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback)
                     case_class=com.example.StockRuntimeAuditDeviceTest ;;
                 esac
                 set +e

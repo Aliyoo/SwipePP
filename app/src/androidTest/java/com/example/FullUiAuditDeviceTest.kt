@@ -286,6 +286,21 @@ class FullUiAuditDeviceTest {
         visible("vault_empty_organize_button")
     }
 
+    @Test fun yearbookCoverWorkshopAndCollagePreview() {
+        requireFreshDemo()
+        tap("customize_cover_button_2026")
+        shot("101-yearbook-cover-workshop", "yearbook_cover_studio_sheet")
+        scroll("cover_mode_collage").performClick()
+        scroll("collage_studio_canvas")
+        shot("102-yearbook-collage-canvas", "collage_studio_canvas")
+        scroll("collage_shuffle_button").performClick()
+        scroll("collage_studio_canvas")
+        shot("103-yearbook-collage-randomize", "collage_studio_canvas")
+        Espresso.pressBack()
+        gone("yearbook_cover_studio_sheet")
+        visible("yearbook_card_2026")
+    }
+
     private fun requireFreshDemo(captureOnboarding: Boolean = false) {
         val args = InstrumentationRegistry.getArguments()
         ui.waitUntil(timeoutMillis = 20_000) {

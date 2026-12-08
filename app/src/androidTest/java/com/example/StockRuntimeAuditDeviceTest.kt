@@ -94,6 +94,46 @@ class StockRuntimeAuditDeviceTest {
         }
     }
 
+    @Test fun physicalAnnualSampleVideoPlayback() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap(context.getString(R.string.action_load_demo_first))
+            tap(context.getString(R.string.action_browse_calendar))
+            tap(context.getString(R.string.flipbook_start_memory_review))
+            tap(context.getString(R.string.memory_review_random_title), prefix = true)
+            val play = context.getString(R.string.cd_play_video)
+            val pause = context.getString(R.string.video_pause)
+            val next = context.getString(R.string.memory_review_next)
+            for (index in 0 until 17) {
+                if (find(play) != null) break
+                tap(next)
+            }
+            val card = await("video card play action") { find(play) }
+            shot("97-stock-review-video-poster")
+            touch(card.bounds)
+            await("video button switches to pause") { find(pause) }
+            val first = await("video time advances") { playbackSeconds()?.takeIf { it > 0 } }
+            tap(pause)
+            await("paused video offers play") { find(play) }
+            shot("98-stock-review-video-paused")
+            val paused = await("paused time displayed") { playbackSeconds() }
+            check(paused >= first) { "Playback returned to start before pause" }
+            SystemClock.sleep(1_200)
+            assertEquals(paused, playbackSeconds())
+            tap(play)
+            await("restarted playback advances beyond paused time") {
+                playbackSeconds()?.takeIf { it > paused }
+            }
+            println("AUDIT_STOCK_VIDEO pause and resume changed actual elapsed time")
+        }
+    }
+
+    private fun playbackSeconds(): Int? {
+        val time = Regex("""(\d{1,2}):(\d{2})\s*/\s*\d{1,2}:\d{2}""")
+        return nodes().asSequence().flatMap { it.labels.asSequence() }.mapNotNull { text ->
+            time.find(text)?.destructured?.let { (mins, secs) -> mins.toInt() * 60 + secs.toInt() }
+        }.firstOrNull()
+    }
+
     private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect)
     private fun nodes(): List<Target> {
         val result = mutableListOf<Target>()
@@ -101,7 +141,7 @@ class StockRuntimeAuditDeviceTest {
             for (i in 0 until current.childCount) current.getChild(i)?.let(::collect)
             if (current.isVisibleToUser && current.isEnabled) {
                 val b = Rect().also(current::getBoundsInScreen)
-                if (!b.isEmpty) result += Target(listOfNotNull(current.text?.toString(),current.contentDescription?.toString())
+                if (!b.isEmpty) result += Target((listOfNotNull(current.text?.toString(), current.contentDescription?.toString()) + current.actionList.mapNotNull { it.label?.toString() })
                     .map { it.replace(Regex("\\s+"), " ").trim() }, current.viewIdResourceName, b)
             }
         }
