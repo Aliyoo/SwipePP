@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -19,8 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +76,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -1088,6 +1087,60 @@ fun ArcCleanerScreen(
                     }
                 }
 
+                fun settlePadGesture(
+                    velocityY: Float,
+                    cancelled: Boolean,
+                    trashThresholdPx: Float,
+                    keepThresholdPx: Float,
+                    flingMinDistancePx: Float,
+                    flingVelocityPxPerSec: Float,
+                    exitUpPx: Float,
+                    exitDownPx: Float,
+                    current: CleanupCardItem.SinglePhoto
+                ) {
+                    val currentY = activeDragOffsetY.floatValue
+                    val shouldTrash = !cancelled && (currentY < -trashThresholdPx ||
+                        (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx))
+                    val shouldKeep = !cancelled && (currentY > keepThresholdPx ||
+                        (velocityY > flingVelocityPxPerSec && currentY > flingMinDistancePx))
+                    scope.launch {
+                        when {
+                            shouldTrash -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = -exitUpPx,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
+                                haptics.swipeDeleteConfirm()
+                                handleTrashSingle(current.photo)
+                                delay(320L)
+                                activeDragOffsetY.floatValue = 0f
+                            }
+                            shouldKeep -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = exitDownPx,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
+                                haptics.swipeKeepConfirm()
+                                handleKeepSingle(current.photo, false)
+                                delay(320L)
+                                activeDragOffsetY.floatValue = 0f
+                            }
+                            else -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = 0f,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
+                            }
+                        }
+                    }
+                }
+
                 @Composable
                 fun cleanerSingleGesturePad(current: CleanupCardItem.SinglePhoto) {
                     val padCd = stringResource(R.string.cleaner_gesture_pad_cd)
@@ -1110,78 +1163,56 @@ fun ArcCleanerScreen(
                                 val exitUpPx = 420.dp.toPx()
                                 val exitDownPx = 320.dp.toPx()
                                 val flingVelocityPxPerSec = 560.dp.toPx()
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                    val velocityTracker = VelocityTracker()
-                                    velocityTracker.addPosition(down.uptimeMillis, down.position)
-                                    var crossedDirection = 0
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            val velocityY = velocityTracker.calculateVelocity().y
-                                            val currentY = activeDragOffsetY.floatValue
-                                            val shouldTrash = currentY < -trashThresholdPx ||
-                                                (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx)
-                                            val shouldKeep = currentY > keepThresholdPx ||
-                                                (velocityY > flingVelocityPxPerSec && currentY > flingMinDistancePx)
-                                            scope.launch {
-                                                when {
-                                                    shouldTrash -> {
-                                                        animate(
-                                                            initialValue = activeDragOffsetY.floatValue,
-                                                            targetValue = -exitUpPx,
-                                                            initialVelocity = velocityY,
-                                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                                        ) { value, _ -> activeDragOffsetY.floatValue = value }
-                                                        haptics.swipeDeleteConfirm()
-                                                        handleTrashSingle(current.photo)
-                                                        delay(320L)
-                                                        activeDragOffsetY.floatValue = 0f
-                                                    }
-                                                    shouldKeep -> {
-                                                        animate(
-                                                            initialValue = activeDragOffsetY.floatValue,
-                                                            targetValue = exitDownPx,
-                                                            initialVelocity = velocityY,
-                                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                                        ) { value, _ -> activeDragOffsetY.floatValue = value }
-                                                        haptics.swipeKeepConfirm()
-                                                        handleKeepSingle(current.photo, false)
-                                                        delay(320L)
-                                                        activeDragOffsetY.floatValue = 0f
-                                                    }
-                                                    else -> {
-                                                        animate(
-                                                            initialValue = activeDragOffsetY.floatValue,
-                                                            targetValue = 0f,
-                                                            initialVelocity = velocityY,
-                                                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                                        ) { value, _ -> activeDragOffsetY.floatValue = value }
-                                                    }
-                                                }
-                                            }
-                                            break
+                                var velocityTracker = VelocityTracker()
+                                var crossedDirection = 0
+                                detectVerticalDragGestures(
+                                    onDragStart = { offset ->
+                                        velocityTracker = VelocityTracker()
+                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), offset)
+                                        crossedDirection = 0
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        val next = (activeDragOffsetY.floatValue + dragAmount).coerceIn(-maxUpDragPx, maxDownDragPx)
+                                        val nextDirection = when {
+                                            next < -trashThresholdPx -> -1
+                                            next > keepThresholdPx -> 1
+                                            else -> 0
                                         }
-
-                                        val delta = change.positionChange()
-                                        if (delta.y.absoluteValue > 0f) {
-                                            change.consume()
-                                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                            val next = (activeDragOffsetY.floatValue + delta.y).coerceIn(-maxUpDragPx, maxDownDragPx)
-                                            val nextDirection = when {
-                                                next < -trashThresholdPx -> -1
-                                                next > keepThresholdPx -> 1
-                                                else -> 0
-                                            }
-                                            if (nextDirection != 0 && nextDirection != crossedDirection) {
-                                                haptics.swipeThresholdDetent(isTrash = nextDirection == -1)
-                                            }
-                                            crossedDirection = nextDirection
-                                            activeDragOffsetY.floatValue = next
+                                        if (nextDirection != 0 && nextDirection != crossedDirection) {
+                                            haptics.swipeThresholdDetent(isTrash = nextDirection == -1)
                                         }
+                                        crossedDirection = nextDirection
+                                        activeDragOffsetY.floatValue = next
+                                    },
+                                    onDragEnd = {
+                                        settlePadGesture(
+                                            velocityY = velocityTracker.calculateVelocity().y,
+                                            cancelled = false,
+                                            trashThresholdPx = trashThresholdPx,
+                                            keepThresholdPx = keepThresholdPx,
+                                            flingMinDistancePx = flingMinDistancePx,
+                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
+                                            exitUpPx = exitUpPx,
+                                            exitDownPx = exitDownPx,
+                                            current = current
+                                        )
+                                    },
+                                    onDragCancel = {
+                                        settlePadGesture(
+                                            velocityY = 0f,
+                                            cancelled = true,
+                                            trashThresholdPx = trashThresholdPx,
+                                            keepThresholdPx = keepThresholdPx,
+                                            flingMinDistancePx = flingMinDistancePx,
+                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
+                                            exitUpPx = exitUpPx,
+                                            exitDownPx = exitDownPx,
+                                            current = current
+                                        )
                                     }
-                                }
+                                )
                             }
                             .padding(horizontal = 14.dp)
                             .testTag("single_swipe_gesture_pad")
