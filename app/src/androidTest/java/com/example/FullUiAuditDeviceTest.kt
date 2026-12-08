@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,6 +23,9 @@ import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoStatus
+import com.example.data.SimilarityGroupEntity
+import com.example.data.MediaOperationJournalEntity
+import com.example.data.MediaOperationStage
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -63,8 +69,24 @@ class FullUiAuditDeviceTest {
         shot("13-gallery-tools", "gallery_tools_drawer")
         tap("gallery_swipe_clean_button")
         shot("14-cleanup-scope", "gallery_cleanup_scope_drawer")
-        tap("gallery_cleanup_confirm_scope")
-        shot("15-cleaner", "cleaner_header_title")
+        try {
+            visible("gallery_cleanup_confirm_scope").performTouchInput { click() }
+            println("AUDIT_STAGE gallery cleanup physical tap returned")
+            gone("gallery_cleanup_scope_drawer")
+            println("AUDIT_STAGE gallery cleanup drawer dismissed")
+            shot("15-cleaner", "cleaner_header_title")
+        } catch (failure: Throwable) {
+            android.util.Log.e("NativeUiAudit", "Primary gallery failure before ActivityScenario closes", failure)
+            runCatching {
+                instrumentation.uiAutomation.takeScreenshot()?.let { diagnostic ->
+                    File(screenshots, "15-entry-diagnostic.png").outputStream().use {
+                        diagnostic.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    diagnostic.recycle()
+                }
+            }
+            throw failure
+        }
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
         val original = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
         val cardsBefore = runBlocking { dao.getCleanupSessionCards(original.sessionId) }
@@ -139,6 +161,11 @@ class FullUiAuditDeviceTest {
         }
         shot("42-vault-content", "vault_photo_grid")
         val id = ids.first()
+        tap("vault_toggle_select_all")
+        val unselect = context.getString(R.string.vault_unselect_all)
+        ui.onNodeWithText(unselect).assertIsDisplayed()
+        tap("vault_toggle_select_all")
+        ui.onNodeWithText(context.getString(R.string.vault_select_all)).assertIsDisplayed()
         tap("vault_select_$id")
         shot("43-vault-selected", "vault_restore_all_button")
         tap("vault_purge_button")
@@ -167,6 +194,77 @@ class FullUiAuditDeviceTest {
         tap("private_album_back_button")
         gone("private_album_unlock_button")
         visible("bookshelf_brand_title")
+    }
+
+    @Test fun annualReviewWalkThroughAndYearScope() {
+        requireFreshDemo()
+        tap("yearbook_card_2026")
+        tap("annual_memory_review_button")
+        tap("memory_review_random_button")
+        shot("61-annual-review-card", "memory_review_photo_card")
+        for (index in 0 until 18) {
+            if (exists("memory_review_summary")) break
+            visible("memory_review_card_date").assertTextContains("2026年", substring = true)
+            tap("memory_review_next_button")
+            SystemClock.sleep(650)
+        }
+        shot("62-annual-review-complete", "memory_review_summary")
+        tap("memory_review_done_back_button")
+        visible("flipbook_yearbook_header")
+    }
+
+    @Test fun galleryHorizontalTabsAndComparison() {
+        requireFreshDemo()
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        runBlocking {
+            val photos = dao.getPhotosForMonth(2026, 10).filter { it.isSample }.take(2)
+            check(photos.size == 2)
+            dao.upsertSimilarityGroups(listOf(SimilarityGroupEntity(
+                groupId = "ui-audit-demo-similarity", algorithmVersion = 1,
+                representativePhotoId = photos.first().id,
+                photoIdsCsv = photos.joinToString(",") { it.id.toString() },
+                photoCount = photos.size, totalBytes = photos.sumOf { it.fileSizeBytes },
+                updatedAtMillis = System.currentTimeMillis()
+            )))
+        }
+        tap("nav_tab_gallery")
+        tap("gallery_zoom_tier_toggle")
+        shot("71-gallery-alternate-layout", "main_gallery_grid")
+        visible("gallery_quick_smart_strip").performScrollToIndex(12)
+        shot("72-gallery-horizontal-tail", "gallery_quick_special_formats")
+        visible("gallery_quick_smart_strip").performScrollToIndex(1)
+        tap("gallery_quick_similar_photos")
+        shot("73-gallery-similarity-index", "gallery_similarity_counts")
+        ui.onNodeWithText(context.getString(R.string.gallery_similarity_compare)).assertIsDisplayed().performClick()
+        shot("74-gallery-compare-drawer", "gallery_similarity_compare_sheet")
+        Espresso.pressBack()
+        gone("gallery_similarity_compare_sheet")
+        visible("gallery_similarity_counts")
+    }
+
+    @Test fun trashMediaRecoveryRecord() {
+        requireFreshDemo()
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        runBlocking {
+            val id = dao.getSamplePhotoIds().first()
+            val now = System.currentTimeMillis()
+            dao.insertMediaOperation(MediaOperationJournalEntity(
+                operationId = "native-audit-fixture", operationType = "COMPRESSION", sourcePhotoId = id,
+                sourceContentUri = "fixture://native-audit", targetDisplayName = "SwipePP UI audit sample.jpg",
+                targetContentUri = null, stage = MediaOperationStage.NEEDS_RECONCILIATION.name,
+                createdAtMillis = now, updatedAtMillis = now, lastError = "MISSING"
+            ))
+        }
+        tap("nav_tab_vault")
+        tap("vault_open_recovery")
+        shot("81-vault-recovery-record", "recovery_acknowledge")
+        ui.onNodeWithText(context.getString(R.string.media_recovery_original)).assertIsDisplayed().performClick()
+        ui.onNodeWithText(context.getString(R.string.media_recovery_path_unavailable)).assertIsDisplayed()
+        tap("recovery_acknowledge")
+        gone("recovery_acknowledge")
+        Espresso.pressBack()
+        gone("vault_open_recovery")
+        visible("vault_empty_organize_button")
     }
 
     private fun requireFreshDemo(captureOnboarding: Boolean = false) {
