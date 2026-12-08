@@ -186,7 +186,7 @@ class FullUiAuditDeviceTest {
         shot("47-vault-single-restored", "vault_photo_grid")
     }
 
-    @Test fun mixedVaultSystemTrashCancelThenConfirm() {
+    @Test fun deviceVaultSystemTrashCancelThenConfirm() {
         org.junit.Assume.assumeTrue(
             "Only the isolated audit AVD may create and trash these fixtures",
             InstrumentationRegistry.getArguments().getString("disposableAuditEmulator") == "true" &&
@@ -260,30 +260,25 @@ class FullUiAuditDeviceTest {
             assertEquals(MediaAccessLevel.FULL, scanner.checkMediaAccess())
 
             val stamp = System.currentTimeMillis()
-            val demo = com.example.data.SampleArchiveSeeder.buildSamplePhotos().first()
-                .copy(status = PhotoStatus.TRASHED.name, trashedAtMillis = stamp)
-            runBlocking {
-                dao.updatePhotosStatus(listOf(local.id), PhotoStatus.TRASHED.name, stamp)
-                dao.insertPhotos(listOf(demo))
-            }
-            val sample = runBlocking { dao.getSamplePhotoIds().single() }
-            val fixtureIds = setOf(local.id, sample)
+            // Exercise the stable real-media state: a normal rescan retires bundled demo rows.
+            runBlocking { dao.updatePhotosStatus(listOf(local.id), PhotoStatus.TRASHED.name, stamp) }
+            val fixtureIds = setOf(local.id)
             tap("nav_tab_vault")
             visible("restore_photo_${local.id}")
-            visible("restore_photo_$sample")
 
-            fun chooseBothAndOpenSystem() {
+            fun openSystemConsent() {
                 tap("vault_purge_button")
                 visible("vault_purge_row_${local.id}")
-                visible("vault_purge_row_$sample")
-                ui.onNodeWithText(context.getString(R.string.vault_mixed_title)).assertIsDisplayed()
+                bringIntoView("vault_dialog_confirm_purge").assertTextContains(
+                    context.getString(R.string.vault_purge_move_to_system_trash)
+                )
                 bringIntoView("vault_dialog_confirm_purge").performClick()
             }
             fun cancelButton() = findPlatformButton("providers.media", "button2", setOf("Cancel", "Don't allow", "Don’t allow"))
             fun confirmButton() = findPlatformButton("providers.media", "button1", setOf("Move to trash", "Allow", "Trash"))
-            chooseBothAndOpenSystem()
+            openSystemConsent()
             ui.waitUntil(timeoutMillis = 20_000) { cancelButton() != null && confirmButton() != null }
-            stableScreen("120-vault-mixed-system-consent", "android-media-trash-confirmation") {
+            stableScreen("120-vault-system-consent", "android-media-trash-confirmation") {
                 check(cancelButton() != null && confirmButton() != null)
             }
             hitPlatformButton(checkNotNull(cancelButton()))
@@ -292,18 +287,17 @@ class FullUiAuditDeviceTest {
                 selection.map { it.photoId }.toSet() == fixtureIds && selection.all { it.consent == "DENIED" }
             }
             visible("restore_photo_${local.id}")
-            visible("restore_photo_$sample")
             assertEquals(com.example.data.SystemMediaState.ACTIVE, scanner.querySystemMediaState(local))
             shot("121-vault-after-system-cancel", "vault_photo_grid")
 
-            chooseBothAndOpenSystem()
+            openSystemConsent()
             ui.waitUntil(timeoutMillis = 20_000) { cancelButton() != null && confirmButton() != null }
             val staged = runBlocking { dao.observeOpenVaultSelection().first() }
             check(staged.map { it.photoId }.toSet() == fixtureIds && staged.all { it.consent == "AWAITING" })
             hitPlatformButton(checkNotNull(confirmButton()))
             ui.waitUntil(timeoutMillis = 25_000) {
                 val rows = runBlocking { dao.getPhotosByIds(fixtureIds.toList()) }
-                rows.size == 2 && rows.all { it.photoStatus == PhotoStatus.PURGED } &&
+                rows.size == 1 && rows.all { it.photoStatus == PhotoStatus.PURGED } &&
                     rows.first { it.id == local.id }.reclaimStageKind == com.example.data.ReclaimStage.SYSTEM_TRASH_PENDING
             }
             assertEquals(com.example.data.SystemMediaState.TRASHED, scanner.querySystemMediaState(local))
