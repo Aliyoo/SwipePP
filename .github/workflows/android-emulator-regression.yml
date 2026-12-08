@@ -101,9 +101,9 @@ jobs:
             local appearance font night app_apk test_apk
             # connectedDebugAndroidTest uninstalls its APKs before returning; keep this
             # signed test pair installed until the original test screenshots are pulled.
-            # Deterministic animated H.264 video, created for this disposable run.
-            ffmpeg -hide_banner -loglevel error -f lavfi -i 'testsrc2=duration=16:size=640x360:rate=24' \
-              -an -c:v libx264 -pix_fmt yuv420p -y app/src/androidTest/assets/ui_audit_motion.mp4
+            # Test-only synthetic H.264 bars; no runtime ffmpeg dependency.
+            # Generated from ffmpeg lavfi testsrc=duration=16:size=240x136:rate=10 (libx264, CRF 31, yuv420p).
+            echo '9ed136341e751d8db5864c8274cb154fff98a93dce3420a6a198adb83a9f0412  app/src/androidTest/assets/ui_audit_motion.mp4' | sha256sum -c
             bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
             app_apk=$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name 'app-x86_64-debug.apk' -print -quit)
             test_apk=$(find app/build/outputs/apk/androidTest/debug -maxdepth 1 -type f -name '*.apk' -print -quit)
