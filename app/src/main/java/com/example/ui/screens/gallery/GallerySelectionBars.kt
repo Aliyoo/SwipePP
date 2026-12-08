@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +86,7 @@ internal fun GalleryMoreBatchActionsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -180,17 +183,13 @@ private fun BatchActionSheetRow(
                     style = MaterialTheme.typography.titleSmall,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.5f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = if (enabled) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.5f)
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 12.sp,
-                    color = DecoInkOnGround.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
             DecoIcon(

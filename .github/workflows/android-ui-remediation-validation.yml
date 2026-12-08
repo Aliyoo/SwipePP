@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   native-ui:
-    if: ${{ (github.head_ref == 'fix/vault-review-ui-20261208' || github.head_ref == 'fix/large-text-actions-20261208' || github.head_ref == 'fix/map-metadata-ui-20261208') && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.head_ref == 'fix/vault-review-ui-20261208' || github.head_ref == 'fix/large-text-actions-20261208' || github.head_ref == 'fix/map-metadata-ui-20261208' || github.head_ref == 'fix/vault-gallery-layout-20261208') && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -95,7 +95,10 @@ jobs:
           "$adb" shell wm size 1080x2340
           "$adb" shell wm density 420
           failed=0
-          if [ "$REMEDIATION_BRANCH" = fix/map-metadata-ui-20261208 ]; then
+          if [ "$REMEDIATION_BRANCH" = fix/vault-gallery-layout-20261208 ]; then
+            cases=(VaultReviewRemediationDeviceTest#vaultDeviceScopeDoesNotSqueezeActionTitle
+              VaultReviewRemediationDeviceTest#galleryBatchDescriptionsShowCompleteText)
+          elif [ "$REMEDIATION_BRANCH" = fix/map-metadata-ui-20261208 ]; then
             cases=(MapMetadataRemediationDeviceTest#fitAllKeepsCompletePinCardsInsideVectorMap
               MapMetadataRemediationDeviceTest#photoFormatIsLocalizedWithoutHidingKnownFormats)
           elif [ "$REMEDIATION_BRANCH" = fix/large-text-actions-20261208 ]; then
@@ -120,7 +123,7 @@ jobs:
               "$adb" shell pm clear --user 0 "$apk_package" | grep -Fx Success
               if timeout 120 "$adb" shell am instrument -w -r \
                 -e class "com.example.$case_ref" \
-                -e expectedFontScale "$font" -e expectedNight "$night" \
+                -e expectedFontScale "$font" -e expectedNight "$night" -e disposableAuditEmulator true \
                 "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$report/instrumentation.txt" &&
                 grep -Eq 'OK \(1 test\)' "$report/instrumentation.txt"; then
                 printf 'PASS,%s,%s\n' "$appearance" "$method" >> emulator-ci/results.csv
