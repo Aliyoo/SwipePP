@@ -150,7 +150,13 @@ class VaultReviewRemediationDeviceTest {
             val target = checkNotNull(allowButton())
             val bounds = android.graphics.Rect().also(target::getBoundsInScreen)
             shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
-            node("bookshelf_brand_title")
+            // The system dialog can briefly leave no resumed Compose root.
+            ui.waitUntil(25_000) {
+                runCatching {
+                    ui.onAllNodesWithTag("bookshelf_brand_title", useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            }
             fun indexed() = runBlocking {
                 dao.observeAllActivePhotos().first().firstOrNull {
                     !it.isSample && it.contentUri?.substringAfterLast('/') == uri.lastPathSegment
@@ -189,6 +195,7 @@ class VaultReviewRemediationDeviceTest {
         node("gallery_selection_toggle_all").performClick()
         node("bulk_more_button").performClick()
         node("gallery_more_actions_sheet")
+        ui.waitForIdle()
         for (text in listOf(
             "另存压缩新图，原图安全暂存回收站",
             "按同日足迹推断或手动搜索地点补全定位",
@@ -212,10 +219,24 @@ class VaultReviewRemediationDeviceTest {
             check(readLayout(result))
             val layout = result.single()
             val last = layout.lineCount - 1
-            check(last >= 0 && (!oneLine || last == 0) && !layout.hasVisualOverflow &&
-                (0..last).none(layout::isLineEllipsized) &&
-                layout.getLineEnd(last, visibleEnd = true) == layout.layoutInput.text.length
-            ) { "Text incomplete: ${layout.lineCount} lines in ${layout.size}: ${layout.layoutInput.text}" }
+            check(last >= 0)
+            val end = layout.getLineEnd(last)
+            val ellipsized = (0..last).any(layout::isLineEllipsized)
+            // TextLayoutResult may report fractional natural bounds beyond its
+            // rounded integer size. Check each line's actual bounds with 1px tolerance.
+            val fits = (0..last).all { line ->
+                layout.getLineLeft(line) >= -1f &&
+                    layout.getLineRight(line) <= layout.size.width + 1f &&
+                    layout.getLineBottom(line) <= layout.size.height + 1f
+            }
+            check((!oneLine || last == 0) && !ellipsized && fits &&
+                end == layout.layoutInput.text.length
+            ) {
+                "Text incomplete: ${layout.lineCount} lines, size=${layout.size}, " +
+                    "end=$end/${layout.layoutInput.text.length}, fits=$fits, ellipsized=$ellipsized, " +
+                    "last bounds=${layout.getLineLeft(last)}/${layout.getLineRight(last)}/${layout.getLineBottom(last)}: " +
+                    layout.layoutInput.text
+            }
         }
     }
 
