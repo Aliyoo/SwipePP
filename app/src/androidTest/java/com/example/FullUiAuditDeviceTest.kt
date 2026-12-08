@@ -213,6 +213,25 @@ class FullUiAuditDeviceTest {
         visible("flipbook_yearbook_header")
     }
 
+    @Test fun annualReviewVideoTapPlayPause() {
+        requireFreshDemo()
+        tap("yearbook_card_2026")
+        tap("annual_memory_review_button")
+        tap("memory_review_random_button")
+        visible("memory_review_photo_card")
+        for (attempt in 0 until 16) {
+            if (exists("memory_review_card_playback") || exists("memory_review_summary")) break
+            tap("memory_review_next_button")
+            SystemClock.sleep(650)
+        }
+        shot("97-review-video-poster", "memory_review_card_playback")
+        visible("memory_review_card_playback").performTouchInput { click() }
+        visible("memory_review_inline_pause").performTouchInput { click() }
+        shot("98-review-video-paused", "memory_review_inline_play")
+        visible("memory_review_inline_play").performTouchInput { click() }
+        visible("memory_review_inline_pause")
+    }
+
     @Test fun galleryHorizontalTabsAndComparison() {
         requireFreshDemo()
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
