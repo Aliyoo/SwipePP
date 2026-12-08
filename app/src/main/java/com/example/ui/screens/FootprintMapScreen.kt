@@ -93,6 +93,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -100,6 +101,7 @@ import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
+import com.example.ui.components.FootprintFitViewport
 import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
@@ -195,6 +197,7 @@ fun FootprintMapScreen(
     var entryHeightPx by remember { mutableIntStateOf(0) }
     var cardHeightPx by remember { mutableIntStateOf(0) }
     var mapHeightPx by remember { mutableIntStateOf(0) }
+    var mapViewportSize by remember { mutableStateOf(IntSize.Zero) }
     var mapTopInRootPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
 
@@ -294,18 +297,6 @@ fun FootprintMapScreen(
         initialZoom = initialTarget.zoom
     )
 
-    var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(clusters.size) {
-        if (clusters.isNotEmpty() && !hasAutoFitted) {
-            hasAutoFitted = true
-            if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                cameraState.focusChinaRegion(scope, clusters, durationMs = 450)
-            } else {
-                cameraState.fitClusters(scope, clusters, durationMs = 450)
-            }
-        }
-    }
-
     // Tracks horizontal transition direction (+1 = forward/swipe-left, -1 = backward/swipe-right)
     var cardSlideDirection by remember { mutableIntStateOf(1) }
 
@@ -325,6 +316,29 @@ fun FootprintMapScreen(
             bottomGapPx = 7.dp.roundToPx()
         )
     }
+    val overviewBottomOcclusion = maxOf(
+        entryHeightPx + dockReservePx,
+        navInsetPx + with(density) { (floatingDockInset + 112.dp).toPx() }
+    )
+    val fitViewport = FootprintFitViewport(
+        widthPx = mapViewportSize.width.toFloat(),
+        heightPx = mapViewportSize.height.toFloat(),
+        insetTopPx = (overlayHeightPx - frame.topPx).coerceAtLeast(0).toFloat(),
+        insetBottomPx = (overviewBottomOcclusion - frame.bottomPx).coerceAtLeast(0).toFloat(),
+        units = density
+    )
+    var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(clusters.size, mapViewportSize, overlayHeightPx) {
+        if (clusters.isNotEmpty() && !hasAutoFitted && mapViewportSize != IntSize.Zero && overlayHeightPx > 0) {
+            hasAutoFitted = true
+            if (mapStyle == FootprintMapStyle.AMAP_ZH) {
+                cameraState.focusChinaRegion(scope, clusters, durationMs = 450)
+            } else {
+                cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)
+            }
+        }
+    }
+
     val cameraOffsetPx = if (mapHeightPx > 0) {
         val usableTop = maxOf(frame.topPx, overlayHeightPx)
         val usableBottom = maxOf(frame.bottomPx.toFloat(), sheetReservePx + dockReservePx)
@@ -372,7 +386,7 @@ fun FootprintMapScreen(
         if (mapStyle == FootprintMapStyle.AMAP_ZH &&
             (!clusters.any { !isInsideChinaMainland(it.latitude, it.longitude) } || !cameraState.isFramingChinaOverview())
         ) cameraState.focusChinaRegion(scope, clusters)
-        else cameraState.fitClusters(scope, clusters)
+        else cameraState.fitClusters(scope, clusters, fitViewport)
         Unit
     }
     val filterOptions = listOf(
@@ -429,7 +443,7 @@ fun FootprintMapScreen(
                 tileRetryTrigger = tileRetryTrigger,
                 onTileStatusChanged = { tileStatus = it },
                 focusVerticalOffsetPx = cameraOffsetPx,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().onSizeChanged { mapViewportSize = it }
             )
         }
 

@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,7 +104,8 @@ enum class FootprintMapStyle(val label: String) {
     VECTOR("矢量")
 }
 
-private const val MIN_ZOOM = 2.0f
+// World-level overview needs room for dispersed stops and the whole pin cards.
+private const val MIN_ZOOM = 0.0f
 private const val MAX_ZOOM = 15.5f
 private const val BASE_TILE_DP = 256f
 private const val MAX_RENDERED_TILES = 120
@@ -276,6 +278,53 @@ private data class TileCandidate(
     val isGcj02: Boolean = false
 )
 
+internal data class FootprintFitViewport(
+    val widthPx: Float,
+    val heightPx: Float,
+    val insetTopPx: Float,
+    val insetBottomPx: Float,
+    val units: Density
+)
+
+internal data class FootprintFitTarget(val x: Double, val y: Double, val zoom: Float)
+
+/** Frame the entire pin affordance, not just its projected coordinate. */
+internal fun calculateFootprintFit(
+    positions: List<Pair<Double, Double>>,
+    viewport: FootprintFitViewport
+): FootprintFitTarget {
+    require(positions.isNotEmpty())
+    // Cut the circle at its largest empty arc so stops across ±180° fit together.
+    val xs = positions.map { wrapNormX(it.first) }.sorted()
+    val gapEnd = xs.indices.maxBy { index ->
+        (if (index == xs.lastIndex) xs.first() + 1.0 else xs[index + 1]) - xs[index]
+    }
+    val minX = xs[(gapEnd + 1) % xs.size]
+    val maxX = xs[gapEnd] + if (gapEnd == xs.lastIndex) 0.0 else 1.0
+    val minY = positions.minOf { it.second }
+    val maxY = positions.maxOf { it.second }
+    val topClearance = with(viewport.units) {
+        (PIN_HIT_HEIGHT_DP.dp - PIN_ANCHOR_BOTTOM_OFFSET_DP.dp + 7.dp).toPx()
+    }
+    val bottomClearance = with(viewport.units) { (PIN_ANCHOR_BOTTOM_OFFSET_DP.dp + 7.dp).toPx() }
+    val sideClearance = with(viewport.units) { (PIN_HIT_WIDTH_DP.dp / 2 + 7.dp).toPx() }
+    val tilePx = with(viewport.units) { BASE_TILE_DP.dp.toPx() }.coerceAtLeast(128f)
+    val insetTop = viewport.insetTopPx.coerceIn(0f, viewport.heightPx / 3f)
+    val insetBottom = viewport.insetBottomPx.coerceIn(0f, viewport.heightPx / 3f)
+    val availableWidth = (viewport.widthPx - 2 * sideClearance).coerceAtLeast(1f)
+    val top = insetTop + topClearance
+    val bottom = viewport.heightPx - insetBottom - bottomClearance
+    val availableHeight = (bottom - top).coerceAtLeast(1f)
+    val scaleX = availableWidth / ((maxX - minX).coerceAtLeast(1e-7) * tilePx)
+    val scaleY = availableHeight / ((maxY - minY).coerceAtLeast(1e-7) * tilePx)
+    val zoom = if (positions.size == 1) 6.2f else
+        (ln(min(scaleX, scaleY)) / ln(2.0)).toFloat().coerceIn(MIN_ZOOM, 8.5f)
+    val worldPx = tilePx * 2.0.pow(zoom.toDouble())
+    val visibleCenterY = (top + bottom) / 2f
+    val centerY = (minY + maxY) / 2.0 + (viewport.heightPx / 2f - visibleCenterY) / worldPx
+    return FootprintFitTarget(wrapNormX((minX + maxX) / 2.0), centerY.coerceIn(0.08, 0.92), zoom)
+}
+
 @Stable
 class SlippyMapCameraState(
     initialLat: Double = CHINA_DEFAULT_LAT,
@@ -352,41 +401,18 @@ class SlippyMapCameraState(
         animateToNorm(scope, tx, ty, clampedZoom, durationMs)
     }
 
-    fun fitClusters(
+    internal fun fitClusters(
         scope: CoroutineScope,
         clusters: List<LocationCluster>,
+        viewport: FootprintFitViewport,
         durationMs: Int = 580
     ) {
-        if (clusters.isEmpty()) {
-            animateToLatLng(scope, 32.0, 105.0, 2.4f, verticalBiasFraction = 0f, durationMs = durationMs)
-            return
-        }
-        if (clusters.size == 1) {
-            val only = clusters.first()
-            animateToLatLng(scope, only.latitude, only.longitude, 6.2f, durationMs = durationMs)
-            return
-        }
-
-        var minX = Double.POSITIVE_INFINITY
-        var maxX = Double.NEGATIVE_INFINITY
-        var minY = Double.POSITIVE_INFINITY
-        var maxY = Double.NEGATIVE_INFINITY
-        for (c in clusters) {
-            val x = lonToNormX(c.longitude)
-            val y = latToNormY(c.latitude)
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-        }
-
-        val spanX = (maxX - minX).coerceAtLeast(0.008)
-        val spanY = (maxY - minY).coerceAtLeast(0.008)
-        val maxSpan = max(spanX * 1.45, spanY * 1.85)
-        val computedZoom = (ln(1.0 / maxSpan) / ln(2.0)).toFloat().coerceIn(2.0f, 8.5f)
-        val targetX = (minX + maxX) / 2.0
-        val targetY = ((minY + maxY) / 2.0 + 0.03 / 2.0.pow(computedZoom.toDouble())).coerceIn(0.08, 0.92)
-        animateToNorm(scope, targetX, targetY, computedZoom, durationMs)
+        if (clusters.isEmpty() || viewport.widthPx <= 0 || viewport.heightPx <= 0) return
+        val target = calculateFootprintFit(
+            clusters.map { lonToNormX(it.longitude) to latToNormY(it.latitude) },
+            viewport
+        )
+        animateToNorm(scope, target.x, target.y, target.zoom, durationMs)
     }
 
     fun focusChinaRegion(
@@ -612,10 +638,10 @@ internal fun InteractiveSlippyMap(
         val centerY = cameraState.centerY
         val worldPx = baseTilePx * 2.0.pow(zoom.toDouble())
 
-        val minTileZoom = if (mapStyle == FootprintMapStyle.AMAP_ZH) 3 else 2
+        val minTileZoom = if (mapStyle == FootprintMapStyle.AMAP_ZH) 3 else 0
         val tileZoom = floor(zoom).toInt().coerceIn(minTileZoom, 15)
         val tileCount = 1 shl tileZoom
-        val renderedTilePx = (baseTilePx * 2.0.pow((zoom - tileZoom).toDouble())).toFloat().coerceAtLeast(64f)
+        val renderedTilePx = (baseTilePx * 2.0.pow((zoom - tileZoom).toDouble())).toFloat()
         val centerTileX = centerX * tileCount
         val centerTileY = centerY * tileCount
         val halfCols = viewportWidthPx / (2f * renderedTilePx)

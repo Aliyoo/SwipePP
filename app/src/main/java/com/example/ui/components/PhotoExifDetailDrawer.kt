@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.ImageFormat
 import com.example.data.MediaShareAndExifHelper
 import com.example.data.PhotoExifSummary
 import com.example.data.PhotoItemEntity
@@ -234,12 +235,16 @@ internal fun PhotoExifDetailDrawer(
                     formatStorageSize(photo.fileSizeBytes),
                     mono = true
                 )
+                val photoFormatLabel = when (val format = photo.imageFormatKind) {
+                    ImageFormat.UNKNOWN -> stringResource(R.string.lightbox_exif_format_unrecognized)
+                    else -> format.name
+                }
                 val formatLabel = buildString {
                     if (photo.isVideo) {
                         append("VIDEO")
                         if (photo.durationMs > 0) append(" · ${formatVideoDuration(photo.durationMs)}")
                     } else {
-                        append(photo.imageFormat)
+                        append(photoFormatLabel)
                         if (photo.isLivePhoto) append(" · LIVE")
                     }
                 }
