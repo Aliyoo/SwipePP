@@ -501,7 +501,8 @@ fun MemoryReviewScreen(
     if (showSettings) {
         ModalBottomSheet(
             onDismissRequest = { showSettings = false },
-            containerColor = DecoPaperCream
+            containerColor = DecoMat,
+            contentColor = DecoInkOnGround
         ) {
             MemoryReviewExclusionPanel(
                 exclusions = exclusions,

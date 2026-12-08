@@ -524,6 +524,7 @@ fun FlipYearApp(
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         // 停靠栏顶缘实测 Y（px，窗口坐标系）；由 dock 自身 onGloballyPositioned 回写
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
+        var vaultActionDockHeight by remember(currentRoute) { mutableStateOf(0.dp) }
 
         CompositionLocalProvider(
             LocalMediaAccessEpoch provides access.epoch,
@@ -936,7 +937,8 @@ fun FlipYearApp(
                                 onClearSessionFilter = { viewModel.setVaultSessionFilter(null) },
                                 onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
                                 recoveryCount = recoveryOperations.size,
-                                onOpenRecovery = { showRecoveryDialog = true }
+                                onOpenRecovery = { showRecoveryDialog = true },
+                                onActionDockHeightChanged = { vaultActionDockHeight = it }
                             )
                         }
 
@@ -1414,6 +1416,8 @@ fun FlipYearApp(
                 val isOnboardingVisible = !hasSeenOnboarding && !uiState.isLoading
                 val snackbarBottomPadding = when {
                     isFullScreenOverlayVisible -> 152.dp
+                    currentRoute == FlipYearRoutes.VAULT && vaultActionDockHeight > 0.dp ->
+                        floatingDockInset + vaultActionDockHeight + 22.dp
                     dockVisible -> floatingDockInset + 2.dp
                     isGallerySelectionMode -> 92.dp
                     else -> 16.dp

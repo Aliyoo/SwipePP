@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -167,7 +168,8 @@ fun TrashVaultScreen(
     modifier: Modifier = Modifier,
     pendingSelectionIds: Set<Long> = emptySet(),
     recoveryCount: Int = 0,
-    onOpenRecovery: () -> Unit = {}
+    onOpenRecovery: () -> Unit = {},
+    onActionDockHeightChanged: (Dp) -> Unit = {}
 ) {
     var showPurgeDialog by remember { mutableStateOf(false) }
     var savedPurgeSelectionIds by remember { mutableStateOf<Set<Long>?>(null) }
@@ -200,6 +202,10 @@ fun TrashVaultScreen(
 
     val floatingDockInset = LocalFloatingDockInset.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val density = LocalDensity.current
+    var actionDockHeightPx by remember { mutableStateOf(0) }
+    val actionDockHeight = if (displayedTrashed.isEmpty()) 0.dp else with(density) { actionDockHeightPx.toDp() }
+    LaunchedEffect(actionDockHeight) { onActionDockHeightChanged(actionDockHeight) }
 
     VaultDecoGround(modifier = modifier) {
         Column(
@@ -375,7 +381,7 @@ fun TrashVaultScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 2.dp,
-                            bottom = 104.dp + floatingDockInset + navBarBottom
+                            bottom = actionDockHeight.coerceAtLeast(68.dp) + 24.dp + floatingDockInset + navBarBottom
                         ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -490,58 +496,66 @@ fun TrashVaultScreen(
                     bottom = floatingDockInset + navBarBottom + 10.dp
                 )
         ) {
-            Box(
-                contentAlignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxWidth()
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { actionDockHeightPx = it.height }
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = VaultDecoShape,
+                        ambientColor = Color.Black.copy(alpha = 0.38f),
+                        spotColor = Color.Black.copy(alpha = 0.38f)
+                    )
+                    .clip(VaultDecoShape)
+                    .background(DecoMat.copy(alpha = 0.97f))
+                    .border(1.dp, DecoGold.copy(alpha = 0.5f), VaultDecoShape)
+                    .padding(8.dp)
+                    .testTag("vault_action_dock")
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(
-                            elevation = 12.dp,
-                            shape = VaultDecoShape,
-                            ambientColor = Color.Black.copy(alpha = 0.38f),
-                            spotColor = Color.Black.copy(alpha = 0.38f)
-                        )
-                        .clip(VaultDecoShape)
-                        .background(DecoMat.copy(alpha = 0.97f))
-                        .border(1.dp, DecoGold.copy(alpha = 0.5f), VaultDecoShape)
-                        .padding(8.dp)
-                ) {
+                val stackActions = maxWidth < 328.dp || (density.fontScale >= 1.25f && maxWidth < 470.dp)
+                val restoreAction: @Composable (Modifier) -> Unit = { actionModifier ->
+                    VaultDecoOutlineButton(
+                        text = if (isPartialSelection) stringResource(R.string.vault_restore_selected_count, targets.size)
+                            else stringResource(R.string.action_restore_all),
+                        leadingIconKind = DecoIconKind.RESTORE,
+                        onClick = {
+                            if (canActOnMedia(targets)) {
+                                haptics.undoPulse()
+                                onRestoreAll(targets)
+                                selectedIds = emptySet()
+                            }
+                        },
+                        modifier = actionModifier.testTag("vault_restore_all_button")
+                    )
+                }
+                val reviewAction: @Composable (Modifier) -> Unit = { actionModifier ->
+                    VaultDecoVermilionButton(
+                        title = stringResource(R.string.vault_review_cleanup_plan),
+                        badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
+                        leadingIconKind = DecoIconKind.VAULT,
+                        danger = false,
+                        wrapTitle = true,
+                        onClick = {
+                            savedPurgeSelectionIds = null
+                            savedPurgeTargetIds = null
+                            showPurgeDialog = true
+                        },
+                        modifier = actionModifier.testTag("vault_purge_button")
+                    )
+                }
+                if (stackActions) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        restoreAction(Modifier.fillMaxWidth())
+                        reviewAction(Modifier.fillMaxWidth())
+                    }
+                } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        VaultDecoOutlineButton(
-                            text = if (isPartialSelection) stringResource(R.string.vault_restore_selected_count, targets.size) else stringResource(R.string.action_restore_all),
-                            leadingIconKind = DecoIconKind.RESTORE,
-                            onClick = {
-                                if (!canActOnMedia(targets)) return@VaultDecoOutlineButton
-                                haptics.undoPulse()
-                                onRestoreAll(targets)
-                                selectedIds = emptySet()
-                            },
-                            modifier = Modifier
-                                .weight(0.92f)
-                                .testTag("vault_restore_all_button")
-                        )
-
-                        VaultDecoVermilionButton(
-                            title = stringResource(R.string.vault_review_cleanup_plan),
-                            badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
-                            leadingIconKind = DecoIconKind.VAULT,
-                            danger = false,
-                            wrapTitle = true,
-                            onClick = {
-                                savedPurgeSelectionIds = null
-                                savedPurgeTargetIds = null
-                                showPurgeDialog = true
-                            },
-                            modifier = Modifier
-                                .weight(1.45f)
-                                .testTag("vault_purge_button")
-                        )
+                        restoreAction(Modifier.weight(0.92f))
+                        reviewAction(Modifier.weight(1.45f))
                     }
                 }
             }
