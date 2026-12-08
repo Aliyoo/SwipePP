@@ -143,7 +143,7 @@ jobs:
                 set +e
                 timeout 150 "$adb" shell am instrument -w -r \
                   -e class "$case_class#$case_method" \
-                  -e expectedFontScale "$font" -e expectedNight "$night" \
+                  -e expectedFontScale "$font" -e expectedNight "$night" -e disposableAuditEmulator true \
                   "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$full_report/instrumentation.txt"
                 case_result=$?
                 set -e

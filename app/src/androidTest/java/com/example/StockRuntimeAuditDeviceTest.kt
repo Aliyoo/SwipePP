@@ -116,6 +116,7 @@ class StockRuntimeAuditDeviceTest {
     }
 
     @Test fun fullMediaPermissionAndPhysicalLocalVideoPlayback() {
+        requireDisposableAuditAvd()
         val resolver = context.contentResolver
         val videoDate = java.time.Instant.parse("2026-10-21T12:00:00Z").toEpochMilli()
         val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -161,6 +162,7 @@ class StockRuntimeAuditDeviceTest {
     }
 
     @Test fun privateAlbumCredentialUnlockAndRelock() {
+        requireDisposableAuditAvd()
         // Only this disposable API 34 emulator; no account, real credential or media is used.
         val fakePin = "942816"
         check(shellResult("locksettings set-pin $fakePin").contains("set", ignoreCase = true))
@@ -204,6 +206,15 @@ class StockRuntimeAuditDeviceTest {
         } finally {
             check(shellResult("locksettings clear --old $fakePin").contains("cleared", ignoreCase = true))
         }
+    }
+
+    private fun requireDisposableAuditAvd() {
+        org.junit.Assume.assumeTrue(
+            "Only the isolated GitHub Actions audit emulator may run this case",
+            InstrumentationRegistry.getArguments().getString("disposableAuditEmulator") == "true" &&
+                (shellResult("getprop ro.kernel.qemu").trim() == "1" ||
+                    shellResult("getprop ro.boot.qemu").trim() == "1")
+        )
     }
 
     private fun verifyReviewVideo(video: PhotoItemEntity, prefix: String) {
