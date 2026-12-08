@@ -121,6 +121,10 @@ jobs:
               fullMediaPermissionAndPhysicalLocalVideoPlayback privateAlbumCredentialUnlockAndRelock
               footprintLayerRecenterAndPhotoMetadata galleryBulkMoveEditAndCancel
               embeddedMotionPhotoPlaysFromItsCard)
+            # Focus this follow-up on the synthetic motion fixture; round 9 captured the full matrix.
+            if [ "${GITHUB_HEAD_REF:-}" = qa/native-ui-sweep-20261208 ]; then
+              methods=(embeddedMotionPhotoPlaysFromItsCard)
+            fi
             "$adb" shell wm size 1080x2340
             "$adb" shell wm density 420
             for appearance in light-standard light-large dark-large; do

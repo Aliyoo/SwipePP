@@ -175,27 +175,49 @@ class StockRuntimeAuditDeviceTest {
         requireDisposableAuditAvd()
         val resolver = context.contentResolver
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val displayName = "SwipePP-QA-${java.util.UUID.randomUUID()}_motionphoto.jpg"
         val uri = requireNotNull(resolver.insert(collection, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "SwipePP-QA-${java.util.UUID.randomUUID()}_motionphoto.jpg")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/SwipePPAudit/")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }))
         try {
-            requireNotNull(resolver.openOutputStream(uri)).use { output ->
+            val posterBytes = java.io.ByteArrayOutputStream().let { output ->
                 val poster = Bitmap.createBitmap(240, 136, Bitmap.Config.ARGB_8888)
                 try {
                     poster.eraseColor(android.graphics.Color.rgb(33, 92, 73))
                     check(poster.compress(Bitmap.CompressFormat.JPEG, 90, output))
-                } finally {
-                    poster.recycle()
-                }
-                // The app probes the appended ISO-BMFF motion track in the JPEG.
-                inst.context.assets.open("ui_audit_motion.mp4").use { input -> input.copyTo(output) }
+                    output.toByteArray()
+                } finally { poster.recycle() }
+            }
+            check(posterBytes[0] == 0xff.toByte() && posterBytes[1] == 0xd8.toByte())
+            val video = inst.context.assets.open("ui_audit_motion.mp4").use { it.readBytes() }
+            // Standards-shaped JPEG APP1 XMP segment + a real H.264 trailer.
+            // A flat 240x136 test JPEG alone can be shorter than the detector's 1 KiB floor.
+            val xmp = ("http://ns.adobe.com/xap/1.0/\u0000" +
+                "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+                "<rdf:Description xmlns:GCamera=\"http://ns.google.com/photos/1.0/camera/\" GCamera:MotionPhoto=\"1\"/>" +
+                "</rdf:RDF></x:xmpmeta>" + " ".repeat(2300)).toByteArray()
+            val app1Size = xmp.size + 2
+            val videoOffset = posterBytes.size + xmp.size + 4
+            requireNotNull(resolver.openOutputStream(uri)).use { output ->
+                output.write(posterBytes, 0, 2)
+                output.write(byteArrayOf(0xff.toByte(), 0xe1.toByte(), (app1Size shr 8).toByte(), app1Size.toByte()))
+                output.write(xmp)
+                output.write(posterBytes, 2, posterBytes.size - 2)
+                output.write(video)
             }
             assertEquals(1, resolver.update(uri, ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
             }, null, null))
+            val detected = com.example.data.EmbeddedMotionPhotoDetector(context).detect(
+                uri.toString(), "image/jpeg", displayName, videoOffset.toLong() + video.size
+            )
+            check(detected != null && detected.videoOffset == videoOffset.toLong() && detected.videoLength == video.size.toLong()) {
+                "Invalid disposable motion fixture; expected offset=$videoOffset, length=${video.size}, detected=$detected"
+            }
+            println("AUDIT_MOTION_FIXTURE detected offset=$videoOffset length=${video.size}")
             ActivityScenario.launch(MainActivity::class.java).use {
                 tap(context.getString(R.string.action_grant_media))
                 val allow = await("system allows full library for motion fixture") {
