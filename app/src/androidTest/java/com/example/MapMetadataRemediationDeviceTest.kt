@@ -71,7 +71,10 @@ class MapMetadataRemediationDeviceTest {
         val known = items.first { it.id != unknown.id }.copy(imageFormat = ImageFormat.JPEG.name)
         // Use only a bundled demo item, on the cleared test app database.
         runBlocking { dao.insertPhotos(listOf(known)) }
-        node("nav_tab_map").performClick()
+        // Use the same settled, offline map route as the design audit. No online fallback overlay.
+        openVectorMap()
+        node("map_fit_all_button").performClick()
+        shot("08b-map-before-format-check")
         node("map_stats_pill").performClick()
         node("footprint_place_search").performTextInput("祇园")
         node("footprint_place_search").performImeAction()
