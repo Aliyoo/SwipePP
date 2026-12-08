@@ -29,6 +29,7 @@ import com.example.data.SimilarityGroupEntity
 import com.example.data.MediaOperationJournalEntity
 import com.example.data.MediaOperationStage
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -183,6 +184,133 @@ class FullUiAuditDeviceTest {
         tap("restore_photo_$id")
         gone("restore_photo_$id")
         shot("47-vault-single-restored", "vault_photo_grid")
+    }
+
+    @Test fun mixedVaultSystemTrashCancelThenConfirm() {
+        org.junit.Assume.assumeTrue(
+            "Only the isolated audit AVD may create and trash these fixtures",
+            InstrumentationRegistry.getArguments().getString("disposableAuditEmulator") == "true" &&
+                (auditShell("getprop ro.kernel.qemu").trim() == "1" ||
+                    auditShell("getprop ro.boot.qemu").trim() == "1")
+        )
+        val resolver = context.contentResolver
+        val images = android.provider.MediaStore.Images.Media.getContentUri(
+            android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+        )
+        val title = "SwipePP-QA-${java.util.UUID.randomUUID()}.jpg"
+        val uri = requireNotNull(resolver.insert(images, android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, title)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/SwipePPAudit/")
+            put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val scanner = LocalMediaScanner(context)
+        try {
+            val fixture = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+            try {
+                fixture.eraseColor(android.graphics.Color.rgb(114, 36, 40))
+                requireNotNull(resolver.openOutputStream(uri)).use {
+                    check(fixture.compress(Bitmap.CompressFormat.JPEG, 93, it))
+                }
+            } finally { fixture.recycle() }
+            assertEquals(1, resolver.update(uri, android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null))
+
+            fun findPlatformButton(
+                packageFragment: String,
+                id: String,
+                labels: Set<String>
+            ): android.view.accessibility.AccessibilityNodeInfo? {
+                val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
+                if (root.packageName?.toString()?.contains(packageFragment) != true) return null
+                fun visit(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+                    if (node.isEnabled && node.isVisibleToUser &&
+                        (node.viewIdResourceName?.substringAfterLast('/') == id ||
+                            node.text?.toString()?.let(labels::contains) == true)
+                    ) return node
+                    for (i in 0 until node.childCount) node.getChild(i)?.let {
+                        visit(it)?.let { found -> return found }
+                    }
+                    return null
+                }
+                return visit(root)
+            }
+            fun hitPlatformButton(node: android.view.accessibility.AccessibilityNodeInfo) {
+                val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+                check(!bounds.isEmpty)
+                auditShell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+            }
+
+            tap("onboarding_grant_media_button")
+            fun allowAll() = findPlatformButton("permissioncontroller", "permission_allow_all_button", setOf("Allow all"))
+            ui.waitUntil(timeoutMillis = 20_000) { allowAll() != null }
+            hitPlatformButton(checkNotNull(allowAll()))
+            visible("bookshelf_brand_title")
+            fun scanned() = runBlocking {
+                dao.observeAllActivePhotos().first().firstOrNull {
+                    !it.isSample && it.contentUri?.substringAfterLast('/') == uri.lastPathSegment
+                }
+            }
+            ui.waitUntil(timeoutMillis = 25_000) { scanned() != null }
+            val local = checkNotNull(scanned())
+            check(!local.mediaStoreKey.isNullOrBlank())
+            assertEquals(com.example.data.SystemMediaState.ACTIVE, scanner.querySystemMediaState(local))
+            assertEquals(MediaAccessLevel.FULL, scanner.checkMediaAccess())
+
+            val stamp = System.currentTimeMillis()
+            val demo = com.example.data.SampleArchiveSeeder.buildSamplePhotos().first()
+                .copy(status = PhotoStatus.TRASHED.name, trashedAtMillis = stamp)
+            runBlocking {
+                dao.updatePhotosStatus(listOf(local.id), PhotoStatus.TRASHED.name, stamp)
+                dao.insertPhotos(listOf(demo))
+            }
+            val sample = runBlocking { dao.getSamplePhotoIds().single() }
+            val fixtureIds = setOf(local.id, sample)
+            tap("nav_tab_vault")
+            visible("restore_photo_${local.id}")
+            visible("restore_photo_$sample")
+
+            fun chooseBothAndOpenSystem() {
+                tap("vault_purge_button")
+                visible("vault_purge_row_${local.id}")
+                visible("vault_purge_row_$sample")
+                ui.onNodeWithText(context.getString(R.string.vault_mixed_title)).assertIsDisplayed()
+                bringIntoView("vault_dialog_confirm_purge").performClick()
+            }
+            fun cancelButton() = findPlatformButton("providers.media", "button2", setOf("Cancel", "Don't allow", "Don’t allow"))
+            fun confirmButton() = findPlatformButton("providers.media", "button1", setOf("Move to trash", "Allow", "Trash"))
+            chooseBothAndOpenSystem()
+            ui.waitUntil(timeoutMillis = 20_000) { cancelButton() != null && confirmButton() != null }
+            stableScreen("120-vault-mixed-system-consent", "android-media-trash-confirmation") {
+                check(cancelButton() != null && confirmButton() != null)
+            }
+            hitPlatformButton(checkNotNull(cancelButton()))
+            ui.waitUntil(timeoutMillis = 20_000) {
+                val selection = runBlocking { dao.observeOpenVaultSelection().first() }
+                selection.map { it.photoId }.toSet() == fixtureIds && selection.all { it.consent == "DENIED" }
+            }
+            visible("restore_photo_${local.id}")
+            visible("restore_photo_$sample")
+            assertEquals(com.example.data.SystemMediaState.ACTIVE, scanner.querySystemMediaState(local))
+            shot("121-vault-after-system-cancel", "vault_photo_grid")
+
+            chooseBothAndOpenSystem()
+            ui.waitUntil(timeoutMillis = 20_000) { cancelButton() != null && confirmButton() != null }
+            val staged = runBlocking { dao.observeOpenVaultSelection().first() }
+            check(staged.map { it.photoId }.toSet() == fixtureIds && staged.all { it.consent == "AWAITING" })
+            hitPlatformButton(checkNotNull(confirmButton()))
+            ui.waitUntil(timeoutMillis = 25_000) {
+                val rows = runBlocking { dao.getPhotosByIds(fixtureIds.toList()) }
+                rows.size == 2 && rows.all { it.photoStatus == PhotoStatus.PURGED } &&
+                    rows.first { it.id == local.id }.reclaimStageKind == com.example.data.ReclaimStage.SYSTEM_TRASH_PENDING
+            }
+            assertEquals(com.example.data.SystemMediaState.TRASHED, scanner.querySystemMediaState(local))
+            shot("122-vault-after-system-confirm", "vault_empty_organize_button")
+        } finally {
+            resolver.delete(uri, null, null)
+        }
     }
 
     @Test fun settingsPrivacyAndPrivateAlbumLock() {

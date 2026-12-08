@@ -120,10 +120,10 @@ jobs:
               permissionPromptDenialAndDemoFallback physicalAnnualSampleVideoPlayback yearbookCoverWorkshopAndCollagePreview
               fullMediaPermissionAndPhysicalLocalVideoPlayback privateAlbumCredentialUnlockAndRelock
               footprintLayerRecenterAndPhotoMetadata galleryBulkMoveEditAndCancel
-              embeddedMotionPhotoPlaysFromItsCard)
-            # Focus this follow-up on the synthetic motion fixture; round 9 captured the full matrix.
+              embeddedMotionPhotoPlaysFromItsCard mixedVaultSystemTrashCancelThenConfirm)
+            # Focus the last follow-up on real system consent with disposable fixtures.
             if [ "${GITHUB_HEAD_REF:-}" = qa/native-ui-sweep-20261208 ]; then
-              methods=(embeddedMotionPhotoPlaysFromItsCard)
+              methods=(mixedVaultSystemTrashCancelThenConfirm)
             fi
             "$adb" shell wm size 1080x2340
             "$adb" shell wm density 420
