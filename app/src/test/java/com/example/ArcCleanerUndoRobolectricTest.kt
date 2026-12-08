@@ -425,8 +425,21 @@ class ArcCleanerUndoRobolectricTest {
                     check(getLayout(actionLayout))
                 }
             val layout = actionLayout.single()
-            assertEveryCharacterLaidOut(layout, label)
+            assertEquals(label, layout.layoutInput.text.text)
             assertEquals("Action should fit its row: $label", 1, layout.lineCount)
+            check(!layout.isLineEllipsized(0) && layout.getLineEnd(0, visibleEnd = true) == label.length)
+            // Centered paragraph coordinates use the full constraint width, whereas
+            // TextLayoutResult.size.width can report only the intrinsic text width.
+            // Compare the span, not its starting offset, with the actual button.
+            val buttonWidth = when (label) {
+                "保留" -> keep.width
+                "收入珍藏" -> favorite.width
+                else -> trash.width
+            }
+            val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+            check(lineWidth > 0f && lineWidth <= buttonWidth + 1f) {
+                "Action wider than its button: $label, line=$lineWidth, button=$buttonWidth"
+            }
         }
     }
 
