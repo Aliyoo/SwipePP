@@ -7,9 +7,7 @@ import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.lifecycle.Lifecycle
 import com.example.data.PhotoItemEntity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -221,61 +219,6 @@ class StockRuntimeAuditDeviceTest {
         }
     }
 
-    @Test fun privateAlbumCredentialUnlockAndRelock() {
-        requireDisposableAuditAvd()
-        // Only this disposable API 34 emulator; no account, real credential or media is used.
-        val fakePin = "942816"
-        check(shellResult("locksettings set-pin $fakePin").contains("set", ignoreCase = true))
-        try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                tap(context.getString(R.string.action_load_demo_first))
-                tap(context.getString(R.string.cd_open_settings))
-                val label = context.getString(R.string.private_album_entry_title)
-                val subtitle = context.getString(R.string.private_album_entry_subtitle)
-                val unlock = context.getString(R.string.private_album_unlock_action)
-                // The text node itself may not expose a click action. Bring the row
-                // into the middle of the settings sheet, then use its current screen bounds.
-                repeat(12) {
-                    if (find(unlock) != null) return@repeat
-                    val row = find(label) ?: find(subtitle)
-                    val y = row?.bounds?.centerY() ?: Int.MAX_VALUE
-                    when {
-                        y > 1780 -> shell("input swipe 540 1720 540 1430 540")
-                        y < 660 -> shell("input swipe 540 1100 540 1370 540")
-                        else -> touch(row!!.bounds)
-                    }
-                    SystemClock.sleep(450)
-                }
-                await("private album initially locked") { find(unlock) }
-                shot("106-stock-private-locked")
-                tap(unlock)
-                val pin = await("device credential prompt") {
-                    nodes().firstOrNull { n ->
-                        n.editable || n.labels.any { it.equals("Use PIN", true) || it.equals("Use screen lock", true) }
-                    }
-                }
-                if (!pin.editable) {
-                    touch(pin.bounds)
-                    await("PIN entry after choosing device credential") { nodes().firstOrNull { it.editable } }
-                }
-                shell("input text $fakePin")
-                shell("input keyevent KEYCODE_ENTER")
-                await("private album empty after valid device credential") {
-                    find(context.getString(R.string.private_album_empty_title))
-                }
-                scenario.onActivity { activity ->
-                    check(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-                }
-                // Do not capture or export any unlocked screen; assert the secure flag instead.
-                scenario.moveToState(Lifecycle.State.CREATED)
-                scenario.moveToState(Lifecycle.State.RESUMED)
-                await("private album relocks after background") { find(unlock) }
-                shot("107-stock-private-relocked")
-            }
-        } finally {
-            check(shellResult("locksettings clear --old $fakePin").contains("cleared", ignoreCase = true))
-        }
-    }
 
     private fun requireDisposableAuditAvd() {
         org.junit.Assume.assumeTrue(

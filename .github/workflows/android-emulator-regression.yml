@@ -139,7 +139,7 @@ jobs:
                 "$adb" shell wm dismiss-keyguard || true
                 case_class=com.example.FullUiAuditDeviceTest
                 case "$case_method" in
-                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback|fullMediaPermissionAndPhysicalLocalVideoPlayback|privateAlbumCredentialUnlockAndRelock|embeddedMotionPhotoPlaysFromItsCard)
+                  physicalGalleryScopedCleanerAndResume|permissionPromptDenialAndDemoFallback|physicalAnnualSampleVideoPlayback|fullMediaPermissionAndPhysicalLocalVideoPlayback|embeddedMotionPhotoPlaysFromItsCard)
                     case_class=com.example.StockRuntimeAuditDeviceTest ;;
                 esac
                 set +e

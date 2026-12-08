@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -197,6 +198,57 @@ class FullUiAuditDeviceTest {
         visible("bookshelf_brand_title")
     }
 
+    @Test fun privateAlbumCredentialUnlockAndRelock() {
+        org.junit.Assume.assumeTrue(
+            "Only the isolated GitHub Actions audit emulator may set a test credential",
+            InstrumentationRegistry.getArguments().getString("disposableAuditEmulator") == "true" &&
+                (auditShell("getprop ro.kernel.qemu").trim() == "1" ||
+                    auditShell("getprop ro.boot.qemu").trim() == "1")
+        )
+        requireFreshDemo()
+        val pin = "942816"
+        check(auditShell("locksettings set-pin $pin").contains("set", ignoreCase = true))
+        try {
+            tap("bookshelf_settings_button")
+            scroll("privacy_open_private_album").performClick()
+            shot("106-private-locked", "private_album_unlock_button")
+            tap("private_album_unlock_button")
+            fun credentialNode(
+                n: android.view.accessibility.AccessibilityNodeInfo
+            ): android.view.accessibility.AccessibilityNodeInfo? {
+                if (n.isVisibleToUser && n.isEditable) return n
+                for (index in 0 until n.childCount) {
+                    n.getChild(index)?.let { credentialNode(it) }?.let { return it }
+                }
+                return null
+            }
+            ui.waitUntil(timeoutMillis = 20_000) {
+                instrumentation.uiAutomation.rootInActiveWindow?.let { credentialNode(it) } != null
+            }
+            auditShell("input text $pin")
+            auditShell("input keyevent KEYCODE_ENTER")
+            ui.waitUntil(timeoutMillis = 25_000) {
+                ui.onAllNodes(hasText(context.getString(R.string.private_album_empty_title)))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            val scenario = ui.activityRule.scenario
+            scenario.onActivity { a ->
+                check(a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            }
+            // Never screenshot the unlocked window. Test automatic relock on background/foreground.
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            shot("107-private-relocked", "private_album_unlock_button")
+        } finally {
+            check(auditShell("locksettings clear --old $pin").contains("cleared", ignoreCase = true))
+        }
+    }
+
+    private fun auditShell(command: String): String =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(command)
+        ).use { it.readBytes().decodeToString() }
+
     @Test fun annualReviewWalkThroughAndYearScope() {
         requireFreshDemo()
         tap("yearbook_card_2026")
@@ -341,7 +393,8 @@ class FullUiAuditDeviceTest {
             .associate { it.id to Triple(it.bucketName, it.year, it.month) }
         check(before.isNotEmpty())
         tap("nav_tab_gallery")
-        tap("gallery_enter_multiselect_button")
+        tap("gallery_tools_button")
+        bringIntoView("gallery_enter_multiselect_button").performClick()
         tap("gallery_selection_toggle_all")
         shot("115-gallery-bulk-toolbar", "gallery_bulk_action_bar")
         tap("bulk_more_button")
