@@ -231,6 +231,51 @@ class ArcCleanerUndoRobolectricTest {
     }
 
     @Test
+    fun settledShortGesturePadDragDoesNotUseStaleVelocity() {
+        val p1 = samplePhoto(61L, 1_000L)
+        val p2 = samplePhoto(62L, 2_000L)
+        var queue by mutableStateOf<List<CleanupCardItem>>(listOf(
+            CleanupCardItem.SinglePhoto(p1),
+            CleanupCardItem.SinglePhoto(p2)
+        ))
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年6月",
+                    monthNumber = 6,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { photo, done ->
+                        queue = queue.filterNot { it.primaryPhoto.id == photo.id }
+                        done(true)
+                    },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("single_swipe_gesture_pad").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -80f))
+            moveBy(Offset(0f, -80f))
+            move(400L)
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(1200L)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(61L, 62L), queue.map { it.primaryPhoto.id })
+    }
+
+    @Test
     fun swipeUpDeleteLastOnlyItem_thenUndo_doesNotCrash() {
         val p1 = samplePhoto(10L, 1_000L)
         var queue by mutableStateOf<List<CleanupCardItem>>(listOf(CleanupCardItem.SinglePhoto(p1)))

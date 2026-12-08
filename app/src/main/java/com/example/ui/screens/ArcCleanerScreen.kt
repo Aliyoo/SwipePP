@@ -1164,16 +1164,19 @@ fun ArcCleanerScreen(
                                 val exitDownPx = 320.dp.toPx()
                                 val flingVelocityPxPerSec = 560.dp.toPx()
                                 var velocityTracker = VelocityTracker()
+                                var lastDragPosition = Offset.Zero
                                 var crossedDirection = 0
                                 detectVerticalDragGestures(
                                     onDragStart = { offset ->
                                         velocityTracker = VelocityTracker()
                                         velocityTracker.addPosition(SystemClock.uptimeMillis(), offset)
+                                        lastDragPosition = offset
                                         crossedDirection = 0
                                     },
                                     onVerticalDrag = { change, dragAmount ->
                                         change.consume()
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        lastDragPosition = change.position
                                         val next = (activeDragOffsetY.floatValue + dragAmount).coerceIn(-maxUpDragPx, maxDownDragPx)
                                         val nextDirection = when {
                                             next < -trashThresholdPx -> -1
@@ -1187,6 +1190,7 @@ fun ArcCleanerScreen(
                                         activeDragOffsetY.floatValue = next
                                     },
                                     onDragEnd = {
+                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), lastDragPosition)
                                         settlePadGesture(
                                             velocityY = velocityTracker.calculateVelocity().y,
                                             cancelled = false,
