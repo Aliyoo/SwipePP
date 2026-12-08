@@ -183,15 +183,21 @@ class StockRuntimeAuditDeviceTest {
                 tap(context.getString(R.string.action_load_demo_first))
                 tap(context.getString(R.string.cd_open_settings))
                 val label = context.getString(R.string.private_album_entry_title)
-                for (attempt in 0 until 6) {
-                    if (find(label, prefix = true) != null) break
-                    shell("input swipe 540 1840 540 960 430")
-                }
-                val opened = await("visible private album settings action") {
-                    true.takeIf { clickAccessibilityAction(label) }
-                }
-                check(opened)
+                val subtitle = context.getString(R.string.private_album_entry_subtitle)
                 val unlock = context.getString(R.string.private_album_unlock_action)
+                // The text node itself may not expose a click action. Bring the row
+                // into the middle of the settings sheet, then use its current screen bounds.
+                repeat(12) {
+                    if (find(unlock) != null) return@repeat
+                    val row = find(label) ?: find(subtitle)
+                    val y = row?.bounds?.centerY() ?: Int.MAX_VALUE
+                    when {
+                        y > 1780 -> shell("input swipe 540 1720 540 1430 540")
+                        y < 660 -> shell("input swipe 540 1100 540 1370 540")
+                        else -> touch(row!!.bounds)
+                    }
+                    SystemClock.sleep(450)
+                }
                 await("private album initially locked") { find(unlock) }
                 shot("106-stock-private-locked")
                 tap(unlock)
@@ -259,20 +265,6 @@ class StockRuntimeAuditDeviceTest {
             playbackSeconds()?.takeIf { it > paused }
         }
         println("AUDIT_STOCK_VIDEO pause and resume changed actual elapsed time")
-    }
-
-    private fun clickAccessibilityAction(text: String): Boolean {
-        fun tryClick(node: AccessibilityNodeInfo): Boolean {
-            for (i in 0 until node.childCount) {
-                if (node.getChild(i)?.let(::tryClick) == true) return true
-            }
-            val exact = node.text?.toString()?.trim()
-            val description = node.contentDescription?.toString()?.trim()
-            if (!node.isVisibleToUser || !node.isEnabled || !node.isClickable) return false
-            return (listOfNotNull(exact, description).any { it.startsWith(text) }) &&
-                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
-        return inst.uiAutomation.rootInActiveWindow?.let(::tryClick) == true
     }
 
     private fun playbackSeconds(): Int? {
