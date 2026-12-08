@@ -108,6 +108,48 @@ jobs:
             test -f "$test_apk"
             "$adb" install -t "$app_apk"
             "$adb" install -t "$test_apk"
+            local failed=0
+            local case_method full_report case_result
+            local methods=(onboardingHomeYearbookAndTreasure galleryFiltersCleanerAndSavedQueue
+              annualReviewAndSettings footprintLocationBookGridAndLightbox
+              trashEmptyThenMultiselectPreviewCancelAndRestore settingsPrivacyAndPrivateAlbumLock)
+            "$adb" shell wm size 1080x2340
+            "$adb" shell wm density 420
+            for appearance in light-standard light-large dark-large; do
+              case "$appearance" in
+                light-standard) font=1.0; night=no ;;
+                light-large) font=1.5; night=no ;;
+                dark-large) font=1.5; night=yes ;;
+              esac
+              "$adb" shell settings put system font_scale "$font"
+              "$adb" shell cmd uimode night "$night"
+              for case_method in "${methods[@]}"; do
+                full_report="emulator-ci/full-ui/$appearance/$case_method"
+                mkdir -p "$full_report"
+                "$adb" shell pm clear --user 0 "$apk_package" | grep -Fx Success
+                "$adb" shell input keyevent KEYCODE_WAKEUP
+                "$adb" shell wm dismiss-keyguard || true
+                set +e
+                timeout 150 "$adb" shell am instrument -w -r \
+                  -e class "com.example.FullUiAuditDeviceTest#$case_method" \
+                  -e expectedFontScale "$font" -e expectedNight "$night" \
+                  "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$full_report/instrumentation.txt"
+                case_result=$?
+                set -e
+                while IFS= read -r shot; do
+                  [[ "$shot" =~ ^[a-z0-9-]+\.png$ ]] || continue
+                  "$adb" exec-out run-as "$apk_package" cat "files/full-ui-audit/$shot" > "$full_report/$shot"
+                done < <("$adb" shell run-as "$apk_package" ls files/full-ui-audit 2>/dev/null | tr -d '\r' || true)
+                if [ "$case_result" -eq 0 ] && grep -Eq 'OK \(1 test\)' "$full_report/instrumentation.txt" &&
+                   compgen -G "$full_report/*.png" >/dev/null; then
+                  printf 'PASS,%s,%s\n' "$appearance" "$case_method" | tee -a emulator-ci/full-ui/results.csv
+                else
+                  printf 'FAIL,%s,%s\n' "$appearance" "$case_method" | tee -a emulator-ci/full-ui/results.csv
+                  "$adb" exec-out screencap -p > "$full_report/failure-diagnostic.png" || true
+                  failed=1
+                fi
+              done
+            done
             for appearance in light-standard light-large dark-large; do
               case "$appearance" in
                 light-standard) font=1.0; night=no ;;
@@ -147,10 +189,11 @@ jobs:
                   continue
               assert struct.unpack_from(">II", data, 16) == (1080, 2340), photo
           PY
-              if [ "$result" != 0 ]; then return "$result"; fi
-              grep -Eq 'OK \(1 test\)' "$report/instrumentation.txt"
-              test "$(find "$report" -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 8
+              if [ "$result" != 0 ]; then failed=1; fi
+              grep -Eq 'OK \(1 test\)' "$report/instrumentation.txt" || failed=1
+              test "$(find "$report" -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 8 || failed=1
             done
+            echo "$failed" > emulator-ci/full-ui/has-failures
             "$adb" uninstall "$test_package"
             "$adb" uninstall "$apk_package"
             "$adb" shell settings put system font_scale 1.0
@@ -202,6 +245,11 @@ jobs:
               raise SystemExit(f"Required device coverage did not run: {sorted(required - passed)}")
           print(f"Verified {len(cases)} device-test result(s) for {sorted(passed)}")
           PY
+
+      - name: Check full UI audit routes
+        if: ${{ matrix.api == 34 }}
+        run: |
+          test "$(cat emulator-ci/full-ui/has-failures)" = 0
 
       - name: Upload emulator logs and device-test reports
         if: always()
