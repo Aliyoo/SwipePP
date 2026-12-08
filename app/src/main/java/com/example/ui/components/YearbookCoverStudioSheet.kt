@@ -802,21 +802,22 @@ fun YearbookCoverStudioSheet(
                 // 3) Smart Curated Strip (in SMART_CAROUSEL) OR Interactive Photo Grid Picker (in Custom modes)
                 if (selectedMode == YearbookCoverMode.SMART_CAROUSEL) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
                                 text = "本年度智能精选序列 (${smartCuratedSlides.size} 张)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = DecoInkOnGround
+                                color = DecoInkOnGround,
+                                modifier = Modifier.testTag("cover_smart_sequence_title")
                             )
                             Text(
                                 text = "点任一照片可定格",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = DecoInkOnGround.copy(alpha = 0.55f)
+                                color = DecoInkOnGround.copy(alpha = 0.72f),
+                                modifier = Modifier.testTag("cover_smart_sequence_hint")
                             )
                         }
 

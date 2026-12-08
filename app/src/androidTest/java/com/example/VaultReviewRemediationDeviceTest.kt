@@ -3,12 +3,15 @@ package com.example
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.content.res.Configuration
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.FlipYearDatabase
@@ -72,6 +75,27 @@ class VaultReviewRemediationDeviceTest {
         shot("04-review-exclusion-sheet")
         node("memory_review_exclude_videos").performClick()
         shot("05-review-exclusion-video-selected")
+    }
+
+    @Test fun coverSequenceHintHasItsOwnLine() {
+        openDemo()
+        node("customize_cover_button_2026").performClick()
+        node("yearbook_cover_studio_sheet")
+        ui.waitUntil(timeoutMillis = 25_000) {
+            ui.onAllNodesWithTag("cover_smart_sequence_hint").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("cover_smart_sequence_hint").performScrollTo().assertIsDisplayed()
+        val title = node("cover_smart_sequence_title").fetchSemanticsNode().boundsInRoot
+        val hint = node("cover_smart_sequence_hint").fetchSemanticsNode().boundsInRoot
+        check(hint.top >= title.bottom && kotlin.math.abs(hint.left - title.left) <= 2f) {
+            "Expected left-aligned hint below header: $title / $hint"
+        }
+        node("cover_smart_sequence_hint").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { readLayout ->
+            val result = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            check(readLayout(result))
+            check(result.single().lineCount == 1 && !result.single().hasVisualOverflow)
+        }
+        shot("06-cover-suggestion-header")
     }
 
     private fun openDemo() {

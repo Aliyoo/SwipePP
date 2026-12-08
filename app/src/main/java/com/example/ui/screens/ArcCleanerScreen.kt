@@ -256,9 +256,10 @@ fun ArcCleanerScreen(
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
-    val wrapActionTitle = largeActionText || configuration.screenWidthDp <= 360
-    val singleActionHeight = if (largeActionText) 72.dp else 54.dp
-    val burstActionHeight = if (largeActionText) 72.dp else 48.dp
+    val reflowActions = largeActionText || configuration.screenWidthDp <= 360
+    val singleActionHeight = if (reflowActions) 52.dp else 54.dp
+    val burstActionHeight = if (reflowActions) 52.dp else 48.dp
+    val expandedActionHeight = if (reflowActions) burstActionHeight + 6.dp else 0.dp
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -1116,7 +1117,7 @@ fun ArcCleanerScreen(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + 68.dp))
+                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + expandedActionHeight + 68.dp))
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1217,54 +1218,56 @@ fun ArcCleanerScreen(
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        GalleryActionButton(
-                                            text = stringResource(R.string.cleaner_keep_all),
-                                            onClick = {
-                                                haptics.swipeKeepConfirm()
-                                                handleKeepEntireStack(current, false)
-                                            },
-                                            tone = GalleryButtonTone.IMMERSIVE,
-                                            // 次要钮去图标：三钮等分窄屏放不下「整组回收」，图标让位给朱红主 CTA
-                                            height = burstActionHeight,
-                                            shape = RoundedCornerShape(3.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(burstActionHeight)
-                                                .testTag("keep_all_burst_button")
-                                        )
-                                        GalleryActionButton(
-                                            text = stringResource(R.string.cleaner_compare_count, current.photos.size),
-                                            onClick = { inspectingStack = current },
-                                            tone = GalleryButtonTone.IMMERSIVE,
-                                            height = burstActionHeight,
-                                            shape = RoundedCornerShape(3.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(burstActionHeight)
-                                                .testTag("compare_burst_button")
-                                        )
-                                        DecoVermStripButton(
-                                            title = stringResource(R.string.cleaner_trash_stack),
-                                            // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
-                                            // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
-                                            height = burstActionHeight,
-                                            titleFontSize = 14.sp,
-                                            titleLetterSpacing = 1.sp,
-                                            horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
-                                            onClick = {
-                                                haptics.swipeDeleteConfirm()
-                                                handleTrashEntireStack(current)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(burstActionHeight)
-                                                .testTag("trash_burst_button")
-                                        )
-                                    }
+                                    CleanerActionRows(
+                                        reflow = reflowActions,
+                                        first = { slot ->
+                                            GalleryActionButton(
+                                                text = stringResource(R.string.cleaner_keep_all),
+                                                onClick = {
+                                                    haptics.swipeKeepConfirm()
+                                                    handleKeepEntireStack(current, false)
+                                                },
+                                                tone = GalleryButtonTone.IMMERSIVE,
+                                                // 次要钮去图标：三钮等分窄屏放不下「整组回收」，图标让位给朱红主 CTA
+                                                height = burstActionHeight,
+                                                shape = RoundedCornerShape(3.dp),
+                                                modifier = slot
+                                                    .height(burstActionHeight)
+                                                    .testTag("keep_all_burst_button")
+                                            )
+                                        },
+                                        second = { slot ->
+                                            GalleryActionButton(
+                                                text = stringResource(R.string.cleaner_compare_count, current.photos.size),
+                                                onClick = { inspectingStack = current },
+                                                tone = GalleryButtonTone.IMMERSIVE,
+                                                height = burstActionHeight,
+                                                shape = RoundedCornerShape(3.dp),
+                                                modifier = slot
+                                                    .height(burstActionHeight)
+                                                    .testTag("compare_burst_button")
+                                            )
+                                        },
+                                        destructive = { slot ->
+                                            DecoVermStripButton(
+                                                title = stringResource(R.string.cleaner_trash_stack),
+                                                // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
+                                                // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
+                                                height = burstActionHeight,
+                                                titleFontSize = 14.sp,
+                                                titleLetterSpacing = 1.sp,
+                                                horizontalPadding = if (reflowActions) 14.dp else 8.dp,
+                                                centerTitle = reflowActions,
+                                                onClick = {
+                                                    haptics.swipeDeleteConfirm()
+                                                    handleTrashEntireStack(current)
+                                                },
+                                                modifier = slot
+                                                    .height(burstActionHeight)
+                                                    .testTag("trash_burst_button")
+                                            )
+                                        }
+                                    )
                                     secondaryActionRow { assignmentTarget = current }
                                 }
                             }
@@ -1277,55 +1280,56 @@ fun ArcCleanerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        GalleryActionButton(
-                                            text = stringResource(R.string.action_keep),
-                                            onClick = {
-                                                haptics.swipeKeepConfirm()
-                                                handleKeepSingle(current.photo, false)
-                                            },
-                                            tone = GalleryButtonTone.IMMERSIVE,
-                                            height = singleActionHeight,
-                                            shape = RoundedCornerShape(3.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(singleActionHeight)
-                                                .testTag("arc_keep_button")
-                                        )
-                                        GalleryActionButton(
-                                            text = stringResource(R.string.action_add_treasure),
-                                            onClick = {
-                                                haptics.swipeKeepConfirm()
-                                                handleKeepSingle(current.photo, true)
-                                            },
-                                            tone = GalleryButtonTone.IMMERSIVE,
-                                            height = singleActionHeight,
-                                            shape = RoundedCornerShape(3.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(singleActionHeight)
-                                                .testTag("arc_favorite_button")
-                                        )
-                                        DecoVermStripButton(
-                                            title = stringResource(R.string.action_trash),
-                                            height = singleActionHeight,
-                                            titleFontSize = 14.sp,
-                                            titleLetterSpacing = 0.5.sp,
-                                            horizontalPadding = if (wrapActionTitle) 8.dp else 14.dp,
-                                            onClick = {
-                                                haptics.swipeDeleteConfirm()
-                                                handleTrashSingle(current.photo)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(singleActionHeight)
-                                                .testTag("arc_trash_button")
-                                        )
-                                    }
+                                    CleanerActionRows(
+                                        reflow = reflowActions,
+                                        first = { slot ->
+                                            GalleryActionButton(
+                                                text = stringResource(R.string.action_keep),
+                                                onClick = {
+                                                    haptics.swipeKeepConfirm()
+                                                    handleKeepSingle(current.photo, false)
+                                                },
+                                                tone = GalleryButtonTone.IMMERSIVE,
+                                                height = singleActionHeight,
+                                                shape = RoundedCornerShape(3.dp),
+                                                modifier = slot
+                                                    .height(singleActionHeight)
+                                                    .testTag("arc_keep_button")
+                                            )
+                                        },
+                                        second = { slot ->
+                                            GalleryActionButton(
+                                                text = stringResource(R.string.action_add_treasure),
+                                                onClick = {
+                                                    haptics.swipeKeepConfirm()
+                                                    handleKeepSingle(current.photo, true)
+                                                },
+                                                tone = GalleryButtonTone.IMMERSIVE,
+                                                height = singleActionHeight,
+                                                shape = RoundedCornerShape(3.dp),
+                                                modifier = slot
+                                                    .height(singleActionHeight)
+                                                    .testTag("arc_favorite_button")
+                                            )
+                                        },
+                                        destructive = { slot ->
+                                            DecoVermStripButton(
+                                                title = stringResource(R.string.action_trash),
+                                                height = singleActionHeight,
+                                                titleFontSize = 14.sp,
+                                                titleLetterSpacing = 0.5.sp,
+                                                horizontalPadding = if (reflowActions) 14.dp else 8.dp,
+                                                centerTitle = reflowActions,
+                                                onClick = {
+                                                    haptics.swipeDeleteConfirm()
+                                                    handleTrashSingle(current.photo)
+                                                },
+                                                modifier = slot
+                                                    .height(singleActionHeight)
+                                                    .testTag("arc_trash_button")
+                                            )
+                                        }
+                                    )
                                     secondaryActionRow { assignmentTarget = current }
                                 }
                             }
@@ -1519,5 +1523,26 @@ fun ArcCleanerScreen(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun CleanerActionRows(
+    reflow: Boolean,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+    destructive: @Composable (Modifier) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
+            if (!reflow) destructive(Modifier.weight(1f))
+        }
+        if (reflow) destructive(Modifier.fillMaxWidth())
     }
 }
