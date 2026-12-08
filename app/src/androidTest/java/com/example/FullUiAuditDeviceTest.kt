@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
@@ -301,6 +302,65 @@ class FullUiAuditDeviceTest {
         visible("yearbook_card_2026")
     }
 
+    @Test fun footprintLayerRecenterAndPhotoMetadata() {
+        requireFreshDemo()
+        tap("nav_tab_map")
+        tap("map_layer_toggle")
+        val offline = ui.onNodeWithText("矢量", useUnmergedTree = true).assertIsDisplayed()
+        // The menu overload uses a dedicated Android popup; capture it before changing layers.
+        stableScreen("111-map-layer-picker", "map-layer-menu") { offline.assertIsDisplayed() }
+        offline.performClick()
+        visible("map_layer_toggle").assertContentDescriptionContains(
+            context.getString(R.string.footprint_map_layer_label, "矢量")
+        )
+        tap("map_fit_all_button")
+        shot("112-footprint-vector-fit", "footprint_map_frame")
+        tap("map_stats_pill")
+        visible("footprint_place_search").performTextInput("祇园")
+        visible("footprint_place_search").performImeAction()
+        Espresso.closeSoftKeyboard()
+        tap("footprint_browse_media_京都 · 祇园")
+        val photos = runBlocking {
+            FlipYearDatabase.getInstance(context).flipYearDao().getPhotosForMonth(2026, 10)
+        }
+        val photo = photos.first { it.isSample && !it.isVideo && it.locationName == "京都 · 祇园" }
+        tap("footprint_grid_media_${photo.id}")
+        tap("lightbox_exif_button")
+        shot("113-lightbox-photo-metadata", "lightbox_exif_drawer")
+        ui.onNodeWithText(context.getString(R.string.lightbox_exif_section_file)).assertIsDisplayed()
+        ui.onNodeWithText("${photo.widthPx} × ${photo.heightPx}").assertIsDisplayed()
+        Espresso.pressBack()
+        gone("lightbox_exif_drawer")
+        shot("114-metadata-back-to-lightbox", "photo_detail_lightbox")
+    }
+
+    @Test fun galleryBulkMoveEditAndCancel() {
+        requireFreshDemo()
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val before = runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()) }
+            .associate { it.id to Triple(it.bucketName, it.year, it.month) }
+        check(before.isNotEmpty())
+        tap("nav_tab_gallery")
+        tap("gallery_enter_multiselect_button")
+        tap("gallery_selection_toggle_all")
+        shot("115-gallery-bulk-toolbar", "gallery_bulk_action_bar")
+        tap("bulk_more_button")
+        shot("116-gallery-more-batch-actions", "gallery_more_actions_sheet")
+        tap("bulk_move_button")
+        shot("117-gallery-move-destination", "bulk_move_sheet")
+        bringIntoView("bulk_move_album_input").performTextInput("审核临时相册")
+        Espresso.closeSoftKeyboard()
+        bringIntoView("bulk_move_cancel_button").performClick()
+        gone("bulk_move_sheet")
+        visible("gallery_selection_top_bar")
+        val after = runBlocking { dao.getPhotosByIds(before.keys.toList()) }
+            .associate { it.id to Triple(it.bucketName, it.year, it.month) }
+        assertEquals(before, after)
+        tap("gallery_selection_cancel")
+        gone("gallery_selection_top_bar")
+        shot("118-gallery-selection-exit", "main_gallery_grid")
+    }
+
     private fun requireFreshDemo(captureOnboarding: Boolean = false) {
         val args = InstrumentationRegistry.getArguments()
         ui.waitUntil(timeoutMillis = 20_000) {
@@ -353,7 +413,15 @@ class FullUiAuditDeviceTest {
     }
 
     private fun shot(name: String, tag: String, differentFrom: String? = null) {
-        visible(tag)
+        stableScreen(name, tag, differentFrom) { visible(tag) }
+    }
+
+    private fun stableScreen(
+        name: String,
+        state: String,
+        differentFrom: String? = null,
+        assertState: () -> Unit
+    ) {
         val previous = differentFrom?.let {
             requireNotNull(android.graphics.BitmapFactory.decodeFile(File(screenshots, "$it.png").path))
         }
@@ -363,7 +431,7 @@ class FullUiAuditDeviceTest {
                 ui.waitForIdle()
                 instrumentation.waitForIdleSync()
                 SystemClock.sleep(550)
-                visible(tag)
+                assertState()
                 val first = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
                 try {
                     SystemClock.sleep(300)
@@ -371,11 +439,11 @@ class FullUiAuditDeviceTest {
                     try {
                         check(second.width == 1080 && second.height == 2340)
                         if (first.sameAs(second) && (previous == null || !previous.sameAs(second))) {
-                            visible(tag)
+                            assertState()
                             File(screenshots, "$name.png").outputStream().use {
                                 check(second.compress(Bitmap.CompressFormat.PNG, 100, it))
                             }
-                            println("AUDIT_CAPTURE $name 1080x2340 $tag")
+                            println("AUDIT_CAPTURE $name 1080x2340 $state")
                             return
                         }
                     } finally {
@@ -385,7 +453,7 @@ class FullUiAuditDeviceTest {
                     first.recycle()
                 }
             }
-            error("No stable native frame for $name ($tag)")
+            error("No stable native frame for $name ($state)")
         } finally {
             previous?.recycle()
         }
