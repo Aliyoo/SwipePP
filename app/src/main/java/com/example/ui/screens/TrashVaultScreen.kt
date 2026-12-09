@@ -662,9 +662,10 @@ private fun VaultPurgeConfirmationSheet(
     val outcome = vaultPurgeOutcome(deviceTargetCount, sampleTargetCount, Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
     val isSampleOnly = outcome == VaultPurgeOutcome.DEMO_ONLY
     val isMixedSelection = outcome == VaultPurgeOutcome.MIXED_SYSTEM || outcome == VaultPurgeOutcome.MIXED_LEGACY
-    val isLegacyPermanentDelete = outcome == VaultPurgeOutcome.LEGACY || outcome == VaultPurgeOutcome.MIXED_LEGACY
+    val isPermanentDelete = outcome == VaultPurgeOutcome.SYSTEM || outcome == VaultPurgeOutcome.LEGACY ||
+        outcome == VaultPurgeOutcome.MIXED_SYSTEM || outcome == VaultPurgeOutcome.MIXED_LEGACY
     val outcomeIcon = when {
-        isLegacyPermanentDelete -> DecoIconKind.DELETE_FOREVER
+        isPermanentDelete -> DecoIconKind.DELETE_FOREVER
         isSampleOnly -> DecoIconKind.PHOTO_LIBRARY
         deviceTargetCount > 0 -> DecoIconKind.VAULT
         else -> DecoIconKind.INFO
@@ -672,15 +673,14 @@ private fun VaultPurgeConfirmationSheet(
     val outcomeTitle = when {
         selectedTargets.isEmpty() -> R.string.vault_purge_none_selected
         isMixedSelection -> R.string.vault_mixed_title
-        isLegacyPermanentDelete -> R.string.vault_confirm_permanent_delete
+        isPermanentDelete -> R.string.vault_confirm_permanent_delete
         isSampleOnly -> R.string.vault_purge_remove_samples
         else -> R.string.vault_purge_move_to_system_trash
     }
     val outcomeAction = when {
         selectedTargets.isEmpty() -> R.string.vault_purge_none_selected
-        isMixedSelection && isLegacyPermanentDelete -> R.string.vault_mixed_legacy_action
         isMixedSelection -> R.string.vault_mixed_system_action
-        isLegacyPermanentDelete -> R.string.vault_purge_permanent_delete_action
+        isPermanentDelete -> R.string.vault_purge_permanent_delete_action
         isSampleOnly -> R.string.vault_purge_remove_samples
         else -> R.string.vault_purge_move_to_system_trash
     }
@@ -721,7 +721,7 @@ private fun VaultPurgeConfirmationSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(
                         kind = outcomeIcon,
-                        color = if (isLegacyPermanentDelete) DecoVerm else DecoGold,
+                        color = if (isPermanentDelete) DecoVerm else DecoGold,
                         iconSize = 24.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -747,11 +747,11 @@ private fun VaultPurgeConfirmationSheet(
                 Text(
                     text = when {
                         selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected_explanation)
-                        isLegacyPermanentDelete && isMixedSelection ->
-                            stringResource(R.string.vault_mixed_legacy_explanation, deviceTargetCount, sampleTargetCount)
-                        isLegacyPermanentDelete -> stringResource(R.string.vault_purge_legacy_explanation)
+                        isPermanentDelete && isMixedSelection ->
+                            stringResource(R.string.vault_purge_mixed_explanation, deviceTargetCount, sampleTargetCount)
+                        isPermanentDelete && Build.VERSION.SDK_INT < Build.VERSION_CODES.R ->
+                            stringResource(R.string.vault_purge_legacy_explanation)
                         isSampleOnly -> stringResource(R.string.vault_purge_sample_only_explanation)
-                        isMixedSelection -> stringResource(R.string.vault_purge_mixed_explanation, deviceTargetCount, sampleTargetCount)
                         else -> stringResource(R.string.vault_purge_system_trash_explanation)
                     },
                     fontSize = 13.sp,
@@ -801,11 +801,11 @@ private fun VaultPurgeConfirmationSheet(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 VaultDecoVermilionButton(
-                    title = if (isLegacyPermanentDelete && !isMixedSelection)
+                    title = if (isPermanentDelete && !isMixedSelection)
                         stringResource(R.string.vault_purge_permanent_count, deviceTargetCount) else stringResource(outcomeAction),
                     leadingIconKind = outcomeIcon,
                     enabled = selectedTargets.isNotEmpty(),
-                    danger = isLegacyPermanentDelete,
+                    danger = isPermanentDelete,
                     wrapTitle = true,
                     onClick = { onConfirm(selectedTargets) },
                     modifier = Modifier.fillMaxWidth().testTag("vault_dialog_confirm_purge")

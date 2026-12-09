@@ -696,9 +696,60 @@ interface FlipYearDao {
             "trashSource = CASE WHEN :status = 'TRASHED' THEN 'USER' ELSE trashSource END, " +
             "systemTrashedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE systemTrashedAtMillis END, " +
             "spaceReleaseVerifiedAtMillis = CASE WHEN :status = 'TRASHED' THEN NULL ELSE spaceReleaseVerifiedAtMillis END " +
-            "WHERE id IN (:ids)"
+            "WHERE id IN (:ids) AND (status != :status OR trashedAtMillis IS NOT :trashedAtMillis OR " +
+            "(:status = 'TRASHED' AND (reclaimStage != 'APP_STAGED' OR trashSource != 'USER' OR " +
+            "systemTrashedAtMillis IS NOT NULL OR spaceReleaseVerifiedAtMillis IS NOT NULL)) OR " +
+            "(:status NOT IN ('TRASHED', 'PURGED') AND (reclaimStage != 'NONE' OR " +
+            "systemTrashedAtMillis IS NOT NULL OR spaceReleaseVerifiedAtMillis IS NOT NULL)))"
     )
-    suspend fun updatePhotosStatus(ids: List<Long>, status: String, trashedAtMillis: Long?)
+    suspend fun updatePhotosStatus(ids: List<Long>, status: String, trashedAtMillis: Long?): Int
+
+    @Query(
+        "UPDATE photos SET status = 'UNREVIEWED', trashedAtMillis = NULL, reclaimStage = 'NONE', " +
+            "systemTrashedAtMillis = NULL, spaceReleaseVerifiedAtMillis = NULL " +
+            "WHERE id IN (:ids) AND status = 'TRASHED'"
+    )
+    suspend fun restoreTrashedPhotoIds(ids: List<Long>): Int
+
+    @Transaction
+    suspend fun restoreTrashedPhotos(ids: List<Long>): List<Long> {
+        val restored = mutableListOf<Long>()
+        ids.distinct().chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            val stillTrashed = getPhotosByIds(chunk)
+                .filter { it.status == PhotoStatus.TRASHED.name }
+                .map { it.id }
+            if (stillTrashed.isNotEmpty()) {
+                val updatedCount = restoreTrashedPhotoIds(stillTrashed)
+                restored += stillTrashed.take(updatedCount)
+            }
+        }
+        return restored
+    }
+
+    @Query(
+        "UPDATE photos SET status = 'TRASHED', trashedAtMillis = :trashedAtMillis, reclaimStage = 'APP_STAGED', " +
+            "trashSource = 'USER', systemTrashedAtMillis = NULL, spaceReleaseVerifiedAtMillis = NULL " +
+            "WHERE id IN (:ids) AND status NOT IN ('TRASHED', 'PURGED')"
+    )
+    suspend fun movePhotosToTrashIfActionable(ids: List<Long>, trashedAtMillis: Long): Int
+
+    @Transaction
+    suspend fun trashPhotosIfActionable(
+        ids: List<Long>,
+        trashedAtMillis: Long,
+        cleanupStreakDays: Int?
+    ): List<Long> {
+        if (ids.isEmpty()) return emptyList()
+        val changed = mutableListOf<Long>()
+        ids.distinct().forEach { id ->
+            if (movePhotosToTrashIfActionable(listOf(id), trashedAtMillis) == 1) changed += id
+        }
+        if (changed.isNotEmpty() && cleanupStreakDays != null) {
+            ensureCleanupStatsRow()
+            updateCleanupStreakDays(cleanupStreakDays)
+        }
+        return changed
+    }
 
     @Transaction
     suspend fun updatePhotoStatusWithCleanupStreak(
@@ -720,12 +771,16 @@ interface FlipYearDao {
         status: String,
         trashedAtMillis: Long?,
         cleanupStreakDays: Int?
-    ) {
-        ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk -> updatePhotosStatus(chunk, status, trashedAtMillis) }
-        if (cleanupStreakDays != null) {
+    ): Int {
+        var changed = 0
+        ids.distinct().chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            changed += updatePhotosStatus(chunk, status, trashedAtMillis)
+        }
+        if (changed > 0 && cleanupStreakDays != null) {
             ensureCleanupStatsRow()
             updateCleanupStreakDays(cleanupStreakDays)
         }
+        return changed
     }
 
     @Transaction
@@ -762,7 +817,19 @@ interface FlipYearDao {
         processedAtMillis: Long,
         action: CleanupSessionActionEntity?
     ) {
-        updatePhotosStatusWithCleanupStreak(ids, status, trashedAtMillis, cleanupStreakDays)
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
+            "Cleanup card is already processed"
+        }
+        val requestedIds = ids.distinct()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size && currentRows.all { it.status != status }) {
+            "Cleanup decision contains missing or already-decided photos"
+        }
+        val changedCount = updatePhotosStatusWithCleanupStreak(ids, status, trashedAtMillis, cleanupStreakDays)
+        check(changedCount == requestedIds.size) {
+            "Cleanup decision did not change every requested photo"
+        }
         recordCleanupSessionDecision(
             sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
             trashedBytesDelta, trashedPhotoIds, processedAtMillis
@@ -785,6 +852,16 @@ interface FlipYearDao {
         processedAtMillis: Long,
         action: CleanupSessionActionEntity?
     ) {
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
+            "Cleanup card is already processed"
+        }
+        val requestedIds = ids.distinct()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(currentRows.size == requestedIds.size && currentRows.all { row ->
+            row.status != status || row.bucketName != targetAlbumName ||
+                (targetYear != null && targetMonth != null && (row.year != targetYear || row.month != targetMonth))
+        }) { "Cleanup album decision contains missing or unchanged photos" }
         updatePhotosStatusWithCleanupStreak(ids, status, null, cleanupStreakDays)
         ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             if (targetYear != null && targetMonth != null) {
@@ -818,6 +895,16 @@ interface FlipYearDao {
         processedAtMillis: Long,
         action: CleanupSessionActionEntity?
     ) {
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
+            "Cleanup card is already processed"
+        }
+        val requestedIds = ids.distinct()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size && currentRows.all { row ->
+            row.isFavorite != isFavorite || row.favoritedAtMillis != favoritedAtMillis ||
+                row.status != status || row.trashedAtMillis != trashedAtMillis
+        }) { "Cleanup favorite decision contains missing or unchanged photos" }
         ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             updatePhotosFavoriteAndStatus(chunk, isFavorite, favoritedAtMillis, status, trashedAtMillis)
         }
@@ -849,6 +936,17 @@ interface FlipYearDao {
         processedAtMillis: Long,
         action: CleanupSessionActionEntity?
     ) {
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
+            "Cleanup card is already processed"
+        }
+        val requestedIds = (listOf(bestPhotoId) + otherPhotoIds).distinct()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size &&
+            currentRows[bestPhotoId]?.status !in setOf(PhotoStatus.KEPT.name, PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name) &&
+            otherPhotoIds.distinct().all { id -> currentRows[id]?.status !in setOf(PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name) }) {
+            "Cleanup burst decision contains missing or already-decided photos"
+        }
         keepBestAndTrashOthersWithCleanupStreak(bestPhotoId, otherPhotoIds, trashedAtMillis, cleanupStreakDays)
         recordCleanupSessionDecision(
             sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
@@ -875,6 +973,16 @@ interface FlipYearDao {
         processedAtMillis: Long,
         action: CleanupSessionActionEntity?
     ) {
+        val existingCard = getCleanupSessionCard(sessionId, cardKey)
+        check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
+            "Cleanup card is already processed"
+        }
+        val requestedIds = ids.distinct()
+        val favoriteIdSet = favoriteIds.toSet()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
+        check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size && currentRows.all { row ->
+            row.status != status || (row.id in favoriteIdSet && (!row.isFavorite || row.favoritedAtMillis != favoritedAtMillis))
+        }) { "Cleanup favorite subset contains missing or unchanged photos" }
         updatePhotosStatusWithCleanupStreak(ids, status, null, cleanupStreakDays)
         favoriteIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             updatePhotosFavorite(chunk, true, favoritedAtMillis)
@@ -1003,8 +1111,8 @@ interface FlipYearDao {
     @Query("UPDATE photos SET fileSizeBytes = :fileSizeBytes, widthPx = :widthPx, heightPx = :heightPx WHERE id = :id")
     suspend fun updatePhotoSizeAndDimensions(id: Long, fileSizeBytes: Long, widthPx: Int, heightPx: Int)
 
-    @Query("UPDATE photos SET locationName = :locationName, latitude = :latitude, longitude = :longitude, gpsScanned = 1 WHERE id = :id")
-    suspend fun updatePhotoLocationAndScanned(id: Long, locationName: String?, latitude: Double?, longitude: Double?)
+    @Query("UPDATE photos SET locationName = :locationName, latitude = :latitude, longitude = :longitude, gpsScanned = 1 WHERE id = :id AND (locationName IS NOT :locationName OR latitude IS NOT :latitude OR longitude IS NOT :longitude OR gpsScanned != 1)")
+    suspend fun updatePhotoLocationAndScanned(id: Long, locationName: String?, latitude: Double?, longitude: Double?): Int
 
     @Query("UPDATE photos SET gpsScanned = 1 WHERE id IN (:ids)")
     suspend fun markPhotosGpsScanned(ids: List<Long>)
@@ -1083,6 +1191,9 @@ interface FlipYearDao {
 
     @Query("SELECT * FROM vault_selection WHERE operationId = :operationId AND resolved = 0 ORDER BY rowid")
     suspend fun openVaultSelection(operationId: String): List<VaultSelectionEntity>
+
+    @Query("SELECT COUNT(*) FROM vault_selection WHERE operationId = :operationId AND resolved = 1")
+    suspend fun countResolvedVaultItems(operationId: String): Int
 
     @Query("SELECT DISTINCT operationId FROM vault_selection WHERE resolved = 0 AND consent = 'GRANTED'")
     suspend fun grantedVaultOperations(): List<String>
@@ -1745,15 +1856,18 @@ interface FlipYearDao {
     @Transaction
     suspend fun applyManualLocationBatch(
         updates: List<LocationBatchUpdate>
-    ) {
+    ): List<Long> {
+        val updatedIds = mutableListOf<Long>()
         for (u in updates) {
-            updatePhotoLocationAndScanned(
+            val changed = updatePhotoLocationAndScanned(
                 id = u.id,
                 locationName = u.locationName,
                 latitude = u.latitude,
                 longitude = u.longitude
             )
+            if (changed > 0) updatedIds += u.id
         }
+        return updatedIds
     }
 
     // ---- Private encrypted vault ----

@@ -100,6 +100,7 @@ import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.MediaAccessLevel
 import com.example.data.ResolvedGeoLocation
 import com.example.ui.components.FootprintFitViewport
 import com.example.data.SameDayLocationMatch
@@ -109,6 +110,7 @@ import com.example.ui.CleanerSessionSpec
 import com.example.ui.domain.footprintFrameInsets
 import com.example.ui.domain.footprintCleanerSpec
 import com.example.ui.FlipYearUiState
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.LocalDockTopYPx
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
@@ -159,6 +161,7 @@ fun FootprintMapScreen(
     onKeepPhoto: (PhotoItemEntity, Boolean) -> Unit,
     onTrashPhoto: (PhotoItemEntity) -> Unit,
     onRequestMediaLocationPermission: () -> Unit,
+    onRetryScanDeviceMedia: () -> Unit = {},
     onTriggerGpsBackfill: (forceRescan: Boolean) -> Unit,
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
@@ -564,6 +567,92 @@ fun FootprintMapScreen(
                 }
             }
 
+            val gpsIndexFailure = uiState.backgroundWorkFailures[BackgroundWorkKind.GPS]
+            val showMediaStateCard = uiState.mediaAccessLevel != MediaAccessLevel.FULL ||
+                uiState.isLoading || uiState.isScanningDevice || uiState.scanError != null ||
+                !uiState.hasMediaLocationPermission ||
+                (gpsIndexFailure != null && uiState.hasMediaLocationPermission)
+            if (showMediaStateCard) {
+                DecoPosterPanel(
+                    borderAlpha = 0.70f,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .padding(horizontal = 20.dp)
+                        .testTag("footprint_media_index_state")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val mediaStateText = when {
+                            uiState.mediaAccessLevel == MediaAccessLevel.NONE && uiState.hasSamplePhotos ->
+                                stringResource(R.string.map_media_permission_sample)
+                            uiState.mediaAccessLevel == MediaAccessLevel.NONE ->
+                                stringResource(R.string.map_media_permission_needed)
+                            uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL ->
+                                stringResource(R.string.map_media_partial_access, uiState.inaccessibleMediaCount)
+                            uiState.isLoading || uiState.isScanningDevice ->
+                                stringResource(R.string.map_media_scanning)
+                            else -> null
+                        }
+                        mediaStateText?.let {
+                            Text(it, style = DecoType.Meta, color = ink)
+                        }
+                        uiState.scanError?.let { error ->
+                            val errorText = when (error.kind) {
+                                com.example.ui.ScanErrorKind.PERMISSION_NONE -> R.string.scan_error_permission_none
+                                com.example.ui.ScanErrorKind.PERMISSION_PARTIAL -> R.string.scan_error_permission_partial
+                                com.example.ui.ScanErrorKind.IMAGE_QUERY_FAILED -> R.string.scan_error_images
+                                com.example.ui.ScanErrorKind.VIDEO_QUERY_FAILED -> R.string.scan_error_videos
+                                com.example.ui.ScanErrorKind.QUERY_FAILED -> R.string.scan_error_query_failed
+                                com.example.ui.ScanErrorKind.IO_FAILED -> R.string.scan_error_io_failed
+                                com.example.ui.ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> R.string.scan_error_compression_recovery
+                                com.example.ui.ScanErrorKind.TRASH_RECONCILIATION_FAILED -> R.string.scan_error_trash_reconciliation
+                                com.example.ui.ScanErrorKind.UNKNOWN -> R.string.scan_error_unknown
+                            }
+                            Text(stringResource(errorText), style = DecoType.Meta, color = verm)
+                        }
+                        if (!uiState.hasMediaLocationPermission) {
+                            Text(stringResource(R.string.map_location_permission_title), style = DecoType.Meta, color = ink)
+                            Text(stringResource(R.string.map_location_permission_subtitle), style = DecoType.Meta, color = ink.copy(alpha = 0.78f))
+                            TextButton(onClick = onRequestMediaLocationPermission) {
+                                Text(stringResource(R.string.action_authorize), style = DecoType.Action, color = verm)
+                            }
+                        }
+                        if (uiState.mediaAccessLevel != MediaAccessLevel.FULL) {
+                            GalleryActionButton(
+                                text = stringResource(if (uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL)
+                                    R.string.action_grant_access_short else R.string.action_grant_media),
+                                onClick = onRequestMediaLocationPermission,
+                                tone = GalleryButtonTone.IMMERSIVE,
+                                height = 42.dp,
+                                shape = RoundedCornerShape(3.dp),
+                                modifier = Modifier.testTag("map_request_media_access")
+                            )
+                        }
+                        if (gpsIndexFailure != null && uiState.hasMediaLocationPermission) {
+                            Text(
+                                stringResource(R.string.map_gps_index_failed),
+                                style = DecoType.Meta,
+                                color = verm
+                            )
+                            TextButton(
+                                onClick = { onTriggerGpsBackfill(true) },
+                                modifier = Modifier.testTag("map_retry_gps_index")
+                            ) {
+                                Text(stringResource(R.string.action_reparse_location), style = DecoType.Action, color = verm)
+                            }
+                        }
+                        if (uiState.scanError != null) {
+                            TextButton(onClick = onRetryScanDeviceMedia, modifier = Modifier.testTag("map_retry_media_scan")) {
+                                Text(stringResource(R.string.action_retry_scan), style = DecoType.Action, color = verm)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (uiState.isIndexingGps && uiState.gpsTotalCount > 0) {
                 val progress = (uiState.gpsIndexedCount.toFloat() / uiState.gpsTotalCount.toFloat()).coerceIn(0f, 1f)
                 LinearProgressIndicator(
@@ -768,7 +857,11 @@ fun FootprintMapScreen(
             }
         }
 
-        if (clusters.isEmpty() && !showingUnlocated) {
+        if (clusters.isEmpty() && !showingUnlocated &&
+            uiState.mediaAccessLevel == MediaAccessLevel.FULL &&
+            uiState.hasMediaLocationPermission &&
+            !uiState.isLoading && !uiState.isScanningDevice
+        ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)

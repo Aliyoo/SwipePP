@@ -415,6 +415,36 @@ fun BookshelfScreen(
                 }
             }
 
+            if (books.isNotEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
+                Surface(
+                    onClick = onRequestMediaPermission,
+                    shape = RoundedCornerShape(3.dp),
+                    color = gold.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 20.dp).padding(top = 4.dp)
+                        .testTag("bookshelf_sample_only_permission_hint")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.bookshelf_sample_only_permission),
+                            style = DecoType.Meta,
+                            color = groundInk.copy(alpha = 0.88f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_grant_media),
+                            style = DecoType.Action,
+                            color = gold
+                        )
+                    }
+                }
+            }
+
             // Partial access hint on Android 14+（入口基线不变，画报金线重绘）
             if (uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL) {
                 Surface(

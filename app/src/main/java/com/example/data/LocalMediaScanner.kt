@@ -713,15 +713,15 @@ class LocalMediaScanner internal constructor(
     private fun assignBurstGroups(images: List<PhotoItemEntity>): List<PhotoItemEntity> =
         groupBurstImages(images)
 
-    fun buildSystemTrashPendingIntent(uris: List<Uri>): PendingIntent? {
+    fun buildSystemDeletePendingIntent(uris: List<Uri>): PendingIntent? {
         if (uris.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return runCatching {
-            MediaStore.createTrashRequest(context.contentResolver, uris, true)
+            MediaStore.createDeleteRequest(context.contentResolver, uris)
         }.getOrNull()
     }
 
     /**
-     * Real physical deletion for Android 10 (API 29) and below where MediaStore.createTrashRequest
+     * Real physical deletion for Android 10 (API 29) and below where MediaStore.createDeleteRequest
      * is unavailable. Deletes each MediaStore URI individually, stops cleanly on API 29
      * RecoverableSecurityException so the UI can request user consent and retry remaining items,
      * and records exact succeeded vs failed items so freed bytes never over-report.

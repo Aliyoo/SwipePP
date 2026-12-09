@@ -355,6 +355,9 @@ fun GalleryScreen(
     resumableGalleryCleanup: ActiveCleanerSession? = null,
     onResumeGalleryCleanup: (ActiveCleanerSession) -> Unit = {},
     onRequestMediaPermission: () -> Unit = {},
+    onRetryScanDeviceMedia: () -> Unit = {},
+    onRetryFailedBackgroundWork: () -> Unit = {},
+    onTriggerGpsBackfill: (Boolean) -> Unit = {},
     isGalleryActive: Boolean = true,
     onComputeSemanticSearchResult: suspend (String, SemanticIndexScope) -> SemanticSearchResult = { _, _ -> SemanticSearchResult() },
     onContinuePictureIndex: () -> Unit = {},
@@ -1146,6 +1149,125 @@ fun GalleryScreen(
                     }
                 }
 
+                val scanError = uiState.scanError
+                val hasBackgroundFailures = uiState.backgroundWorkFailures.isNotEmpty() || uiState.smartTagFailedCount > 0
+                val unlocatedCountInFilter = uiState.unlocatedPhotos.count { photo ->
+                    when (uiState.mediaFilter) {
+                        MediaFilter.ALL -> true
+                        MediaFilter.PHOTOS -> !photo.isVideo
+                        MediaFilter.VIDEOS -> photo.isVideo
+                    }
+                }
+                val showGalleryStatus = uiState.mediaAccessLevel != MediaAccessLevel.FULL ||
+                    uiState.inaccessibleMediaCount > 0 || uiState.isScanningDevice ||
+                    uiState.isIndexingGps || uiState.isIndexingSmartTags || scanError != null || hasBackgroundFailures ||
+                    !uiState.hasMediaLocationPermission || unlocatedCountInFilter > 0
+                if (showGalleryStatus) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("gallery_access_index_status"),
+                        shape = GalleryTileOutline,
+                        color = DecoGroundDeep,
+                        contentColor = DecoInkOnGround,
+                        border = BorderStroke(1.dp, DecoInkOnGround.copy(alpha = 0.12f))
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
+                                Text(stringResource(R.string.gallery_media_access_none), style = DecoType.Action)
+                            } else if (uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL || uiState.inaccessibleMediaCount > 0) {
+                                Text(
+                                    stringResource(R.string.gallery_media_access_partial, uiState.inaccessibleMediaCount),
+                                    style = DecoType.Action
+                                )
+                            }
+                            if (uiState.isScanningDevice) {
+                                Text(stringResource(R.string.gallery_media_scan_in_progress), style = DecoType.Meta)
+                            }
+                            if (!uiState.hasMediaLocationPermission) {
+                                Text(stringResource(R.string.map_location_permission_title), style = DecoType.Meta)
+                            } else if (unlocatedCountInFilter > 0) {
+                                Text(
+                                    stringResource(R.string.gallery_missing_location_count, unlocatedCountInFilter),
+                                    style = DecoType.Meta
+                                )
+                            }
+                            scanError?.let { error ->
+                                val errorText = when (error.kind) {
+                                    com.example.ui.ScanErrorKind.PERMISSION_NONE -> R.string.scan_error_permission_none
+                                    com.example.ui.ScanErrorKind.PERMISSION_PARTIAL -> R.string.scan_error_permission_partial
+                                    com.example.ui.ScanErrorKind.IMAGE_QUERY_FAILED -> R.string.scan_error_images
+                                    com.example.ui.ScanErrorKind.VIDEO_QUERY_FAILED -> R.string.scan_error_videos
+                                    com.example.ui.ScanErrorKind.QUERY_FAILED -> R.string.scan_error_query_failed
+                                    com.example.ui.ScanErrorKind.IO_FAILED -> R.string.scan_error_io_failed
+                                    com.example.ui.ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> R.string.scan_error_compression_recovery
+                                    com.example.ui.ScanErrorKind.TRASH_RECONCILIATION_FAILED -> R.string.scan_error_trash_reconciliation
+                                    com.example.ui.ScanErrorKind.UNKNOWN -> R.string.scan_error_unknown
+                                }
+                                Text(stringResource(errorText), style = DecoType.Meta)
+                            }
+                            if (uiState.isIndexingGps) {
+                                Text(
+                                    stringResource(R.string.gallery_gps_index_progress, uiState.gpsIndexedCount, uiState.gpsTotalCount),
+                                    style = DecoType.Meta
+                                )
+                            }
+                            if (uiState.isIndexingSmartTags) {
+                                Text(
+                                    stringResource(R.string.gallery_smart_tag_index_progress, uiState.smartTagAttemptedCount, uiState.smartTagRunTotalCount),
+                                    style = DecoType.Meta
+                                )
+                            }
+                            uiState.backgroundWorkFailures.values.forEach { failure ->
+                                val failureText = when (failure.kind) {
+                                    com.example.ui.BackgroundWorkKind.GPS -> R.string.background_issue_gps
+                                    com.example.ui.BackgroundWorkKind.MEDIA_PROBE -> R.string.background_issue_media_probe
+                                    com.example.ui.BackgroundWorkKind.OCR_TEXT -> R.string.background_issue_ocr_text
+                                    com.example.ui.BackgroundWorkKind.SMART_TAGS -> R.string.gallery_background_index_failed
+                                }
+                                Text(
+                                    stringResource(failureText, failure.failedCount, failure.lastError),
+                                    style = DecoType.Meta
+                                )
+                            }
+                            if (uiState.smartTagFailedCount > 0 && uiState.backgroundWorkFailures[com.example.ui.BackgroundWorkKind.SMART_TAGS] == null) {
+                                Text(
+                                    stringResource(R.string.gallery_smart_tag_index_failed, uiState.smartTagFailedCount),
+                                    style = DecoType.Meta
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (uiState.mediaAccessLevel != MediaAccessLevel.FULL || uiState.inaccessibleMediaCount > 0) {
+                                    TextButton(onClick = onRequestMediaPermission) {
+                                        Text(stringResource(R.string.gallery_action_expand_media_access))
+                                    }
+                                }
+                                if (!uiState.hasMediaLocationPermission) {
+                                    TextButton(onClick = onRequestMediaPermission) {
+                                        Text(stringResource(R.string.gallery_action_location_permission))
+                                    }
+                                } else if ((unlocatedCountInFilter > 0 || uiState.backgroundWorkFailures.containsKey(com.example.ui.BackgroundWorkKind.GPS)) && !uiState.isIndexingGps) {
+                                    TextButton(onClick = { onTriggerGpsBackfill(true) }) {
+                                        Text(stringResource(R.string.gallery_action_reparse_location))
+                                    }
+                                }
+                                if (scanError != null) {
+                                    TextButton(onClick = onRetryScanDeviceMedia) {
+                                        Text(stringResource(R.string.action_retry_scan))
+                                    }
+                                }
+                                if (hasBackgroundFailures) {
+                                    TextButton(onClick = onRetryFailedBackgroundWork) {
+                                        Text(stringResource(R.string.action_retry))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (smartFilter == GallerySmartFilter.SIMILAR_PHOTOS) {
                     SimilarityGalleryIndex(
                         uiState = uiState,
@@ -1217,6 +1339,8 @@ fun GalleryScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = when {
+                                allEntries.isEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.FULL &&
+                                    !uiState.hasDeviceMedia && !uiState.isScanningDevice -> stringResource(R.string.gallery_empty_device_library_title)
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
                                     stringResource(R.string.gallery_weak_results_collapsed, searchResultSplit.weakSemantic.size)
                                 searchQuery.isActive -> stringResource(R.string.gallery_search_filtered_empty)
@@ -1241,6 +1365,8 @@ fun GalleryScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = when {
+                                allEntries.isEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.FULL &&
+                                    !uiState.hasDeviceMedia && !uiState.isScanningDevice -> stringResource(R.string.gallery_empty_device_library_hint)
                                 searchQuery.isActive && searchResultSplit.weakSemantic.isNotEmpty() && !showWeakSemanticResults ->
                                     stringResource(R.string.gallery_search_weak_hint)
                                 searchQuery.isActive -> stringResource(R.string.gallery_empty_search_hint)
@@ -1266,6 +1392,15 @@ fun GalleryScreen(
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = onRequestMediaPermission,
                                 modifier = Modifier.testTag("gallery_request_media_permission")
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (allEntries.isEmpty() && uiState.mediaAccessLevel != MediaAccessLevel.NONE && !uiState.isScanningDevice) {
+                            GalleryActionButton(
+                                text = stringResource(R.string.action_retry_scan),
+                                tone = GalleryButtonTone.IMMERSIVE,
+                                onClick = onRetryScanDeviceMedia,
+                                modifier = Modifier.testTag("gallery_retry_empty_library_scan")
                             )
                             Spacer(Modifier.height(8.dp))
                         }

@@ -31,6 +31,9 @@ import com.example.ui.components.insetConvexPolygon
 import com.example.ui.components.resolveBackdropColor
 import com.example.ui.components.resolveSampleDrawable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -83,6 +86,7 @@ object YearbookCollageExporter {
             val decodedCache = HashMap<Long, Bitmap?>()
 
             for (slotIdx in orderedIndices) {
+                currentCoroutineContext().ensureActive()
                 val slot = template.slots[slotIdx]
                 val photo = photos.getOrNull(slotIdx)
                 val transform = slotTransforms.getOrNull(slotIdx) ?: CollageSlotTransform()
@@ -195,7 +199,10 @@ object YearbookCollageExporter {
                 if (bmp != null && !bmp.isRecycled) bmp.recycle()
             }
 
+            currentCoroutineContext().ensureActive()
             saveBitmapToGallery(context, bitmap, fileName)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             CollageExportResult(
                 success = false,
@@ -382,20 +389,24 @@ object YearbookCollageExporter {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return@withContext CollageExportResult(false, fileName, "无法创建相册保存记录")
 
-            val wrote = runCatching {
-                resolver.openOutputStream(uri)?.use { out ->
+            try {
+                val wrote = resolver.openOutputStream(uri)?.use { out ->
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
                 } ?: false
-            }.getOrDefault(false)
+                currentCoroutineContext().ensureActive()
+                if (!wrote) throw java.io.IOException("JPEG 写入未完成")
 
-            if (wrote) {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                val publishedRows = resolver.update(uri, values, null, null)
+                if (publishedRows != 1) throw java.io.IOException("媒体库未确认发布拼图")
                 CollageExportResult(true, fileName, "已导出高清拼图封面至相册 Pictures/FlipYear")
-            } else {
-                resolver.delete(uri, null, null)
-                CollageExportResult(false, fileName, "写入高清封面文件失败")
+            } catch (cancelled: CancellationException) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw cancelled
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                CollageExportResult(false, fileName, "写入或发布高清封面失败：${e.localizedMessage ?: "请重试"}")
             }
         } else {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -409,12 +420,22 @@ object YearbookCollageExporter {
                 "FlipYear"
             )
             val target = File(dir, fileName)
-            val wrote = runCatching {
-                if (!dir.exists() && !dir.mkdirs()) return@runCatching false
-                FileOutputStream(target).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+            val wrote = try {
+                if (!dir.exists() && !dir.mkdirs()) {
+                    false
+                } else {
+                    val result = FileOutputStream(target).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    result
                 }
-            }.getOrDefault(false)
+            } catch (cancelled: CancellationException) {
+                runCatching { target.delete() }
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             if (!wrote) {
                 runCatching { target.delete() }
                 CollageExportResult(false, fileName, "写入公共图库文件失败")

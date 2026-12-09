@@ -38,6 +38,17 @@ data class MediaProbeBackfillResult(
     val failedCount: Int
 )
 
+data class ManualLocationApplyResult(
+    val updatedPhotoIds: Set<Long>,
+    val exifEligibleCount: Int = 0,
+    val exifWrittenCount: Int = 0
+)
+
+data class TrashMutationResult(
+    val changedPhotos: List<PhotoItemEntity>,
+    val newlyStampedMonths: Set<Pair<Int, Int>>
+)
+
 data class MediaSyncResult(
     val totalFound: Int,
     val imageCount: Int,
@@ -49,7 +60,7 @@ data class MediaSyncResult(
 
 data class VaultConfirmation(
     val confirmedIds: Set<Long>,
-    val pendingBytes: Long,
+    val confirmedBytes: Long,
     val unconfirmedCount: Int
 )
 
@@ -628,6 +639,25 @@ class PhotoRepository(
         return newlyStamped
     }
 
+    suspend fun trashPhotosIfActionable(ids: List<Long>): TrashMutationResult {
+        if (ids.isEmpty()) return TrashMutationResult(emptyList(), emptySet())
+        val beforeById = dao.getPhotosByIds(ids.distinct()).associateBy { it.id }
+        val cleanupUpdate = cleanupActivityUpdateFor(PhotoStatus.TRASHED)
+        val changedIds = dao.trashPhotosIfActionable(
+            ids = ids,
+            trashedAtMillis = System.currentTimeMillis(),
+            cleanupStreakDays = cleanupUpdate?.first
+        )
+        if (changedIds.isEmpty()) return TrashMutationResult(emptyList(), emptySet())
+        commitCleanupActivityDay(cleanupUpdate)
+        val changedPhotos = changedIds.mapNotNull(beforeById::get)
+        val newlyStamped = linkedSetOf<Pair<Int, Int>>()
+        changedPhotos.map { it.year to it.month }.toSet().forEach { (year, month) ->
+            if (syncMonthStamp(year, month)) newlyStamped += year to month
+        }
+        return TrashMutationResult(changedPhotos, newlyStamped)
+    }
+
 
     suspend fun markPhotosStatusWithCleanerDecision(
         ids: List<Long>,
@@ -959,19 +989,24 @@ class PhotoRepository(
         return syncMonthStamp(bestPhoto.year, bestPhoto.month)
     }
 
-    suspend fun restorePhoto(photo: PhotoItemEntity) {
-        dao.updatePhotoStatus(photo.id, PhotoStatus.UNREVIEWED.name, null)
+    suspend fun restorePhoto(photo: PhotoItemEntity): Boolean {
+        val restoredIds = dao.restoreTrashedPhotos(listOf(photo.id))
+        if (photo.id !in restoredIds) return false
         dao.deleteMonthStamp(yearMonthKey(photo.year, photo.month))
+        return true
     }
 
-    suspend fun restoreAllTrashed(photos: List<PhotoItemEntity>) {
-        if (photos.isEmpty()) return
-        photos.map { it.id }.chunked(FlipYearDao.SQLITE_BIND_CHUNK).forEach { chunk ->
-            dao.updatePhotosStatus(chunk, PhotoStatus.UNREVIEWED.name, null)
-        }
-        photos.map { yearMonthKey(it.year, it.month) }.distinct().forEach {
+    suspend fun restoreAllTrashed(photos: List<PhotoItemEntity>): Set<Long> {
+        if (photos.isEmpty()) return emptySet()
+        val restoredIds = photos.map { it.id }
+            .chunked(FlipYearDao.SQLITE_BIND_CHUNK)
+            .flatMap { dao.restoreTrashedPhotos(it) }
+            .toSet()
+        photos.filter { it.id in restoredIds }
+            .map { yearMonthKey(it.year, it.month) }.distinct().forEach {
             dao.deleteMonthStamp(it)
         }
+        return restoredIds
     }
 
     suspend fun selectionStillAvailable(expected: List<PhotoItemEntity>): Boolean = withContext(Dispatchers.IO) {
@@ -989,7 +1024,7 @@ class PhotoRepository(
         } && catalog.checkMediaAccess() == level
     }
 
-    fun buildSystemTrashIntent(photos: List<PhotoItemEntity>): PendingIntent? {
+    fun buildSystemDeleteIntent(photos: List<PhotoItemEntity>): PendingIntent? {
         if (photos.any { !it.isSample && (it.motionPhotoKind == MotionPhotoType.PAIRED ||
                 it.contentUri?.startsWith("content://") != true) }) return null
         val realMediaUris = photos
@@ -998,7 +1033,7 @@ class PhotoRepository(
             .filter { it.startsWith("content://") }
             .distinct()
             .map { Uri.parse(it) }
-        return scanner.buildSystemTrashPendingIntent(realMediaUris)
+        return scanner.buildSystemDeletePendingIntent(realMediaUris)
     }
 
     fun buildSystemWriteIntent(photos: List<PhotoItemEntity>): PendingIntent? {
@@ -1025,15 +1060,27 @@ class PhotoRepository(
     suspend fun applyManualLocationsBatch(
         updates: List<Pair<PhotoItemEntity, LocationBatchUpdate>>,
         writeExif: Boolean,
-        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int = withContext(Dispatchers.IO) {
-        if (updates.isEmpty()) return@withContext 0
-        dao.applyManualLocationBatch(updates.map { it.second })
-        if (writeExif) {
-            batchEditor.writeExifLocationToPhotos(updates, onProgress)
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
+        onLocationApplied: (Set<Long>) -> Unit = {},
+        onExifProgress: (processed: Int, total: Int, written: Int) -> Unit = { _, _, _ -> }
+    ): ManualLocationApplyResult = withContext(Dispatchers.IO) {
+        if (updates.isEmpty()) return@withContext ManualLocationApplyResult(emptySet())
+        val updatedIds = dao.applyManualLocationBatch(updates.map { it.second }).toSet()
+        onLocationApplied(updatedIds)
+        val changedUpdates = updates.filter { it.first.id in updatedIds }
+        val exifResult = if (writeExif && changedUpdates.isNotEmpty()) {
+            batchEditor.writeExifLocationToPhotos(changedUpdates) { processed, total, written ->
+                onProgress(processed, total)
+                onExifProgress(processed, total, written)
+            }
         } else {
-            0
+            ExifLocationWriteResult(eligibleCount = 0, writtenCount = 0)
         }
+        ManualLocationApplyResult(
+            updatedPhotoIds = updatedIds,
+            exifEligibleCount = exifResult.eligibleCount,
+            exifWrittenCount = exifResult.writtenCount
+        )
     }
 
     suspend fun geocodeLocationQuery(query: String): ResolvedGeoLocation? {
@@ -1055,11 +1102,46 @@ class PhotoRepository(
         result
     }
 
+    suspend fun confirmVaultDeletion(operationId: String): VaultConfirmation = withContext(Dispatchers.IO) {
+        val eligible = vaultTargets(operationId).filter { photo ->
+            photo.isSample || catalog.querySystemMediaState(photo, reportQueryFailure = true) == SystemMediaState.ABSENT
+        }
+        dao.commitVaultEvidence(operationId, eligible.mapTo(hashSetOf()) { it.id }, true, System.currentTimeMillis())
+    }
+
+    /** Reconciles operations granted by older builds that explicitly moved items to system trash. */
     suspend fun confirmSystemTrash(operationId: String): VaultConfirmation = withContext(Dispatchers.IO) {
         val eligible = vaultTargets(operationId).filter { photo ->
-            photo.isSample || catalog.querySystemMediaState(photo) == SystemMediaState.TRASHED
+            photo.isSample || catalog.querySystemMediaState(photo, reportQueryFailure = true) == SystemMediaState.TRASHED
         }
         dao.commitVaultEvidence(operationId, eligible.mapTo(hashSetOf()) { it.id }, false, System.currentTimeMillis())
+    }
+
+    suspend fun reconcileGrantedVaultOperation(operationId: String): VaultConfirmation = withContext(Dispatchers.IO) {
+        val selectionSize = dao.openVaultSelection(operationId).size
+        val targets = vaultTargets(operationId)
+        val states = targets.associateWith { photo ->
+            if (photo.isSample) null else catalog.querySystemMediaState(photo, reportQueryFailure = true)
+        }
+        val deleted = targets.filter { photo ->
+            photo.isSample || states[photo] == SystemMediaState.ABSENT
+        }
+        val trashedByOlderBuild = targets.filter { photo ->
+            !photo.isSample && states[photo] == SystemMediaState.TRASHED
+        }
+        val now = System.currentTimeMillis()
+        val deletionResult = if (deleted.isNotEmpty()) {
+            dao.commitVaultEvidence(operationId, deleted.mapTo(hashSetOf()) { it.id }, true, now)
+        } else null
+        val oldTrashResult = if (trashedByOlderBuild.isNotEmpty()) {
+            dao.commitVaultEvidence(operationId, trashedByOlderBuild.mapTo(hashSetOf()) { it.id }, false, now)
+        } else null
+        val confirmedIds = deletionResult?.confirmedIds.orEmpty() + oldTrashResult?.confirmedIds.orEmpty()
+        VaultConfirmation(
+            confirmedIds = confirmedIds,
+            confirmedBytes = (deletionResult?.confirmedBytes ?: 0L) + (oldTrashResult?.confirmedBytes ?: 0L),
+            unconfirmedCount = (selectionSize - confirmedIds.size).coerceAtLeast(0)
+        )
     }
 
     suspend fun reconcileSystemTrashReleases(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {

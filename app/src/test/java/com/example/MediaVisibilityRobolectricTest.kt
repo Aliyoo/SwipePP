@@ -542,9 +542,38 @@ class MediaVisibilityRobolectricTest {
         val outcome = repository.confirmSystemTrash("op")
         assertEquals(0, outcome.confirmedIds.size)
         assertEquals(1, outcome.unconfirmedCount)
-        assertEquals(0L, outcome.pendingBytes)
+        assertEquals(0L, outcome.confirmedBytes)
         assertEquals(PhotoStatus.TRASHED, dao.getPhotosByIds(listOf(source.id)).single().photoStatus)
     }
+
+    @Test
+    fun permanentVaultDeletionCountsOnlyVerifiedAbsentMediaAndActualBytes() = runTest {
+        val dao = db.flipYearDao()
+        val rows = listOf(1L, 2L, 3L).map { id ->
+            photo(id).copy(status = PhotoStatus.TRASHED.name, trashedAtMillis = 10L)
+        }
+        dao.insertPhotos(rows)
+        assertEquals(true, dao.beginVaultSelection("delete", rows))
+        assertEquals(3, dao.recordVaultResult("delete", "GRANTED"))
+        val catalog = Catalog().apply {
+            statesById[1L] = SystemMediaState.ABSENT
+            statesById[2L] = SystemMediaState.TRASHED
+            statesById[3L] = SystemMediaState.UNKNOWN
+        }
+
+        val result = repository(catalog).confirmVaultDeletion("delete")
+
+        assertEquals(setOf(1L), result.confirmedIds)
+        assertEquals(1_000L, result.confirmedBytes)
+        assertEquals(2, result.unconfirmedCount)
+        assertEquals(ReclaimStage.FREED_CONFIRMED, dao.getPhotosByIds(listOf(1L)).single().reclaimStageKind)
+        val remaining = dao.getPhotosByIds(listOf(2L, 3L)).associateBy { it.id }
+        assertEquals(PhotoStatus.TRASHED, remaining.getValue(2L).photoStatus)
+        assertEquals(PhotoStatus.TRASHED, remaining.getValue(3L).photoStatus)
+        assertEquals(1_000L, dao.getCleanupStatsSync()!!.totalPurgedBytes)
+        assertEquals(0L, dao.getCleanupStatsSync()!!.pendingSystemTrashBytes)
+    }
+
     @Test
     fun declinedThenRetriedBatchOnlyCommitsProvenStagedIdentities() = runTest {
         val dao = db.flipYearDao()
@@ -605,13 +634,14 @@ class MediaVisibilityRobolectricTest {
         var discovered = emptyList<PhotoItemEntity>()
         var failure = false
         var state = SystemMediaState.ACTIVE
+        val statesById = mutableMapOf<Long, SystemMediaState>()
         override fun checkMediaAccess() = access
         override fun mountedVolumes() = volumes
         override suspend fun scanAllLocalPhotosAndVideos(includeImage: (String?, String, String?) -> Boolean): List<PhotoItemEntity> {
             if (failure) error("Provider unavailable")
             return discovered
         }
-        override fun querySystemMediaState(photo: PhotoItemEntity, reportQueryFailure: Boolean) = state
+        override fun querySystemMediaState(photo: PhotoItemEntity, reportQueryFailure: Boolean) = statesById[photo.id] ?: state
     }
 
     private fun repository(catalog: Catalog): PhotoRepository {

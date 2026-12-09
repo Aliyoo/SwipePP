@@ -16,6 +16,8 @@ import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import com.example.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,6 +80,11 @@ data class BatchCompressionResult(
     val totalSavedBytes: Long
         get() = compressedUpdates.sumOf { it.savedBytes }
 }
+
+data class ExifLocationWriteResult(
+    val eligibleCount: Int,
+    val writtenCount: Int
+)
 
 data class LocationPreset(
     val name: String,
@@ -356,8 +363,8 @@ class BatchMediaEditor(private val context: Context) {
      */
     suspend fun writeExifLocationToPhotos(
         updates: List<Pair<PhotoItemEntity, LocationBatchUpdate>>,
-        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int = withContext(Dispatchers.IO) {
+        onProgress: (processed: Int, total: Int, written: Int) -> Unit = { _, _, _ -> }
+    ): ExifLocationWriteResult = withContext(Dispatchers.IO) {
         val realImages = updates.filter { (photo, loc) ->
             isExifWritableNow(photo) &&
                 !photo.contentUri.isNullOrBlank() &&
@@ -367,9 +374,10 @@ class BatchMediaEditor(private val context: Context) {
         }
         var writtenCount = 0
         realImages.forEachIndexed { idx, (photo, loc) ->
+            currentCoroutineContext().ensureActive()
             val lat = loc.latitude ?: return@forEachIndexed
             val lon = loc.longitude ?: return@forEachIndexed
-            val ok = runCatching {
+            val ok = try {
                 val uri = Uri.parse(photo.contentUri)
                 context.contentResolver.openFileDescriptor(uri, "rw")?.use { pfd ->
                     val exif = ExifInterface(pfd.fileDescriptor)
@@ -377,11 +385,18 @@ class BatchMediaEditor(private val context: Context) {
                     exif.saveAttributes()
                     true
                 } ?: false
-            }.getOrDefault(false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
             if (ok) writtenCount++
-            onProgress(idx + 1, realImages.size)
+            onProgress(idx + 1, realImages.size, writtenCount)
         }
-        writtenCount
+        ExifLocationWriteResult(
+            eligibleCount = realImages.size,
+            writtenCount = writtenCount
+        )
     }
 
     /**

@@ -63,6 +63,7 @@ import com.example.data.textindex.PhotoTextIndexingPipeline
 import com.example.data.textindex.SharedPreferencesPhotoTextFailureStore
 import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
+import com.example.ui.components.formatStorageSize
 import com.example.work.LibraryIndexingWorker
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
@@ -809,39 +810,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        // Include cached inaccessible rows so permission changes cannot skip their cards.
-        viewModelScope.launch(Dispatchers.IO) {
-            combine(
-                activeCleanerSessionFlow,
-                repository.allActivePhotos,
-                timelineSortOrder
-            ) { session, photos, order -> Triple(session, photos, order) }
-                .collect { (session, photos, order) ->
-                    if (cleanerSessionUndoRestoreInProgress.value > 0) return@collect
-                    session ?: return@collect
-                    val spec = session.spec
-                    val currentKeys = LibraryDerivationEngine.buildArcQueue(
-                        allPhotos = photos,
-                        year = spec.year,
-                        month = spec.month,
-                        locationName = spec.locationKey,
-                        includeReviewed = spec.includeReviewed,
-                        customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom },
-                        sortOrder = order
-                    ).mapTo(HashSet()) { it.stableKey }
-                    val missingKeys = session.cards
-                        .filter { !it.processed && it.cardKey !in currentKeys }
-                        .map { it.cardKey }
-                    val now = System.currentTimeMillis()
-                    if (missingKeys.isNotEmpty()) {
-                        database.flipYearDao().skipCleanupSessionCards(session.sessionId, missingKeys, now)
-                    }
-                    val remainingCount = session.cards.count { !it.processed && it.cardKey !in missingKeys }
-                    if (session.cards.isEmpty() || remainingCount == 0) {
-                        database.flipYearDao().completeCleanupSession(session.sessionId, now)
-                    }
-                }
-        }
     }
 
     override fun onCleared() {
@@ -868,6 +836,16 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             scope.epoch == access.value.epoch
         if (!valid) showBanner(getApplication<Application>().getString(R.string.media_selection_changed))
         return valid
+    }
+
+    suspend fun validateCleanerQueue(queue: List<CleanupCardItem>): Boolean {
+        if (queue.isEmpty()) return false
+        return queue.all { item ->
+            when (item) {
+                is CleanupCardItem.SinglePhoto -> validateSelection(listOf(item.photo))
+                is CleanupCardItem.BurstStack -> validateBurstSelection(item)
+            }
+        }
     }
 
     private suspend fun validateBurstSelection(stack: CleanupCardItem.BurstStack): Boolean {
@@ -1009,7 +987,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 scanAccess.verify(request, result.visibleKeys)
                 access.value = access.value.copy(keys = result.visibleKeys)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    database.flipYearDao().grantedVaultOperations().forEach { repository.confirmSystemTrash(it) }
+                    database.flipYearDao().grantedVaultOperations().forEach { repository.reconcileGrantedVaultOperation(it) }
                 }
                 val partialIds = if (level == MediaAccessLevel.PARTIAL) {
                     database.flipYearDao().getVisibleDeviceGalleryIds().toSet()
@@ -1284,6 +1262,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         inCleanerSession: Boolean,
         showFeedback: Boolean,
         successText: String,
+        deferUndoUntilCallerCompletes: Boolean = false,
         afterFavoriteApplied: suspend () -> Unit = {},
         afterFavoriteRejected: () -> Unit = {},
         applyLocalFavorite: suspend (ids: List<Long>, isFavorite: Boolean, favoritedAtMillis: Long?) -> Unit = { ids, isFavorite, favoritedAtMillis ->
@@ -1301,7 +1280,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val targets = photos.filter { it.isFavorite != newFavorite }
         val operationAtMillis = System.currentTimeMillis()
         if (targets.isEmpty()) {
-            pushUndo(snapshot, inCleanerSession = inCleanerSession)
+            if (!deferUndoUntilCallerCompletes) pushUndo(snapshot, inCleanerSession = inCleanerSession)
             afterFavoriteApplied()
             if (showFeedback) {
                 showSnackbar(text = successText, undoSnapshot = snapshot)
@@ -1316,12 +1295,21 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     rejectStale()
                     return@writeFavoritesWithOptionalConsent
                 }
-                applyLocalFavorite(
-                    targets.map { it.id },
-                    newFavorite,
-                    if (newFavorite) operationAtMillis else null
-                )
-                pushUndo(snapshot, inCleanerSession = inCleanerSession)
+                try {
+                    applyLocalFavorite(
+                        targets.map { it.id },
+                        newFavorite,
+                        if (newFavorite) operationAtMillis else null
+                    )
+                } catch (cancelled: CancellationException) {
+                    rejectStale()
+                    throw cancelled
+                } catch (error: Exception) {
+                    rejectStale()
+                    showSnackbar("珍藏操作未完成：${error.localizedMessage ?: "未知错误"}")
+                    return@writeFavoritesWithOptionalConsent
+                }
+                if (!deferUndoUntilCallerCompletes) pushUndo(snapshot, inCleanerSession = inCleanerSession)
                 afterFavoriteApplied()
                 if (showFeedback) {
                     showSnackbar(text = successText, undoSnapshot = snapshot)
@@ -1960,13 +1948,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         }
         if (reusableActive != null) {
             val active = reusableActive
-            dao.syncCleanupSessionCards(
-                sessionId = active.sessionId,
-                cardKeys = initialCardKeys.distinct(),
-                updatedAtMillis = System.currentTimeMillis()
-            )
             return CleanerSessionStartResult.Ready(
-                session = active.copy(cards = dao.getCleanupSessionCards(active.sessionId)),
+                session = active,
                 resumedExisting = true
             )
         }
@@ -2081,16 +2064,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             activeCleanerSessionFlow
                 .map { it.cleanupPausedAfter(sessionId, openedAtMillis) }
                 .firstOrNull { it != null }
-        }
-    }
-
-    fun syncCleanerSessionQueue(sessionId: String, cardKeys: List<String>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            database.flipYearDao().syncCleanupSessionCards(
-                sessionId = sessionId,
-                cardKeys = cardKeys.distinct(),
-                updatedAtMillis = System.currentTimeMillis()
-            )
         }
     }
 
@@ -2222,7 +2195,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         onCompleted: (Boolean) -> Unit = {},
         memoryReviewRoundId: String? = null
     ) {
-        if (!canActOnMedia(listOf(photo))) return
+        if (!canActOnMedia(listOf(photo))) {
+            onCompleted(false)
+            return
+        }
         val mediaNoun = if (photo.isVideo) "视频" else "照片"
         val snapshot = UndoSnapshot(
             photoStates = listOf(
@@ -2250,35 +2226,63 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
-            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
-            val sessionId = sessionSnapshot.cleanerSessionId
-            val cardKey = sessionSnapshot.cardKey
-            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
-                repository.markPhotosStatusWithCleanerDecision(
-                    ids = listOf(photo.id),
-                    status = PhotoStatus.TRASHED,
-                    affectedMonths = setOf(photo.year to photo.month),
-                    sessionId = sessionId,
-                    cardKey = cardKey,
-                    keptDelta = 0,
-                    favoritedDelta = 0,
-                    trashedDelta = 1,
-                    trashedBytesDelta = if (photo.isSample) 0L else photo.fileSizeBytes,
-                    trashedPhotoIds = setOf(photo.id),
-                    action = cleanerActionEntity(sessionSnapshot)
-                )
-            } else {
-                repository.markPhotoStatus(photo.id, PhotoStatus.TRASHED, photo.year, photo.month)
+            var sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
+            try {
+                val newlyStampedMonths: Set<Pair<Int, Int>>
+                if (fromCleanerSession && sessionSnapshot.cleanerSessionId != null && sessionSnapshot.cardKey != null) {
+                    val newlyStamped = repository.markPhotosStatusWithCleanerDecision(
+                        ids = listOf(photo.id),
+                        status = PhotoStatus.TRASHED,
+                        affectedMonths = setOf(photo.year to photo.month),
+                        sessionId = sessionSnapshot.cleanerSessionId,
+                        cardKey = sessionSnapshot.cardKey,
+                        keptDelta = 0,
+                        favoritedDelta = 0,
+                        trashedDelta = 1,
+                        trashedBytesDelta = if (photo.isSample) 0L else photo.fileSizeBytes,
+                        trashedPhotoIds = setOf(photo.id),
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                    newlyStampedMonths = if (newlyStamped) setOf(photo.year to photo.month) else emptySet()
+                } else {
+                    val result = repository.trashPhotosIfActionable(listOf(photo.id))
+                    val changedPhoto = result.changedPhotos.singleOrNull()
+                    if (changedPhoto == null) {
+                        if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                        if (showFeedback) showSnackbar("该媒体已变化，本次未重复移入回收站。")
+                        onCompleted(false)
+                        return@launch
+                    }
+                    sessionSnapshot = sessionSnapshot.copy(
+                        photoStates = listOf(
+                            PhotoStateBackup(
+                                photoId = changedPhoto.id,
+                                year = changedPhoto.year,
+                                month = changedPhoto.month,
+                                previousStatus = changedPhoto.status,
+                                previousFavorite = changedPhoto.isFavorite,
+                                previousFavoritedAtMillis = changedPhoto.favoritedAtMillis,
+                                previousBucketName = changedPhoto.bucketName
+                            )
+                        )
+                    )
+                    newlyStampedMonths = result.newlyStampedMonths
+                }
+                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
+                if (!fromCleanerSession && showFeedback) {
+                    showSnackbar(text = "已将 1 项${mediaNoun}移入回收站", undoSnapshot = sessionSnapshot)
+                }
+                newlyStampedMonths.forEach { (year, month) -> triggerMonthStamped(year, month) }
+                onCompleted(true)
+            } catch (cancelled: CancellationException) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                onCompleted(false)
+                throw cancelled
+            } catch (error: Exception) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                showSnackbar("移入回收站失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
+                onCompleted(false)
             }
-            if (!fromCleanerSession && showFeedback) {
-                showSnackbar(
-                    text = "已将 1 项${mediaNoun}移入回收站",
-                    undoSnapshot = scopedSnapshot
-                )
-            }
-            if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
-            onCompleted(true)
         }
     }
 
@@ -2371,27 +2375,38 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             } else {
                 val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(scopedSnapshot) else scopedSnapshot
-                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
                 val sessionId = sessionSnapshot.cleanerSessionId
                 val cardKey = sessionSnapshot.cardKey
-                if (fromCleanerSession && sessionId != null && cardKey != null) {
-                    val newlyStamped = repository.markPhotosStatusWithCleanerDecision(
-                        ids = listOf(photo.id),
-                        status = PhotoStatus.KEPT,
-                        affectedMonths = setOf(photo.year to photo.month),
-                        sessionId = sessionId,
-                        cardKey = cardKey,
-                        keptDelta = 1,
-                        favoritedDelta = if (markFavorite || photo.isFavorite) 1 else 0,
-                        trashedDelta = 0,
-                        trashedBytesDelta = 0L,
-                        trashedPhotoIds = emptySet(),
-                        action = cleanerActionEntity(sessionSnapshot)
-                    )
-                    if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
-                } else {
-                    completeKeep()
+                try {
+                    if (fromCleanerSession && sessionId != null && cardKey != null) {
+                        val newlyStamped = repository.markPhotosStatusWithCleanerDecision(
+                            ids = listOf(photo.id),
+                            status = PhotoStatus.KEPT,
+                            affectedMonths = setOf(photo.year to photo.month),
+                            sessionId = sessionId,
+                            cardKey = cardKey,
+                            keptDelta = 1,
+                            favoritedDelta = if (markFavorite || photo.isFavorite) 1 else 0,
+                            trashedDelta = 0,
+                            trashedBytesDelta = 0L,
+                            trashedPhotoIds = emptySet(),
+                            action = cleanerActionEntity(sessionSnapshot)
+                        )
+                        if (newlyStamped) triggerMonthStamped(photo.year, photo.month)
+                    } else {
+                        completeKeep()
+                    }
+                } catch (cancelled: CancellationException) {
+                    if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                    onCompleted(false)
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                    showSnackbar("保留未完成，本次没有确认变更：${error.localizedMessage ?: "未知错误"}")
+                    onCompleted(false)
+                    return@launch
                 }
+                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
                 if (!fromCleanerSession && showFeedback) {
                     showSnackbar(
                         text = "已标记保留 1 项",
@@ -2481,7 +2496,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
                 val sessionId = sessionSnapshot.cleanerSessionId
                 val cardKey = sessionSnapshot.cardKey
-                val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                val newlyStamped = try { if (fromCleanerSession && sessionId != null && cardKey != null) {
                     val newFavoriteIds = if (markFavorite && !stack.bestPhoto.isFavorite) {
                         listOf(stack.bestPhoto.id)
                     } else {
@@ -2521,7 +2536,17 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         status = PhotoStatus.KEPT,
                         affectedMonths = months
                     )
+                } } catch (cancelled: CancellationException) {
+                    if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                    onCompleted(false)
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                    showSnackbar("保留连拍未完成，本次没有确认变更：${error.localizedMessage ?: "未知错误"}")
+                    onCompleted(false)
+                    return
                 }
+                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
                 if (newlyStamped) triggerMonthStamped(stack.bestPhoto.year, stack.bestPhoto.month)
                 onCompleted(true)
             }
@@ -2534,6 +2559,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     inCleanerSession = fromCleanerSession,
                     showFeedback = !fromCleanerSession,
                     successText = "已保留整组 ${stack.photos.size} 张连拍照片",
+                    deferUndoUntilCallerCompletes = true,
                     afterFavoriteRejected = { onCompleted(false) },
                     afterFavoriteApplied = {
                         val others = stack.photos.filter { it.id != stack.bestPhoto.id }
@@ -2549,7 +2575,6 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             } else {
-                pushUndo(snapshot, inCleanerSession = fromCleanerSession)
                 completeKeepStack()
                 if (!fromCleanerSession) {
                     showSnackbar(
@@ -2591,20 +2616,32 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
-            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
-            repository.setBestInStack(stack.groupId, chosenBest.id)
             val sessionId = sessionSnapshot.cleanerSessionId
             val cardKey = sessionSnapshot.cardKey
-            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
-                repository.keepBestAndTrashOthersWithCleanerDecision(
-                    bestPhoto = chosenBest,
-                    others = others,
-                    sessionId = sessionId,
-                    cardKey = cardKey,
-                    action = cleanerActionEntity(sessionSnapshot)
-                )
-            } else {
-                repository.keepBestAndTrashOthers(chosenBest, others)
+            val newlyStamped = try {
+                val stamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
+                    repository.keepBestAndTrashOthersWithCleanerDecision(
+                        bestPhoto = chosenBest,
+                        others = others,
+                        sessionId = sessionId,
+                        cardKey = cardKey,
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                } else {
+                    repository.keepBestAndTrashOthers(chosenBest, others)
+                }
+                pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
+                repository.setBestInStack(stack.groupId, chosenBest.id)
+                stamped
+            } catch (cancelled: CancellationException) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                onCompleted(false)
+                throw cancelled
+            } catch (error: Exception) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                showSnackbar("连拍操作未完成：${error.localizedMessage ?: "未知错误"}")
+                onCompleted(false)
+                return@launch
             }
             showSnackbar(
                 text = "已仅留最佳照片，${others.size} 张相似连拍移入回收站",
@@ -2637,8 +2674,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         )
         viewModelScope.launch {
             if (!validateSelection(distinctPhotos)) return@launch
-            pushUndo(snapshot)
             val newlyStamped = repository.keepBestAndTrashOthers(chosenPhoto, others)
+            pushUndo(snapshot)
             showSnackbar(
                 text = "已保留所选照片，其余 ${others.size} 张移入回收站",
                 undoSnapshot = snapshot
@@ -2699,77 +2736,122 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 onCompleted(false)
                 return@launch
             }
-            val sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
-            pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
-            val months = stack.photos.map { it.year to it.month }.toSet()
-            val sessionId = sessionSnapshot.cleanerSessionId
-            val cardKey = sessionSnapshot.cardKey
-            val newlyStamped = if (fromCleanerSession && sessionId != null && cardKey != null) {
-                repository.markPhotosStatusWithCleanerDecision(
-                    ids = stack.photos.map { it.id },
-                    status = PhotoStatus.TRASHED,
-                    affectedMonths = months,
-                    sessionId = sessionId,
-                    cardKey = cardKey,
-                    keptDelta = 0,
-                    favoritedDelta = 0,
-                    trashedDelta = stack.photos.size,
-                    trashedBytesDelta = stack.photos.filterNot { it.isSample }.sumOf { it.fileSizeBytes },
-                    trashedPhotoIds = stack.photos.mapTo(HashSet()) { it.id },
-                    action = cleanerActionEntity(sessionSnapshot)
-                )
-            } else {
-                repository.markPhotosStatus(
-                    ids = stack.photos.map { it.id },
-                    status = PhotoStatus.TRASHED,
-                    affectedMonths = months
-                )
+            var sessionSnapshot = if (fromCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
+            try {
+                val newlyStampedMonths: Set<Pair<Int, Int>>
+                if (fromCleanerSession) {
+                    val sessionId = sessionSnapshot.cleanerSessionId
+                    val cardKey = sessionSnapshot.cardKey
+                    if (sessionId == null || cardKey == null) {
+                        onCompleted(false)
+                        return@launch
+                    }
+                    val newlyStamped = repository.markPhotosStatusWithCleanerDecision(
+                        ids = stack.photos.map { it.id },
+                        status = PhotoStatus.TRASHED,
+                        affectedMonths = stack.photos.map { it.year to it.month }.toSet(),
+                        sessionId = sessionId,
+                        cardKey = cardKey,
+                        keptDelta = 0,
+                        favoritedDelta = 0,
+                        trashedDelta = stack.photos.size,
+                        trashedBytesDelta = stack.photos.filterNot { it.isSample }.sumOf { it.fileSizeBytes },
+                        trashedPhotoIds = stack.photos.mapTo(HashSet()) { it.id },
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                    newlyStampedMonths = if (newlyStamped) stack.photos.map { it.year to it.month }.toSet() else emptySet()
+                } else {
+                    val result = repository.trashPhotosIfActionable(stack.photos.map { it.id })
+                    val changedPhotos = result.changedPhotos
+                    if (changedPhotos.isEmpty()) {
+                        showSnackbar("连拍成员已变化，本次没有重复移入回收站。")
+                        onCompleted(false)
+                        return@launch
+                    }
+                    sessionSnapshot = snapshot.copy(
+                        photoStates = changedPhotos.map {
+                            PhotoStateBackup(
+                                photoId = it.id,
+                                year = it.year,
+                                month = it.month,
+                                previousStatus = it.status,
+                                previousFavorite = it.isFavorite,
+                                previousFavoritedAtMillis = it.favoritedAtMillis,
+                                previousBucketName = it.bucketName
+                            )
+                        },
+                        description = "已还原整组连拍 (${changedPhotos.size} 张)",
+                        actionLabel = "撤销：移入回收站 ${changedPhotos.size} 张"
+                    )
+                    newlyStampedMonths = result.newlyStampedMonths
+                    pushUndo(sessionSnapshot)
+                    val changedBytes = changedPhotos.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
+                    showSnackbar(
+                        text = if (changedPhotos.size == stack.photos.size) {
+                            "已将整组 ${changedPhotos.size} 张连拍移入回收站"
+                        } else {
+                            "请求移入 ${stack.photos.size} 张连拍，实际移入 ${changedPhotos.size} 张"
+                        } + " (${changedBytes / (1024 * 1024)} MB)",
+                        undoSnapshot = sessionSnapshot
+                    )
+                }
+                if (fromCleanerSession) pushUndo(sessionSnapshot, inCleanerSession = true)
+                newlyStampedMonths.forEach { (year, month) -> triggerMonthStamped(year, month) }
+                onCompleted(true)
+            } catch (cancelled: CancellationException) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                onCompleted(false)
+                throw cancelled
+            } catch (error: Exception) {
+                if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
+                showSnackbar("移入回收站失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
+                onCompleted(false)
             }
-            if (!fromCleanerSession) {
-                showSnackbar(
-                    text = "已将整组 ${stack.photos.size} 张连拍移入回收站",
-                    undoSnapshot = snapshot
-                )
-            }
-            if (newlyStamped) triggerMonthStamped(stack.bestPhoto.year, stack.bestPhoto.month)
-            onCompleted(true)
         }
     }
 
     fun bulkTrashPhotos(photos: List<PhotoItemEntity>) {
         if (photos.isEmpty() || !canActOnMedia(photos)) return
-        val snapshot = UndoSnapshot(
-            photoStates = photos.map {
-                PhotoStateBackup(
-                    photoId = it.id,
-                    year = it.year,
-                    month = it.month,
-                    previousStatus = it.status,
-                    previousFavorite = it.isFavorite,
-                    previousFavoritedAtMillis = it.favoritedAtMillis,
-                    previousBucketName = it.bucketName
-                )
-            },
-            description = "已撤回移入回收站 (${photos.size} 项)",
-            actionLabel = "撤销：移入回收站 ${photos.size} 项"
-        )
         viewModelScope.launch {
-            if (!validateSelection(photos)) return@launch
-            pushUndo(snapshot)
-            val months = photos.map { it.year to it.month }.toSet()
-            val newlyStamped = repository.markPhotosStatus(
-                ids = photos.map { it.id },
-                status = PhotoStatus.TRASHED,
-                affectedMonths = months
-            )
-            val mb = photos.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)
-            showSnackbar(
-                text = String.format("已将 %d 项移入回收站 (%.1f MB)", photos.size, mb),
-                undoSnapshot = snapshot
-            )
-            if (newlyStamped) {
-                val first = photos.first()
-                triggerMonthStamped(first.year, first.month)
+            if (!validateSelection(photos)) {
+                showSnackbar("媒体访问状态已变化，本次操作未执行。")
+                return@launch
+            }
+            try {
+                val result = repository.trashPhotosIfActionable(photos.map { it.id })
+                val changedPhotos = result.changedPhotos
+                if (changedPhotos.isEmpty()) {
+                    showSnackbar("没有媒体被移入回收站；列表已保持不变。")
+                    return@launch
+                }
+                val snapshot = UndoSnapshot(
+                    photoStates = changedPhotos.map {
+                        PhotoStateBackup(
+                            photoId = it.id,
+                            year = it.year,
+                            month = it.month,
+                            previousStatus = it.status,
+                            previousFavorite = it.isFavorite,
+                            previousFavoritedAtMillis = it.favoritedAtMillis,
+                            previousBucketName = it.bucketName
+                        )
+                    },
+                    description = "已撤回移入回收站 (${changedPhotos.size} 项)",
+                    actionLabel = "撤销：移入回收站 ${changedPhotos.size} 项"
+                )
+                pushUndo(snapshot)
+                val mb = changedPhotos.filterNot { it.isSample }.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)
+                val resultText = if (changedPhotos.size == photos.size) {
+                    String.format("已将 %d 项移入回收站 (%.1f MB)", changedPhotos.size, mb)
+                } else {
+                    String.format("已请求 %d 项，实际移入回收站 %d 项 (%.1f MB)", photos.size, changedPhotos.size, mb)
+                }
+                showSnackbar(text = resultText, undoSnapshot = snapshot)
+                result.newlyStampedMonths.forEach { (year, month) -> triggerMonthStamped(year, month) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                showSnackbar("移入回收站失败，未确认任何媒体状态变化：${error.localizedMessage ?: "未知错误"}")
             }
         }
     }
@@ -2865,29 +2947,40 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             val sessionSnapshot = bindUndoSnapshotToCleanerSession(snapshot)
-            pushUndo(sessionSnapshot, inCleanerSession = true)
             val sessionId = sessionSnapshot.cleanerSessionId
             val snapshotCardKey = sessionSnapshot.cardKey
             val affectedMonths = photos.map { it.year to it.month }.toSet()
             val ids = photos.map { it.id }
-            val newlyStamped = if (sessionId != null && snapshotCardKey != null) {
-                repository.markPhotosKeptAndMovedWithCleanerDecision(
-                    ids = ids,
-                    targetAlbumName = albumName,
-                    targetYear = targetYear,
-                    targetMonth = targetMonth,
-                    affectedMonths = affectedMonths,
-                    sessionId = sessionId,
-                    cardKey = snapshotCardKey,
-                    keptDelta = photos.size,
-                    favoritedDelta = photos.count { it.isFavorite },
-                    action = cleanerActionEntity(sessionSnapshot)
-                )
-            } else {
-                val keptStamped = repository.markPhotosStatus(ids, PhotoStatus.KEPT, affectedMonths)
-                repository.movePhotos(photos, albumName, targetYear, targetMonth)
-                keptStamped
+            val newlyStamped = try {
+                if (sessionId != null && snapshotCardKey != null) {
+                    repository.markPhotosKeptAndMovedWithCleanerDecision(
+                        ids = ids,
+                        targetAlbumName = albumName,
+                        targetYear = targetYear,
+                        targetMonth = targetMonth,
+                        affectedMonths = affectedMonths,
+                        sessionId = sessionId,
+                        cardKey = snapshotCardKey,
+                        keptDelta = photos.size,
+                        favoritedDelta = photos.count { it.isFavorite },
+                        action = cleanerActionEntity(sessionSnapshot)
+                    )
+                } else {
+                    val keptStamped = repository.markPhotosStatus(ids, PhotoStatus.KEPT, affectedMonths)
+                    repository.movePhotos(photos, albumName, targetYear, targetMonth)
+                    keptStamped
+                }
+            } catch (cancelled: CancellationException) {
+                rejectCleanerDecision(snapshotCardKey)
+                onCompleted(false)
+                throw cancelled
+            } catch (error: Exception) {
+                rejectCleanerDecision(snapshotCardKey)
+                showSnackbar("归档未完成：${error.localizedMessage ?: "未知错误"}")
+                onCompleted(false)
+                return@launch
             }
+            pushUndo(sessionSnapshot, inCleanerSession = true)
             if (newlyStamped) {
                 photos.firstOrNull()?.let { triggerMonthStamped(it.year, it.month) }
             }
@@ -3091,22 +3184,41 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val compressedCount = result.compressedUpdates.size
                 if (compressedCount > 0) scanDeviceMedia(silent = true)
                 val savedMb = result.totalSavedBytes / (1024.0 * 1024.0)
-                val summary = when {
-                    compressedCount > 0 -> buildString {
-                        append(getApplication<Application>().getString(R.string.compress_estimated_savings, compressedCount, savedMb))
-                        if (result.skippedAlreadyOptimalCount > 0) {
-                            append(getApplication<Application>().getString(R.string.compress_optimal_media_suffix, result.skippedAlreadyOptimalCount))
-                        }
-                        if (result.skippedProtectedCount > 0) {
-                            append(getApplication<Application>().getString(R.string.compress_protected_unsupported_suffix, result.skippedProtectedCount))
-                        }
+                val summary = buildString {
+                    append(when {
+                        compressedCount > 0 -> getApplication<Application>().getString(
+                            R.string.compress_estimated_savings,
+                            compressedCount,
+                            savedMb
+                        )
+                        result.skippedProtectedCount > 0 -> getApplication<Application>().getString(
+                            R.string.compress_only_protected,
+                            result.skippedProtectedCount
+                        )
+                        result.skippedAlreadyOptimalCount > 0 -> getApplication<Application>().getString(
+                            R.string.compress_all_optimal,
+                            result.skippedAlreadyOptimalCount
+                        )
+                        else -> getApplication<Application>().getString(R.string.compress_none_failed)
+                    })
+                    if (compressedCount > 0 && result.skippedAlreadyOptimalCount > 0) {
+                        append(getApplication<Application>().getString(
+                            R.string.compress_optimal_media_suffix,
+                            result.skippedAlreadyOptimalCount
+                        ))
                     }
-                    result.skippedProtectedCount > 0 ->
-                        getApplication<Application>().getString(R.string.compress_only_protected, result.skippedProtectedCount)
-                    result.skippedAlreadyOptimalCount > 0 ->
-                        getApplication<Application>().getString(R.string.compress_all_optimal, result.skippedAlreadyOptimalCount)
-                    else ->
-                        getApplication<Application>().getString(R.string.compress_none_failed)
+                    if (compressedCount > 0 && result.skippedProtectedCount > 0) {
+                        append(getApplication<Application>().getString(
+                            R.string.compress_protected_unsupported_suffix,
+                            result.skippedProtectedCount
+                        ))
+                    }
+                    if (result.failedCount > 0) {
+                        append(getApplication<Application>().getString(
+                            R.string.compress_failed_count_suffix,
+                            result.failedCount
+                        ))
+                    }
                 }
                 showSnackbar(summary, durationMs = 4500L)
                 if (result.failedCount > 0) recoverFailedCompression()
@@ -3138,30 +3250,59 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             showSnackbar("已有批量处理任务正在进行，请稍候")
             return
         }
-        val snapshot = UndoSnapshot(
-            photoStates = updates.map { (photo, _) ->
-                PhotoStateBackup(
-                    photoId = photo.id,
-                    year = photo.year,
-                    month = photo.month,
-                    previousStatus = photo.status,
-                    previousFavorite = photo.isFavorite,
-                    previousFavoritedAtMillis = photo.favoritedAtMillis,
-                    previousBucketName = photo.bucketName,
-                    restoreLocation = true,
-                    previousLocationName = photo.locationName,
-                    previousLatitude = photo.latitude,
-                    previousLongitude = photo.longitude,
-                    previousGpsScanned = photo.gpsScanned
-                )
-            },
-            description = "已撤回批量定位更新 (${updates.size} 项)",
-            actionLabel = "撤销：定位 ${updates.size} 项"
-        )
+        fun snapshotFor(updatedIds: Set<Long>): UndoSnapshot? {
+            val changedPhotos = updates.map { it.first }.filter { it.id in updatedIds }
+            if (changedPhotos.isEmpty()) return null
+            return UndoSnapshot(
+                photoStates = changedPhotos.map { photo ->
+                    PhotoStateBackup(
+                        photoId = photo.id,
+                        year = photo.year,
+                        month = photo.month,
+                        previousStatus = photo.status,
+                        previousFavorite = photo.isFavorite,
+                        previousFavoritedAtMillis = photo.favoritedAtMillis,
+                        previousBucketName = photo.bucketName,
+                        restoreLocation = true,
+                        previousLocationName = photo.locationName,
+                        previousLatitude = photo.latitude,
+                        previousLongitude = photo.longitude,
+                        previousGpsScanned = photo.gpsScanned
+                    )
+                },
+                description = "已撤回批量定位更新 (${changedPhotos.size} 项)",
+                actionLabel = "撤销：定位 ${changedPhotos.size} 项"
+            )
+        }
+
+        fun reportApplied(updatedIds: Set<Long>, exifEligible: Int, exifWritten: Int, interrupted: Boolean = false) {
+            if (updatedIds.isEmpty()) {
+                showSnackbar("媒体状态已变化，未更新定位")
+                return
+            }
+            val snapshot = snapshotFor(updatedIds) ?: return
+            pushUndo(snapshot)
+            val exifSummary = when {
+                interrupted -> "；原图 EXIF 写入中断，已核验写入 $exifWritten/$exifEligible 项"
+                !writeExif || writeDeclinedFallback -> "；原图 EXIF 未修改"
+                exifEligible == 0 -> "；没有可写入的原图 EXIF"
+                exifWritten == exifEligible -> "；原图 EXIF 已写入 $exifWritten 张"
+                else -> "；原图 EXIF 写入 $exifWritten/$exifEligible 张，失败 ${exifEligible - exifWritten} 张"
+            }
+            val notEligible = (updatedIds.size - exifEligible).coerceAtLeast(0)
+            val unsupportedSummary = if (writeExif && !interrupted && notEligible > 0) {
+                "，另有 $notEligible 项不支持或无法访问原图"
+            } else {
+                ""
+            }
+            showSnackbar(
+                text = "影集定位已更新 ${updatedIds.size} 项至「$summaryLabel」$exifSummary$unsupportedSummary",
+                undoSnapshot = snapshot
+            )
+        }
+
         viewModelScope.launch {
             if (!validateSelection(updates.map { it.first })) return@launch
-            pushUndo(snapshot)
-
             if (writeExif) {
                 batchTaskProgress.value = BatchTaskProgress(
                     message = "正在写入照片定位 (0/${updates.size})",
@@ -3170,28 +3311,42 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
+            var appliedIds = emptySet<Long>()
+            var exifEligibleSoFar = 0
+            var exifWrittenSoFar = 0
             try {
-                val exifWritten = repository.applyManualLocationsBatch(
+                val result = repository.applyManualLocationsBatch(
                     updates = updates,
-                    writeExif = writeExif
-                ) { processed, total ->
-                    if (total > 0) {
-                        batchTaskProgress.value = BatchTaskProgress(
-                            message = "正在写入照片 EXIF 定位 ($processed/$total)",
-                            processed = processed,
-                            total = total
-                        )
+                    writeExif = writeExif,
+                    onProgress = { processed, total ->
+                        if (total > 0) {
+                            batchTaskProgress.value = BatchTaskProgress(
+                                message = "正在写入照片 EXIF 定位 ($processed/$total)",
+                                processed = processed,
+                                total = total
+                            )
+                        }
+                    },
+                    onLocationApplied = { ids -> appliedIds = ids },
+                    onExifProgress = { _, total, written ->
+                        exifEligibleSoFar = total
+                        exifWrittenSoFar = written
                     }
+                )
+                appliedIds = result.updatedPhotoIds
+                reportApplied(appliedIds, result.exifEligibleCount, result.exifWrittenCount)
+            } catch (ce: CancellationException) {
+                if (appliedIds.isNotEmpty()) {
+                    reportApplied(appliedIds, exifEligibleSoFar, exifWrittenSoFar, interrupted = true)
                 }
-                val msg = when {
-                    writeDeclinedFallback ->
-                        "已为 ${updates.size} 项更新影集定位至「$summaryLabel」（未修改原图 EXIF）"
-                    writeExif && exifWritten > 0 ->
-                        "已为 ${updates.size} 项补全定位「$summaryLabel」（已同步写入 $exifWritten 张原图 EXIF）"
-                    else ->
-                        "已为 ${updates.size} 项补全定位「$summaryLabel」"
+                throw ce
+            } catch (e: Exception) {
+                android.util.Log.w("FlipYearViewModel", "batch location update failed", e)
+                if (appliedIds.isNotEmpty()) {
+                    reportApplied(appliedIds, exifEligibleSoFar, exifWrittenSoFar, interrupted = true)
+                } else {
+                    showSnackbar("定位未完成，影集位置没有确认更新")
                 }
-                showSnackbar(text = msg, undoSnapshot = snapshot)
             } finally {
                 batchTaskProgress.value = BatchTaskProgress()
             }
@@ -3410,25 +3565,28 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreFromVault(photo: PhotoItemEntity) {
         if (!canActOnMedia(listOf(photo))) return
-        val snapshot = UndoSnapshot(
-            photoStates = listOf(
-                PhotoStateBackup(
-                    photoId = photo.id,
-                    year = photo.year,
-                    month = photo.month,
-                    previousStatus = PhotoStatus.TRASHED.name,
-                    previousFavorite = photo.isFavorite,
-                    previousFavoritedAtMillis = photo.favoritedAtMillis,
-                    previousBucketName = photo.bucketName
-                )
-            ),
-            description = "已撤回还原，放回回收站",
-            actionLabel = "撤销：还原 1 项"
-        )
         viewModelScope.launch {
             if (!validateSelection(listOf(photo))) return@launch
+            if (!repository.restorePhoto(photo)) {
+                showSnackbar("媒体状态已变化，未执行还原")
+                return@launch
+            }
+            val snapshot = UndoSnapshot(
+                photoStates = listOf(
+                    PhotoStateBackup(
+                        photoId = photo.id,
+                        year = photo.year,
+                        month = photo.month,
+                        previousStatus = PhotoStatus.TRASHED.name,
+                        previousFavorite = photo.isFavorite,
+                        previousFavoritedAtMillis = photo.favoritedAtMillis,
+                        previousBucketName = photo.bucketName
+                    )
+                ),
+                description = "已撤回还原，放回回收站",
+                actionLabel = "撤销：还原 1 项"
+            )
             pushUndo(snapshot)
-            repository.restorePhoto(photo)
             showSnackbar(
                 text = "已放回 ${photo.year}年${photo.month}月 影集",
                 undoSnapshot = snapshot
@@ -3438,27 +3596,42 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun restoreAllFromVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos) {
         if (targets.isEmpty() || !canActOnMedia(targets)) return
-        val snapshot = UndoSnapshot(
-            photoStates = targets.map { photo ->
-                PhotoStateBackup(
-                    photoId = photo.id,
-                    year = photo.year,
-                    month = photo.month,
-                    previousStatus = PhotoStatus.TRASHED.name,
-                    previousFavorite = photo.isFavorite,
-                    previousFavoritedAtMillis = photo.favoritedAtMillis,
-                    previousBucketName = photo.bucketName
-                )
-            },
-            description = "已撤回全部还原 (${targets.size} 项)",
-            actionLabel = "撤销：全部还原 ${targets.size} 项"
-        )
         viewModelScope.launch {
             if (!validateSelection(targets)) return@launch
+            val restoredIds = repository.restoreAllTrashed(targets)
+            if (restoredIds.isEmpty()) {
+                showSnackbar("媒体状态已变化，未还原任何项目")
+                return@launch
+            }
+            val restoredTargets = targets.filter { it.id in restoredIds }
+            val restoredCount = restoredTargets.size
+            val snapshot = UndoSnapshot(
+                photoStates = restoredTargets.map { photo ->
+                    PhotoStateBackup(
+                        photoId = photo.id,
+                        year = photo.year,
+                        month = photo.month,
+                        previousStatus = PhotoStatus.TRASHED.name,
+                        previousFavorite = photo.isFavorite,
+                        previousFavoritedAtMillis = photo.favoritedAtMillis,
+                        previousBucketName = photo.bucketName
+                    )
+                },
+                description = "已撤回全部还原 ($restoredCount 项)",
+                actionLabel = "撤销：全部还原 $restoredCount 项"
+            )
             pushUndo(snapshot)
-            repository.restoreAllTrashed(targets)
+            val resultMessage = if (restoredCount == targets.size) {
+                "已还原 $restoredCount 项媒体"
+            } else {
+                getApplication<Application>().getString(
+                    R.string.vault_restore_partial_result,
+                    targets.size,
+                    restoredCount
+                )
+            }
             showSnackbar(
-                text = "已还原 ${targets.size} 项媒体",
+                text = resultMessage,
                 undoSnapshot = snapshot
             )
         }
@@ -3468,9 +3641,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         showSnackbar(message, durationMs = 4500L)
     }
 
-    fun buildSystemTrashIntentForVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos): PendingIntent? {
+    fun buildSystemDeleteIntentForVault(targets: List<PhotoItemEntity> = uiState.value.trashedPhotos): PendingIntent? {
         if (!canActOnMedia(targets)) return null
-        return repository.buildSystemTrashIntent(targets)
+        return repository.buildSystemDeleteIntent(targets)
     }
 
     val openVaultSelection = database.flipYearDao().observeOpenVaultSelection()
@@ -3482,6 +3655,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         return id.takeIf { database.flipYearDao().beginVaultSelection(id, targets) }
     }
 
+    fun failVaultOperationBeforeConsent(operationId: String) {
+        viewModelScope.launch {
+            // Keep the pending selection retryable; a failed launch is not a user denial.
+            if (database.flipYearDao().openVaultSelection(operationId).isNotEmpty()) {
+                showBanner(getApplication<Application>().getString(R.string.vault_consent_launch_failed))
+            }
+        }
+    }
+
     fun finishVaultOperation(operationId: String, granted: Boolean) {
         viewModelScope.launch {
             val dao = database.flipYearDao()
@@ -3491,29 +3673,54 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 showBanner(getApplication<Application>().getString(R.string.vault_consent_cancelled))
                 return@launch
             }
-            val outcome = repository.confirmSystemTrash(operationId)
+            val outcome = try {
+                repository.confirmVaultDeletion(operationId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("FlipYearViewModel", "vault deletion verification failed", error)
+                showBanner(getApplication<Application>().getString(R.string.vault_result_verification_failed))
+                return@launch
+            }
             if (outcome.confirmedIds.isNotEmpty()) {
                 undoStack.value = emptyList()
                 cleanerSessionUndoStack.value = emptyList()
             }
-            showBanner(getApplication<Application>().getString(R.string.vault_result_verified, outcome.confirmedIds.size, outcome.unconfirmedCount))
+            showBanner(getApplication<Application>().getString(
+                R.string.vault_result_verified,
+                outcome.confirmedIds.size,
+                formatStorageSize(outcome.confirmedBytes),
+                outcome.unconfirmedCount
+            ))
         }
     }
 
     fun runLegacyVaultOperation(operationId: String, onNeedConsent: (Long, IntentSender) -> Unit) {
         viewModelScope.launch {
-            val result = repository.purgeLegacyDevicePhotos(operationId)
+            val dao = database.flipYearDao()
+            val result = try {
+                repository.purgeLegacyDevicePhotos(operationId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("FlipYearViewModel", "legacy vault deletion failed", error)
+                showBanner(getApplication<Application>().getString(R.string.vault_result_verification_failed))
+                return@launch
+            }
+            val deletedCount = dao.countResolvedVaultItems(operationId)
             val sender = result.recoverableIntentSender
             val item = result.remainingUnprocessedPhotos.firstOrNull()
-            val dao = database.flipYearDao()
             if (sender != null && item != null &&
                 dao.transitionLegacyConsent(operationId, item.id, "AWAITING", "PROMPT") == 1) {
+                if (deletedCount > 0) showBanner(
+                    getApplication<Application>().getString(R.string.vault_legacy_waiting_for_consent, deletedCount)
+                )
                 onNeedConsent(item.id, sender)
             } else {
                 dao.recordVaultResult(operationId, "REVIEW")
-                showBanner(getApplication<Application>().getString(R.string.vault_result_legacy, result.deletedPhotos.size))
+                showBanner(getApplication<Application>().getString(R.string.vault_result_legacy, deletedCount))
             }
-            if (result.deletedPhotos.isNotEmpty()) {
+            if (deletedCount > 0) {
                 undoStack.value = emptyList()
                 cleanerSessionUndoStack.value = emptyList()
             }
@@ -3528,7 +3735,23 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             if (granted) runLegacyVaultOperation(operationId, onNeedConsent)
             else {
                 dao.recordVaultResult(operationId, "DENIED")
-                showBanner(getApplication<Application>().getString(R.string.vault_consent_denied))
+                val deletedCount = dao.countResolvedVaultItems(operationId)
+                val message = if (deletedCount > 0) {
+                    getApplication<Application>().getString(R.string.vault_consent_denied_partial, deletedCount)
+                } else {
+                    getApplication<Application>().getString(R.string.vault_consent_denied)
+                }
+                showBanner(message)
+            }
+        }
+    }
+
+    fun failLegacyVaultConsentLaunch(operationId: String, photoId: Long) {
+        viewModelScope.launch {
+            val dao = database.flipYearDao()
+            val reopened = dao.transitionLegacyConsent(operationId, photoId, "PROMPT", "AWAITING")
+            if (reopened > 0) {
+                showBanner(getApplication<Application>().getString(R.string.vault_legacy_consent_launch_failed))
             }
         }
     }

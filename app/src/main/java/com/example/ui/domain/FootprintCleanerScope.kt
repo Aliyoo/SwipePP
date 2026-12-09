@@ -14,7 +14,7 @@ internal fun footprintCleanerSpec(
     filter: MediaFilter
 ): CleanerSessionSpec? {
     val scoped = visible.filter { photo ->
-        photo.photoStatus != PhotoStatus.TRASHED && when (filter) {
+        photo.photoStatus == PhotoStatus.UNREVIEWED && when (filter) {
             MediaFilter.ALL -> true
             MediaFilter.PHOTOS -> !photo.isVideo
             MediaFilter.VIDEOS -> photo.isVideo

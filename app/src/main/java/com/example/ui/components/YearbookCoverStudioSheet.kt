@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -91,6 +92,7 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.YearbookCoverStyle
 import com.example.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class CoverPickerFilter(val label: String) {
@@ -176,6 +178,8 @@ fun YearbookCoverStudioSheet(
     var includeYearWatermark by remember(summary.year) { mutableStateOf(true) }
     var isExporting by remember(summary.year) { mutableStateOf(false) }
     var exportStatusNote by remember(summary.year) { mutableStateOf<String?>(null) }
+    var exportStatusSuccess by remember(summary.year) { mutableStateOf<Boolean?>(null) }
+    var exportRetryAction by remember(summary.year) { mutableStateOf<(() -> Unit)?>(null) }
     var pickerFilter by remember(summary.year) { mutableStateOf(CoverPickerFilter.RECOMMENDED) }
 
     val activeCollageTemplate = remember(selectedTemplateId, summary.year, visiblePhotos.size) {
@@ -265,23 +269,45 @@ fun YearbookCoverStudioSheet(
         template: CollageTemplate,
         spacing: Float,
         backdrop: CollageBackdropStyle,
-        transforms: List<CollageSlotTransform>
+        transforms: List<CollageSlotTransform>,
+        editionColorArgb: Int = editionBaseColor.toArgb(),
+        watermark: Boolean = includeYearWatermark
     ) {
         if (isExporting || photos.isEmpty()) return
         scope.launch {
             isExporting = true
             exportStatusNote = null
-            val res = onExportCollage(
-                photos,
-                template,
-                spacing,
-                backdrop,
-                editionBaseColor.toArgb(),
-                transforms,
-                includeYearWatermark
-            )
-            isExporting = false
-            exportStatusNote = res.message
+            try {
+                val res = onExportCollage(
+                    photos,
+                    template,
+                    spacing,
+                    backdrop,
+                    editionColorArgb,
+                    transforms,
+                    watermark
+                )
+                exportStatusSuccess = res.success
+                exportStatusNote = res.message
+                exportRetryAction = if (res.success) null else {
+                    { triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark) }
+                }
+            } catch (cancelled: CancellationException) {
+                exportStatusSuccess = false
+                exportStatusNote = "导出已取消，未确认写入；可重试。"
+                exportRetryAction = {
+                    triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                exportStatusSuccess = false
+                exportStatusNote = "导出失败：${error.localizedMessage ?: "请重试"}"
+                exportRetryAction = {
+                    triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark)
+                }
+            } finally {
+                isExporting = false
+            }
         }
     }
 
@@ -435,8 +461,16 @@ fun YearbookCoverStudioSheet(
                 AnimatedVisibility(visible = exportStatusNote != null) {
                     Surface(
                         shape = RoundedCornerShape(3.dp),
-                        color = DecoGold.copy(alpha = 0.12f),
-                        border = BorderStroke(0.8.dp, DecoGold.copy(alpha = 0.35f)),
+                        color = if (exportStatusSuccess == false) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            DecoGold.copy(alpha = 0.12f)
+                        },
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (exportStatusSuccess == false) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                            else DecoGold.copy(alpha = 0.35f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -445,17 +479,25 @@ fun YearbookCoverStudioSheet(
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             DecoIcon(
-    kind = DecoIconKind.CHECK,
-    color = DecoGold,
-    iconSize = 15.dp,
-    modifier = Modifier
+                                kind = if (exportStatusSuccess == false) DecoIconKind.CLOSE else DecoIconKind.CHECK,
+                                color = if (exportStatusSuccess == false) MaterialTheme.colorScheme.error else DecoGold,
+                                iconSize = 15.dp
                             )
                             Text(
                                 text = exportStatusNote.orEmpty(),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = DecoInkOnGround,
+                                color = if (exportStatusSuccess == false) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    DecoInkOnGround
+                                },
                                 modifier = Modifier.weight(1f)
                             )
+                            if (exportStatusSuccess == false && !isExporting) {
+                                TextButton(onClick = { exportRetryAction?.invoke() }) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
                         }
                     }
                 }

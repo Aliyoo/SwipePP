@@ -269,6 +269,7 @@ data class CleanerSessionSpec(
         return year == session.year &&
             month == session.month &&
             day == session.day &&
+            source.routeKey == session.source &&
             locationKey == session.locationKey &&
             includeReviewed == session.includeReviewed &&
             isCustom == session.isCustom &&
@@ -320,15 +321,60 @@ fun restoreCleanerQueueOrder(
     session: ActiveCleanerSession,
     currentQueue: List<CleanupCardItem>
 ): List<CleanupCardItem> {
-    if (session.cards.isEmpty() || currentQueue.isEmpty()) return currentQueue
+    if (session.cards.isEmpty() || currentQueue.isEmpty()) return emptyList()
     val currentByKey = currentQueue.associateBy { it.stableKey }
-    val persistedKeys = session.cards.mapTo(HashSet()) { it.cardKey }
-    val restored = session.cards
+    return session.cards
         .filter { !it.processed }
         .mapNotNull { currentByKey[it.cardKey] }
-    val appended = currentQueue.filter { it.stableKey !in persistedKeys }
-    return restored + appended
 }
+
+internal fun cleanupQueuePhotoIds(queue: List<CleanupCardItem>): Set<Long> = buildSet {
+    queue.forEach { item ->
+        when (item) {
+            is CleanupCardItem.SinglePhoto -> add(item.photo.id)
+            is CleanupCardItem.BurstStack -> item.photos.forEach { add(it.id) }
+        }
+    }
+}
+
+internal fun filterCleanupQueueByScope(
+    queue: List<CleanupCardItem>,
+    day: Int?,
+    mediaFilter: MediaFilter
+): List<CleanupCardItem> {
+    fun matches(photo: PhotoItemEntity): Boolean =
+        (day == null || photo.day == day) && when (mediaFilter) {
+            MediaFilter.ALL -> true
+            MediaFilter.PHOTOS -> !photo.isVideo
+            MediaFilter.VIDEOS -> photo.isVideo
+        }
+
+    return queue.mapNotNull { item ->
+        when (item) {
+            is CleanupCardItem.SinglePhoto -> item.takeIf { matches(it.photo) }
+            is CleanupCardItem.BurstStack -> {
+                val members = item.photos.filter(::matches)
+                when (members.size) {
+                    0 -> null
+                    1 -> CleanupCardItem.SinglePhoto(members.single())
+                    else -> item.copy(
+                        photos = members,
+                        bestPhoto = members.firstOrNull { it.id == item.bestPhoto.id } ?: members.first()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A new cleanup session carries the exact confirmed media IDs, even for year/month/place scopes. */
+internal fun freezeCleanerSessionSpec(
+    spec: CleanerSessionSpec,
+    queue: List<CleanupCardItem>
+): CleanerSessionSpec = spec.copy(
+    isCustom = true,
+    customPhotoIds = cleanupQueuePhotoIds(queue)
+)
 
 @Immutable
 data class PrecomputedGalleryIndex(

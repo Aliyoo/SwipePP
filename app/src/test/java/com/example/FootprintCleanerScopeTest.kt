@@ -33,7 +33,7 @@ class FootprintCleanerScopeTest {
         assertTrue(spec.isCustom)
         assertFalse(spec.includeReviewed)
         val persisted = spec.toEntity("fixture", 1L)
-        assertEquals(setOf(2L, 3L), persisted.customPhotoIds)
+        assertEquals(setOf(2L), persisted.customPhotoIds)
         val queue = LibraryDerivationEngine.buildArcQueue(
             allPhotos = listOf(image, video, reviewed, otherVideoNotVisible),
             locationName = persisted.locationKey,

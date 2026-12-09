@@ -115,6 +115,7 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
+import com.example.data.PhotoStatus
 import com.example.ui.components.DecoPosterPanel
 import com.example.ui.components.DecoBottomDrawer
 import com.example.ui.components.DecoSheetHeading
@@ -206,6 +207,22 @@ private data class TopLevelTab(
     val labelRes: Int,
     val iconKind: DecoIconKind,
     val testTag: String
+)
+
+private data class CleanerQueueSnapshot(
+    val cardKeys: List<String>,
+    val photoIds: Set<Long>
+)
+
+private data class CleanerScopeReview(
+    val spec: CleanerSessionSpec,
+    val queue: List<CleanupCardItem>,
+    val snapshot: CleanerQueueSnapshot,
+    val missingCustomPhotoIds: Set<Long>,
+    val inaccessibleScopeCount: Int,
+    val changed: Boolean = false,
+    val replaceExisting: Boolean = false,
+    val validationFailed: Boolean = false
 )
 
 @Composable
@@ -306,7 +323,7 @@ fun FlipYearApp(
         } catch (e: Exception) {
             val id = pendingPurgeOperation
             val photoId = pendingLegacyPhotoId
-            if (id != null && photoId != null) viewModel.onLegacyConsent(id, photoId, false) { _, _ -> }
+            if (id != null && photoId != null) viewModel.failLegacyVaultConsentLaunch(id, photoId)
             pendingPurgeOperation = null
             pendingLegacyPhotoId = null
         }
@@ -379,14 +396,14 @@ fun FlipYearApp(
                     pendingLegacyConsentSender = sender
                 }
                 else -> {
-                    val intent = viewModel.buildSystemTrashIntentForVault(targets)
-                    if (intent == null) viewModel.finishVaultOperation(id, false)
+                    val intent = viewModel.buildSystemDeleteIntentForVault(targets)
+                    if (intent == null) viewModel.failVaultOperationBeforeConsent(id)
                     else try {
                         pendingPurgeOperation = id
                         systemTrashLauncher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
                     } catch (e: Exception) {
                         pendingPurgeOperation = null
-                        viewModel.finishVaultOperation(id, false)
+                        viewModel.failVaultOperationBeforeConsent(id)
                     }
                 }
             }
@@ -459,6 +476,7 @@ fun FlipYearApp(
     var cleanerSessionConflict by remember {
         mutableStateOf<Pair<CleanerSessionSpec, ActiveCleanerSession>?>(null)
     }
+    var cleanerScopeReview by remember { mutableStateOf<CleanerScopeReview?>(null) }
 
     val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val expandContinueCleanup = rememberCleanupResumeExpanded(
@@ -483,30 +501,118 @@ fun FlipYearApp(
         navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId)) { launchSingleTop = true }
     }
 
-    fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
+    fun buildCleanerQueue(spec: CleanerSessionSpec): List<CleanupCardItem> {
+        val raw = viewModel.buildArcQueue(
+            year = spec.year,
+            month = spec.month,
+            locationName = spec.locationKey,
+            includeReviewed = spec.includeReviewed,
+            state = uiState,
+            customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom }
+        )
+        return filterCleanupQueueByScope(raw, spec.day, uiState.mediaFilter)
+    }
+
+    fun inaccessibleMediaInScope(spec: CleanerSessionSpec): Int {
+        val inaccessibleIds = uiState.inaccessibleMediaIds
+        if (inaccessibleIds.isEmpty()) return 0
+        return uiState.allPhotos.asSequence()
+            .filter { it.id in inaccessibleIds }
+            .filter { photo ->
+                if (spec.isCustom && photo.id !in spec.customPhotoIds) return@filter false
+                if (spec.year != null && photo.year != spec.year) return@filter false
+                if (spec.month != null && photo.month != spec.month) return@filter false
+                if (spec.day != null && photo.day != spec.day) return@filter false
+                if (!spec.includeReviewed && photo.photoStatus != PhotoStatus.UNREVIEWED) return@filter false
+                if (spec.includeReviewed && photo.photoStatus in setOf(PhotoStatus.TRASHED, PhotoStatus.PURGED)) return@filter false
+                when (spec.locationKey) {
+                    null -> true
+                    UNLOCATED_LOCATION_KEY -> !com.example.ui.domain.LibraryDerivationEngine.hasValidLocation(photo)
+                    else -> photo.locationName == spec.locationKey
+                }
+            }
+            .filter { photo -> when (uiState.mediaFilter) {
+                MediaFilter.ALL -> true
+                MediaFilter.PHOTOS -> !photo.isVideo
+                MediaFilter.VIDEOS -> photo.isVideo
+            } }
+            .map { it.id }
+            .distinct()
+            .count()
+    }
+
+    fun cleanerQueueSnapshot(queue: List<CleanupCardItem>) = CleanerQueueSnapshot(
+        cardKeys = queue.map { it.stableKey },
+        photoIds = cleanupQueuePhotoIds(queue)
+    )
+
+    fun reviewCleanerScope(
+        spec: CleanerSessionSpec,
+        changed: Boolean = false,
+        replaceExisting: Boolean = false,
+        validationFailed: Boolean = false
+    ) {
+        val queue = buildCleanerQueue(spec)
+        val snapshot = cleanerQueueSnapshot(queue)
+        val missingCustomIds = if (spec.isCustom) spec.customPhotoIds - snapshot.photoIds else emptySet()
+        cleanerScopeReview = CleanerScopeReview(
+            spec = spec,
+            queue = queue,
+            snapshot = snapshot,
+            missingCustomPhotoIds = missingCustomIds,
+            inaccessibleScopeCount = inaccessibleMediaInScope(spec),
+            changed = changed,
+            replaceExisting = replaceExisting,
+            validationFailed = validationFailed
+        )
+    }
+
+    fun confirmCleanerScope(review: CleanerScopeReview) {
         cleanerLaunchScope.launch {
-            val initialQueue = viewModel.buildArcQueue(
-                year = spec.year,
-                month = spec.month,
-                locationName = spec.locationKey,
-                includeReviewed = spec.includeReviewed,
-                state = uiState,
-                customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom }
-            )
+            val latestQueue = buildCleanerQueue(review.spec)
+            val latestSnapshot = cleanerQueueSnapshot(latestQueue)
+            val missingCustomIds = if (review.spec.isCustom) {
+                review.spec.customPhotoIds - latestSnapshot.photoIds
+            } else {
+                emptySet()
+            }
+            val inaccessibleCount = inaccessibleMediaInScope(review.spec)
+            if (latestSnapshot != review.snapshot || missingCustomIds.isNotEmpty() ||
+                inaccessibleCount != review.inaccessibleScopeCount || inaccessibleCount > 0) {
+                reviewCleanerScope(review.spec, changed = true, replaceExisting = review.replaceExisting)
+                return@launch
+            }
+            if (latestQueue.isEmpty() || !viewModel.validateCleanerQueue(latestQueue)) {
+                reviewCleanerScope(
+                    review.spec,
+                    changed = true,
+                    replaceExisting = review.replaceExisting,
+                    validationFailed = true
+                )
+                return@launch
+            }
+
+            val frozenSpec = freezeCleanerSessionSpec(review.spec, latestQueue)
             when (val result = viewModel.prepareCleanerSession(
-                spec = spec,
-                initialCardKeys = initialQueue.map { it.stableKey },
-                replaceExisting = replaceExisting
+                spec = frozenSpec,
+                initialCardKeys = latestQueue.map { it.stableKey },
+                replaceExisting = review.replaceExisting
             )) {
                 is CleanerSessionStartResult.Conflict -> {
-                    cleanerSessionConflict = spec to result.activeSession
+                    cleanerScopeReview = null
+                    cleanerSessionConflict = frozenSpec to result.activeSession
                 }
                 is CleanerSessionStartResult.Ready -> {
+                    cleanerScopeReview = null
                     cleanerSessionConflict = null
                     openCleanerSession(result.session)
                 }
             }
         }
+    }
+
+    fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
+        reviewCleanerScope(spec, replaceExisting = replaceExisting)
     }
 
     androidx.compose.runtime.key(access.epoch) {
@@ -784,6 +890,11 @@ fun FlipYearApp(
                                 uiState = uiState,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
                                 onRequestMediaPermission = requestMediaAccess,
+                                onRetryScanDeviceMedia = viewModel::retryScanDeviceMedia,
+                                onRetryFailedBackgroundWork = viewModel::retryFailedBackgroundWork,
+                                onTriggerGpsBackfill = { forceRescan ->
+                                    viewModel.startFullGpsBackfill(notifyResult = forceRescan, forceRescan = forceRescan)
+                                },
                                 onSelectBestInBurst = viewModel::selectBestInStack,
                                 onKeepBestInBurst = viewModel::keepBestInGalleryBurst,
                                 onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
@@ -905,6 +1016,7 @@ fun FlipYearApp(
                                 onToggleFavorite = viewModel::toggleFavoritePhoto,
                                 onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
                                 onRequestMediaLocationPermission = requestMediaAccess,
+                                onRetryScanDeviceMedia = viewModel::retryScanDeviceMedia,
                                 onTriggerGpsBackfill = { forceRescan ->
                                     viewModel.startFullGpsBackfill(
                                         notifyResult = forceRescan,
@@ -1096,21 +1208,43 @@ fun FlipYearApp(
                             val queue = remember(rawQueue, activeCleanerSession?.cards) {
                                 activeCleanerSession?.let { restoreCleanerQueueOrder(it, rawQueue) } ?: rawQueue
                             }
-                            val waitingForMedia = remember(queue, activeCleanerSession?.cards, uiState.inaccessibleMediaCount) {
-                                val availableKeys = queue.mapTo(HashSet()) { it.stableKey }
-                                uiState.inaccessibleMediaCount > 0 &&
-                                    activeCleanerSession?.cards.orEmpty().any { !it.processed && it.cardKey !in availableKeys }
-                            }
-                            val missingSessionCardKeys = remember(rawQueue, activeCleanerSession?.cards) {
-                                val session = activeCleanerSession ?: return@remember emptyList()
-                                val persistedKeys = session.cards.mapTo(HashSet()) { it.cardKey }
-                                rawQueue.map { it.stableKey }.filter { it !in persistedKeys }
-                            }
-                            LaunchedEffect(activeCleanerSession?.sessionId, missingSessionCardKeys) {
-                                val session = activeCleanerSession
-                                if (session != null && missingSessionCardKeys.isNotEmpty()) {
-                                    viewModel.syncCleanerSessionQueue(session.sessionId, missingSessionCardKeys)
+                            val pendingSessionPhotoIds = remember(
+                                activeCleanerSession?.entity,
+                                activeCleanerSession?.cards,
+                                uiState.allPhotos
+                            ) {
+                                val session = activeCleanerSession ?: return@remember emptySet()
+                                if (!session.entity.isCustom) return@remember emptySet()
+                                val pendingKeys = session.cards.filterNot { it.processed }
+                                    .mapTo(HashSet()) { it.cardKey }
+                                val photosById = uiState.allPhotos.associateBy { it.id }
+                                session.entity.customPhotoIds.filterTo(HashSet()) { id ->
+                                    val row = photosById[id]
+                                    val singleKey = "single_$id"
+                                    singleKey in pendingKeys ||
+                                        (row?.burstGroupId?.takeUnless { row.isVideo }
+                                            ?.let { "burst_$it" in pendingKeys } == true)
                                 }
+                            }
+                            val missingFrozenBurstMember = remember(
+                                activeCleanerSession?.entity,
+                                activeCleanerSession?.cards,
+                                uiState.allPhotos
+                            ) {
+                                val session = activeCleanerSession ?: return@remember false
+                                val hasPendingBurst = session.cards.any {
+                                    !it.processed && it.cardKey.startsWith("burst_")
+                                }
+                                hasPendingBurst && session.entity.customPhotoIds.any { id ->
+                                    uiState.allPhotos.none { it.id == id }
+                                }
+                            }
+                            val waitingForMedia = remember(queue, activeCleanerSession?.cards, pendingSessionPhotoIds, missingFrozenBurstMember) {
+                                val availableKeys = queue.mapTo(HashSet()) { it.stableKey }
+                                val availableIds = cleanupQueuePhotoIds(queue)
+                                activeCleanerSession?.cards.orEmpty().any { !it.processed && it.cardKey !in availableKeys } ||
+                                    pendingSessionPhotoIds.any { it !in availableIds } ||
+                                    missingFrozenBurstMember
                             }
                             DisposableEffect(cleanerSessionId) {
                                 if (cleanerSessionId.isNotEmpty()) viewModel.bindCleanerSession(cleanerSessionId)
@@ -1327,6 +1461,163 @@ fun FlipYearApp(
                     )
                 }
 
+                cleanerScopeReview?.let { review ->
+                    val explicitScopeConditions = buildList {
+                        review.spec.year?.let { add("${it}年") }
+                        review.spec.month?.let { add("${it}月") }
+                        review.spec.day?.let { add("${it}日") }
+                        review.spec.locationKey?.let { add(if (it == UNLOCATED_LOCATION_KEY) "未定位" else it) }
+                    }
+                    val sourceRes = when (review.spec.source) {
+                        CleanerEntrySource.BOOKSHELF -> R.string.cleanup_scope_source_bookshelf
+                        CleanerEntrySource.GALLERY -> R.string.cleanup_scope_source_gallery
+                        CleanerEntrySource.FLIPBOOK -> R.string.cleanup_scope_source_flipbook
+                        CleanerEntrySource.MAP -> R.string.cleanup_scope_source_map
+                    }
+                    val accessRes = when (uiState.mediaAccessLevel) {
+                        MediaAccessLevel.NONE -> R.string.cleanup_scope_access_none
+                        MediaAccessLevel.PARTIAL -> R.string.cleanup_scope_access_partial
+                        MediaAccessLevel.FULL -> R.string.cleanup_scope_access_full
+                    }
+                    val scopeCanConfirm = review.queue.isNotEmpty() &&
+                        review.missingCustomPhotoIds.isEmpty() &&
+                        review.inaccessibleScopeCount == 0 &&
+                        !uiState.isLoading && !uiState.isScanningDevice
+                    val dismissScopeReview = { cleanerScopeReview = null }
+                    DecoBottomDrawer(
+                        onDismiss = dismissScopeReview,
+                        modifier = Modifier.testTag("cleanup_scope_review_drawer")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                                .padding(horizontal = 20.dp).padding(bottom = 16.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DecoSheetHeading(
+                                stringResource(R.string.cleanup_scope_review_title),
+                                DecoInkOnGround,
+                                dismissScopeReview
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.cleanup_scope_review_source,
+                                    stringResource(sourceRes),
+                                    review.spec.title
+                                ),
+                                style = DecoType.Action,
+                                color = DecoInkOnGround
+                            )
+                            if (explicitScopeConditions.isNotEmpty()) {
+                                Text(
+                                    stringResource(
+                                        R.string.cleanup_scope_review_conditions,
+                                        explicitScopeConditions.joinToString(" · ")
+                                    ),
+                                    style = DecoType.Meta,
+                                    color = DecoInkOnGround.copy(alpha = 0.78f)
+                                )
+                            }
+                            Text(
+                                stringResource(
+                                    R.string.cleanup_scope_review_count,
+                                    review.snapshot.photoIds.size,
+                                    review.snapshot.cardKeys.size
+                                ),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.78f)
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.cleanup_scope_review_context,
+                                    uiState.mediaFilter.label,
+                                    stringResource(accessRes)
+                                ),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                            if (review.changed) {
+                                Text(
+                                    stringResource(R.string.cleanup_scope_review_changed),
+                                    style = DecoType.Meta,
+                                    color = DecoVermInk
+                                )
+                            }
+                            if (review.missingCustomPhotoIds.isNotEmpty()) {
+                                Text(
+                                    stringResource(
+                                        R.string.cleanup_scope_review_unavailable,
+                                        review.missingCustomPhotoIds.size
+                                    ),
+                                    style = DecoType.Meta,
+                                    color = DecoVermInk
+                                )
+                            }
+                            if (review.inaccessibleScopeCount > 0) {
+                                Text(
+                                    stringResource(
+                                        R.string.cleanup_scope_review_scope_inaccessible,
+                                        review.inaccessibleScopeCount
+                                    ),
+                                    style = DecoType.Meta,
+                                    color = DecoVermInk
+                                )
+                            }
+                            if (review.validationFailed) {
+                                Text(
+                                    stringResource(R.string.cleanup_scope_review_validation_failed),
+                                    style = DecoType.Meta,
+                                    color = DecoVermInk
+                                )
+                            }
+                            if (uiState.isLoading || uiState.isScanningDevice) {
+                                Text(
+                                    stringResource(R.string.cleanup_scope_review_waiting),
+                                    style = DecoType.Meta,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
+                                )
+                            }
+                            if (review.queue.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.cleanup_scope_review_empty),
+                                    style = DecoType.Meta,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
+                                )
+                            }
+                            Surface(
+                                onClick = { if (scopeCanConfirm) confirmCleanerScope(review) },
+                                enabled = scopeCanConfirm,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .testTag("cleanup_scope_review_confirm"),
+                                shape = RoundedCornerShape(3.dp),
+                                color = if (scopeCanConfirm) DecoGold else DecoGold.copy(alpha = 0.32f),
+                                contentColor = DecoMat
+                            ) {
+                                Box(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        stringResource(R.string.cleanup_scope_review_confirm),
+                                        style = DecoType.Action
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = dismissScopeReview,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .testTag("cleanup_scope_review_cancel")
+                            ) {
+                                Text(
+                                    stringResource(R.string.cleanup_scope_review_cancel),
+                                    style = DecoType.Action,
+                                    color = DecoInkOnGround
+                                )
+                            }
+                        }
+                    }
+                }
+
                 cleanerSessionConflict?.let { conflict ->
                     val requestedSpec = conflict.first
                     val activeSession = conflict.second
@@ -1359,10 +1650,10 @@ fun FlipYearApp(
                                     Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Action)
                                 }
                             }
-                            TextButton(
+                                TextButton(
                                 onClick = {
                                     dismissConflict()
-                                    launchCleanerSession(requestedSpec, replaceExisting = true)
+                                    reviewCleanerScope(requestedSpec, replaceExisting = true)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_restart_button")

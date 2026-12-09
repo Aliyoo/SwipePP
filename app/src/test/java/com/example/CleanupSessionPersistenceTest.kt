@@ -8,10 +8,16 @@ import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.PhotoRestoreSpec
+import com.example.data.LocationBatchUpdate
 import com.example.data.CleanupSessionActionEntity
 import com.example.data.CleanupSessionCardEntity
 import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
+import com.example.ui.CleanerEntrySource
+import com.example.ui.CleanerSessionSpec
+import com.example.ui.MediaFilter
+import com.example.ui.filterCleanupQueueByScope
+import com.example.ui.freezeCleanerSessionSpec
 import com.example.ui.restoreCleanerQueueOrder
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -502,7 +508,152 @@ class CleanupSessionPersistenceTest {
     }
 
     @Test
-    fun restoredQueueKeepsPersistedOrderAndAppendsNewMedia() {
+    fun restoreTrashedPhotosReturnsOnlyRowsActuallyRestored() = runTest {
+        val dao = db.flipYearDao()
+        fun photo(id: Long, status: PhotoStatus) = PhotoItemEntity(
+            id = id,
+            year = 2026,
+            month = 11,
+            day = 30,
+            takenAtMillis = id,
+            fileSizeBytes = 100L,
+            widthPx = 10,
+            heightPx = 10,
+            status = status.name,
+            trashedAtMillis = if (status == PhotoStatus.TRASHED) id * 10 else null
+        )
+        dao.insertPhotos(
+            listOf(
+                photo(21L, PhotoStatus.TRASHED),
+                photo(22L, PhotoStatus.TRASHED),
+                photo(23L, PhotoStatus.KEPT)
+            )
+        )
+
+        val restoredIds = dao.restoreTrashedPhotos(listOf(21L, 22L, 23L, 99L, 21L))
+
+        assertEquals(listOf(21L, 22L), restoredIds)
+        val rows = dao.getPhotosByIds(listOf(21L, 22L, 23L)).associateBy { it.id }
+        assertEquals(PhotoStatus.UNREVIEWED.name, rows.getValue(21L).status)
+        assertEquals(null, rows.getValue(21L).trashedAtMillis)
+        assertEquals(PhotoStatus.UNREVIEWED.name, rows.getValue(22L).status)
+        assertEquals(PhotoStatus.KEPT.name, rows.getValue(23L).status)
+    }
+
+    @Test
+    fun trashPhotosIfActionableReturnsOnlyChangedIds() = runTest {
+        val dao = db.flipYearDao()
+        fun photo(id: Long, status: PhotoStatus) = PhotoItemEntity(
+            id = id,
+            year = 2026,
+            month = 11,
+            day = 30,
+            takenAtMillis = id,
+            fileSizeBytes = 100L,
+            widthPx = 10,
+            heightPx = 10,
+            status = status.name,
+            trashedAtMillis = if (status == PhotoStatus.TRASHED) id * 10 else null
+        )
+        dao.insertPhotos(
+            listOf(
+                photo(31L, PhotoStatus.TRASHED),
+                photo(32L, PhotoStatus.KEPT),
+                photo(33L, PhotoStatus.PURGED)
+            )
+        )
+
+        val changedIds = dao.trashPhotosIfActionable(listOf(31L, 32L, 33L, 99L, 32L), 9_999L, null)
+
+        assertEquals(listOf(32L), changedIds)
+        val rows = dao.getPhotosByIds(listOf(31L, 32L, 33L)).associateBy { it.id }
+        assertEquals(310L, rows.getValue(31L).trashedAtMillis)
+        assertEquals(PhotoStatus.TRASHED.name, rows.getValue(32L).status)
+        assertEquals(PhotoStatus.PURGED.name, rows.getValue(33L).status)
+    }
+
+    @Test
+    fun unchangedCleanerPhotoDoesNotRecordDecisionOrSummary() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(
+            listOf(
+                PhotoItemEntity(
+                    id = 41L,
+                    year = 2026,
+                    month = 11,
+                    day = 30,
+                    takenAtMillis = 41L,
+                    fileSizeBytes = 100L,
+                    widthPx = 10,
+                    heightPx = 10,
+                    status = PhotoStatus.TRASHED.name,
+                    trashedAtMillis = 410L,
+                    reclaimStage = "APP_STAGED",
+                    trashSource = "USER"
+                )
+            )
+        )
+        dao.createCleanupSession(session("unchanged"), listOf("single_41"))
+
+        val failure = runCatching {
+            dao.commitCleanupPhotoStatusDecision(
+                ids = listOf(41L),
+                status = PhotoStatus.TRASHED.name,
+                trashedAtMillis = 410L,
+                cleanupStreakDays = 4,
+                sessionId = "unchanged",
+                cardKey = "single_41",
+                keptDelta = 0,
+                favoritedDelta = 0,
+                trashedDelta = 1,
+                trashedBytesDelta = 100L,
+                trashedPhotoIds = setOf(41L),
+                processedAtMillis = 2_000L,
+                action = null
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertFalse(dao.getCleanupSessionCards("unchanged").single().processed)
+        assertEquals(0, dao.getCleanupSession("unchanged")?.trashedCount)
+        assertEquals(null, dao.getCleanupStatsSync())
+    }
+
+    @Test
+    fun manualLocationBatchDoesNotCountIdenticalScannedValuesAsChanges() = runTest {
+        val dao = db.flipYearDao()
+        dao.insertPhotos(
+            listOf(
+                PhotoItemEntity(
+                    id = 42L,
+                    year = 2026,
+                    month = 11,
+                    day = 30,
+                    takenAtMillis = 42L,
+                    fileSizeBytes = 100L,
+                    widthPx = 10,
+                    heightPx = 10,
+                    locationName = "京都",
+                    latitude = 35.0116,
+                    longitude = 135.7681,
+                    gpsScanned = true
+                )
+            )
+        )
+
+        val unchanged = dao.applyManualLocationBatch(
+            listOf(LocationBatchUpdate(42L, "京都", 35.0116, 135.7681))
+        )
+        val changed = dao.applyManualLocationBatch(
+            listOf(LocationBatchUpdate(42L, "大阪", 34.6937, 135.5023))
+        )
+
+        assertTrue(unchanged.isEmpty())
+        assertEquals(listOf(42L), changed)
+    }
+
+    @Test
+    fun restoredQueueContainsOnlyPersistedUnprocessedCardsThatStillExist() {
         fun photo(id: Long) = PhotoItemEntity(
             id = id,
             year = 2026,
@@ -526,12 +677,75 @@ class CleanupSessionPersistenceTest {
         val currentQueue = listOf(
             CleanupCardItem.SinglePhoto(photo(99L)),
             CleanupCardItem.SinglePhoto(photo(2L)),
-            CleanupCardItem.SinglePhoto(photo(1L)),
-            CleanupCardItem.SinglePhoto(photo(3L))
+            CleanupCardItem.SinglePhoto(photo(1L))
         )
 
         val restored = restoreCleanerQueueOrder(active, currentQueue)
 
-        assertEquals(listOf("single_3", "single_2", "single_99"), restored.map { it.stableKey })
+        assertEquals(listOf("single_2"), restored.map { it.stableKey })
+        assertFalse(restored.any { it.stableKey == "single_99" })
+        assertFalse(active.cards.single { it.cardKey == "single_3" }.processed)
+    }
+
+    @Test
+    fun freezingCleanerSpecPersistsExactPhotoIdsFromConfirmedQueue() {
+        fun photo(id: Long) = PhotoItemEntity(
+            id = id,
+            year = 2026,
+            month = 11,
+            day = 30,
+            takenAtMillis = id,
+            fileSizeBytes = 100L,
+            widthPx = 10,
+            heightPx = 10,
+            status = PhotoStatus.UNREVIEWED.name
+        )
+        val spec = CleanerSessionSpec(
+            title = "2026年",
+            source = CleanerEntrySource.FLIPBOOK,
+            year = 2026
+        )
+        val queue = listOf(
+            CleanupCardItem.SinglePhoto(photo(1L)),
+            CleanupCardItem.BurstStack("b", listOf(photo(2L), photo(3L)), photo(2L))
+        )
+
+        val frozen = freezeCleanerSessionSpec(spec, queue)
+
+        assertTrue(frozen.isCustom)
+        assertEquals(setOf(1L, 2L, 3L), frozen.customPhotoIds)
+        assertEquals(CleanerEntrySource.FLIPBOOK, frozen.source)
+    }
+
+    @Test
+    fun focusedDayScopeFiltersBurstMembersBeforeFreezingQueue() {
+        fun photo(id: Long, day: Int) = PhotoItemEntity(
+            id = id,
+            year = 2026,
+            month = 11,
+            day = day,
+            takenAtMillis = id,
+            fileSizeBytes = 100L,
+            widthPx = 10,
+            heightPx = 10,
+            status = PhotoStatus.UNREVIEWED.name
+        )
+        val day29 = photo(29L, 29)
+        val day30 = photo(30L, 30)
+        val queue = listOf(CleanupCardItem.BurstStack("burst", listOf(day29, day30), day30))
+
+        val scoped = filterCleanupQueueByScope(queue, day = 29, mediaFilter = MediaFilter.ALL)
+
+        assertEquals(listOf("single_29"), scoped.map { it.stableKey })
+        assertEquals(setOf(29L), freezeCleanerSessionSpec(
+            CleanerSessionSpec("2026年11月29日", CleanerEntrySource.FLIPBOOK, year = 2026, month = 11, day = 29),
+            scoped
+        ).customPhotoIds)
+    }
+
+    @Test
+    fun cleanupSessionMatchIncludesOriginalSource() {
+        val gallerySpec = CleanerSessionSpec("same range", CleanerEntrySource.GALLERY, year = 2026, month = 11)
+        assertFalse(gallerySpec.matches(session("same-range", created = 1_000L)))
     }
 }
