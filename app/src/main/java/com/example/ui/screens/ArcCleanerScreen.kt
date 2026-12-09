@@ -1593,18 +1593,14 @@ fun ArcCleanerScreen(
                 }
             },
             onKeep = { target, fav ->
-                if (isFromBurstStack) {
-                    onKeepPhoto(target, fav) {}
-                } else {
-                    handleKeepSingle(target, fav)
-                }
+                // A lightbox opened from a burst still represents a single media
+                // decision. Route it through the same session-aware handler as a
+                // standalone card; calling the callback directly skips progress,
+                // history/undo and summary accounting.
+                handleKeepSingle(target, fav)
             },
             onTrash = { target ->
-                if (isFromBurstStack) {
-                    onTrashPhoto(target) {}
-                } else {
-                    handleTrashSingle(target)
-                }
+                handleTrashSingle(target)
             },
             onToggleFavorite = { target, newFavorite ->
                 val isActiveSingleCard = displayedQueue.any {

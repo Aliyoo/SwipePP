@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,6 +147,7 @@ fun InlineVideoPlayer(
     var isScrubbing by remember(contentUri) { mutableStateOf(false) }
     var openingFullscreen by remember(contentUri) { mutableStateOf(false) }
     var scrubFraction by remember(contentUri) { mutableFloatStateOf(0f) }
+    val currentPlayWhenReady by rememberUpdatedState(playWhenReady)
 
     val exoPlayer = remember(contentUri) {
         val builder = ExoPlayer.Builder(context)
@@ -179,9 +181,13 @@ fun InlineVideoPlayer(
     }
 
     DisposableEffect(exoPlayer, lifecycleOwner) {
+        var lifecyclePauseIntent: Boolean? = null
+        var lifecyclePaused = false
         val listener = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                wantsPlayback = playWhenReady
+                if (!lifecyclePaused) {
+                    wantsPlayback = playWhenReady
+                }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -216,8 +222,22 @@ fun InlineVideoPlayer(
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> exoPlayer.pause()
-                Lifecycle.Event.ON_RESUME -> if (playWhenReady && isPlaying) exoPlayer.play()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    if (lifecyclePauseIntent == null) {
+                        // Capture the user's playback intent before pause() changes
+                        // playWhenReady and onIsPlayingChanged reports false.
+                        lifecyclePauseIntent = exoPlayer.playWhenReady
+                    }
+                    lifecyclePaused = true
+                    exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    val shouldResume = lifecyclePauseIntent == true && currentPlayWhenReady
+                    if (!currentPlayWhenReady) wantsPlayback = false
+                    lifecyclePauseIntent = null
+                    lifecyclePaused = false
+                    if (shouldResume) exoPlayer.play()
+                }
                 else -> Unit
             }
         }

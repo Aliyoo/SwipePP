@@ -419,7 +419,14 @@ object YearbookCollageTemplates {
             count == 3 -> listOf("diag_step_3", "polaroid_trio_3")
             else -> listOf("diag_split_2", "polaroid_duo_2", "inset_pip_2")
         }.mapNotNull { byId[it] }
-        val pool = candidates.ifEmpty { all }
+        val fittingCandidates = candidates.filter { it.slotCount <= count }
+        val pool = fittingCandidates.ifEmpty {
+            all.filter { it.slotCount <= count }.ifEmpty {
+                all.minByOrNull { it.slotCount }?.let { template ->
+                    listOf(template.copy(slots = template.slots.take(count)))
+                } ?: all
+            }
+        }
         val idx = (year.mod(pool.size) + pool.size) % pool.size
         return pool[idx]
     }
@@ -428,11 +435,12 @@ object YearbookCollageTemplates {
      * Resolves a saved or default template ID while guaranteeing that it fits available photos cleanly.
      */
     fun resolveTemplate(templateId: String?, year: Int, availablePhotoCount: Int): CollageTemplate {
+        val count = availablePhotoCount.coerceAtLeast(1)
         val explicit = findById(templateId)
-        if (explicit != null && availablePhotoCount >= 2) {
+        if (explicit != null && explicit.slotCount <= count) {
             return explicit
         }
-        return defaultTemplateFor(year, availablePhotoCount)
+        return defaultTemplateFor(year, count)
     }
 }
 
@@ -639,13 +647,14 @@ fun YearbookCollageCanvas(
         val innerHalfGutterPx = with(density) { (spacingDp * 0.5f).dp.toPx() }
 
         // Render slots in zIndex ascending order
-        val orderedIndices = remember(template.id) {
+        val orderedIndices = remember(template.id, template.slots) {
             template.slots.indices.sortedBy { template.slots[it].zIndex }
         }
 
         orderedIndices.forEach { slotIndex ->
             val slot = template.slots[slotIndex]
-            val photo = photos.getOrNull(slotIndex) ?: photos.firstOrNull()
+            // Leave excess slots empty instead of duplicating the first photo.
+            val photo = photos.getOrNull(slotIndex)
             val transform = slotTransforms.getOrNull(slotIndex) ?: CollageSlotTransform()
             val isSelected = interactive && activeSlotIndex == slotIndex
 

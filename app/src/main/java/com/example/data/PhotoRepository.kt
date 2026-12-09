@@ -397,7 +397,7 @@ class PhotoRepository(
                 if (batch.isEmpty()) break
 
                 val results = ArrayList<com.example.data.MediaProbeBatchItem>(batch.size)
-                val probedOnlyIds = ArrayList<Long>(batch.size)
+                val probedOnlySources = ArrayList<PhotoItemEntity>(batch.size)
                 for (subChunk in batch.chunked(MEDIA_PROBE_CONCURRENCY)) {
                     val resolved = coroutineScope {
                         subChunk.map { item ->
@@ -410,16 +410,17 @@ class PhotoRepository(
                                     // retried on a later pass.
                                     null to t
                                 }
-                                Triple(item.id, outcome.first, outcome.second)
+                                Triple(item, outcome.first, outcome.second)
                             }
                         }.map { it.await() }
                     }
-                    for ((id, probe, error) in resolved) {
+                    for ((source, probe, error) in resolved) {
                         when {
-                            error != null -> failedIds.add(id)
+                            error != null -> failedIds.add(source.id)
                             probe != null -> results.add(
                                 com.example.data.MediaProbeBatchItem(
-                                    id = id,
+                                    id = source.id,
+                                    expectedSource = source,
                                     isAnimated = probe.isAnimated,
                                     motionPhotoType = probe.motionPhotoType,
                                     motionVideoUri = probe.motionVideoUri,
@@ -427,12 +428,12 @@ class PhotoRepository(
                                     motionVideoLength = probe.motionVideoLength
                                 )
                             )
-                            else -> probedOnlyIds.add(id)
+                            else -> probedOnlySources.add(source)
                         }
                     }
                 }
-                dao.applyMediaProbeBatch(results, probedOnlyIds, version)
-                processed += results.size + probedOnlyIds.size
+                dao.applyMediaProbeBatch(results, probedOnlySources, version)
+                processed += results.size + probedOnlySources.size
                 onProgress(processed, total)
             }
             MediaProbeBackfillResult(processed, failedIds.size)

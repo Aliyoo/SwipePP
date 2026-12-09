@@ -363,6 +363,7 @@ const val MEDIA_PROBE_VERSION = 1
 
 data class MediaProbeBatchItem(
     val id: Long,
+    val expectedSource: PhotoItemEntity,
     val isAnimated: Boolean,
     val motionPhotoType: String,
     val motionVideoUri: String?,
@@ -588,5 +589,4 @@ data class YearbookCoverConfigEntity(
                 .distinct()
         }
 }
-
 

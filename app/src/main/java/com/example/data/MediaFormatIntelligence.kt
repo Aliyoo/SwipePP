@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.nio.ByteBuffer
 
 private val RAW_EXTENSIONS = setOf(
     "dng", "cr2", "cr3", "nef", "nrw", "arw", "orf", "rw2", "raf", "pef", "srw"
@@ -506,15 +507,16 @@ object MotionPhotoPlaybackResolver {
     private fun extractEmbeddedVideo(context: Context, photo: PhotoItemEntity): String? {
         val sourceUriString = photo.contentUri ?: return null
         val sourceUri = runCatching { Uri.parse(sourceUriString) }.getOrNull() ?: return null
-        val resolver = context.contentResolver
-        val bytes = runCatching {
-            resolver.openInputStream(sourceUri)?.use { it.readBytes() }
-        }.getOrNull() ?: return null
-        val offset = photo.motionVideoOffset?.takeIf { it in 1..bytes.size.toLong() }
-            ?: scanEmbeddedVideoOffset(bytes)
+        val sourceSize = runCatching {
+            context.contentResolver.openFileDescriptor(sourceUri, "r")?.use { descriptor ->
+                descriptor.statSize.takeIf { it > 0L }
+            }
+        }.getOrNull() ?: photo.fileSizeBytes.takeIf { it > 0L } ?: return null
+        val offset = photo.motionVideoOffset?.takeIf { it in 1 until sourceSize }
+            ?: scanEmbeddedVideoOffsetStreaming(context, sourceUri, sourceSize)
             ?: return null
-        val length = (photo.motionVideoLength ?: (bytes.size - offset)).coerceAtMost(bytes.size - offset)
-        if (offset < 0L || length < 32L || offset + length > bytes.size) return null
+        val length = (photo.motionVideoLength ?: (sourceSize - offset))
+            .takeIf { it >= 32L && it <= sourceSize - offset } ?: return null
 
         val key = sha256("$sourceUriString|$offset|$length").take(24)
         val dir = File(context.cacheDir, "motion_photo_videos").apply { mkdirs() }
@@ -522,10 +524,27 @@ object MotionPhotoPlaybackResolver {
         if (!outFile.exists() || outFile.length() != length) {
             val tmp = File(dir, "motion_$key.tmp")
             runCatching {
-                FileOutputStream(tmp).use { out ->
-                    out.write(bytes, offset.toInt(), length.toInt())
-                    out.flush()
-                }
+                context.contentResolver.openFileDescriptor(sourceUri, "r")?.use { descriptor ->
+                    ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                        FileOutputStream(tmp).use { output ->
+                            val inputChannel = input.channel
+                            val outputChannel = output.channel
+                            inputChannel.position(offset)
+                            val buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES)
+                            var remaining = length
+                            while (remaining > 0L) {
+                                buffer.clear()
+                                buffer.limit(minOf(buffer.capacity().toLong(), remaining).toInt())
+                                val count = inputChannel.read(buffer)
+                                if (count <= 0) error("embedded video ended before declared length")
+                                buffer.flip()
+                                while (buffer.hasRemaining()) outputChannel.write(buffer)
+                                remaining -= count
+                            }
+                            outputChannel.force(true)
+                        }
+                    }
+                } ?: error("cannot open $sourceUri")
             }.getOrElse {
                 tmp.delete()
                 return null
@@ -537,6 +556,55 @@ object MotionPhotoPlaybackResolver {
             pruneMotionVideoCache(dir)
         }
         return Uri.fromFile(outFile).toString()
+    }
+
+    /** Finds an MP4 box without ever materializing the image/container in memory. */
+    private fun scanEmbeddedVideoOffsetStreaming(
+        context: Context,
+        uri: Uri,
+        fileSize: Long
+    ): Long? {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+        return runCatching<Long?> {
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                val channel = input.channel
+                val chunk = ByteBuffer.allocate(COPY_BUFFER_BYTES)
+                var bytesRead = 0L
+                var carry = byteArrayOf()
+                var foundOffset: Long? = null
+                while (foundOffset == null) {
+                    chunk.clear()
+                    val count = channel.read(chunk)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    val current = chunk.array().copyOf(count)
+                    val combined = carry + current
+                    val combinedStart = bytesRead - carry.size
+                    var index = 0
+                    while (index + 8 <= combined.size) {
+                        if (index >= 4 && combined[index + 4] == 'f'.code.toByte() &&
+                            combined[index + 5] == 't'.code.toByte() &&
+                            combined[index + 6] == 'y'.code.toByte() &&
+                            combined[index + 7] == 'p'.code.toByte()
+                        ) {
+                            val absoluteBoxStart = combinedStart + index
+                            if (absoluteBoxStart >= 1_024L) {
+                                val declaredSize = readBigEndianInt(combined, index).toLong() and 0xffffffffL
+                                if (declaredSize in 8L..(fileSize - absoluteBoxStart)) {
+                                    foundOffset = absoluteBoxStart
+                                    break
+                                }
+                            }
+                        }
+                        index++
+                    }
+                    if (foundOffset != null) break
+                    carry = combined.takeLast(16).toByteArray()
+                    bytesRead += count
+                }
+                foundOffset
+            }
+        }.getOrNull()
     }
 
     private fun pruneMotionVideoCache(dir: File, maxBytes: Long = 256L * 1024L * 1024L) {
@@ -556,4 +624,6 @@ object MotionPhotoPlaybackResolver {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    private const val COPY_BUFFER_BYTES = 256 * 1024
 }

@@ -116,7 +116,10 @@ class PrivateVaultManager(
         var item = if (existing != null && existing.state in setOf(
                 PrivateVaultOperationState.ENCRYPTED_VERIFIED.name,
                 PrivateVaultOperationState.AWAITING_SOURCE_REMOVAL.name
-            ) && store.fileFor(existing.encryptedFileName).isFile
+            ) && existing.originalContentUri == originalUri &&
+            existing.originalMediaStoreKey == photo.mediaStoreKey &&
+            store.fileFor(existing.encryptedFileName).isFile &&
+            verifySourceAndEncryptedContent(originalUri, existing)
         ) {
             existing
         } else {
@@ -175,7 +178,12 @@ class PrivateVaultManager(
             ).also { dao.upsertPrivateVaultItem(it) }
         }
 
-        when (val removal = removeOriginalAfterVerification(photo)) {
+        // The source may have changed while encryption was running or consent was pending.
+        // Never delete a newer source merely because its URI and row id are unchanged.
+        if (!verifySourceAndEncryptedContent(originalUri, item)) {
+            return@withContext PrivateVaultSecureOutcome.Failed(PrivateVaultFailure.SOURCE_UNVERIFIED)
+        }
+        when (val removal = removeOriginalAfterVerification(photo, item)) {
             is OriginalRemovalOutcome.Removed -> {
                 if (!finalizeSecuredPhoto(photo.id, sourceDeletionProven = true)) {
                     PrivateVaultSecureOutcome.Failed(PrivateVaultFailure.SOURCE_REMOVAL_INCOMPLETE)
@@ -220,8 +228,14 @@ class PrivateVaultManager(
             mediaStoreKey = item.originalMediaStoreKey
         )
         var deletionProven = sourceDeletionProven
-        if (retrySourceRemoval) {
-            deletionProven = deletionProven || runCatching {
+        if (retrySourceRemoval && !sourceDeletionProven) {
+            // On Android 10 the user approves a recoverable delete request, then the
+            // app retries the deletion. Re-check the exact bytes here because the URI
+            // may have been replaced while the system confirmation was on screen.
+            if (!verifySourceAndEncryptedContent(item.originalContentUri, item)) {
+                return@withContext false
+            }
+            deletionProven = runCatching {
                 context.contentResolver.delete(Uri.parse(item.originalContentUri), null, null) > 0
             }.getOrDefault(false)
         }
@@ -422,8 +436,15 @@ class PrivateVaultManager(
         data object Failed : OriginalRemovalOutcome
     }
 
-    private fun removeOriginalAfterVerification(photo: PhotoItemEntity): OriginalRemovalOutcome {
-        val uri = Uri.parse(requireNotNull(photo.contentUri))
+    private fun removeOriginalAfterVerification(
+        photo: PhotoItemEntity,
+        item: PrivateVaultItemEntity
+    ): OriginalRemovalOutcome {
+        val sourceUri = item.originalContentUri
+        if (photo.contentUri != sourceUri || !verifySourceAndEncryptedContent(sourceUri, item)) {
+            return OriginalRemovalOutcome.Failed
+        }
+        val uri = Uri.parse(sourceUri)
         return try {
             val removed = context.contentResolver.delete(uri, null, null)
             if (removed > 0) OriginalRemovalOutcome.Removed else OriginalRemovalOutcome.Failed
@@ -440,6 +461,20 @@ class PrivateVaultManager(
         } catch (_: Exception) {
             OriginalRemovalOutcome.Failed
         }
+    }
+
+    /** `plainSha256` is the SHA-256 of decrypted plaintext, never encrypted file bytes. */
+    private fun verifySourceAndEncryptedContent(
+        sourceUri: String,
+        item: PrivateVaultItemEntity
+    ): Boolean {
+        if (item.plainSha256.isBlank() || item.plainBytes <= 0L) return false
+        return runCatching {
+            val sourceHash = context.contentResolver.openInputStream(Uri.parse(sourceUri))
+                ?.use(::sha256) ?: return@runCatching false
+            val encryptedHash = store.openInputStream(item.encryptedFileName).use(::sha256)
+            sourceHash == item.plainSha256 && encryptedHash == item.plainSha256
+        }.getOrDefault(false)
     }
 
     private fun insertRestoredMedia(photo: PhotoItemEntity, displayName: String): Uri? {

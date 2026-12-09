@@ -180,10 +180,26 @@ interface FlipYearDao {
     @Query(
         "UPDATE photos SET isAnimated = :isAnimated, motionPhotoType = :motionPhotoType, " +
             "motionVideoUri = :motionVideoUri, motionVideoOffset = :motionVideoOffset, " +
-            "motionVideoLength = :motionVideoLength, mediaProbeVersion = :version WHERE id = :id"
+            "motionVideoLength = :motionVideoLength, mediaProbeVersion = :version " +
+            "WHERE id = :id AND mediaProbeVersion < :version AND " +
+            "mediaStoreKey IS :expectedMediaStoreKey AND contentUri IS :expectedContentUri AND " +
+            "drawableName IS :expectedDrawableName AND isSample = :expectedIsSample AND " +
+            "takenAtMillis = :expectedTakenAtMillis AND fileSizeBytes = :expectedFileSizeBytes AND " +
+            "widthPx = :expectedWidthPx AND heightPx = :expectedHeightPx AND mimeType IS :expectedMimeType AND " +
+            "durationMs = :expectedDurationMs"
     )
     suspend fun applyMediaProbeResult(
         id: Long,
+        expectedMediaStoreKey: String?,
+        expectedContentUri: String?,
+        expectedDrawableName: String?,
+        expectedIsSample: Boolean,
+        expectedTakenAtMillis: Long,
+        expectedFileSizeBytes: Long,
+        expectedWidthPx: Int,
+        expectedHeightPx: Int,
+        expectedMimeType: String?,
+        expectedDurationMs: Long,
         isAnimated: Boolean,
         motionPhotoType: String,
         motionVideoUri: String?,
@@ -192,18 +208,48 @@ interface FlipYearDao {
         version: Int
     )
 
-    @Query("UPDATE photos SET mediaProbeVersion = :version WHERE id IN (:ids)")
-    suspend fun markMediaProbed(ids: List<Long>, version: Int)
+    @Query(
+        "UPDATE photos SET mediaProbeVersion = :version WHERE id = :id AND mediaProbeVersion < :version AND " +
+            "mediaStoreKey IS :expectedMediaStoreKey AND contentUri IS :expectedContentUri AND " +
+            "drawableName IS :expectedDrawableName AND isSample = :expectedIsSample AND " +
+            "takenAtMillis = :expectedTakenAtMillis AND fileSizeBytes = :expectedFileSizeBytes AND " +
+            "widthPx = :expectedWidthPx AND heightPx = :expectedHeightPx AND mimeType IS :expectedMimeType AND " +
+            "durationMs = :expectedDurationMs"
+    )
+    suspend fun markMediaProbed(
+        id: Long,
+        expectedMediaStoreKey: String?,
+        expectedContentUri: String?,
+        expectedDrawableName: String?,
+        expectedIsSample: Boolean,
+        expectedTakenAtMillis: Long,
+        expectedFileSizeBytes: Long,
+        expectedWidthPx: Int,
+        expectedHeightPx: Int,
+        expectedMimeType: String?,
+        expectedDurationMs: Long,
+        version: Int
+    )
 
     @Transaction
     suspend fun applyMediaProbeBatch(
         results: List<MediaProbeBatchItem>,
-        probedOnlyIds: List<Long>,
+        probedOnlySources: List<PhotoItemEntity>,
         version: Int
     ) {
         for (item in results) {
             applyMediaProbeResult(
                 id = item.id,
+                expectedMediaStoreKey = item.expectedSource.mediaStoreKey,
+                expectedContentUri = item.expectedSource.contentUri,
+                expectedDrawableName = item.expectedSource.drawableName,
+                expectedIsSample = item.expectedSource.isSample,
+                expectedTakenAtMillis = item.expectedSource.takenAtMillis,
+                expectedFileSizeBytes = item.expectedSource.fileSizeBytes,
+                expectedWidthPx = item.expectedSource.widthPx,
+                expectedHeightPx = item.expectedSource.heightPx,
+                expectedMimeType = item.expectedSource.mimeType,
+                expectedDurationMs = item.expectedSource.durationMs,
                 isAnimated = item.isAnimated,
                 motionPhotoType = item.motionPhotoType,
                 motionVideoUri = item.motionVideoUri,
@@ -212,8 +258,21 @@ interface FlipYearDao {
                 version = version
             )
         }
-        probedOnlyIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
-            markMediaProbed(chunk, version)
+        probedOnlySources.forEach { source ->
+            markMediaProbed(
+                id = source.id,
+                expectedMediaStoreKey = source.mediaStoreKey,
+                expectedContentUri = source.contentUri,
+                expectedDrawableName = source.drawableName,
+                expectedIsSample = source.isSample,
+                expectedTakenAtMillis = source.takenAtMillis,
+                expectedFileSizeBytes = source.fileSizeBytes,
+                expectedWidthPx = source.widthPx,
+                expectedHeightPx = source.heightPx,
+                expectedMimeType = source.mimeType,
+                expectedDurationMs = source.durationMs,
+                version = version
+            )
         }
     }
 

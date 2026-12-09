@@ -4,6 +4,8 @@ import com.example.data.CompressionPreset
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.inferSameDayLocations
+import com.example.ui.components.hasResolvedLocationCoordinates
+import com.example.ui.components.shouldApplyLocationResolution
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +86,14 @@ class BatchMediaEditorTest {
         assertTrue(balanced.maxLongEdgePx > compact.maxLongEdgePx)
         assertTrue(nearLossless.estimatedSavingsRatio < balanced.estimatedSavingsRatio)
         assertTrue(balanced.estimatedSavingsRatio < compact.estimatedSavingsRatio)
+    }
+
+    @Test
+    fun locationResolution_ignoresStaleQueryAndRequiresBothCoordinates() {
+        assertTrue(shouldApplyLocationResolution(" 杭州 ", "杭州"))
+        assertTrue(!shouldApplyLocationResolution("上海", "杭州"))
+        assertTrue(hasResolvedLocationCoordinates(30.2741, 120.1551))
+        assertTrue(!hasResolvedLocationCoordinates(null, 120.1551))
+        assertTrue(!hasResolvedLocationCoordinates(30.2741, null))
     }
 }

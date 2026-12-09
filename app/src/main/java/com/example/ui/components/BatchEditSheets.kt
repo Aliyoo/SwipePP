@@ -70,9 +70,16 @@ import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
+
+internal fun shouldApplyLocationResolution(currentInput: String, requestedQuery: String): Boolean =
+    currentInput.trim() == requestedQuery
+
+internal fun hasResolvedLocationCoordinates(latitude: Double?, longitude: Double?): Boolean =
+    latitude != null && longitude != null
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -342,8 +349,10 @@ fun BatchLocationEditorSheet(
 
     val defaultPreset = quickSuggestions.firstOrNull() ?: CURATED_LOCATION_PRESETS.first()
     var locationInput by remember { mutableStateOf(defaultPreset.name) }
-    var selectedLat by remember { mutableStateOf(defaultPreset.latitude) }
-    var selectedLon by remember { mutableStateOf(defaultPreset.longitude) }
+    // Coordinates belong to the current text, not to the field's previous value.
+    // Keep them nullable so a changed query can never accidentally write stale EXIF.
+    var selectedLat by remember { mutableStateOf<Double?>(defaultPreset.latitude) }
+    var selectedLon by remember { mutableStateOf<Double?>(defaultPreset.longitude) }
     var isResolving by remember { mutableStateOf(false) }
     var geocodeHint by remember { mutableStateOf<Int?>(null) }
     val locationApplyName = locationInput.trim()
@@ -482,6 +491,8 @@ fun BatchLocationEditorSheet(
                     value = locationInput,
                     onValueChange = {
                         locationInput = it
+                        selectedLat = null
+                        selectedLon = null
                         geocodeHint = null
                     },
                     singleLine = true,
@@ -508,17 +519,34 @@ fun BatchLocationEditorSheet(
 
                 Surface(
                     onClick = {
-                        if (!isResolving && locationInput.isNotBlank()) {
+                        val requestedQuery = locationInput.trim()
+                        if (!isResolving && requestedQuery.isNotBlank()) {
                             scope.launch {
                                 isResolving = true
-                                val resolved = onResolveQuery(locationInput)
-                                isResolving = false
-                                if (resolved != null) {
-                                    selectedLat = resolved.latitude
-                                    selectedLon = resolved.longitude
-                                    geocodeHint = R.string.batch_location_resolved
-                                } else {
-                                    geocodeHint = R.string.batch_location_resolve_failed
+                                try {
+                                    val resolved = try {
+                                        onResolveQuery(requestedQuery)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    // The user may edit the field while the request is
+                                    // in flight. A result for an old query must not
+                                    // repopulate coordinates or its status hint.
+                                    if (shouldApplyLocationResolution(locationInput, requestedQuery)) {
+                                        if (resolved != null) {
+                                            selectedLat = resolved.latitude
+                                            selectedLon = resolved.longitude
+                                            geocodeHint = R.string.batch_location_resolved
+                                        } else {
+                                            selectedLat = null
+                                            selectedLon = null
+                                            geocodeHint = R.string.batch_location_resolve_failed
+                                        }
+                                    }
+                                } finally {
+                                    isResolving = false
                                 }
                             }
                         }
@@ -563,15 +591,17 @@ fun BatchLocationEditorSheet(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (hasResolvedLocationCoordinates(selectedLat, selectedLon)) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     DecoIcon(DecoIconKind.COMPASS, InkSecondary, iconSize = 16.dp)
                     Text(
                         text = String.format(Locale.US, "%.4f°%s  %.4f°%s",
-                            abs(selectedLat), if (selectedLat >= 0) "N" else "S",
-                            abs(selectedLon), if (selectedLon >= 0) "E" else "W"),
+                            abs(selectedLat ?: 0.0), if ((selectedLat ?: 0.0) >= 0) "N" else "S",
+                            abs(selectedLon ?: 0.0), if ((selectedLon ?: 0.0) >= 0) "E" else "W"),
                         style = DecoType.Data, color = InkPrimary
                     )
+                }
                 }
                 geocodeHint?.let { Text(stringResource(it), style = DecoType.Reading, color = InkSecondary) }
             }
@@ -621,11 +651,14 @@ fun BatchLocationEditorSheet(
                 label = stringResource(R.string.batch_location_apply, targetPhotos.size),
                 supporting = locationApplyName.ifBlank { stringResource(R.string.batch_location_choose_place) },
                 icon = DecoIconKind.CHECK,
-                enabled = locationInput.isNotBlank() && targetPhotos.isNotEmpty(),
+                enabled = locationInput.isNotBlank() &&
+                    hasResolvedLocationCoordinates(selectedLat, selectedLon) && targetPhotos.isNotEmpty(),
                 onClick = {
                     val trimmed = locationInput.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onConfirmManualLocation(trimmed, selectedLat, selectedLon, writeExifToFile)
+                    val latitude = selectedLat
+                    val longitude = selectedLon
+                    if (trimmed.isNotEmpty() && latitude != null && longitude != null) {
+                        onConfirmManualLocation(trimmed, latitude, longitude, writeExifToFile)
                     }
                 },
                 modifier = Modifier

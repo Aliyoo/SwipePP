@@ -1,7 +1,9 @@
 package com.example.data
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -15,12 +17,14 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import com.example.ui.components.CollageSlotFrameStyle
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.insetConvexPolygon
@@ -80,7 +84,7 @@ object YearbookCollageExporter {
 
             for (slotIdx in orderedIndices) {
                 val slot = template.slots[slotIdx]
-                val photo = photos.getOrNull(slotIdx) ?: photos.firstOrNull()
+                val photo = photos.getOrNull(slotIdx)
                 val transform = slotTransforms.getOrNull(slotIdx) ?: CollageSlotTransform()
 
                 val basePts = slot.polygon.map { p ->
@@ -394,12 +398,30 @@ object YearbookCollageExporter {
                 CollageExportResult(false, fileName, "写入高清封面文件失败")
             }
         } else {
-            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "FlipYear").apply { mkdirs() }
-            val target = File(dir, fileName)
-            FileOutputStream(target).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                return@withContext CollageExportResult(false, fileName, "缺少写入公共图库所需的存储权限")
             }
-            CollageExportResult(true, fileName, "已保存高清封面至 ${target.name}")
+            if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) {
+                return@withContext CollageExportResult(false, fileName, "公共图库当前不可用")
+            }
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "FlipYear"
+            )
+            val target = File(dir, fileName)
+            val wrote = runCatching {
+                if (!dir.exists() && !dir.mkdirs()) return@runCatching false
+                FileOutputStream(target).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                }
+            }.getOrDefault(false)
+            if (!wrote) {
+                runCatching { target.delete() }
+                CollageExportResult(false, fileName, "写入公共图库文件失败")
+            } else {
+                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("image/jpeg"), null)
+                CollageExportResult(true, fileName, "已导出高清拼图封面至相册 Pictures/FlipYear")
+            }
         }
     }
 }
