@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -76,7 +78,7 @@ import com.example.ui.theme.LocalFlipYearPalette
 
 private val PhotoPrint = RoundedCornerShape(3.dp)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun FootprintLocationOverview(
     query: String,
@@ -95,6 +97,7 @@ internal fun FootprintLocationOverview(
     onOpenUnlocated: () -> Unit,
     onOpenPlace: (FootprintScrubStop) -> Unit,
     onOpenPlaceMedia: (FootprintScrubStop) -> Unit,
+    onOrganizePlace: (FootprintScrubStop) -> Unit,
     onRescan: () -> Unit
 ) {
     val palette = LocalFlipYearPalette.current
@@ -211,50 +214,83 @@ internal fun FootprintLocationOverview(
                         }
                     }
                     items(places, key = { "place:${it.id}" }) { place ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Column(Modifier.fillMaxWidth()) {
                             Row(
-                                Modifier.weight(1f).heightIn(min = 52.dp).clip(PhotoPrint)
-                                    .clickable(role = Role.Button) { onOpenPlace(place) }
-                                    .padding(horizontal = 2.dp, vertical = 5.dp)
-                                    .testTag("footprint_browse_place_${place.id}"),
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val cover = covers[place.id]
-                                if (cover != null) {
-                                    PhotoArtwork(
-                                        cover, null,
-                                        Modifier.size(38.dp).clip(PhotoPrint)
-                                            .border(1.dp, gold.copy(alpha = 0.35f), PhotoPrint),
-                                        showVideoBadge = false, showFormatBadge = false,
-                                        downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(PhotoPrint)
+                                        .clickable(role = Role.Button) { onOpenPlace(place) }
+                                        .padding(horizontal = 2.dp, vertical = 5.dp)
+                                        .testTag("footprint_browse_place_${place.id}"),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val cover = covers[place.id]
+                                    if (cover != null) {
+                                        PhotoArtwork(
+                                            cover, null,
+                                            Modifier.size(38.dp).clip(PhotoPrint)
+                                                .border(1.dp, gold.copy(alpha = 0.35f), PhotoPrint),
+                                            showVideoBadge = false, showFormatBadge = false,
+                                            downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
+                                        )
+                                    } else {
+                                        Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
+                                            contentAlignment = Alignment.Center) {
+                                            DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(place.displayName, color = ink, style = DecoType.Place,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
+                                            color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
+                                    }
+                                    DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 16.dp)
+                                }
+                            }
+                            FlowRow(
+                                maxItemsInEachRow = 2,
+                                modifier = Modifier.fillMaxWidth().padding(start = 44.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                val viewMediaLabel = stringResource(R.string.footprint_book_view_media, place.displayName)
+                                TextButton(
+                                    onClick = { keyboard?.hide(); onOpenPlaceMedia(place) },
+                                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                        .semantics { contentDescription = viewMediaLabel }
+                                        .testTag("footprint_browse_media_${place.id}")
+                                ) {
+                                    Text(stringResource(R.string.footprint_book_view_media_short),
+                                        style = DecoType.Action, color = gold)
+                                }
+                                if (place.unreviewedCount > 0) {
+                                    val organizeLabel = stringResource(
+                                        R.string.footprint_book_organize_place_cd,
+                                        place.displayName,
+                                        place.unreviewedCount,
+                                        scopeLabel
                                     )
-                                } else {
-                                    Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
-                                        contentAlignment = Alignment.Center) {
-                                        DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
+                                    TextButton(
+                                        onClick = { keyboard?.hide(); onOrganizePlace(place) },
+                                        modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                            .semantics { contentDescription = organizeLabel }
+                                            .testTag("footprint_organize_place_${place.id}")
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(stringResource(R.string.footprint_book_organize_place),
+                                                style = DecoType.Action, color = ink)
+                                            Text(stringResource(
+                                                R.string.footprint_book_organize_quantity,
+                                                place.unreviewedCount,
+                                                scopeLabel
+                                            ), style = DecoType.Meta, color = ink.copy(alpha = 0.82f))
+                                        }
                                     }
                                 }
-                                Column(Modifier.weight(1f)) {
-                                    Text(place.displayName, color = ink, style = DecoType.Place,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                        color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
-                                }
-                                DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 16.dp)
-                            }
-                            val viewMediaLabel = stringResource(R.string.footprint_book_view_media, place.displayName)
-                            TextButton(
-                                onClick = { keyboard?.hide(); onOpenPlaceMedia(place) },
-                                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                                    .semantics { contentDescription = viewMediaLabel }
-                                    .testTag("footprint_browse_media_${place.id}")
-                            ) {
-                                Text(stringResource(R.string.footprint_book_view_media_short),
-                                    style = DecoType.Action, color = gold)
                             }
                         }
                     }

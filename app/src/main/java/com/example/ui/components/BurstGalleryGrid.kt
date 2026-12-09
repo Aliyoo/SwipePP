@@ -71,6 +71,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -645,6 +647,21 @@ private fun SingleGalleryTile(
         Modifier
     }
 
+    val mediaTypeLabel = stringResource(if (photo.isVideo) R.string.media_filter_videos else R.string.media_filter_photos)
+    val caption = photo.caption?.takeIf { it.isNotBlank() } ?: stringResource(R.string.gallery_media_no_caption)
+    val locationHint = photo.locationName?.takeIf { it.isNotBlank() }
+        ?.let { stringResource(R.string.gallery_media_location_hint, it) }.orEmpty()
+    val tileDescription = stringResource(
+        R.string.gallery_media_tile_cd,
+        mediaTypeLabel,
+        photo.year,
+        photo.month,
+        photo.day,
+        caption,
+        locationHint,
+        stringResource(if (isSelectionMode) R.string.gallery_media_select_hint else R.string.gallery_media_open_hint)
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -661,10 +678,11 @@ private fun SingleGalleryTile(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
+            .semantics { contentDescription = tileDescription }
     ) {
         PhotoArtwork(
             photo = photo,
-            contentDescription = photo.caption,
+            contentDescription = null,
             showVideoBadge = false,
             downsampleTier = ImageDownsampleTier.GRID_THUMB,
             targetSizePx = thumbSizePx,

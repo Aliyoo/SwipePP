@@ -172,6 +172,7 @@ fun TimelineGlobalSearchBar(
     rawKeyword: String,
     searchQuery: TimelineSearchQuery,
     resultCount: Int,
+    resultCountIsCurrent: Boolean = true,
     onKeywordChange: (String) -> Unit,
     onOpenDateRangePicker: () -> Unit,
     onOpenFilterSheet: () -> Unit,
@@ -469,8 +470,16 @@ fun TimelineGlobalSearchBar(
                 }
                 if (showResultCount) {
                     item(key = "search_result_count") {
-                        Text(stringResource(R.string.timeline_match_count, resultCount),
-                            style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.75f))
+                        Text(
+                            text = if (resultCountIsCurrent) {
+                                stringResource(R.string.timeline_match_count, resultCount)
+                            } else {
+                                stringResource(R.string.timeline_search_results_updating)
+                            },
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround.copy(alpha = 0.75f),
+                            modifier = Modifier.testTag("timeline_search_result_count")
+                        )
                     }
                 }
             }

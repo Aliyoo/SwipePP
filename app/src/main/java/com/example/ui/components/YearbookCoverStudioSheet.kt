@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -35,9 +37,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +68,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,7 +107,7 @@ private enum class CoverPickerFilter(val label: String) {
     ALL_CHRONOLOGICAL("全部时间轴")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun YearbookCoverStudioSheet(
     summary: YearbookSummary,
@@ -115,7 +121,8 @@ fun YearbookCoverStudioSheet(
         collageTemplateId: String,
         collageSpacingDp: Float,
         collageBackdrop: CollageBackdropStyle,
-        slotTransforms: List<CollageSlotTransform>
+        slotTransforms: List<CollageSlotTransform>,
+        onCompleted: (Boolean) -> Unit
     ) -> Unit,
     onResetToSmart: () -> Unit,
     onExportCollage: suspend (
@@ -130,7 +137,6 @@ fun YearbookCoverStudioSheet(
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
 
     val visiblePhotos = remember(yearPhotos) {
@@ -153,20 +159,21 @@ fun YearbookCoverStudioSheet(
         YearbookCollageTemplates.defaultTemplateFor(summary.year, smartCuratedSlides.size)
     }
 
+    val savedSelectionIds = remember(summary.year, summary.coverMode, summary.customCoverPhotoIds,
+        summary.coverPhoto?.id, summary.coverSlides, photoById) {
+        summary.customCoverPhotoIds.filter { it in photoById }.ifEmpty {
+            when (summary.coverMode) {
+                YearbookCoverMode.SINGLE_CUSTOM -> listOfNotNull(summary.coverPhoto?.id)
+                YearbookCoverMode.CUSTOM_CAROUSEL,
+                YearbookCoverMode.CUSTOM_COLLAGE -> summary.coverSlides.map { it.id }.take(YearbookCoverCurator.MAX_COVER_SLIDES)
+                YearbookCoverMode.SMART_CAROUSEL -> emptyList()
+            }
+        }
+    }
+
     var selectedMode by remember(summary.year) { mutableStateOf(summary.coverMode) }
     var intervalSeconds by remember(summary.year) { mutableIntStateOf(summary.coverIntervalSeconds) }
-    var selectedIds by remember(summary.year) {
-        mutableStateOf(
-            summary.customCoverPhotoIds.filter { it in photoById }.ifEmpty {
-                when (summary.coverMode) {
-                    YearbookCoverMode.SINGLE_CUSTOM -> listOfNotNull(summary.coverPhoto?.id)
-                    YearbookCoverMode.CUSTOM_CAROUSEL,
-                    YearbookCoverMode.CUSTOM_COLLAGE -> summary.coverSlides.map { it.id }.take(YearbookCoverCurator.MAX_COVER_SLIDES)
-                    YearbookCoverMode.SMART_CAROUSEL -> emptyList()
-                }
-            }
-        )
-    }
+    var selectedIds by remember(summary.year) { mutableStateOf(savedSelectionIds) }
     var selectedTemplateId by remember(summary.year) {
         mutableStateOf(summary.collageTemplateId.ifBlank { smartDefaultTemplate.id })
     }
@@ -181,6 +188,24 @@ fun YearbookCoverStudioSheet(
     var exportStatusSuccess by remember(summary.year) { mutableStateOf<Boolean?>(null) }
     var exportRetryAction by remember(summary.year) { mutableStateOf<(() -> Unit)?>(null) }
     var pickerFilter by remember(summary.year) { mutableStateOf(CoverPickerFilter.RECOMMENDED) }
+    var isSavingCover by remember(summary.year) { mutableStateOf(false) }
+    var coverSaveFailed by remember(summary.year) { mutableStateOf(false) }
+    var showDiscardConfirmation by remember(summary.year) { mutableStateOf(false) }
+
+    val hasUnsavedChanges = selectedMode != summary.coverMode || selectedIds != savedSelectionIds ||
+        intervalSeconds != summary.coverIntervalSeconds ||
+        selectedTemplateId != summary.collageTemplateId.ifBlank { smartDefaultTemplate.id } ||
+        collageSpacingDp != summary.collageSpacingDp || collageBackdrop != summary.collageBackdrop ||
+        slotTransforms != summary.collageSlotTransforms || !includeYearWatermark
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            if (target == SheetValue.Hidden && (isSavingCover || hasUnsavedChanges)) {
+                if (hasUnsavedChanges && !isSavingCover) showDiscardConfirmation = true
+                false
+            } else true
+        }
+    )
 
     val activeCollageTemplate = remember(selectedTemplateId, summary.year, visiblePhotos.size) {
         YearbookCollageTemplates.resolveTemplate(
@@ -264,6 +289,28 @@ fun YearbookCoverStudioSheet(
         YearbookCoverMode.CUSTOM_CAROUSEL -> selectedIds.isNotEmpty()
     }
 
+    fun persistCover(
+        mode: YearbookCoverMode,
+        photoIds: List<Long>,
+        templateId: String,
+        spacingDp: Float,
+        backdrop: CollageBackdropStyle,
+        transforms: List<CollageSlotTransform>
+    ) {
+        if (isSavingCover || !canSave) return
+        isSavingCover = true
+        coverSaveFailed = false
+        onSaveCover(mode, photoIds, intervalSeconds, templateId, spacingDp, backdrop, transforms) { saved ->
+            isSavingCover = false
+            if (saved) onDismiss() else coverSaveFailed = true
+        }
+    }
+
+    fun requestDismiss() {
+        if (isSavingCover) return
+        if (hasUnsavedChanges) showDiscardConfirmation = true else onDismiss()
+    }
+
     fun triggerHdExport(
         photos: List<PhotoItemEntity>,
         template: CollageTemplate,
@@ -312,7 +359,7 @@ fun YearbookCoverStudioSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::requestDismiss,
         sheetState = sheetState,
         containerColor = DecoGround,
         shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
@@ -365,11 +412,13 @@ fun YearbookCoverStudioSheet(
                     border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    FlowRow(
+                        maxItemsInEachRow = 2,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         CoverModeSegment(
                             label = "默认",
@@ -457,6 +506,41 @@ fun YearbookCoverStudioSheet(
                     .padding(top = 6.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                AnimatedVisibility(visible = isSavingCover || coverSaveFailed) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = if (coverSaveFailed) MaterialTheme.colorScheme.errorContainer else DecoGold.copy(alpha = 0.12f),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (coverSaveFailed) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                            else DecoGold.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("cover_save_feedback")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isSavingCover) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = DecoGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                DecoIcon(DecoIconKind.CLOSE, MaterialTheme.colorScheme.error, iconSize = 15.dp)
+                            }
+                            Text(
+                                text = stringResource(if (isSavingCover) R.string.cover_saving else R.string.cover_save_failed),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (coverSaveFailed) MaterialTheme.colorScheme.onErrorContainer else DecoInkOnGround,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
                 // Inline export feedback banner if user just exported HD image
                 AnimatedVisibility(visible = exportStatusNote != null) {
                     Surface(
@@ -1041,6 +1125,7 @@ fun YearbookCoverStudioSheet(
                     GalleryActionButton(
                         text = stringResource(R.string.cover_studio_reset_smart),
                         tone = GalleryButtonTone.GLASS,
+                        enabled = !isSavingCover,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onResetToSmart()
@@ -1053,10 +1138,10 @@ fun YearbookCoverStudioSheet(
                 }
 
                 GalleryActionButton(
-                    text = stringResource(R.string.cover_studio_save),
+                    text = stringResource(if (isSavingCover) R.string.cover_saving else R.string.cover_studio_save),
                     leadingIconKind = DecoIconKind.CHECK,
                     tone = GalleryButtonTone.IMMERSIVE,
-                    enabled = canSave,
+                    enabled = canSave && !isSavingCover,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val effectiveMode = when {
@@ -1066,10 +1151,9 @@ fun YearbookCoverStudioSheet(
                         }
                         when (effectiveMode) {
                             YearbookCoverMode.SMART_CAROUSEL -> {
-                                onSaveCover(
+                                persistCover(
                                     YearbookCoverMode.SMART_CAROUSEL,
                                     emptyList(),
-                                    intervalSeconds,
                                     "",
                                     4f,
                                     CollageBackdropStyle.EDITION,
@@ -1081,10 +1165,9 @@ fun YearbookCoverStudioSheet(
                                 val finalTransforms = List(activeCollageTemplate.slotCount) { idx ->
                                     slotTransforms.getOrNull(idx) ?: CollageSlotTransform()
                                 }
-                                onSaveCover(
+                                persistCover(
                                     YearbookCoverMode.CUSTOM_COLLAGE,
                                     finalIds,
-                                    intervalSeconds,
                                     activeCollageTemplate.id,
                                     collageSpacingDp,
                                     collageBackdrop,
@@ -1093,10 +1176,9 @@ fun YearbookCoverStudioSheet(
                             }
                             YearbookCoverMode.SINGLE_CUSTOM,
                             YearbookCoverMode.CUSTOM_CAROUSEL -> {
-                                onSaveCover(
+                                persistCover(
                                     effectiveMode,
                                     selectedIds.take(YearbookCoverCurator.MAX_COVER_SLIDES),
-                                    intervalSeconds,
                                     "",
                                     4f,
                                     CollageBackdropStyle.EDITION,
@@ -1104,7 +1186,6 @@ fun YearbookCoverStudioSheet(
                                 )
                             }
                         }
-                        onDismiss()
                     },
                     modifier = Modifier
                         .weight(1.25f)
@@ -1112,6 +1193,27 @@ fun YearbookCoverStudioSheet(
                 )
             }
         }
+    }
+
+    if (showDiscardConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmation = false },
+            title = { Text(stringResource(R.string.cover_unsaved_title)) },
+            text = { Text(stringResource(R.string.cover_unsaved_body)) },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirmation = false }) {
+                    Text(stringResource(R.string.cover_unsaved_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDiscardConfirmation = false
+                    onDismiss()
+                }) {
+                    Text(stringResource(R.string.cover_unsaved_discard), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
     }
 }
 
@@ -1151,7 +1253,7 @@ private fun CoverModeSegment(
         shape = RoundedCornerShape(3.dp),
         color = if (selected) DecoGold else Color.Transparent,
         border = if (selected) BorderStroke(0.9.dp, DecoGold) else null,
-        modifier = modifier.heightIn(min = 48.dp)
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
@@ -1167,11 +1269,8 @@ private fun CoverModeSegment(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (selected) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.72f)
             )
         }
     }

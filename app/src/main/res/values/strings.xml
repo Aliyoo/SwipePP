@@ -27,7 +27,7 @@
     <string name="shake_hint">摇一摇手机即可撤销误删</string>
     <string name="shake_undo_toast">已摇动撤销 · 媒体回到时间轴</string>
     <string name="stamp_cleaned">已整理</string>
-    <string name="vault_retention_note">已移入应用回收站的项目可还原。系统确认回收后仍待释放。</string>
+    <string name="vault_retention_note">移入应用回收站的项目仍可还原；只有单独确认系统永久删除后才会不可恢复。</string>
     <string name="cd_back">返回</string>
     <string name="cd_close_sheet">关闭面板</string>
     <string name="cd_scan_media">重新扫描设备全部照片和视频</string>
@@ -131,6 +131,12 @@
     <string name="cover_studio_title">封面工坊</string>
     <string name="cover_studio_save">保存封面设置</string>
     <string name="cover_studio_reset_smart">恢复全局默认</string>
+    <string name="cover_save_failed">封面保存失败，编辑内容仍保留；可重试或继续编辑。</string>
+    <string name="cover_saving">正在保存封面…</string>
+    <string name="cover_unsaved_title">放弃未保存的封面编辑？</string>
+    <string name="cover_unsaved_body">当前封面设置尚未保存。放弃后仍保留之前已保存的封面。</string>
+    <string name="cover_unsaved_discard">放弃编辑</string>
+    <string name="cover_unsaved_continue">继续编辑</string>
     <string name="cover_mode_smart_desc">跟随偏好设置中的全局默认样式（智能拼图或精选轮播），优先从珍藏中智能选取，不足时以高质量摄影补足，并过滤截屏与低质图。</string>
     <string name="cover_mode_collage_desc">挑选 2–6 张年度高光照片套用杂志斜切、拍立得或嵌窗模板，支持点选互换、双指缩放构图与一键导出高清图。</string>
     <string name="cover_mode_single_desc">锁定 1 张最具代表性的照片作为静态典藏封面，沉稳耐看。</string>
@@ -576,6 +582,7 @@
     <string name="timeline_filter_label">筛选</string>
     <string name="timeline_filter_count">筛选 %1$d</string>
     <string name="timeline_match_count">匹配 %1$d 项</string>
+    <string name="timeline_search_results_updating">搜索结果更新中…</string>
     <string name="timeline_no_location">无定位信息</string>
     <string name="timeline_remove_filter">移除筛选 %1$s</string>
     <string name="timeline_smart_view">智能视图</string>
@@ -620,6 +627,9 @@
     <string name="footprint_clean_title">整理 %1$s · %2$s</string>
     <string name="footprint_organize_action">整理待处理</string>
     <string name="footprint_organize_quantity">%1$s 项%2$s</string>
+    <string name="footprint_book_organize_place">整理此地</string>
+    <string name="footprint_book_organize_quantity">待整理 %1$d 项%2$s</string>
+    <string name="footprint_book_organize_place_cd">整理 %1$s 的 %2$d 项%3$s</string>
     <string name="footprint_grid_summary">%1$d 项%2$s</string>
     <string name="footprint_grid_empty">当前筛选下没有媒体</string>
     <string name="footprint_expand_card">展开地点详情</string>
@@ -782,6 +792,12 @@
     <string name="gallery_tools">画廊工具</string>
     <string name="gallery_similarity_sort_title">相似照片排序</string>
     <string name="gallery_clear_conditions">清除条件</string>
+    <string name="gallery_empty_edit_conditions">编辑当前条件</string>
+    <string name="gallery_media_tile_cd">%1$s，%2$d年%3$d月%4$d日，%5$s%6$s；%7$s</string>
+    <string name="gallery_media_no_caption">无文字说明</string>
+    <string name="gallery_media_location_hint">，拍摄地 %1$s</string>
+    <string name="gallery_media_open_hint">点按查看详情，长按选择</string>
+    <string name="gallery_media_select_hint">点按切换选中，长按更多选择</string>
     <string name="gallery_apply_filter_photos">应用筛选 · %1$d 张</string>
     <string name="cleanup_resume_action">继续整理</string>
     <string name="cleanup_resume_title">继续上次整理 · %1$s</string>
@@ -908,7 +924,7 @@
     <string name="vault_review_cleanup_plan">查看清理方案</string>
     <string name="vault_purge_permanent_count">永久删除 %1$d 项</string>
     <string name="vault_restore_partial_result">请求还原 %1$d 项，实际还原 %2$d 项；其余项目状态已变化</string>
-    <string name="footprint_book_view_media_short">看照片</string>
+    <string name="footprint_book_view_media_short">查看此地</string>
     <string name="lightbox_exif_cd">查看照片参数与详情</string>
     <string name="lightbox_share_cd">分享</string>
     <string name="lightbox_exif_sheet_title">画片详情与参数</string>
@@ -955,8 +971,11 @@
     <string name="private_album_unlock_title">解锁私密影集</string>
     <string name="private_album_unlock_subtitle">使用设备凭据或生物识别继续</string>
     <string name="private_album_empty_title">私密影集还是空的</string>
-    <string name="private_album_empty_body">在画廊灯箱中点按锁形印钮，可将普通照片或视频加密移入这里；配对动态照片暂不支持。</string>
-    <string name="private_album_restore_short">还原</string>
+    <string name="private_album_empty_body">在画廊灯箱中点按锁形印钮，可将普通照片或视频加密移入这里；这不会进入回收站。点按“还原到图库”会将媒体移出私密影集并返回系统相册；配对动态照片暂不支持。</string>
+    <string name="private_album_restore_short">还原到图库</string>
+    <string name="private_album_restore_cd">将此 %1$s 移出私密影集并还原到系统相册</string>
+    <string name="private_album_media_cd">私密影集中的 %1$s，%2$d年%3$d月%4$d日，%5$s</string>
+    <string name="private_album_media_no_caption">无文字说明</string>
     <string name="private_album_secure_action_cd">加密移入私密影集</string>
     <string name="private_album_secure_success">已加密移入私密影集</string>
     <string name="private_album_secure_cancelled">已取消移入私密影集</string>

@@ -1851,30 +1851,40 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         collageTemplateId: String = "",
         collageSpacingDp: Float = 4f,
         collageBackdrop: CollageBackdropStyle = CollageBackdropStyle.EDITION,
-        slotTransforms: List<CollageSlotTransform> = emptyList()
+        slotTransforms: List<CollageSlotTransform> = emptyList(),
+        onCompleted: (Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val sanitizedInterval = intervalSeconds.coerceIn(3, 12)
-            repository.saveYearbookCover(
-                year = year,
-                mode = mode,
-                selectedPhotoIds = selectedPhotoIds,
-                intervalSeconds = sanitizedInterval,
-                collageTemplateId = collageTemplateId,
-                collageSpacingDp = collageSpacingDp,
-                collageBackdrop = collageBackdrop,
-                slotTransforms = slotTransforms
-            )
-            val msg = when (mode) {
-                YearbookCoverMode.SMART_CAROUSEL -> {
-                    val label = if (defaultYearbookCoverStyle.value == YearbookCoverStyle.COLLAGE) "智能拼图" else "智能轮播"
-                    "${year}年已恢复跟随全局默认（$label）"
+            try {
+                val sanitizedInterval = intervalSeconds.coerceIn(3, 12)
+                repository.saveYearbookCover(
+                    year = year,
+                    mode = mode,
+                    selectedPhotoIds = selectedPhotoIds,
+                    intervalSeconds = sanitizedInterval,
+                    collageTemplateId = collageTemplateId,
+                    collageSpacingDp = collageSpacingDp,
+                    collageBackdrop = collageBackdrop,
+                    slotTransforms = slotTransforms
+                )
+                val msg = when (mode) {
+                    YearbookCoverMode.SMART_CAROUSEL -> {
+                        val label = if (defaultYearbookCoverStyle.value == YearbookCoverStyle.COLLAGE) "智能拼图" else "智能轮播"
+                        "${year}年已恢复跟随全局默认（$label）"
+                    }
+                    YearbookCoverMode.CUSTOM_COLLAGE -> "已保存 ${year}年专属不规则拼图封面"
+                    YearbookCoverMode.SINGLE_CUSTOM -> "已锁定 ${year}年专属单图封面"
+                    YearbookCoverMode.CUSTOM_CAROUSEL -> "已保存 ${year}年 ${selectedPhotoIds.size} 张自选轮播封面"
                 }
-                YearbookCoverMode.CUSTOM_COLLAGE -> "已保存 ${year}年专属不规则拼图封面"
-                YearbookCoverMode.SINGLE_CUSTOM -> "已锁定 ${year}年专属单图封面"
-                YearbookCoverMode.CUSTOM_CAROUSEL -> "已保存 ${year}年 ${selectedPhotoIds.size} 张自选轮播封面"
+                showBanner(msg)
+                onCompleted(true)
+            } catch (cancelled: CancellationException) {
+                onCompleted(false)
+                throw cancelled
+            } catch (_: Exception) {
+                showBanner("封面保存失败，设置未确认写入；请重试")
+                onCompleted(false)
             }
-            showBanner(msg)
         }
     }
 

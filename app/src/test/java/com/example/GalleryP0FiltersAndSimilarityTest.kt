@@ -8,6 +8,7 @@ import com.example.ui.components.GallerySmartFilter
 import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.screens.filterGalleryEntriesBySmartAndAlbum
 import com.example.ui.screens.galleryCleanupPhotoIds
+import com.example.ui.screens.galleryGridColumnsForLayout
 import com.example.ui.screens.gallery.similarityGroupSignature
 import com.example.ui.screens.isBlurryOrLowQuality
 import org.junit.Assert.assertEquals
@@ -100,5 +101,13 @@ class GalleryP0FiltersAndSimilarityTest {
 
         val userPinned = staleAutoBest.copy(bestInStackUserPinned = true)
         assertEquals(1L, LibraryDerivationEngine.selectBurstBestPhoto(listOf(userPinned, sharp)).id)
+    }
+
+    @Test
+    fun galleryGridReducesColumnsForNarrowScreensAndLargeText() {
+        assertEquals(2, galleryGridColumnsForLayout(preferredColumns = 4, availableWidthDp = 359f, fontScale = 1f))
+        assertEquals(2, galleryGridColumnsForLayout(preferredColumns = 4, availableWidthDp = 600f, fontScale = 1.3f))
+        assertEquals(3, galleryGridColumnsForLayout(preferredColumns = 4, availableWidthDp = 390f, fontScale = 1f))
+        assertEquals(4, galleryGridColumnsForLayout(preferredColumns = 4, availableWidthDp = 600f, fontScale = 1f))
     }
 }

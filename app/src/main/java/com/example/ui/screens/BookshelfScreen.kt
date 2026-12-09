@@ -166,8 +166,9 @@ fun BookshelfScreen(
         collageTemplateId: String,
         collageSpacingDp: Float,
         collageBackdrop: CollageBackdropStyle,
-        slotTransforms: List<CollageSlotTransform>
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        slotTransforms: List<CollageSlotTransform>,
+        onCompleted: (Boolean) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, completed -> completed(false) },
     onResetYearbookCover: (year: Int) -> Unit = {},
     onExportYearbookCollage: suspend (
         year: Int,
@@ -684,7 +685,7 @@ fun BookshelfScreen(
             yearPhotos = yearPhotos,
             defaultCoverStyle = userPreferences.yearbookCoverStyle,
             onDismiss = { customizingYear = null },
-            onSaveCover = { mode, ids, interval, templateId, spacingDp, backdrop, slotTransforms ->
+            onSaveCover = { mode, ids, interval, templateId, spacingDp, backdrop, slotTransforms, onCompleted ->
                 onSaveYearbookCover(
                     targetBook.year,
                     mode,
@@ -693,7 +694,8 @@ fun BookshelfScreen(
                     templateId,
                     spacingDp,
                     backdrop,
-                    slotTransforms
+                    slotTransforms,
+                    onCompleted
                 )
             },
             onResetToSmart = {

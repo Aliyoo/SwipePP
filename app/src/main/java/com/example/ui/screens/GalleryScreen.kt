@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -331,6 +332,12 @@ internal fun filterGalleryEntriesBySmartAndAlbum(
             }
         }
     }
+}
+
+internal fun galleryGridColumnsForLayout(preferredColumns: Int, availableWidthDp: Float, fontScale: Float): Int = when {
+    availableWidthDp < 360f || fontScale >= 1.3f -> 2
+    availableWidthDp < 420f -> 3
+    else -> preferredColumns.coerceIn(3, 4)
 }
 
 @Composable
@@ -860,20 +867,7 @@ fun GalleryScreen(
                                     fontSize = 30.sp,
                                     modifier = Modifier.weight(1f).testTag("gallery_header_identity")
                                 )
-                                if (allEntries.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            hapticEngine.pageFlipLift()
-                                            onStartMemoryReview()
-                                        },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                            .testTag("gallery_memory_review_button")
-                                    ) {
-                                        Text(stringResource(R.string.gallery_easy_review),
-                                            style = DecoType.Action, color = DecoGold)
-                                    }
-                                }
-                                if (resumableGalleryCleanup != null || (!similarityMode && displayedEntries.isNotEmpty())) {
+                                if (resumableGalleryCleanup != null || (!similarityMode && allEntries.isNotEmpty())) {
                                     var showTools by remember { mutableStateOf(false) }
                                     val cleanupLabel = stringResource(if (selectedAlbumFilter != null ||
                                         searchQuery.isActive || smartFilter != GallerySmartFilter.ALL
@@ -909,6 +903,17 @@ fun GalleryScreen(
                                             onDismiss = { showTools = false },
                                             modifier = Modifier.testTag("gallery_tools_drawer")
                                         ) {
+                                            if (allEntries.isNotEmpty()) GalleryDrawerAction(
+                                                text = { Text(stringResource(R.string.gallery_easy_review),
+                                                    style = DecoType.Action, color = DecoInkOnGround) },
+                                                leadingIcon = { DecoIcon(DecoIconKind.PHOTO_LIBRARY, DecoGold) },
+                                                modifier = Modifier.testTag("gallery_memory_review_button"),
+                                                onClick = {
+                                                    showTools = false
+                                                    hapticEngine.pageFlipLift()
+                                                    onStartMemoryReview()
+                                                }
+                                            )
                                             resumableGalleryCleanup?.let { session ->
                                                 GalleryDrawerAction(
                                                     text = {
@@ -1053,6 +1058,8 @@ fun GalleryScreen(
                                     rawKeyword = rawSearchKeyword,
                                     searchQuery = searchQuery,
                                     resultCount = cleanupPhotoIds.size,
+                                    resultCountIsCurrent = rawSearchKeyword.trim() == searchQuery.keyword.trim() &&
+                                        semanticSearchResult.status != SemanticSearchStatus.SEARCHING,
                                     showResultCount = !similarityMode,
                                     belowSearch = tabs,
                                     trailingSearchAction = layoutControl,
@@ -1385,6 +1392,42 @@ fun GalleryScreen(
                             color = DecoInkOnGround.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center
                         )
+                        val hasClearableConditions = rawSearchKeyword.isNotBlank() || searchQuery.isActive ||
+                            selectedAlbumFilter != null || smartFilter != GallerySmartFilter.ALL ||
+                            uiState.mediaFilter != MediaFilter.ALL
+                        val hasEditableFilters = searchQuery.dateRange?.isActive == true ||
+                            searchQuery.selectedLocations.isNotEmpty() || searchQuery.selectedTags.isNotEmpty() ||
+                            searchQuery.selectedKeywordTags.isNotEmpty()
+                        if (allEntries.isNotEmpty() && hasClearableConditions) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(top = 8.dp)
+                            ) {
+                                if (hasEditableFilters) {
+                                    TextButton(
+                                        onClick = { showSearchFilterSheet = true },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                            .testTag("gallery_empty_edit_conditions")
+                                    ) {
+                                        Text(stringResource(R.string.gallery_empty_edit_conditions),
+                                            style = DecoType.Action, color = DecoGold)
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        clearConditions()
+                                        smartFilter = GallerySmartFilter.ALL
+                                        onResetGlobalMediaFilter()
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                        .testTag("gallery_empty_clear_conditions")
+                                ) {
+                                    Text(stringResource(R.string.gallery_clear_conditions),
+                                        style = DecoType.Action, color = DecoVerm)
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(18.dp))
                         if (allEntries.isEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
                             GalleryActionButton(
@@ -1446,42 +1489,43 @@ fun GalleryScreen(
                         }
                     }
                 } else {
-                    BurstGalleryGrid(
-                        entries = displayedEntries,
-                        expandedBurstIds = expandedBurstIds,
-                        onToggleBurst = onToggleBurstStable,
-                        onSelectBestInBurst = onSelectBestInBurst,
-                        onKeepBestInBurst = onKeepBestInBurstStable,
-                        onTrashSinglePhoto = onTrashPhoto,
-                        onPhotoClick = onPhotoClickStable,
-                        columns = galleryColumns.coerceIn(3, 4),
-                        contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 10.dp,
-                            bottom = 20.dp + effectiveBottomInset + navBarBottom
-                        ),
-                        isSelectionMode = isSelectionMode,
-                        selectedPhotoIds = selectedPhotoIds,
-                        onToggleSelectPhotos = toggleSelectPhotos,
-                        onLongPressSelectPhotos = longPressSelectPhotos,
-                        onCleanMonth = { y, m, isCleaned ->
-                            onStartMonthCleanup(y, m, isCleaned)
-                        },
-                        monthStamps = uiState.monthStamps,
-                        showMonthStampOverlay = !isRelevanceRanked,
-                        precomputedClusterLayout = if (!isRelevanceRanked && precomputed != null && displayedEntries === allEntries) {
-                            precomputed.defaultClusterLayout
-                        } else {
-                            null
-                        },
-                        zoomTier = galleryZoomTier,
-                        onZoomTierChanged = { galleryZoomTier = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .testTag("main_gallery_grid")
-                    )
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxWidth().weight(1f).testTag("main_gallery_grid")
+                    ) {
+                        BurstGalleryGrid(
+                            entries = displayedEntries,
+                            expandedBurstIds = expandedBurstIds,
+                            onToggleBurst = onToggleBurstStable,
+                            onSelectBestInBurst = onSelectBestInBurst,
+                            onKeepBestInBurst = onKeepBestInBurstStable,
+                            onTrashSinglePhoto = onTrashPhoto,
+                            onPhotoClick = onPhotoClickStable,
+                            columns = galleryGridColumnsForLayout(galleryColumns, maxWidth.value, LocalDensity.current.fontScale),
+                            contentPadding = PaddingValues(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 10.dp,
+                                bottom = 20.dp + effectiveBottomInset + navBarBottom
+                            ),
+                            isSelectionMode = isSelectionMode,
+                            selectedPhotoIds = selectedPhotoIds,
+                            onToggleSelectPhotos = toggleSelectPhotos,
+                            onLongPressSelectPhotos = longPressSelectPhotos,
+                            onCleanMonth = { y, m, isCleaned ->
+                                onStartMonthCleanup(y, m, isCleaned)
+                            },
+                            monthStamps = uiState.monthStamps,
+                            showMonthStampOverlay = !isRelevanceRanked,
+                            precomputedClusterLayout = if (!isRelevanceRanked && precomputed != null && displayedEntries === allEntries) {
+                                precomputed.defaultClusterLayout
+                            } else {
+                                null
+                            },
+                            zoomTier = galleryZoomTier,
+                            onZoomTierChanged = { galleryZoomTier = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
 

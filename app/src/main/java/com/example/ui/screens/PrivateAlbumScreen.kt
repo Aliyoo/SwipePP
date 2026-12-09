@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -31,8 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
@@ -178,20 +184,36 @@ fun PrivateAlbumScreen(
                         )
                     }
                 } else {
+                    val fontScale = LocalDensity.current.fontScale
+                    val minTileSize = if (fontScale >= 1.3f) 180.dp else 104.dp
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Adaptive(minTileSize),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxSize().testTag("private_album_grid")
                     ) {
                         items(photos, key = { it.id }) { photo ->
+                            val mediaTypeLabel = stringResource(
+                                if (photo.isVideo) R.string.media_filter_videos else R.string.media_filter_photos
+                            )
+                            val mediaDescription = stringResource(
+                                R.string.private_album_media_cd,
+                                mediaTypeLabel,
+                                photo.year,
+                                photo.month,
+                                photo.day,
+                                photo.caption?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.private_album_media_no_caption)
+                            )
+                            val restoreDescription = stringResource(R.string.private_album_restore_cd, mediaTypeLabel)
                             Box(
                                 modifier = Modifier
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(DecoGroundDeep)
-                                    .clickable { previewPhoto = photo }
+                                    .clickable(role = Role.Button) { previewPhoto = photo }
+                                    .semantics { contentDescription = mediaDescription }
                                     .testTag("private_album_item_${photo.id}")
                             ) {
                                 PhotoArtwork(
@@ -207,11 +229,13 @@ fun PrivateAlbumScreen(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(5.dp)
-                                ) {
-                                    TextButton(
-                                        onClick = { onRestorePhoto(photo) },
-                                        modifier = Modifier.testTag("private_album_restore_${photo.id}")
                                     ) {
+                                        TextButton(
+                                            onClick = { onRestorePhoto(photo) },
+                                            modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                                .semantics { contentDescription = restoreDescription }
+                                                .testTag("private_album_restore_${photo.id}")
+                                        ) {
                                         Text(
                                             stringResource(R.string.private_album_restore_short),
                                             style = DecoType.Meta,

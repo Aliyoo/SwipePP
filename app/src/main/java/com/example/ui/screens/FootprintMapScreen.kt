@@ -1238,7 +1238,9 @@ fun FootprintMapScreen(
                                 pending = cluster.unreviewedCount,
                                 scopeLabel = scopeLabel,
                                 onBrowse = { browseLocationKey = cluster.locationName },
-                                onOrganize = { organize(cluster.locationName, cluster.locationName, orderedClusterPhotos) }
+                                onOrganize = { organize(cluster.locationName, cluster.locationName, orderedClusterPhotos) },
+                                browseLabelRes = R.string.footprint_book_view_media_short,
+                                organizeLabelRes = R.string.footprint_book_organize_place
                             )
                         }
                     }
@@ -1274,6 +1276,16 @@ fun FootprintMapScreen(
                 gridOpenedFromBook = true
                 showLocationOverview = false
                 browseLocationKey = stop.id
+            },
+            onOrganizePlace = { stop ->
+                val cluster = clusters.firstOrNull { it.locationName == stop.id }
+                if (cluster != null) {
+                    val ordered = when (uiState.timelineSortOrder) {
+                        TimelineSortOrder.NEWEST_FIRST -> cluster.photos.sortedByDescending { it.takenAtMillis }
+                        TimelineSortOrder.OLDEST_FIRST -> cluster.photos.sortedBy { it.takenAtMillis }
+                    }
+                    organize(cluster.locationName, cluster.locationName, ordered)
+                }
             },
             onRescan = { onTriggerGpsBackfill(true) }
         )
@@ -1373,7 +1385,9 @@ internal fun FootprintCardActions(
     scopeLabel: String,
     onBrowse: () -> Unit,
     onOrganize: () -> Unit,
-    cleanerTag: String = "clean_location_button"
+    cleanerTag: String = "clean_location_button",
+    browseLabelRes: Int = R.string.action_view_all,
+    organizeLabelRes: Int = R.string.footprint_organize_action
 ) {
     val palette = LocalFlipYearPalette.current
     val ink = palette.decoInkOnGround
@@ -1387,7 +1401,7 @@ internal fun FootprintCardActions(
         TextButton(onClick = onBrowse, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).testTag("view_location_media_button")) {
             DecoIcon(DecoIconKind.PHOTO_LIBRARY, ink, iconSize = 16.dp)
-            Text(stringResource(R.string.action_view_all), color = ink, style = DecoType.Action,
+            Text(stringResource(browseLabelRes), color = ink, style = DecoType.Action,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(start = 5.dp)
                     .testTag("footprint_browse_label"))
         }
@@ -1400,7 +1414,7 @@ internal fun FootprintCardActions(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     DecoIcon(DecoIconKind.SWIPE_CLEANUP, ink, iconSize = 16.dp)
-                    Text(stringResource(R.string.footprint_organize_action), style = DecoType.Action,
+                    Text(stringResource(organizeLabelRes), style = DecoType.Action,
                         color = ink, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).testTag("footprint_organize_label"))
                 }
