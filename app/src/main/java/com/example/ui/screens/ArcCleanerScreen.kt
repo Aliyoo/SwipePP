@@ -1,16 +1,17 @@
 package com.example.ui.screens
 
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -19,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +33,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +75,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -137,6 +141,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
 private fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
@@ -184,31 +189,6 @@ private fun ganzhiOfYear(year: Int): String {
 // 纸地、方章与决断印钮收敛到共享组件 com.example.ui.components.DecoPaperGround /
 // DecoSealButton / DecoSealOrb（纸纹 alpha 统一 0.016；方章衬线金墨字 + 48dp 命中区；
 // 印钮金环/朱红实印三态，弧形清理与灯箱共用）
-
-/** 手势提示短句：色条下划线（回收=朱红警示字 / 保留=金） */
-@Composable
-private fun DecoHintSpan(text: String, color: Color) {
-    // IntrinsicSize.Max：列宽收缩到最宽子件（文案），否则 fillMaxWidth 下划线会
-    // 吃掉外层 Row 全部剩余宽度，把后续提示挤成 0 宽
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(IntrinsicSize.Max)
-    ) {
-        Text(
-            text = text,
-            fontSize = 12.5.sp,
-            letterSpacing = 1.sp,
-            color = color
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(color.copy(alpha = 0.6f))
-        )
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -260,7 +240,6 @@ fun ArcCleanerScreen(
     val reflowActions = largeActionText || configuration.screenWidthDp <= 360
     val singleActionHeight = if (reflowActions) 52.dp else 54.dp
     val burstActionHeight = if (reflowActions) 52.dp else 48.dp
-    val expandedActionHeight = if (reflowActions) burstActionHeight + 6.dp else 0.dp
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -747,6 +726,7 @@ fun ArcCleanerScreen(
 
                 val safePage = pagerState.currentPage.coerceIn(0, displayedQueue.lastIndex)
                 val activeItem = displayedQueue[safePage]
+                val activeDragOffsetY = remember(activeItem.stableKey) { mutableFloatStateOf(0f) }
 
                 LaunchedEffect(displayedQueue.size, pendingRestoreFocusKey, onlyFocusedDay) {
                     if (displayedQueue.isEmpty()) return@LaunchedEffect
@@ -849,7 +829,7 @@ fun ArcCleanerScreen(
                                     fontFamily = DecoDisplayFontFamily,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (onlyFocusedDay) onGold else DecoInkOnGround
-                                )
+                                    )
                             }
                         }
                     }
@@ -885,63 +865,71 @@ fun ArcCleanerScreen(
                         val isFocused = index == safePage
 
                         key(item.stableKey) {
-                            ModernArcSwipeCard(
-                                item = item,
-                                pageOffsetProvider = {
-                                    val raw = pagerState.currentPageOffsetFraction
-                                    val safeFrac = if (raw.isFinite()) raw else 0f
-                                    (pagerState.currentPage - index) + safeFrac
-                                },
-                                isFocused = isFocused,
-                                isVideoPlaybackActive = isFocused && lightboxPhoto == null,
-                                haptics = haptics,
-                                onSwipeUpTrash = {
-                                    haptics.swipeDeleteConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
-                                        is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
-                                    }
-                                },
-                                onSwipeDownKeep = {
-                                    haptics.swipeKeepConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
-                                        is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
-                                    }
-                                },
-                                onFavoriteAction = {
-                                    haptics.swipeKeepConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, true)
-                                        is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, true)
-                                    }
-                                },
-                                onTapCard = {
-                                    when {
-                                        !isFocused -> scope.launch {
-                                            if (index in displayedQueue.indices) {
-                                                runCatching { pagerState.animateScrollToPage(index) }
+                            Box(
+                                contentAlignment = if (compactLandscape) Alignment.Center else Alignment.BottomCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = if (compactLandscape) 0.dp else 4.dp)
+                            ) {
+                                ModernArcSwipeCard(
+                                    item = item,
+                                    pageOffsetProvider = {
+                                        val raw = pagerState.currentPageOffsetFraction
+                                        val safeFrac = if (raw.isFinite()) raw else 0f
+                                        (pagerState.currentPage - index) + safeFrac
+                                    },
+                                    isFocused = isFocused,
+                                    isVideoPlaybackActive = isFocused && lightboxPhoto == null,
+                                    haptics = haptics,
+                                    onSwipeUpTrash = {
+                                        haptics.swipeDeleteConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
+                                            is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
+                                        }
+                                    },
+                                    onSwipeDownKeep = {
+                                        haptics.swipeKeepConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
+                                            is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
+                                        }
+                                    },
+                                    onFavoriteAction = {
+                                        haptics.swipeKeepConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, true)
+                                            is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, true)
+                                        }
+                                    },
+                                    onTapCard = {
+                                        when {
+                                            !isFocused -> scope.launch {
+                                                if (index in displayedQueue.indices) {
+                                                    runCatching { pagerState.animateScrollToPage(index) }
+                                                }
+                                            }
+                                            item is CleanupCardItem.BurstStack -> inspectingStack = item
+                                            item is CleanupCardItem.SinglePhoto -> {
+                                                resumeBurstGroupIdAfterLightbox = null
+                                                lightboxContextPhotos = displayedQueue.map { it.primaryPhoto }
+                                                lightboxPhoto = item.photo
                                             }
                                         }
-                                        item is CleanupCardItem.BurstStack -> inspectingStack = item
-                                        item is CleanupCardItem.SinglePhoto -> {
-                                            resumeBurstGroupIdAfterLightbox = null
-                                            lightboxContextPhotos = displayedQueue.map { it.primaryPhoto }
-                                            lightboxPhoto = item.photo
+                                    },
+                                    onOpenFullscreen = { photo ->
+                                        resumeBurstGroupIdAfterLightbox = null
+                                        lightboxContextPhotos = if (item is CleanupCardItem.BurstStack) {
+                                            item.photos
+                                        } else {
+                                            displayedQueue.map { it.primaryPhoto }
                                         }
-                                    }
-                                },
-                                onOpenFullscreen = { photo ->
-                                    resumeBurstGroupIdAfterLightbox = null
-                                    lightboxContextPhotos = if (item is CleanupCardItem.BurstStack) {
-                                        item.photos
-                                    } else {
-                                        displayedQueue.map { it.primaryPhoto }
-                                    }
-                                    lightboxPhoto = photo
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                                        lightboxPhoto = photo
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    externalDragOffsetY = if (isFocused) activeDragOffsetY else null
+                                )
+                            }
                         }
                     }
                 }
@@ -972,89 +960,330 @@ fun ArcCleanerScreen(
                 @Composable
                 fun cleanerMetadataRow() {
                     val photo = activeItem.primaryPhoto
-                    val year = ganzhiOfYear(photo.year)
                     val location = photo.locationName.orEmpty()
                     val showDuration = !compactLandscape && photo.isVideo
                     val size = formatStorageSize(activeItem.totalBytes).replace(' ', '\u00a0')
-                    Column(
+                    val metadataLine = buildString {
+                        append(formatPhotoDateTime(photo.takenAtMillis))
+                        if (location.isNotEmpty()) {
+                            append(" · ")
+                            append(location)
+                        }
+                        if (showDuration) {
+                            append(" · ")
+                            append(formatVideoDuration(photo.durationMs))
+                        }
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = if (compactLandscape) 4.dp else 24.dp)
                             .testTag("cleaner_metadata"),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = metadataLine,
+                            style = DecoType.Data,
+                            color = DecoInkOnGround,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).testTag("cleaner_metadata_datetime")
+                        )
+                        Text(
+                            text = size,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 12.sp,
+                            color = DecoInkOnGround.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("cleaner_metadata_size")
+                        )
+                    }
+                }
+
+                @Composable
+                fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
+                    // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
+                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only)
+                    val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(burstBestHeight)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(DecoVerm)
+                            .border(1.dp, DecoPaperCream.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "$keepBestTitle。$keepBestDetail"
+                            }
+                            .clickable(role = Role.Button) {
+                                haptics.swipeDeleteConfirm()
+                                handleKeepBestInStack(current, current.bestPhoto)
+                            }
+                            .padding(horizontal = 10.dp)
+                            .testTag("keep_best_burst_button")
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = formatPhotoDateTime(photo.takenAtMillis),
-                                style = DecoType.Data,
-                                color = DecoInkOnGround,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).testTag("cleaner_metadata_datetime")
-                            )
-                            Text(
-                                text = size,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp,
-                                color = DecoInkOnGround.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("cleaner_metadata_size")
-                            )
-                        }
-                        if (!compactLandscape && (year.isNotEmpty() || location.isNotEmpty() || showDuration)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .border(1.2.dp, DecoGold, RoundedCornerShape(2.dp))
+                                    .clickable {
+                                        resumeBurstGroupIdAfterLightbox = null
+                                        lightboxContextPhotos = current.photos
+                                        lightboxPhoto = current.bestPhoto
+                                    }
+                                    .testTag("burst_best_thumb_preview")
                             ) {
-                                if (year.isNotEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.cleaner_ganzhi_year, year),
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.sp,
-                                        color = DecoGold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                                if (location.isNotEmpty()) {
-                                    Text(
-                                        text = location,
-                                        style = DecoType.Reading,
-                                        color = DecoInkOnGround.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).testTag("cleaner_metadata_location")
-                                    )
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-                                if (showDuration) {
-                                    Text(
-                                        text = stringResource(R.string.cleaner_video_duration, formatVideoDuration(photo.durationMs)),
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 12.sp,
-                                        color = DecoGold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                PhotoArtwork(
+                                    photo = current.bestPhoto,
+                                    contentDescription = stringResource(R.string.cleaner_open_best_preview_cd),
+                                    showVideoBadge = false,
+                                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
+                                    targetSizePx = 128,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_keep_best_only),
+                                    fontSize = if (largeActionText) 15.sp else 18.sp,
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = DecoPaperCream,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1),
+                                    fontSize = 12.sp,
+                                    fontFamily = DecoDisplayFontFamily,
+                                    color = DecoPaperCream.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!largeActionText) Surface(
+                                shape = RoundedCornerShape(2.dp),
+                                color = DecoPaperCream.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
+                                    style = DecoType.Meta,
+                                    color = DecoPaperCream,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                fun settlePadGesture(
+                    velocityY: Float,
+                    cancelled: Boolean,
+                    trashThresholdPx: Float,
+                    keepThresholdPx: Float,
+                    flingMinDistancePx: Float,
+                    flingVelocityPxPerSec: Float,
+                    exitUpPx: Float,
+                    exitDownPx: Float,
+                    current: CleanupCardItem.SinglePhoto
+                ) {
+                    val currentY = activeDragOffsetY.floatValue
+                    val shouldTrash = !cancelled && (currentY < -trashThresholdPx ||
+                        (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx))
+                    val shouldKeep = !cancelled && (currentY > keepThresholdPx ||
+                        (velocityY > flingVelocityPxPerSec && currentY > flingMinDistancePx))
+                    scope.launch {
+                        when {
+                            shouldTrash -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = -exitUpPx,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
+                                haptics.swipeDeleteConfirm()
+                                handleTrashSingle(current.photo)
+                                delay(320L)
+                                activeDragOffsetY.floatValue = 0f
+                            }
+                            shouldKeep -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = exitDownPx,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
+                                haptics.swipeKeepConfirm()
+                                handleKeepSingle(current.photo, false)
+                                delay(320L)
+                                activeDragOffsetY.floatValue = 0f
+                            }
+                            else -> {
+                                animate(
+                                    initialValue = activeDragOffsetY.floatValue,
+                                    targetValue = 0f,
+                                    initialVelocity = velocityY,
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                                ) { value, _ -> activeDragOffsetY.floatValue = value }
                             }
                         }
                     }
                 }
 
                 @Composable
+                fun cleanerSingleGesturePad(current: CleanupCardItem.SinglePhoto) {
+                    val padCd = stringResource(R.string.cleaner_gesture_pad_cd)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(burstBestHeight)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(DecoGround.copy(alpha = 0.42f))
+                            .border(1.dp, DecoGold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                            .semantics(mergeDescendants = true) { contentDescription = padCd }
+                            .pointerInput(current.stableKey) {
+                                val trashThresholdPx = 78.dp.toPx()
+                                val keepThresholdPx = 76.dp.toPx()
+                                val flingMinDistancePx = 42.dp.toPx()
+                                val maxUpDragPx = 260.dp.toPx()
+                                val maxDownDragPx = 180.dp.toPx()
+                                val exitUpPx = 420.dp.toPx()
+                                val exitDownPx = 320.dp.toPx()
+                                val flingVelocityPxPerSec = 560.dp.toPx()
+                                var velocityTracker = VelocityTracker()
+                                var lastDragPosition = Offset.Zero
+                                var crossedDirection = 0
+                                detectVerticalDragGestures(
+                                    onDragStart = { offset ->
+                                        velocityTracker = VelocityTracker()
+                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), offset)
+                                        lastDragPosition = offset
+                                        crossedDirection = 0
+                                    },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        lastDragPosition = change.position
+                                        val next = (activeDragOffsetY.floatValue + dragAmount).coerceIn(-maxUpDragPx, maxDownDragPx)
+                                        val nextDirection = when {
+                                            next < -trashThresholdPx -> -1
+                                            next > keepThresholdPx -> 1
+                                            else -> 0
+                                        }
+                                        if (nextDirection != 0 && nextDirection != crossedDirection) {
+                                            haptics.swipeThresholdDetent(isTrash = nextDirection == -1)
+                                        }
+                                        crossedDirection = nextDirection
+                                        activeDragOffsetY.floatValue = next
+                                    },
+                                    onDragEnd = {
+                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), lastDragPosition)
+                                        settlePadGesture(
+                                            velocityY = velocityTracker.calculateVelocity().y,
+                                            cancelled = false,
+                                            trashThresholdPx = trashThresholdPx,
+                                            keepThresholdPx = keepThresholdPx,
+                                            flingMinDistancePx = flingMinDistancePx,
+                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
+                                            exitUpPx = exitUpPx,
+                                            exitDownPx = exitDownPx,
+                                            current = current
+                                        )
+                                    },
+                                    onDragCancel = {
+                                        settlePadGesture(
+                                            velocityY = 0f,
+                                            cancelled = true,
+                                            trashThresholdPx = trashThresholdPx,
+                                            keepThresholdPx = keepThresholdPx,
+                                            flingMinDistancePx = flingMinDistancePx,
+                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
+                                            exitUpPx = exitUpPx,
+                                            exitDownPx = exitDownPx,
+                                            current = current
+                                        )
+                                    }
+                                )
+                            }
+                            .padding(horizontal = 14.dp)
+                            .testTag("single_swipe_gesture_pad")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            DecoIcon(
+                                kind = DecoIconKind.ARROW_UP,
+                                color = DecoVerm,
+                                iconSize = 15.dp
+                            )
+                            Text(
+                                text = stringResource(R.string.cleaner_hint_swipe_up_trash),
+                                fontSize = 13.sp,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DecoVerm
+                            )
+                        }
+                        DecoIcon(
+                            kind = DecoIconKind.SWIPE_VERTICAL,
+                            color = DecoGold,
+                            iconSize = 18.dp
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cleaner_hint_swipe_down_keep),
+                                fontSize = 13.sp,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DecoGold
+                            )
+                            DecoIcon(
+                                kind = DecoIconKind.ARROW_DOWN,
+                                color = DecoGold,
+                                iconSize = 15.dp
+                            )
+                        }
+                    }
+                }
+
+                @Composable
+                fun cleanerAdaptiveAccessory() {
+                    if (compactLandscape && activeItem !is CleanupCardItem.BurstStack) return
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
+                            .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
+                    ) {
+                        when (val current = activeItem) {
+                            is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
+                            is CleanupCardItem.SinglePhoto -> cleanerSingleGesturePad(current)
+                        }
+                    }
+                }
+
+                @Composable
                 fun cleanerActionDeck() {
-                // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
-                // SinglePhoto and BurstStack items!
+                // Bottom-anchored core action deck. The burst-only recommendation lives in the
+                // adaptive accessory slot, so single photos no longer reserve empty space for it.
                 @Composable
                 fun secondaryActionRow(onAssign: () -> Unit) {
                     Row(
@@ -1115,10 +1344,16 @@ fun ArcCleanerScreen(
                 }
 
                 Box(
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.BottomCenter,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (compactLandscape) Modifier.heightIn(min = 76.dp) else Modifier.height(burstBestHeight + burstActionHeight + expandedActionHeight + 68.dp))
+                        .then(
+                            if (compactLandscape) {
+                                Modifier.heightIn(min = 76.dp)
+                            } else {
+                                Modifier.heightIn(min = maxOf(singleActionHeight, burstActionHeight) + 56.dp)
+                            }
+                        )
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1137,88 +1372,6 @@ fun ArcCleanerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
-                                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only)
-                                    val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(burstBestHeight)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(DecoVerm)
-                                            .border(1.dp, DecoPaperCream.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
-                                            .semantics(mergeDescendants = true) {
-                                                contentDescription = "$keepBestTitle。$keepBestDetail"
-                                            }
-                                            .clickable(role = Role.Button) {
-                                                haptics.swipeDeleteConfirm()
-                                                handleKeepBestInStack(current, current.bestPhoto)
-                                            }
-                                            .padding(horizontal = 10.dp)
-                                            .testTag("keep_best_burst_button")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(RoundedCornerShape(2.dp))
-                                                    .border(1.2.dp, DecoGold, RoundedCornerShape(2.dp))
-                                                    .clickable {
-                                                        resumeBurstGroupIdAfterLightbox = null
-                                                        lightboxContextPhotos = current.photos
-                                                        lightboxPhoto = current.bestPhoto
-                                                    }
-                                                    .testTag("burst_best_thumb_preview")
-                                            ) {
-                                                PhotoArtwork(
-                                                    photo = current.bestPhoto,
-                                                    contentDescription = stringResource(R.string.cleaner_open_best_preview_cd),
-                                                    showVideoBadge = false,
-                                                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                                                    targetSizePx = 128,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = stringResource(R.string.cleaner_keep_best_only),
-                                                    fontSize = if (largeActionText) 15.sp else 18.sp,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    letterSpacing = 1.sp,
-                                                    color = DecoPaperCream,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1),
-                                                    fontSize = 12.sp,
-                                                    fontFamily = DecoDisplayFontFamily,
-                                                    color = DecoPaperCream.copy(alpha = 0.78f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            if (!largeActionText) Surface(
-                                                shape = RoundedCornerShape(2.dp),
-                                                color = DecoPaperCream.copy(alpha = 0.14f),
-                                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
-                                                    style = DecoType.Meta,
-                                                    color = DecoPaperCream,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
                                     CleanerActionRows(
                                         reflow = reflowActions,
                                         first = { slot ->
@@ -1279,7 +1432,7 @@ fun ArcCleanerScreen(
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     CleanerActionRows(
                                         reflow = reflowActions,
@@ -1367,6 +1520,7 @@ fun ArcCleanerScreen(
                         ) {
                             cleanerMetadataRow()
                             Spacer(modifier = Modifier.height(6.dp))
+                            cleanerAdaptiveAccessory()
                             cleanerActionDeck()
                         }
                     }
@@ -1375,40 +1529,8 @@ fun ArcCleanerScreen(
                     cleanerMediaStage(Modifier.weight(1f))
                     cleanerScrubber()
                     cleanerMetadataRow()
-                    Spacer(modifier = Modifier.height(8.dp))
+                    cleanerAdaptiveAccessory()
                     cleanerActionDeck()
-                }
-
-                // Auto-fading gesture hint: smoothly retracts after 2 decisions to give the card stage maximum room
-                AnimatedVisibility(
-                    visible = sessionHistory.size < 2 && !compactLandscape,
-                    enter = fadeIn(tween(220)),
-                    exit = fadeOut(tween(260)) + shrinkVertically(tween(260))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.SWIPE_UP,
-                            color = DecoGold,
-                            iconSize = 13.dp
-                        )
-                        DecoHintSpan(text = stringResource(R.string.cleaner_hint_swipe_up_trash), color = vermInk)
-                        Text(text = "·", fontSize = 12.5.sp, color = DecoInkOnGround.copy(alpha = 0.5f))
-                        DecoHintSpan(text = stringResource(R.string.cleaner_hint_swipe_down_keep), color = DecoGold)
-                        Text(text = "·", fontSize = 12.5.sp, color = DecoInkOnGround.copy(alpha = 0.5f))
-                        Text(
-                            text = stringResource(R.string.cleaner_hint_shake_undo),
-                            fontSize = 12.5.sp,
-                            letterSpacing = 1.sp,
-                            color = DecoInkOnGround.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-                if (sessionHistory.size >= 2) {
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
         }
