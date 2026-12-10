@@ -260,57 +260,67 @@ class VaultReviewRemediationDeviceTest {
     }
 
     @Test fun galleryCleanerDecisionCanBeUndone() {
-        openDemo()
-        node("nav_tab_gallery").performClick()
-        node("gallery_swipe_clean_button").performTouchInput { click() }
-        node("gallery_cleanup_confirm_scope").performClick()
-        // Gallery freezes the selected result; the shared review validates that scope
-        // again before a durable session can be created.
-        node("cleanup_scope_review_drawer")
-        enabledNode("cleanup_scope_review_confirm").performClick()
-        node("cleaner_header_title")
-        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
-        ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
-        val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
-        fun decisions() = runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.decisionRecorded } }
-        val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
-            .associate { it.id to it.photoStatus }
-        assertEquals(0, decisions())
-        val pad = ui.onAllNodesWithTag("single_swipe_gesture_pad").fetchSemanticsNodes()
-        if (pad.isNotEmpty()) {
-            val step = -65f * context.resources.displayMetrics.density
-            node("single_swipe_gesture_pad").performTouchInput {
-                down(center)
-                moveBy(Offset(0f, step))
-                moveBy(Offset(0f, step))
-                up()
-            }
-        } else {
-            // Some editions begin with a burst. Exercise its actual delete action.
-            node("trash_burst_button").performTouchInput { click() }
-        }
-        ui.waitUntil(20_000) { decisions() == 1 }
-        val affectedIds = checkNotNull(runBlocking { dao.getCleanupSession(session.sessionId) }).trashedPhotoIds
-        check(affectedIds.isNotEmpty() && priorStates.keys.containsAll(affectedIds))
-        val affectedStates = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
-        assertEquals(affectedIds.associateWith { PhotoStatus.TRASHED }, affectedStates)
-        // Room can commit the swipe before the undo stack reaches Compose. A
-        // displayed but disabled seal can't be tapped, so wait for a usable frame.
-        val undo = enabledNode("cleaner_undo_button")
-        shot("19a-gallery-cleaner-ready-to-undo")
-        undo.assertIsEnabled().performTouchInput { click() }
+        var stage = "open demo"
         try {
+            openDemo()
+            stage = "confirm Gallery scope"
+            node("nav_tab_gallery").performClick()
+            node("gallery_swipe_clean_button").performTouchInput { click() }
+            node("gallery_cleanup_confirm_scope").performClick()
+            // Gallery freezes the selected result. The shared review validates it again.
+            stage = "confirm shared review"
+            node("cleanup_scope_review_drawer")
+            enabledNode("cleanup_scope_review_confirm").performClick()
+            stage = "open cleaner and its persisted session"
+            node("cleaner_header_title")
+            val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+            ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
+            val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
+            fun decisions() = runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.decisionRecorded } }
+            val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
+                .associate { it.id to it.photoStatus }
+            assertEquals(0, decisions())
+            stage = "wait for a swipe pad or burst action"
+            fun exists(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            ui.waitUntil(20_000) { exists("single_swipe_gesture_pad") || exists("trash_burst_button") }
+            stage = "perform action and verify trash and session state"
+            if (exists("single_swipe_gesture_pad")) {
+                val step = -65f * context.resources.displayMetrics.density
+                node("single_swipe_gesture_pad").performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, step))
+                    moveBy(Offset(0f, step))
+                    up()
+                }
+            } else {
+                enabledNode("trash_burst_button").performTouchInput { click() }
+            }
+            ui.waitUntil(20_000) { decisions() == 1 }
+            val affectedIds = checkNotNull(runBlocking { dao.getCleanupSession(session.sessionId) }).trashedPhotoIds
+            check(affectedIds.isNotEmpty() && priorStates.keys.containsAll(affectedIds))
+            val affectedStates = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
+            assertEquals(affectedIds.associateWith { PhotoStatus.TRASHED }, affectedStates)
+            stage = "wait for enabled undo"
+            // Room can commit before the undo stack reaches Compose.
+            val undo = enabledNode("cleaner_undo_button")
+            stage = "tap undo and verify the Room rollback"
+            undo.assertIsEnabled().performTouchInput { click() }
             ui.waitUntil(20_000) {
                 decisions() == 0 && runBlocking { dao.getActiveCleanupSessionActions(session.sessionId) }.isEmpty()
             }
-        } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
-            runCatching { shot("19b-gallery-cleaner-undo-timeout") }
+            assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
+            val restored = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
+            assertEquals(priorStates.filterKeys { it in affectedIds }, restored)
+            stage = "capture settled cleaner after undo"
+            shot("19-gallery-cleaner-after-undo")
+            println("Cleaner audit: verified undo and restored media before ActivityScenario closes")
+        } catch (error: Throwable) {
+            // An ActivityScenario teardown error can otherwise hide the primary failure.
+            android.util.Log.e("SwipePPCleanerAudit", stage, error)
+            println("Cleaner audit failed at ${stage}: ${error.stackTraceToString()}")
+            runCatching { shot("19b-gallery-cleaner-diagnostic", composeVisible = false) }
             throw error
         }
-        assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
-        val restored = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
-        assertEquals(priorStates.filterKeys { it in affectedIds }, restored)
-        shot("19-gallery-cleaner-after-undo")
     }
 
     @Test fun yearbookCollageExportPublishesReadableJpeg() {
