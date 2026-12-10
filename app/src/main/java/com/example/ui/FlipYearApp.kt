@@ -70,6 +70,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +83,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -140,7 +142,10 @@ import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.DecoDisplayFontFamily
@@ -223,6 +228,12 @@ private data class CleanerScopeReview(
     val changed: Boolean = false,
     val replaceExisting: Boolean = false,
     val validationFailed: Boolean = false
+)
+
+private data class PendingCleanerNavigation(
+    val entryId: String,
+    val accessEpoch: Long,
+    val session: ActiveCleanerSession
 )
 
 @Composable
@@ -477,6 +488,8 @@ fun FlipYearApp(
         mutableStateOf<Pair<CleanerSessionSpec, ActiveCleanerSession>?>(null)
     }
     var cleanerScopeReview by remember { mutableStateOf<CleanerScopeReview?>(null) }
+    var pendingCleanerNavigation by remember { mutableStateOf<PendingCleanerNavigation?>(null) }
+    val navigationHostView = LocalView.current
 
     val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val expandContinueCleanup = rememberCleanupResumeExpanded(
@@ -499,6 +512,37 @@ fun FlipYearApp(
         }
         viewModel.resetCleanerSessionUndo()
         navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId)) { launchSingleTop = true }
+    }
+
+    fun openCleanerAfterDrawer(session: ActiveCleanerSession) {
+        val origin = navController.currentBackStackEntry ?: return
+        pendingCleanerNavigation = PendingCleanerNavigation(origin.id, access.epoch, session)
+    }
+
+    LaunchedEffect(pendingCleanerNavigation, destinationId, access.epoch, cleanerScopeReview, cleanerSessionConflict) {
+        val pending = pendingCleanerNavigation ?: return@LaunchedEffect
+        if (destinationId != pending.entryId || access.epoch != pending.accessEpoch) {
+            pendingCleanerNavigation = null
+            return@LaunchedEffect
+        }
+        if (cleanerScopeReview != null || cleanerSessionConflict != null) return@LaunchedEffect
+        // A modal sheet has its own window. Open the cleaner only after the sheet
+        // is disposed and the navigation host can display its new destination.
+        callbackFlow {
+            val observer = navigationHostView.viewTreeObserver
+            val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused -> trySend(focused) }
+            observer.addOnWindowFocusChangeListener(listener)
+            trySend(navigationHostView.hasWindowFocus())
+            awaitClose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
+        }.first { it }
+        withFrameNanos { }
+        if (pendingCleanerNavigation == pending) {
+            pendingCleanerNavigation = null
+            if (navController.currentBackStackEntry?.id == pending.entryId &&
+                viewModel.mediaAccessSnapshot.value.epoch == pending.accessEpoch) {
+                openCleanerSession(pending.session)
+            }
+        }
     }
 
     fun buildCleanerQueue(spec: CleanerSessionSpec): List<CleanupCardItem> {
@@ -605,7 +649,7 @@ fun FlipYearApp(
                 is CleanerSessionStartResult.Ready -> {
                     cleanerScopeReview = null
                     cleanerSessionConflict = null
-                    openCleanerSession(result.session)
+                    openCleanerAfterDrawer(result.session)
                 }
             }
         }
@@ -928,7 +972,7 @@ fun FlipYearApp(
                                         session.cards.any { it.processed && it.decisionRecorded }
                                 },
                                 onResumeGalleryCleanup = { session ->
-                                    if (resumableCleanup?.sessionId == session.sessionId) openCleanerSession(session)
+                                    if (resumableCleanup?.sessionId == session.sessionId) openCleanerAfterDrawer(session)
                                 },
                                 onComputeSemanticSearchResult = viewModel::computeSemanticSearchResult,
                                 onContinuePictureIndex = viewModel::requestSmartTagIndexingFromSearch,
@@ -1640,7 +1684,7 @@ fun FlipYearApp(
                             Surface(
                                 onClick = {
                                     dismissConflict()
-                                    openCleanerSession(activeSession)
+                                    openCleanerAfterDrawer(activeSession)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_continue_button"),
