@@ -1,5 +1,8 @@
 package com.example.ui
 
+import com.example.ui.domain.monthCleanupStartCard
+import com.example.ui.domain.rotateMonthCleanupAt
+
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
@@ -144,6 +147,7 @@ import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -181,7 +185,7 @@ object FlipYearRoutes {
     const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
     fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
     const val FLIPBOOK = "flipbook/{year}"
-    const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}"
+    const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}&monthStartCard={monthStartCard}"
 
     fun flipbook(year: Int) = "flipbook/$year"
 
@@ -192,8 +196,9 @@ object FlipYearRoutes {
             "&source=${spec.source.routeKey}" +
             "&custom=${spec.isCustom}"
 
-    fun cleanerForSession(spec: CleanerSessionSpec, sessionId: String): String =
-        cleanerForSpec(spec) + "&sessionId=${Uri.encode(sessionId)}"
+    fun cleanerForSession(spec: CleanerSessionSpec, sessionId: String, monthStartCard: String? = null): String =
+        cleanerForSpec(spec) + "&sessionId=${Uri.encode(sessionId)}" +
+            (monthStartCard?.let { "&monthStartCard=${Uri.encode(it)}" }.orEmpty())
 }
 
 private val TOP_LEVEL_ROUTE_ORDER = listOf(
@@ -229,6 +234,14 @@ private data class CleanerScopeReview(
     val replaceExisting: Boolean = false,
     val validationFailed: Boolean = false
 )
+
+private data class MonthCleanupNotice(val entryId: String, val month: Int, val message: Int)
+private data class MonthCleanupConflict(
+    val request: Pair<CleanerSessionSpec, ActiveCleanerSession>,
+    val focusDay: Int?
+)
+
+private data class PendingMonthPosition(val entryId: String, val sessionId: String, val cardKey: String)
 
 private data class PendingCleanerNavigation(
     val entryId: String,
@@ -488,6 +501,10 @@ fun FlipYearApp(
         mutableStateOf<Pair<CleanerSessionSpec, ActiveCleanerSession>?>(null)
     }
     var cleanerScopeReview by remember { mutableStateOf<CleanerScopeReview?>(null) }
+    var monthCleanupNotice by remember { mutableStateOf<MonthCleanupNotice?>(null) }
+    var monthCleanupConflict by remember { mutableStateOf<MonthCleanupConflict?>(null) }
+    var pendingMonthPosition by remember { mutableStateOf<PendingMonthPosition?>(null) }
+    var preparingMonthCleanup by remember { mutableStateOf(false) }
     var pendingCleanerNavigation by remember { mutableStateOf<PendingCleanerNavigation?>(null) }
     val navigationHostView = LocalView.current
 
@@ -505,18 +522,30 @@ fun FlipYearApp(
     }
 
     fun openCleanerSession(session: ActiveCleanerSession) {
+        val monthStartCard = pendingMonthPosition?.takeIf {
+            it.entryId == navController.currentBackStackEntry?.id && it.sessionId == session.sessionId
+        }?.cardKey
+        pendingMonthPosition = null
         cleanupResumeHint = null
         val spec = session.spec
         if (spec.isCustom) {
             viewModel.setCustomCleanerSession(spec.title, spec.customPhotoIds, spec.includeReviewed)
         }
         viewModel.resetCleanerSessionUndo()
-        navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId)) { launchSingleTop = true }
+        navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId, monthStartCard)) { launchSingleTop = true }
     }
 
     fun openCleanerAfterDrawer(session: ActiveCleanerSession) {
         val origin = navController.currentBackStackEntry ?: return
         pendingCleanerNavigation = PendingCleanerNavigation(origin.id, access.epoch, session)
+    }
+
+    fun enqueueCalendarCleanup(session: ActiveCleanerSession, cardKey: String?) {
+        val entry = navController.currentBackStackEntry ?: return
+        pendingMonthPosition = cardKey?.let { PendingMonthPosition(entry.id, session.sessionId, it) }
+        // Wait for the focused navigation host and its next frame. Calendar entry
+        // does not show a drawer, but still must not race the Activity lifecycle.
+        openCleanerAfterDrawer(session)
     }
 
     LaunchedEffect(pendingCleanerNavigation, destinationId, access.epoch, cleanerScopeReview, cleanerSessionConflict) {
@@ -545,22 +574,22 @@ fun FlipYearApp(
         }
     }
 
-    fun buildCleanerQueue(spec: CleanerSessionSpec): List<CleanupCardItem> {
+    fun buildCleanerQueue(spec: CleanerSessionSpec, state: FlipYearUiState = uiState): List<CleanupCardItem> {
         val raw = viewModel.buildArcQueue(
             year = spec.year,
             month = spec.month,
             locationName = spec.locationKey,
             includeReviewed = spec.includeReviewed,
-            state = uiState,
+            state = state,
             customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom }
         )
-        return filterCleanupQueueByScope(raw, spec.day, uiState.mediaFilter)
+        return filterCleanupQueueByScope(raw, spec.day, state.mediaFilter)
     }
 
-    fun inaccessibleMediaInScope(spec: CleanerSessionSpec): Int {
-        val inaccessibleIds = uiState.inaccessibleMediaIds
+    fun inaccessibleMediaInScope(spec: CleanerSessionSpec, state: FlipYearUiState = uiState): Int {
+        val inaccessibleIds = state.inaccessibleMediaIds
         if (inaccessibleIds.isEmpty()) return 0
-        return uiState.allPhotos.asSequence()
+        return state.allPhotos.asSequence()
             .filter { it.id in inaccessibleIds }
             .filter { photo ->
                 if (spec.isCustom && photo.id !in spec.customPhotoIds) return@filter false
@@ -575,7 +604,7 @@ fun FlipYearApp(
                     else -> photo.locationName == spec.locationKey
                 }
             }
-            .filter { photo -> when (uiState.mediaFilter) {
+            .filter { photo -> when (state.mediaFilter) {
                 MediaFilter.ALL -> true
                 MediaFilter.PHOTOS -> !photo.isVideo
                 MediaFilter.VIDEOS -> photo.isVideo
@@ -657,6 +686,99 @@ fun FlipYearApp(
 
     fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
         reviewCleanerScope(spec, replaceExisting = replaceExisting)
+    }
+
+    // A calendar tap has already chosen an unambiguous month. Validate and freeze
+    // the same scope as a reviewed start, without an extra confirmation drawer.
+    fun openCalendarMonthCleanup(spec: CleanerSessionSpec, focusDay: Int?, replaceSessionId: String? = null) {
+        if (preparingMonthCleanup) return
+        val month = spec.month ?: return
+        val origin = navController.currentBackStackEntry?.id ?: return
+        val epoch = viewModel.mediaAccessSnapshot.value.epoch
+        val filter = viewModel.uiState.value.mediaFilter
+        fun currentEntry() = origin == navController.currentBackStackEntry?.id &&
+            epoch == viewModel.mediaAccessSnapshot.value.epoch && filter == viewModel.uiState.value.mediaFilter
+        fun showMonthNotice(message: Int) {
+            if (origin == navController.currentBackStackEntry?.id) {
+                monthCleanupNotice = MonthCleanupNotice(origin, month, message)
+            }
+        }
+
+        preparingMonthCleanup = true
+        monthCleanupNotice = null
+        cleanerLaunchScope.launch(Dispatchers.Main.immediate) {
+            try {
+                val active = viewModel.activeCleanerSessionAtEntry()?.takeIf { it.remainingCount > 0 }
+                if (!currentEntry() || (replaceSessionId != null && active?.sessionId != replaceSessionId)) {
+                    showMonthNotice(R.string.flipbook_cleanup_changed_retry)
+                    return@launch
+                }
+                val state = viewModel.uiState.value
+                if (inaccessibleMediaInScope(spec, state) > 0) {
+                    showMonthNotice(R.string.flipbook_cleanup_access_needed)
+                    return@launch
+                }
+                val eligibleMonth = buildCleanerQueue(spec, state)
+                if (eligibleMonth.isEmpty()) {
+                    showMonthNotice(
+                        when {
+                            state.isLoading -> R.string.flipbook_cleanup_changed_retry
+                            filter != MediaFilter.ALL -> R.string.flipbook_cleanup_filtered_done
+                            else -> R.string.flipbook_cleanup_already_done
+                        }
+                    )
+                    return@launch
+                }
+
+                val periodMatches = active?.spec?.let {
+                    it.source == CleanerEntrySource.FLIPBOOK && it.year == spec.year && it.month == month &&
+                        it.day == null && it.locationKey == null && it.includeReviewed == spec.includeReviewed
+                } == true
+                val savedPending = if (periodMatches && active != null && replaceSessionId == null) {
+                    restoreCleanerQueueOrder(active, buildCleanerQueue(active.spec, state))
+                } else emptyList()
+                val resume = active?.takeIf { savedPending.isNotEmpty() && savedPending.size == it.remainingCount }
+                val pending = if (resume == null) eligibleMonth else savedPending
+
+                if (!viewModel.validateCleanerQueue(pending) || !currentEntry()) {
+                    showMonthNotice(R.string.flipbook_cleanup_changed_retry)
+                    return@launch
+                }
+                val checkedState = viewModel.uiState.value
+                val checkedMonth = buildCleanerQueue(spec, checkedState)
+                val checkedPending = if (resume == null) checkedMonth else {
+                    restoreCleanerQueueOrder(resume, buildCleanerQueue(resume.spec, checkedState))
+                }
+                if (inaccessibleMediaInScope(spec, checkedState) > 0 ||
+                    cleanerQueueSnapshot(pending) != cleanerQueueSnapshot(checkedPending)
+                ) {
+                    showMonthNotice(R.string.flipbook_cleanup_changed_retry)
+                    return@launch
+                }
+                val anchor = monthCleanupStartCard(pending, focusDay)
+                if (resume != null) {
+                    // Preserve original IDs and processed flags. Reposition this visit only.
+                    enqueueCalendarCleanup(resume, anchor)
+                    return@launch
+                }
+                val frozen = freezeCleanerSessionSpec(spec, checkedMonth)
+                val keys = rotateMonthCleanupAt(checkedMonth.map { it.stableKey }, anchor) { it }
+                when (val result = viewModel.prepareCleanerSession(frozen, keys, replaceExisting = replaceSessionId != null)) {
+                    is CleanerSessionStartResult.Conflict -> {
+                        if (!currentEntry()) return@launch
+                        val conflict = spec to result.activeSession
+                        monthCleanupConflict = MonthCleanupConflict(conflict, focusDay)
+                        cleanerSessionConflict = conflict
+                    }
+                    is CleanerSessionStartResult.Ready -> {
+                        if (!currentEntry()) return@launch
+                        enqueueCalendarCleanup(result.session, anchor.takeIf { result.resumedExisting })
+                    }
+                }
+            } finally {
+                preparingMonthCleanup = false
+            }
+        }
     }
 
     androidx.compose.runtime.key(access.epoch) {
@@ -1138,16 +1260,18 @@ fun FlipYearApp(
                                 recommendationsGenerating = uiState.isIndexingSmartTags &&
                                     (uiState.smartTagRunTotalCount == 0 || uiState.smartTagAttemptedCount < uiState.smartTagRunTotalCount),
                                 onBack = { navController.popBackStack() },
+                                monthCleanupNotice = monthCleanupNotice?.takeIf { it.entryId == entry.id }
+                                    ?.let { it.month to it.message },
                                 onStartMonthCleanup = { y, m, includeReviewed, focusDay ->
-                                    launchCleanerSession(
+                                    openCalendarMonthCleanup(
                                         CleanerSessionSpec(
                                             title = "整理 ${y}年${monthChineseName(m)}",
                                             source = CleanerEntrySource.FLIPBOOK,
                                             year = y,
                                             month = m,
-                                            day = focusDay,
                                             includeReviewed = includeReviewed
-                                        )
+                                        ),
+                                        focusDay
                                     )
                                 },
                                 onSelectBestInBurst = viewModel::selectBestInStack,
@@ -1191,7 +1315,8 @@ fun FlipYearApp(
                                 navArgument("includeReviewed") { type = NavType.BoolType; defaultValue = false },
                                 navArgument("source") { type = NavType.StringType; defaultValue = CleanerEntrySource.BOOKSHELF.routeKey },
                                 navArgument("custom") { type = NavType.BoolType; defaultValue = false },
-                                navArgument("sessionId") { type = NavType.StringType; defaultValue = "" }
+                                navArgument("sessionId") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("monthStartCard") { type = NavType.StringType; defaultValue = "" }
                             )
                         ) { entry ->
                             val yearArg = entry.arguments?.getInt("year")?.takeIf { it > 0 }
@@ -1202,6 +1327,9 @@ fun FlipYearApp(
                             val entrySource = CleanerEntrySource.fromRouteKey(entry.arguments?.getString("source"))
                             val isCustomSession = entry.arguments?.getBoolean("custom") ?: false
                             val cleanerSessionId = entry.arguments?.getString("sessionId").orEmpty()
+                            val visitAnchor = entry.arguments?.getString("monthStartCard")
+                                ?.takeIf { it.isNotEmpty() && entrySource == CleanerEntrySource.FLIPBOOK &&
+                                    yearArg != null && monthArg != null && dayArg == null }
                             val openedAtMillis = rememberSaveable { System.currentTimeMillis() }
                             val activeCleanerSession = uiState.activeCleanerSession?.takeIf { session ->
                                 val entity = session.entity
@@ -1226,6 +1354,14 @@ fun FlipYearApp(
                                 null
                             }
 
+                            var haveLoadedMonthSession by rememberSaveable(cleanerSessionId) { mutableStateOf(false) }
+                            LaunchedEffect(activeCleanerSession?.sessionId) {
+                                if (activeCleanerSession != null) haveLoadedMonthSession = true
+                            }
+                            val awaitingMonthSession = cleanerSessionId.isNotEmpty() && yearArg != null &&
+                                monthArg != null && dayArg == null && entrySource == CleanerEntrySource.FLIPBOOK &&
+                                activeCleanerSession == null && (!haveLoadedMonthSession || uiState.isLoading)
+
                             val rawQueue = remember(
                                 yearArg,
                                 monthArg,
@@ -1249,8 +1385,11 @@ fun FlipYearApp(
                                     )
                                 }
                             }
-                            val queue = remember(rawQueue, activeCleanerSession?.cards) {
-                                activeCleanerSession?.let { restoreCleanerQueueOrder(it, rawQueue) } ?: rawQueue
+                            val queue = remember(rawQueue, activeCleanerSession?.cards, visitAnchor, awaitingMonthSession) {
+                                if (awaitingMonthSession) emptyList() else activeCleanerSession?.let { session ->
+                                    val visitOrder = rotateMonthCleanupAt(session.cards, visitAnchor) { it.cardKey }
+                                    restoreCleanerQueueOrder(session.copy(cards = visitOrder), rawQueue)
+                                } ?: rawQueue
                             }
                             val pendingSessionPhotoIds = remember(
                                 activeCleanerSession?.entity,
@@ -1283,10 +1422,10 @@ fun FlipYearApp(
                                     uiState.allPhotos.none { it.id == id }
                                 }
                             }
-                            val waitingForMedia = remember(queue, activeCleanerSession?.cards, pendingSessionPhotoIds, missingFrozenBurstMember) {
+                            val waitingForMedia = remember(queue, activeCleanerSession?.cards, pendingSessionPhotoIds, missingFrozenBurstMember, awaitingMonthSession) {
                                 val availableKeys = queue.mapTo(HashSet()) { it.stableKey }
                                 val availableIds = cleanupQueuePhotoIds(queue)
-                                activeCleanerSession?.cards.orEmpty().any { !it.processed && it.cardKey !in availableKeys } ||
+                                awaitingMonthSession || activeCleanerSession?.cards.orEmpty().any { !it.processed && it.cardKey !in availableKeys } ||
                                     pendingSessionPhotoIds.any { it !in availableIds } ||
                                     missingFrozenBurstMember
                             }
@@ -1327,7 +1466,10 @@ fun FlipYearApp(
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
                                     if (navController.popBackStack() && cleanerSessionId.isNotEmpty()) {
                                         val returningTo = navController.currentBackStackEntry
-                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF) {
+                                        // The calendar has its own month CTA. Decide where to show
+                                        // the hint from the visible destination, not cleaner arguments.
+                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF &&
+                                            returningTo.destination.route != FlipYearRoutes.FLIPBOOK) {
                                             cleanerLaunchScope.launch {
                                                 val session = viewModel.cleanupPausedAfter(cleanerSessionId, openedAtMillis)
                                                 if (session != null && navController.currentBackStackEntry?.id == returningTo.id) {
@@ -1665,7 +1807,11 @@ fun FlipYearApp(
                 cleanerSessionConflict?.let { conflict ->
                     val requestedSpec = conflict.first
                     val activeSession = conflict.second
-                    val dismissConflict = { cleanerSessionConflict = null }
+                    val calendarRequest = monthCleanupConflict?.takeIf { it.request === conflict }
+                    val dismissConflict = {
+                        cleanerSessionConflict = null
+                        monthCleanupConflict = null
+                    }
                     DecoBottomDrawer(
                         onDismiss = dismissConflict,
                         modifier = Modifier.testTag("cleanup_conflict_drawer")
@@ -1697,7 +1843,9 @@ fun FlipYearApp(
                                 TextButton(
                                 onClick = {
                                     dismissConflict()
-                                    reviewCleanerScope(requestedSpec, replaceExisting = true)
+                                    if (calendarRequest != null) {
+                                        openCalendarMonthCleanup(requestedSpec, calendarRequest.focusDay, activeSession.sessionId)
+                                    } else reviewCleanerScope(requestedSpec, replaceExisting = true)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_restart_button")
@@ -1761,8 +1909,8 @@ fun FlipYearApp(
                     ?.takeIf { snapshot -> resumableCleanup?.sessionId == snapshot.sessionId }
                 val regularFeedback = uiState.snackbarMessage?.takeIf { !isFullScreenOverlayVisible || it.visibleOverMedia }
                 val resumeFeedback = resumeHint?.takeIf {
-                    regularFeedback == null && !isFullScreenOverlayVisible && !isGallerySelectionMode &&
-                        cleanerSessionConflict == null
+                    currentRoute != FlipYearRoutes.FLIPBOOK && regularFeedback == null &&
+                        !isFullScreenOverlayVisible && !isGallerySelectionMode && cleanerSessionConflict == null
                 }
                 AnimatedVisibility(
                     visible = (regularFeedback != null || resumeFeedback != null) &&
