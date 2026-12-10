@@ -547,6 +547,16 @@ class MediaVisibilityRobolectricTest {
     }
 
     @Test
+    fun permanentDeleteDoesNotCreateConsentRequestWithoutFullMediaAccess() {
+        val catalog = Catalog()
+        val staged = photo(1L).copy(status = PhotoStatus.TRASHED.name)
+        for (level in listOf(MediaAccessLevel.NONE, MediaAccessLevel.PARTIAL)) {
+            catalog.access = level
+            assertNull(repository(catalog).buildSystemDeleteIntent(listOf(staged)))
+        }
+    }
+
+    @Test
     fun permanentVaultDeletionCountsOnlyVerifiedAbsentMediaAndActualBytes() = runTest {
         val dao = db.flipYearDao()
         val rows = listOf(1L, 2L, 3L).map { id ->

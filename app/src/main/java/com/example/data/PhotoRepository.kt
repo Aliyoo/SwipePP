@@ -1025,6 +1025,9 @@ class PhotoRepository(
     }
 
     fun buildSystemDeleteIntent(photos: List<PhotoItemEntity>): PendingIntent? {
+        // Re-check just before requesting consent, including if permissions changed
+        // after the UI selected and persisted the operation.
+        if (catalog.checkMediaAccess() != MediaAccessLevel.FULL) return null
         if (photos.any { !it.isSample && (it.motionPhotoKind == MotionPhotoType.PAIRED ||
                 it.contentUri?.startsWith("content://") != true) }) return null
         val realMediaUris = photos

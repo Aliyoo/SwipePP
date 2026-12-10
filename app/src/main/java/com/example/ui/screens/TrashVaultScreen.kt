@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ImageDownsampleTier
+import com.example.data.MediaAccessLevel
 import com.example.data.canPurge
 import com.example.data.PhotoItemEntity
 import com.example.data.TrashSource
@@ -586,6 +587,7 @@ fun TrashVaultScreen(
         VaultPurgeConfirmationSheet(
             initialTargets = purgeSheetTargets,
             initialSelectedIds = savedPurgeSelectionIds,
+            mediaAccess = uiState.mediaAccessLevel,
             onDismiss = {
                 savedPurgeSelectionIds = null
                 savedPurgeTargetIds = null
@@ -643,6 +645,7 @@ private fun PhotoItemEntity.vaultPurgeGroup(): VaultPurgeGroup = when {
 private fun VaultPurgeConfirmationSheet(
     initialTargets: List<PhotoItemEntity>,
     initialSelectedIds: Set<Long>?,
+    mediaAccess: MediaAccessLevel,
     onDismiss: () -> Unit,
     onPreview: (PhotoItemEntity, Set<Long>, Set<Long>) -> Unit,
     onConfirm: (List<PhotoItemEntity>) -> Unit
@@ -657,6 +660,9 @@ private fun VaultPurgeConfirmationSheet(
     val selectedBytes = selectedTargets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
     val deviceTargetCount = selectedTargets.count { !it.isSample }
     val sampleTargetCount = selectedTargets.size - deviceTargetCount
+    // A selected-only grant cannot prove a deleted file is absent from MediaStore.
+    val requiresFullAccess = deviceTargetCount > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+        mediaAccess != MediaAccessLevel.FULL
     val realPhotoCount = selectedTargets.count { !it.isSample && !it.isVideo }
     val realVideoCount = selectedTargets.count { !it.isSample && it.isVideo }
     val outcome = vaultPurgeOutcome(deviceTargetCount, sampleTargetCount, Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
@@ -745,8 +751,10 @@ private fun VaultPurgeConfirmationSheet(
                     color = DecoInkOnGround.copy(alpha = 0.68f)
                 )
                 Text(
+                    modifier = if (requiresFullAccess) Modifier.testTag("vault_purge_full_access_required") else Modifier,
                     text = when {
                         selectedTargets.isEmpty() -> stringResource(R.string.vault_purge_none_selected_explanation)
+                        requiresFullAccess -> stringResource(R.string.vault_purge_full_access_required)
                         isPermanentDelete && isMixedSelection ->
                             stringResource(R.string.vault_purge_mixed_explanation, deviceTargetCount, sampleTargetCount)
                         isPermanentDelete && Build.VERSION.SDK_INT < Build.VERSION_CODES.R ->
@@ -804,7 +812,7 @@ private fun VaultPurgeConfirmationSheet(
                     title = if (isPermanentDelete && !isMixedSelection)
                         stringResource(R.string.vault_purge_permanent_count, deviceTargetCount) else stringResource(outcomeAction),
                     leadingIconKind = outcomeIcon,
-                    enabled = selectedTargets.isNotEmpty(),
+                    enabled = selectedTargets.isNotEmpty() && !requiresFullAccess,
                     danger = isPermanentDelete,
                     wrapTitle = true,
                     onClick = { onConfirm(selectedTargets) },

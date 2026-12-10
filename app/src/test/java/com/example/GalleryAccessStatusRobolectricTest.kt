@@ -81,6 +81,10 @@ class GalleryAccessStatusRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("gallery_partial_access_hint").assertIsDisplayed()
         composeRule.onNodeWithTag("gallery_access_index_status").assertDoesNotExist()
+
+        composeRule.runOnIdle { state = state.copy(mediaAccessLevel = MediaAccessLevel.NONE) }
+        composeRule.onNodeWithTag("gallery_partial_access_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("gallery_request_media_permission").assertIsDisplayed()
     }
 
     @Test
@@ -90,12 +94,15 @@ class GalleryAccessStatusRobolectricTest {
                 isLoading = false,
                 accessEpoch = 1,
                 mediaAccessLevel = MediaAccessLevel.NONE,
+                inaccessibleMediaCount = 2,
+                inaccessibleMediaIds = setOf(9L, 10L),
                 scanError = ScanErrorState(ScanErrorKind.PERMISSION_NONE)
             )
         )
         composeRule.onNodeWithTag("gallery_no_access_empty_state").assertIsDisplayed()
         composeRule.onNodeWithText("尚未授权访问设备媒体").assertIsDisplayed()
         composeRule.onNodeWithTag("gallery_request_media_permission").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_partial_access_hint").assertDoesNotExist()
         composeRule.onNodeWithTag("gallery_access_index_status").assertDoesNotExist()
         val titleBounds = composeRule.onNodeWithTag("gallery_header_identity").fetchSemanticsNode().boundsInRoot
         val overflowBounds = composeRule.onNodeWithTag("gallery_tools_button").fetchSemanticsNode().boundsInRoot
@@ -106,7 +113,28 @@ class GalleryAccessStatusRobolectricTest {
         composeRule.onNodeWithTag("gallery_tools_button").performClick()
         composeRule.onNodeWithTag("gallery_access_status_action").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("gallery_access_status_panel").assertIsDisplayed()
+        composeRule.onNodeWithText("设备媒体访问：未授权").assertIsDisplayed()
         composeRule.onNodeWithText("无法访问本地相册").assertIsDisplayed()
+        composeRule.onNodeWithText("设备媒体访问：部分授权").assertDoesNotExist()
+        composeRule.onNodeWithTag("gallery_status_retry_scan").assertDoesNotExist()
+    }
+
+    @Test
+    fun inaccessibleIndexedRowsDoNotChangeFullPermissionIntoPartial() {
+        render(
+            FlipYearUiState(
+                isLoading = false,
+                mediaAccessLevel = MediaAccessLevel.FULL,
+                inaccessibleMediaCount = 2,
+                inaccessibleMediaIds = setOf(9L, 10L)
+            )
+        )
+        composeRule.onNodeWithTag("gallery_partial_access_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("gallery_tools_button").performClick()
+        composeRule.onNodeWithTag("gallery_access_status_action").performClick()
+        composeRule.onNodeWithText("设备媒体访问：完整").assertIsDisplayed()
+        composeRule.onNodeWithText("有 2 项已索引媒体暂不可访问。").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_status_expand_access").assertDoesNotExist()
     }
 
     @Test
@@ -139,7 +167,7 @@ class GalleryAccessStatusRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("gallery_swipe_clean_button")
             .assertIsDisplayed()
-            .assertContentDescriptionEquals("继续整理")
+            .assertContentDescriptionEquals("开始整理")
         composeRule.onNodeWithText("继续整理").assertDoesNotExist()
         composeRule.onNodeWithTag("gallery_memory_review_button").assertIsDisplayed()
         val cleanupBounds = composeRule.onNodeWithTag("gallery_swipe_clean_button").assertIsDisplayed()
