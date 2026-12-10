@@ -60,6 +60,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import android.os.Bundle
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +70,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -142,6 +144,7 @@ import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
 import com.example.ui.screens.gallery.GallerySelectionTopBar
 import com.example.ui.screens.gallery.GalleryEditorialTabs
+import com.example.ui.screens.gallery.LocalGalleryPrintOrigins
 import com.example.ui.screens.gallery.GalleryActionsDrawer
 import com.example.ui.screens.gallery.GalleryAccessStatusDrawer
 import com.example.ui.screens.gallery.GalleryDrawerAction
@@ -391,13 +394,14 @@ fun GalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val hapticEngine = rememberHapticEngine()
-    var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expandedBurstIds by rememberSaveable(stateSaver = galleryExpandedBurstsSaver) { mutableStateOf(emptySet<String>()) }
     var smartFilter by rememberSaveable { mutableStateOf(GallerySmartFilter.ALL) }
     var selectedAlbumFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
     val context = LocalContext.current
+    val printOrigins = LocalGalleryPrintOrigins.current
     var similarityDraft by remember { mutableStateOf(SimilarityDraft()) }
     var ignoredSimilaritySignatures by remember(context) {
         mutableStateOf(loadIgnoredSimilaritySignatures(context))
@@ -425,7 +429,6 @@ fun GalleryScreen(
     var rawSearchKeyword by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable(stateSaver = galleryQuerySaver) { mutableStateOf(TimelineSearchQuery()) }
     var showSearchFilterSheet by remember { mutableStateOf(false) }
-    var pendingCleanupScope by remember { mutableStateOf<GalleryCleanupDraft?>(null) }
     var showDateRangePicker by remember { mutableStateOf(false) }
     var pendingPickerInitialRange by remember { mutableStateOf<DateRangeFilter?>(null) }
     val permissionScopeKey = remember(uiState.mediaAccessLevel, uiState.inaccessibleMediaIds) {
@@ -976,9 +979,7 @@ fun GalleryScreen(
                                         DecoGold,
                                         {
                                             hapticEngine.pageFlipLift()
-                                            pendingCleanupScope = GalleryCleanupDraft(
-                                                cleanupTitle, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds
-                                            )
+                                            onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
                                         },
                                         Modifier.testTag("gallery_swipe_clean_button")
                                     )
@@ -1169,9 +1170,10 @@ fun GalleryScreen(
                                     onResetAll = clearConditions,
                                     selectedAlbum = selectedAlbumFilter,
                                     onClearAlbum = { selectedAlbumFilter = null },
-                                    isIndexingSmartTags = uiState.isIndexingSmartTags,
-                                    smartTagAttemptedCount = uiState.smartTagAttemptedCount,
-                                    smartTagRunTotalCount = uiState.smartTagRunTotalCount
+                                    showBackgroundProgress = visualQuery.isNotBlank(),
+                                    isIndexingSmartTags = visualQuery.isNotBlank() && uiState.isIndexingSmartTags,
+                                    smartTagAttemptedCount = if (visualQuery.isNotBlank()) uiState.smartTagAttemptedCount else 0,
+                                    smartTagRunTotalCount = if (visualQuery.isNotBlank()) uiState.smartTagRunTotalCount else 0
                                 )
 
                                 if (visualQuery.isNotBlank()) {
@@ -1517,6 +1519,7 @@ fun GalleryScreen(
                 } else {
                     BoxWithConstraints(
                         modifier = Modifier.fillMaxWidth().weight(1f).testTag("main_gallery_grid")
+                            .onGloballyPositioned { printOrigins?.viewport = it }
                     ) {
                         BurstGalleryGrid(
                             entries = displayedEntries,
@@ -1549,6 +1552,7 @@ fun GalleryScreen(
                             },
                             zoomTier = galleryZoomTier,
                             onZoomTierChanged = { galleryZoomTier = it },
+                            galleryRouteIsActive = isGalleryActive,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1776,32 +1780,6 @@ fun GalleryScreen(
         }
     }
 
-    pendingCleanupScope?.let { draft ->
-        val stillAvailable = draft.ids.isNotEmpty() && cleanupPhotoIds.containsAll(draft.ids)
-        GalleryActionsDrawer(
-            title = stringResource(R.string.gallery_cleanup_scope_heading),
-            onDismiss = { pendingCleanupScope = null },
-            modifier = Modifier.testTag("gallery_cleanup_scope_drawer")
-        ) {
-            Text(stringResource(R.string.gallery_cleanup_scope_detail, draft.scopeLabel, draft.ids.size),
-                style = DecoType.Reading, color = DecoInkOnGround,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            Text(stringResource(if (stillAvailable) R.string.gallery_cleanup_scope_frozen else R.string.gallery_cleanup_scope_changed),
-                style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.80f),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-            GalleryActionButton(
-                text = stringResource(R.string.gallery_cleanup_start_scope),
-                tone = GalleryButtonTone.IMMERSIVE,
-                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
-                enabled = stillAvailable,
-                onClick = {
-                    pendingCleanupScope = null
-                    onStartCustomCleanup(draft.title, draft.ids, true)
-                },
-                modifier = Modifier.fillMaxWidth().testTag("gallery_cleanup_confirm_scope")
-            )
-        }
-    }
     if (showSearchFilterSheet) {
         val availableYears = remember(uiState.yearbooks) {
             uiState.yearbooks.map { it.year }.distinct().sortedDescending()
@@ -2083,4 +2061,7 @@ private fun List<GalleryEntry>.restrictGalleryPhotos(
     }
 }
 
-private data class GalleryCleanupDraft(val title: String, val scopeLabel: String, val ids: Set<Long>)
+private val galleryExpandedBurstsSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)

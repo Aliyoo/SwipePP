@@ -32,9 +32,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -52,6 +54,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.screens.gallery.GalleryHandoffArtwork
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.MonthStampEntity
@@ -168,15 +173,13 @@ fun BurstGalleryGrid(
     onZoomTierChanged: ((GalleryZoomTier) -> Unit)? = null,
     enablePinchZoom: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
+    galleryRouteIsActive: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val leadingCount = if (leadingContent == null) 0 else 1
-    val gridState = rememberLazyGridState()
-    val waterfallListState = rememberLazyListState()
-
     var internalZoomTier by rememberSaveable(columns) {
         mutableStateOf(defaultGalleryZoomTier(columns))
     }
@@ -221,6 +224,82 @@ fun BurstGalleryGrid(
             )
         } else {
             null
+        }
+    }
+
+    // Navigation's default saver only keeps index/offset; removing a photo above the
+    // viewport can put a different print at that index. Resolve a small logical anchor
+    // before the Gallery is laid out again, without holding its media list offscreen.
+    var gridCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
+        mutableStateOf(GalleryScrollCheckpoint())
+    }
+    var waterfallCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
+        mutableStateOf(GalleryScrollCheckpoint())
+    }
+    fun gridKeyAt(index: Int): String? = when {
+        leadingCount > 0 && index == 0 -> "gallery_leading_content"
+        clusterLayout != null -> clusterLayout.gridItems.getOrNull(index - leadingCount)?.stableKey
+        else -> entries.getOrNull(index - leadingCount)?.stableKey
+    }
+    fun waterfallKeyAt(index: Int): String? {
+        if (leadingCount > 0 && index == 0) return "gallery_leading_content"
+        return when (val row = waterfallLayout?.rows?.getOrNull(index - leadingCount)) {
+            is WaterfallRowItem.JustifiedPhotos -> row.cells.firstOrNull()?.entry?.stableKey
+            is WaterfallRowItem.ExpandedBurst -> row.burst.stableKey
+            is WaterfallRowItem.MonthHeader -> "wf_month_${row.cluster.yearMonthKey}"
+            is WaterfallRowItem.DayHeader -> "wf_day_${row.year}_${row.month}_${row.day}"
+            null -> null
+        }
+    }
+    val gridCount = (clusterLayout?.gridItems?.size ?: entries.size) + leadingCount
+    val gridState = if (galleryRouteIsActive != null) {
+        remember {
+            val initial = resolveGalleryCheckpoint(gridCheckpoint, gridCount, ::gridKeyAt)
+            LazyGridState(initial.first, initial.second)
+        }
+    } else rememberLazyGridState()
+    val waterfallListState = if (galleryRouteIsActive != null) {
+        remember {
+            val rows = waterfallLayout?.rows.orEmpty()
+            fun waterfallIndex(key: String): Int = when {
+                leadingCount > 0 && key == "gallery_leading_content" -> 0
+                key.isEmpty() -> -1
+                else -> rows.indices.firstOrNull { index ->
+                    val row = rows[index]
+                    if (row is WaterfallRowItem.JustifiedPhotos) row.cells.any { it.entry.stableKey == key }
+                    else waterfallKeyAt(index + leadingCount) == key
+                }?.plus(leadingCount) ?: -1
+            }
+            val index = waterfallIndex(waterfallCheckpoint.anchor)
+            val neighbor = if (index < 0) waterfallIndex(waterfallCheckpoint.next) else -1
+            LazyListState(
+                (if (index >= 0) index else if (neighbor >= 0) neighbor else waterfallCheckpoint.index)
+                    .coerceIn(0, (rows.size + leadingCount - 1).coerceAtLeast(0)),
+                if (index >= 0 || neighbor < 0) waterfallCheckpoint.offset else 0
+            )
+        }
+    } else rememberLazyListState()
+
+    LaunchedEffect(galleryRouteIsActive, activeZoomTier.isWaterfall, clusterLayout, waterfallLayout, entries) {
+        if (galleryRouteIsActive != true) return@LaunchedEffect
+        if (activeZoomTier.isWaterfall) {
+            snapshotFlow {
+                val index = waterfallListState.firstVisibleItemIndex
+                if (waterfallListState.layoutInfo.visibleItemsInfo.isEmpty()) null
+                else GalleryScrollCheckpoint(
+                    waterfallKeyAt(index).orEmpty(), waterfallKeyAt(index + 1).orEmpty(), index,
+                    waterfallListState.firstVisibleItemScrollOffset
+                )
+            }.collect { if (it != null) waterfallCheckpoint = it }
+        } else {
+            snapshotFlow {
+                val index = gridState.firstVisibleItemIndex
+                if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) null
+                else GalleryScrollCheckpoint(
+                    gridKeyAt(index).orEmpty(), gridKeyAt(index + 1).orEmpty(), index,
+                    gridState.firstVisibleItemScrollOffset
+                )
+            }.collect { if (it != null) gridCheckpoint = it }
         }
     }
 
@@ -547,6 +626,28 @@ fun BurstGalleryGrid(
     }
 }
 
+internal data class GalleryScrollCheckpoint(
+    val anchor: String = "", val next: String = "", val index: Int = 0, val offset: Int = 0
+)
+
+private val galleryCheckpointSaver = listSaver<GalleryScrollCheckpoint, Any>(
+    save = { listOf(it.anchor, it.next, it.index, it.offset) },
+    restore = { GalleryScrollCheckpoint(it[0] as String, it[1] as String, it[2] as Int, it[3] as Int) }
+)
+
+internal fun resolveGalleryCheckpoint(
+    checkpoint: GalleryScrollCheckpoint,
+    itemCount: Int,
+    keyAt: (Int) -> String?
+): Pair<Int, Int> {
+    fun position(key: String) = if (key.isEmpty()) null else (0 until itemCount).firstOrNull { keyAt(it) == key }
+    val anchor = position(checkpoint.anchor)
+    if (anchor != null) return anchor to checkpoint.offset
+    val next = position(checkpoint.next)
+    if (next != null) return next to 0
+    return checkpoint.index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)) to checkpoint.offset
+}
+
 @Composable
 private fun GalleryEntryGridCell(
     entry: GalleryEntry,
@@ -680,14 +781,17 @@ private fun SingleGalleryTile(
             )
             .semantics { contentDescription = tileDescription }
     ) {
-        PhotoArtwork(
-            photo = photo,
-            contentDescription = null,
-            showVideoBadge = false,
-            downsampleTier = ImageDownsampleTier.GRID_THUMB,
-            targetSizePx = thumbSizePx,
-            modifier = Modifier.fillMaxSize()
-        )
+        GalleryHandoffArtwork(photo) { print, ready ->
+            PhotoArtwork(
+                photo = photo,
+                contentDescription = null,
+                showVideoBadge = false,
+                downsampleTier = ImageDownsampleTier.GRID_THUMB,
+                targetSizePx = thumbSizePx,
+                modifier = Modifier.fillMaxSize().then(print),
+                onReady = ready
+            )
+        }
 
         // 深墨视频小签（压照片暗部 + 纸黄字，deco-app.html 画廊屏视频签）
         if (photo.isVideo) {

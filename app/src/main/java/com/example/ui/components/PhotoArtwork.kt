@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -70,7 +71,8 @@ fun PhotoArtwork(
     downsampleTier: ImageDownsampleTier = ImageDownsampleTier.PREVIEW_CARD,
     targetSizePx: Int? = null,
     enableCrossfade: Boolean = false,
-    badgeBottomPadding: Dp = 6.dp
+    badgeBottomPadding: Dp = 6.dp,
+    onReady: (() -> Unit)? = null
 ) {
     val mediaBadgeLabel = when {
         photo.isLivePhoto -> "LIVE"
@@ -115,12 +117,14 @@ fun PhotoArtwork(
                 model = request,
                 imageLoader = imageLoader,
                 onError = { previews?.report(photo, it.result.throwable) },
+                onSuccess = if (onReady != null) ({ onReady() }) else null,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 modifier = modifier.background(SurfaceMuted)
             )
             }
         } else {
+            if (onReady != null) SideEffect { onReady() }
             Image(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
                 contentDescription = contentDescription,
@@ -165,12 +169,14 @@ fun PhotoArtwork(
                 model = request,
                 imageLoader = imageLoader,
                 onError = { previews?.report(photo, it.result.throwable) },
+                onSuccess = if (onReady != null) ({ onReady() }) else null,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 modifier = imageModifier
             )
             }
         } else {
+            if (onReady != null) SideEffect { onReady() }
             Image(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
                 contentDescription = contentDescription,

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.click
@@ -56,6 +58,7 @@ class AnnualMemoryReviewRobolectricTest {
         yearPrefs.edit().clear().commit()
         try {
             val photos = listOf(fixture(1L, 2025), fixture(2L, 2025), fixture(3L, 2025), fixture(9L, 2026))
+            var accessiblePhotos by mutableStateOf(photos)
             var writes = 0
             var undoRounds by mutableStateOf(emptySet<String>())
             var lastWritten: Long? = null
@@ -63,7 +66,7 @@ class AnnualMemoryReviewRobolectricTest {
             compose.setContent {
                 FlipYearTheme {
                     MemoryReviewScreen(
-                        uiState = FlipYearUiState(isLoading = false, allAccessiblePhotos = photos),
+                        uiState = FlipYearUiState(isLoading = false, allAccessiblePhotos = accessiblePhotos),
                         reviewYear = 2025,
                         onKeepPhoto = { photo, _, round, done ->
                             writes++
@@ -86,7 +89,15 @@ class AnnualMemoryReviewRobolectricTest {
             val queue = checkNotNull(yearPrefs.getString("ids", null)).split(',').map(String::toLong)
             assertEquals(setOf(1L, 2L, 3L), queue.toSet())
 
-            compose.onNodeWithTag("memory_review_next_button").performClick()
+            // Drag vertically and diagonally through the card without invoking any action.
+            compose.onNodeWithTag("memory_review_deck").performTouchInput {
+                swipe(center + Offset(0f, height * 0.26f), center - Offset(0f, height * 0.26f), durationMillis = 420)
+                swipe(center, center + Offset(width * 0.25f, -width * 0.25f), durationMillis = 420)
+            }
+            assertEquals(0, yearPrefs.getInt("index", -1))
+            compose.onNodeWithTag("memory_review_timeline").performSemanticsAction(SemanticsActions.SetProgress) { set ->
+                assertTrue(set(1f))
+            }
             compose.waitForIdle()
             assertEquals(1, yearPrefs.getInt("index", -1))
             assertEquals(0, writes)
@@ -102,7 +113,16 @@ class AnnualMemoryReviewRobolectricTest {
             assertEquals(0, yearPrefs.getInt("index", -1))
             compose.onNodeWithTag("memory_review_undo_button").performClick()
             assertEquals(queue[1], lastUndone)
-            compose.onNodeWithContentDescription("annual-fixture-${queue[1]}").assertIsDisplayed()
+            val restored = queue[1]
+            compose.onNodeWithContentDescription("annual-fixture-$restored").assertIsDisplayed()
+            // A queued trash snapshot can arrive after the database undo callback.
+            // The cursor remains on this item without rendering inaccessible media.
+            compose.runOnIdle { accessiblePhotos = photos.filterNot { it.id == restored } }
+            compose.onNodeWithTag("memory_review_media_$restored", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(restored, yearPrefs.getLong("current_id", -1L))
+            compose.runOnIdle { accessiblePhotos = photos }
+            compose.onNodeWithContentDescription("annual-fixture-$restored").assertIsDisplayed()
+            assertEquals(restored, yearPrefs.getLong("current_id", -1L))
             assertEquals("9", libraryPrefs.getString("ids", null))
         } finally {
             libraryPrefs.edit().clear().commit()

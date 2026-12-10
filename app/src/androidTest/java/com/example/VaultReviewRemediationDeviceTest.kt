@@ -15,7 +15,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -24,10 +26,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.EmbeddedMotionPhotoDetector
@@ -100,6 +105,100 @@ class VaultReviewRemediationDeviceTest {
         shot("04-review-exclusion-sheet")
         node("memory_review_exclude_videos").performClick()
         shot("05-review-exclusion-video-selected")
+    }
+
+    @Test fun annualReviewOnlyBrowsesOnSwipeAndCommitsDateOnRelease() {
+        openDemo()
+        val year = 2026
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val prefs = context.getSharedPreferences("memory_review_year_$year", android.content.Context.MODE_PRIVATE)
+        val originalStatuses = runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } }
+        node("yearbook_card_$year").performClick()
+        node("annual_memory_review_button").performClick()
+        node("memory_review_random_button").performClick()
+        val deck = node("memory_review_deck")
+        val date = node("memory_review_card_date")
+        val rail = node("memory_review_timeline")
+        val queue = requireNotNull(prefs.getString("ids", null)).split(',').map(String::toLong)
+        check(queue.size >= 3)
+        val queuePhotos = runBlocking { dao.getPhotosByIds(queue).associateBy { it.id } }
+        val datesInOrder = queue.map { id ->
+            queuePhotos.getValue(id).let {
+                assertEquals(year, it.year)
+                it.month * 100 + it.day
+            }
+        }
+        assertEquals(datesInOrder.sorted(), datesInOrder)
+        fun currentId() = prefs.getLong("current_id", -1)
+        fun expectPhoto(index: Int) {
+            ui.waitUntil(10_000) { currentId() == queue[index] }
+            val expected = queuePhotos.getValue(queue[index])
+            val expectedDate = context.getString(R.string.memory_review_photo_date, year, expected.month, expected.day)
+            // Room commits before its accessible-media flow refreshes the visible deck.
+            // The screenshot must show the exact restored item, not the old date or a toast.
+            ui.waitUntil(10_000) {
+                ui.onAllNodesWithTag("memory_review_media_${expected.id}", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty() &&
+                    ui.onAllNodes(hasText(expectedDate), useUnmergedTree = true)
+                        .fetchSemanticsNodes().any {
+                            it.config.getOrNull(SemanticsProperties.TestTag) == "memory_review_card_date"
+                        }
+            }
+            date.assertTextContains(expectedDate)
+        }
+        val stage = deck.fetchSemanticsNode().boundsInRoot
+        val timeline = rail.fetchSemanticsNode().boundsInRoot
+        check(timeline.top >= stage.bottom && timeline.width > 55f)
+        expectPhoto(0)
+        shot("21-review-current")
+
+        // An upward swipe, strong diagonal, and reversed turn must neither browse nor write.
+        deck.performTouchInput {
+            swipe(center + Offset(0f, height * 0.3f), center - Offset(0f, height * 0.3f), durationMillis = 400L)
+            swipe(center, center + Offset(width * 0.24f, -width * 0.24f), durationMillis = 400L)
+            down(center)
+            moveTo(center - Offset(width * 0.28f, 0f), delayMillis = 110L)
+            moveTo(center, delayMillis = 200L)
+            up()
+        }
+        expectPhoto(0)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+
+        // Split injection deliberately: observe preview while the finger is still held,
+        // then inject Android ACTION_CANCEL and verify the persisted cursor did not move.
+        rail.performTouchInput {
+            down(Offset(width * 0.12f, center.y))
+            moveTo(Offset(width - 1f, center.y), delayMillis = 140L)
+        }
+        node("memory_review_timeline_preview")
+        assertEquals(queue.first(), currentId())
+        rail.performTouchInput { cancel() }
+        expectPhoto(0)
+        ui.onNodeWithTag("memory_review_timeline_preview").assertDoesNotExist()
+
+        rail.performTouchInput {
+            down(Offset(width * 0.12f, center.y))
+            moveTo(Offset(width - 1f, center.y), delayMillis = 140L)
+            up()
+        }
+        expectPhoto(queue.lastIndex)
+        shot("22-review-date-committed")
+
+        deck.performTouchInput {
+            swipe(centerLeft + Offset(width * 0.18f, 0f), centerRight - Offset(width * 0.18f, 0f), durationMillis = 400L)
+        }
+        expectPhoto(queue.lastIndex - 1)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+
+        val beforeAction = currentId()
+        node("memory_review_trash_button").performClick()
+        ui.waitUntil(12_000) {
+            runBlocking { dao.getPhotosByIds(listOf(beforeAction)).single().photoStatus == PhotoStatus.TRASHED }
+        }
+        enabledNode("memory_review_undo_button").performClick()
+        expectPhoto(queue.lastIndex - 1)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+        shot("23-review-undo-exact-card")
     }
 
     @Test fun coverSequenceHintHasItsOwnLine() {
@@ -239,8 +338,13 @@ class VaultReviewRemediationDeviceTest {
         node("yearbook_card_${photo.year}").performClick()
         node("annual_memory_review_button").performClick()
         node("memory_review_random_button").performClick()
-        node("memory_review_card_playback").performTouchInput { click() }
-        node("memory_review_inline_pause")
+        enabledNode("memory_review_card_playback").performTouchInput { click() }
+        try {
+            node("memory_review_inline_pause")
+        } catch (failure: Throwable) {
+            shot("18-motion-start-diagnostic")
+            throw failure
+        }
         val time = Regex("""(\d{1,2}):(\d{2})\s*/\s*\d{1,2}:\d{2}""")
         fun secondsElapsed(): Int? = ui.onAllNodes(
             hasText("/", substring = true), useUnmergedTree = true
@@ -257,6 +361,12 @@ class VaultReviewRemediationDeviceTest {
         assertEquals(pausedAt, secondsElapsed())
         node("memory_review_inline_play").performTouchInput { click() }
         ui.waitUntil(12_000) { (secondsElapsed() ?: 0) > pausedAt }
+        node("memory_review_settings_button").performClick()
+        node("memory_review_exclusion_panel")
+        ui.onNodeWithTag("memory_review_inline_pause").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        enabledNode("memory_review_card_playback")
+        ui.onNodeWithTag("memory_review_inline_pause").assertDoesNotExist()
     }
 
     @Test fun galleryCleanerDecisionCanBeUndone() {
@@ -265,28 +375,45 @@ class VaultReviewRemediationDeviceTest {
             openDemo()
             stage = "confirm Gallery scope"
             node("nav_tab_gallery").performClick()
+            val dao = FlipYearDatabase.getInstance(context).flipYearDao()
             node("gallery_swipe_clean_button").performTouchInput { click() }
-            node("gallery_cleanup_confirm_scope").performClick()
-            // Gallery freezes the selected result. The shared review validates it again.
-            stage = "confirm shared review"
+            stage = "confirm the single Gallery scope review"
             node("cleanup_scope_review_drawer")
+            check(runBlocking { dao.getActiveCleanupSession() } == null)
+            ui.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
+            node("cleanup_scope_review_cancel").performClick()
+            node("gallery_swipe_clean_button")
+            check(runBlocking { dao.getActiveCleanupSession() } == null)
+            node("gallery_swipe_clean_button").performClick()
             enabledNode("cleanup_scope_review_confirm").performClick()
             stage = "open cleaner and its persisted session"
             node("cleaner_header_title")
-            val dao = FlipYearDatabase.getInstance(context).flipYearDao()
             ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
             val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
             fun decisions() = runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.decisionRecorded } }
             val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
                 .associate { it.id to it.photoStatus }
             assertEquals(0, decisions())
+            val firstKey = runBlocking { dao.getCleanupSessionCards(session.sessionId).first().cardKey }
             stage = "wait for a swipe pad or burst action"
             fun exists(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             ui.waitUntil(20_000) { exists("single_swipe_gesture_pad") || exists("trash_burst_button") }
             stage = "perform action and verify trash and session state"
             if (exists("single_swipe_gesture_pad")) {
                 val step = -65f * context.resources.displayMetrics.density
-                node("single_swipe_gesture_pad").performTouchInput {
+                val still = node("single_swipe_gesture_pad")
+                still.performTouchInput {
+                    down(center)
+                    moveBy(Offset(0f, step))
+                    moveBy(Offset(0f, step))
+                    moveBy(Offset(0f, -step * 1.5f))
+                    up()
+                }
+                ui.waitForIdle()
+                assertEquals(0, decisions())
+                check(runBlocking { dao.observeTrashedPhotos().first() }.isEmpty())
+                // The pad's reversal and the photo itself use the same decision rule.
+                node("arc_card_$firstKey").performTouchInput {
                     down(center)
                     moveBy(Offset(0f, step))
                     moveBy(Offset(0f, step))
@@ -311,7 +438,8 @@ class VaultReviewRemediationDeviceTest {
             assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
             val restored = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
             assertEquals(priorStates.filterKeys { it in affectedIds }, restored)
-            stage = "capture settled cleaner after undo"
+            stage = "wait for the exact restored photo to regain visible focus"
+            waitForCleanerFocus(firstKey)
             shot("19-gallery-cleaner-after-undo")
             println("Cleaner audit: verified undo and restored media before ActivityScenario closes")
         } catch (error: Throwable) {
@@ -320,6 +448,98 @@ class VaultReviewRemediationDeviceTest {
             println("Cleaner audit failed at ${stage}: ${error.stackTraceToString()}")
             runCatching { shot("19b-gallery-cleaner-diagnostic", composeVisible = false) }
             throw error
+        }
+    }
+
+    @Test fun galleryRestoresViewportAndResumesTheSameCleanerSession() {
+        requireDisposableEmulator()
+        openDemo()
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val fixture = (0 until 30).map { i ->
+            PhotoItemEntity(
+                id = 72_000L + i, year = 2026, month = 12, day = i / 8 + 1,
+                takenAtMillis = 1_796_012_800_000L + i * 300_000L,
+                fileSizeBytes = 2048, widthPx = 480, heightPx = 320,
+                drawableName = if (i % 2 == 0) "img_photo_amalfi" else "img_photo_alps",
+                caption = "Gallery return fixture $i", isFavorite = true
+            )
+        }
+        runBlocking {
+            check(dao.getPhotosByIds(fixture.map { it.id }).isEmpty())
+            dao.insertCompressedCopiesStrict(fixture)
+        }
+        val viewport = node("nav_tab_gallery").let {
+            it.performClick()
+            node("gallery_quick_treasured").performClick().assertIsSelected()
+            node("main_gallery_grid")
+        }
+        var stage = "prepare a visible scroll anchor"
+        try {
+            val fixtureTags = fixture.mapTo(HashSet()) { "gallery_single_${it.id}" }
+            fun visibleFixtures(): Map<String, Rect> {
+                val grid = viewport.fetchSemanticsNode().boundsInRoot
+                val match = SemanticsMatcher("synthetic Gallery tile") {
+                    it.config.getOrNull(SemanticsProperties.TestTag) in fixtureTags
+                }
+                return ui.onAllNodes(match, useUnmergedTree = true).fetchSemanticsNodes()
+                    .mapNotNull { tile ->
+                        val tag = tile.config.getOrNull(SemanticsProperties.TestTag) ?: return@mapNotNull null
+                        val bounds = tile.boundsInRoot
+                        if (bounds.height >= 100f && bounds.top >= grid.top && bounds.bottom <= grid.bottom) {
+                            tag to bounds
+                        } else null
+                    }.toMap()
+            }
+            ui.waitUntil(20_000) { visibleFixtures().isNotEmpty() }
+            val beforeScroll = visibleFixtures()
+            viewport.performTouchInput { swipeUp(startY = height * 0.84f, endY = height * 0.42f, durationMillis = 430L) }
+            ui.waitForIdle()
+            val before = visibleFixtures()
+            check(before.isNotEmpty() && before.keys != beforeScroll.keys)
+            shot("21-gallery-return-anchor-before")
+
+            stage = "open Gallery cleanup from a scrolled, non-default tab"
+            node("gallery_swipe_clean_button").performClick()
+            enabledNode("cleanup_scope_review_confirm").performClick()
+            node("cleaner_header_title")
+            val initial = checkNotNull(runBlocking { dao.getActiveCleanupSession() })
+            val first = runBlocking { dao.getCleanupSessionCards(initial.sessionId).first().cardKey }
+            val firstId = first.removePrefix("single_").toLong()
+            check(firstId in fixture.map { it.id } && "gallery_single_$firstId" !in before.keys)
+            enabledNode("arc_trash_button").performClick()
+            ui.waitUntil(20_000) {
+                runBlocking { dao.getPhotosByIds(listOf(firstId)).single().photoStatus } == PhotoStatus.TRASHED
+            }
+            node("cleaner_back_button").performClick()
+            node("gallery_quick_treasured").assertIsSelected()
+
+            stage = "verify preserved scroll and open contextual resume"
+            // A trashed item above the old viewport shouldn't jump the scroll anchor.
+            val anchor = before.minBy { it.value.top }.key
+            ui.waitUntil(20_000) { anchor in visibleFixtures() }
+            val after = visibleFixtures().getValue(anchor)
+            check(kotlin.math.abs(after.top - before.getValue(anchor).top) <= 48f) {
+                "Gallery changed the scroll origin: ${before.getValue(anchor)} versus $after"
+            }
+            shot("22-gallery-return-anchor-after")
+            node("gallery_tools_button").performClick()
+            node("gallery_context_resume").performClick()
+            node("cleaner_header_title")
+            check(runBlocking { dao.getActiveCleanupSession() }?.sessionId == initial.sessionId)
+
+            stage = "undo the persisted decision after re-entry"
+            enabledNode("cleaner_undo_button").performClick()
+            ui.waitUntil(20_000) {
+                runBlocking { dao.getPhotosByIds(listOf(firstId)).single().photoStatus } == PhotoStatus.UNREVIEWED
+            }
+            waitForCleanerFocus(first)
+            shot("23-gallery-resumed-exact-undo")
+        } catch (error: Throwable) {
+            android.util.Log.e("SwipePPCleanerAudit", stage, error)
+            runCatching { shot("23b-gallery-return-diagnostic", composeVisible = false) }
+            throw error
+        } finally {
+            runBlocking { dao.deletePhotosByIds(fixture.map { it.id }) }
         }
     }
 
@@ -571,6 +791,16 @@ class VaultReviewRemediationDeviceTest {
             ui.onAllNodesWithTag(tag).fetchSemanticsNodes().any(enabled::matches)
         }
         return ui.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun waitForCleanerFocus(cardKey: String) {
+        val focused = context.getString(R.string.cleaner_card_state_focused)
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithTag("arc_card_$cardKey").fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == focused
+            }
+        }
+        node("arc_card_$cardKey")
     }
 
     private fun node(tag: String): SemanticsNodeInteraction {

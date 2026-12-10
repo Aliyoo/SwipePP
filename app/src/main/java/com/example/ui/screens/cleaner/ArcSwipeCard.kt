@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +113,13 @@ internal fun ModernArcSwipeCard(
     onTapCard: () -> Unit,
     onOpenFullscreen: (PhotoItemEntity) -> Unit,
     modifier: Modifier = Modifier,
-    externalDragOffsetY: MutableFloatState? = null
+    externalDragOffsetY: MutableFloatState? = null,
+    galleryMotion: Boolean = false,
+    galleryDrag: GalleryCardDrag? = null,
+    heroArtworkSizePx: Int = 960,
+    galleryUndoRequest: Long? = null,
+    onGalleryUndoRevealed: (Long) -> Unit = {},
+    gallerySharedPrint: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -126,6 +133,20 @@ internal fun ModernArcSwipeCard(
     var isCommitting by remember(item.stableKey) { mutableStateOf(false) }
     var showFavoriteHeartBurst by remember(item.stableKey) { mutableStateOf(false) }
     val videoPlaybackMemory = remember(item.stableKey) { CleanerVideoPlaybackMemory() }
+    val restoreLift = remember(item.stableKey) { mutableFloatStateOf(0f) }
+    val restoreDistance = with(density) { 24.dp.toPx() }
+    val livePageOffset by rememberUpdatedState(pageOffsetProvider)
+    val paperReveal by remember(item.stableKey, galleryMotion) {
+        derivedStateOf { !galleryMotion || livePageOffset().absoluteValue < 0.96f }
+    }
+
+    LaunchedEffect(item.stableKey, galleryUndoRequest) {
+        val request = galleryUndoRequest ?: return@LaunchedEffect
+        animate(restoreDistance, 0f, animationSpec = spring(dampingRatio = 0.86f)) { value, _ ->
+            restoreLift.floatValue = value
+        }
+        onGalleryUndoRevealed(request)
+    }
 
     val arcDropBasePx = with(density) { 42.dp.toPx() }
     val trashThresholdPx = with(density) { 78.dp.toPx() }
@@ -221,15 +242,29 @@ internal fun ModernArcSwipeCard(
                 val arcScale = lerp(1f, 0.85f, clampedAbs)
                 val arcAlpha = lerp(1f, 0.65f, clampedAbs)
 
-                translationY = arcDropPx + dragY
-                rotationZ = arcTiltDeg + (dragY * -0.014f)
-                scaleX = arcScale * (1f - trashProgress * 0.08f)
-                scaleY = arcScale * (1f - trashProgress * 0.08f)
-                alpha = arcAlpha * (1f - trashProgress * 0.35f)
+                translationY = (if (galleryMotion) arcDropPx * 0.34f else arcDropPx) +
+                    dragY + restoreLift.floatValue
+                if (galleryMotion) {
+                    translationX = (-pageOffset).coerceIn(0f, 1f) * 18.dp.toPx()
+                    rotationZ = (-pageOffset * 3.2f - dragY * 0.008f).coerceIn(-6f, 6f)
+                    val scale = lerp(1f, 0.92f, clampedAbs) * (1f - trashProgress * 0.025f)
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = if (pageOffset > 0f) (1f - clampedAbs) else 1f
+                } else {
+                    rotationZ = arcTiltDeg + (dragY * -0.014f)
+                    scaleX = arcScale * (1f - trashProgress * 0.08f)
+                    scaleY = arcScale * (1f - trashProgress * 0.08f)
+                    alpha = arcAlpha * (1f - trashProgress * 0.35f)
+                }
                 cameraDistance = 12f * this.density
             }
-            .pointerInput(item.stableKey, isFocused) {
+            .pointerInput(item.stableKey, isFocused, galleryDrag) {
                 if (!isFocused) return@pointerInput
+                if (galleryDrag != null) {
+                    detectGalleryCardDrag(galleryDrag, scope, haptics, onSwipeUpTrash, onSwipeDownKeep)
+                    return@pointerInput
+                }
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -376,6 +411,7 @@ internal fun ModernArcSwipeCard(
                 )
                 .testTag("arc_card_${item.stableKey}")
         ) {
+            if (!paperReveal) return@Surface
             // 3dp 纸材内衬 + 1dp 弱金内线
             Box(
                 modifier = Modifier
@@ -408,9 +444,9 @@ internal fun ModernArcSwipeCard(
                         photo = item.primaryPhoto,
                         contentDescription = stringResource(R.string.cd_photo_card),
                         downsampleTier = ImageDownsampleTier.HERO_CARD,
-                        targetSizePx = 960,
+                        targetSizePx = heroArtworkSizePx,
                         badgeBottomPadding = 42.dp,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().then(gallerySharedPrint)
                     )
 
                     if (item.primaryPhoto.isVideo) {

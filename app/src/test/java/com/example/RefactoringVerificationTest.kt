@@ -297,11 +297,8 @@ class RefactoringVerificationTest {
         composeRule.onNodeWithTag("gallery_quick_bursts").performClick().assertIsSelected()
         composeRule.waitForIdle()
 
-        // Frozen scope confirmation sends only the filtered burst photos into ArcCleaner
+        // Gallery sends only the filtered burst IDs to the app's single scope review.
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
-        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertIsDisplayed()
-        assertEquals(emptySet<Long>(), launchedCustomIds)
-        composeRule.onNodeWithTag("gallery_cleanup_confirm_scope").performClick()
         composeRule.waitForIdle()
         assertEquals("整理 · 连拍组", launchedCustomTitle)
         assertEquals(setOf(1L, 2L), launchedCustomIds)

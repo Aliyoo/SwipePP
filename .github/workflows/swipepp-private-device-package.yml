@@ -1,0 +1,53 @@
+name: SwipePP private device package
+
+on:
+  push:
+    branches: [review/device-package-20261210]
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify combined sources and assemble the Galaxy test binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Only a disposable CI signature is used here. The owner signs locally.
+          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey             -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Ephemeral CI"
+          # JDK 21 is already available on this runner.
+          sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
+          bash ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
+      - name: Seal the candidate before upload
+        shell: bash
+        env:
+          PUBLIC_RECIPIENT_CERT_BASE64: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUVQVENDQXFXZ0F3SUJBZ0lVZjU2SGVELzliRGNmdG9JKzdmaEUzVXFyL2lVd0RRWUpLb1pJaHZjTkFRRUwKQlFBd0xqRXNNQ29HQTFVRUF3d2pVM2RwY0dWUVVDQjBaVzF3YjNKaGNua2djR0ZqYTJGblpTQjBjbUZ1YzNCdgpjblF3SGhjTk1qWXhNakV3TURjME1ESTNXaGNOTWpZeE1qRXlNRGMwTURJM1dqQXVNU3d3S2dZRFZRUUREQ05UCmQybHdaVkJRSUhSbGJYQnZjbUZ5ZVNCd1lXTnJZV2RsSUhSeVlXNXpjRzl5ZERDQ0FhSXdEUVlKS29aSWh2Y04KQVFFQkJRQURnZ0dQQURDQ0FZb0NnZ0dCQU9JcjByQXM4b2R4ZVZYeWYwemdKTEpxa1JJaXhXRzNRRGlydnBNWApwSm5xREExNkRVTm9zQXlGT3lUK3pFN054bXBES1BxQzdpL3ozcnRiZlBONHk1UVBRTjBleUtsbUdjUVNmRnNkCnB0MG5pRVVNeURRVDBUaGtjK1djSml1NSsrNVRFVWlKb2dnQWY4WE95YVZKakEzdStPaUpyeW5EVmoyWU5WOXIKeW81U1pZTm9LaG9RTFVlcVFwSnFISk1WM2dlT0h0QjExSEdxM3psaW5VRHh2dkhOQnRtQ2FrOXlqL1ZRVThSMwo2d0dKR3lGS3p0NXIvR2NSYWNzTEdjNXNyVEN6dmVUQVM2UGpuQ3B0QUxoc296NG9CU3RXYmJ6L1g4ZHNFZk5WCk1XeFpMWXR0Z290MnJseFVndnk5QWhab21wc1hGTDl0SU5wT2ZwWjhVd2hSRG1laVIwZU1QUzJFbjE3dmlUSXkKaUczaUI2MHB0V1RCN0daOWZ4aWwwTjNmeDFZYURpT1h0MDVrUWsvaEVRYWR5ZUtrS2lrVnBwZWNmbnp0djcydgp2OElUeWt6eVNGRVRQVGN1eVJBcnF0WlJxREcrWTdkbWR1UU5SdUtLQ21BOWEzV1YxQkh5YjYwa3dHSnpMZUFMCnBIS3JhNGZVQzIwN3RyMTBTUzZLSktmcE53SURBUUFCbzFNd1VUQWRCZ05WSFE0RUZnUVVEc2RETnY5dUtIU1cKUzBLMHZKZlUvMVFlMUNnd0h3WURWUjBqQkJnd0ZvQVVEc2RETnY5dUtIU1dTMEswdkpmVS8xUWUxQ2d3RHdZRApWUjBUQVFIL0JBVXdBd0VCL3pBTkJna3Foa2lHOXcwQkFRc0ZBQU9DQVlFQTE2eXpDQmxIR3JhbjdadzdmRnpECi9xajFxRURVOGNhaUc2S2ZHSi9OTE5RaXBYUHhlS1RFeU5zb0pWb1ArdDkzSjJUaGdmQkVxaXBvV2V0TTI0S1EKWjFud2ZEN1d6d2REK3MxMnFsTm5oT3NYOVVoK1hMTW5HdlE2T3ZQdUxTZ1BUNGNFL2lzZ3M3cEhUTG1JOWlHSQp0bWNBQVpTaXFRWUNQcnFZckFNSVZxdnA4QkpWaTVuWHRsRlZqVEZQNmZOS0tQaHF6N2ZxVk15R1lFcWYzbDRHCjE0N0RIL1VGY3ZBYWVvOFNDMnA5Qkt0dS9oOEkwMnhoNE0yVXpXNXlEMDlKNmRkK3lpUy81anZEazJWNVl0SzgKM3k4TU83ZTV1VFEzMC9kcGU3dkJ2elkzNWkrRDVCZ3NNakI1S0kyN1BCSnlzYURqZnE3WUsxNktPU2k0d3pXWQp3TFhpME5HVC92dEV5d3lQOFBLd1Bnb0luRGk5cXd6LzNqN2RoMTZoNjBZYmxDcmpjTmdFQnBHeUVhS3pVcEdBClAzUi9HNEt1Q1lIMFRPS1VvMGhQRlRqdFFGK01kNGV0a1Vlc0lDblhHU05zcEFKUzQvNFZqZ1N5KzZsbDYzL00KTFJEbDdObVFUaEVnRTdsYk5ZcWR6WHI0SmRlL1ptMG82Qm9lKzZ5NmhTWHoKLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test -s "$apk"
+          unzip -tq "$apk"
+          mkdir -p "$RUNNER_TEMP/secure-apk"
+          # The repository receives ciphertext only; this public certificate cannot decrypt it.
+          printf '%s' "$PUBLIC_RECIPIENT_CERT_BASE64" | base64 -d > "$RUNNER_TEMP/recipient.pem"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$apk"             -out "$RUNNER_TEMP/secure-apk/swipepp-arm64.apk.cms" "$RUNNER_TEMP/recipient.pem"
+          sha256sum < "$apk" | cut -d' ' -f1 > "$RUNNER_TEMP/secure-apk/unsigned-payload.sha256"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/secure-apk/revision.txt"
+          printf '%s\n' 'arm64-v8a' > "$RUNNER_TEMP/secure-apk/abi.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swipepp-encrypted-device-package
+          path: ${{ runner.temp }}/secure-apk/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
