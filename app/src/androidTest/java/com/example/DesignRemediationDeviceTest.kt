@@ -64,7 +64,6 @@ class DesignRemediationDeviceTest {
         capture("03-yearbook")
         await("flipbook_back_button").performClick()
         await("nav_tab_gallery").performClick()
-        await("gallery_tools_button").performClick()
         await("gallery_swipe_clean_button")
         compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
         capture("04-gallery-scope")

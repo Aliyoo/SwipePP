@@ -3675,6 +3675,12 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     suspend fun prepareVaultOperation(targets: List<PhotoItemEntity>): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && targets.any { !it.isSample } &&
+            repository.checkMediaAccess() != MediaAccessLevel.FULL
+        ) {
+            showBanner(getApplication<Application>().getString(R.string.vault_purge_full_access_required))
+            return null
+        }
         if (!validateSelection(targets)) return null
         val id = UUID.randomUUID().toString()
         return id.takeIf { database.flipYearDao().beginVaultSelection(id, targets) }

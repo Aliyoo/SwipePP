@@ -934,7 +934,7 @@ fun GalleryScreen(
                             var showTools by remember { mutableStateOf(false) }
                             val cleanupLabel = stringResource(if (selectedAlbumFilter != null ||
                                 searchQuery.isActive || smartFilter != GallerySmartFilter.ALL
-                            ) R.string.gallery_cleanup_current else R.string.gallery_cleanup_swipe)
+                            ) R.string.gallery_cleanup_current else R.string.gallery_cleanup_start_scope)
                             val fallbackCleanupTitle = when {
                                 selectedAlbumFilter != null -> stringResource(R.string.gallery_cleanup_album_title, selectedAlbumFilter.orEmpty())
                                 smartFilter != GallerySmartFilter.ALL -> stringResource(R.string.gallery_cleanup_filter_title, smartFilter.displayLabel())
@@ -969,21 +969,10 @@ fun GalleryScreen(
                                     fontSize = 28.sp,
                                     modifier = Modifier.weight(1f).testTag("gallery_header_identity")
                                 )
-                                if (resumableGalleryCleanup != null) {
+                                if (canCleanCurrentScope) {
                                     DecoIconControl(
                                         DecoIconKind.SWIPE_CLEANUP,
-                                        stringResource(R.string.cleanup_resume_action),
-                                        DecoGold,
-                                        {
-                                            hapticEngine.pageFlipLift()
-                                            onResumeGalleryCleanup(resumableGalleryCleanup)
-                                        },
-                                        Modifier.testTag("gallery_context_resume")
-                                    )
-                                } else if (canCleanCurrentScope) {
-                                    DecoIconControl(
-                                        DecoIconKind.SWIPE_CLEANUP,
-                                        stringResource(R.string.cleanup_resume_action),
+                                        cleanupLabel,
                                         DecoGold,
                                         {
                                             hapticEngine.pageFlipLift()
@@ -1039,22 +1028,21 @@ fun GalleryScreen(
                                                 showGalleryStatusPanel = true
                                             }
                                         )
-                                        if (resumableGalleryCleanup != null && canCleanCurrentScope) GalleryDrawerAction(
+                                        if (resumableGalleryCleanup != null) GalleryDrawerAction(
                                             text = {
                                                 Column {
-                                                    Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround)
-                                                    Text(stringResource(R.string.gallery_cleanup_scope_detail, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds.size),
-                                                        style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.74f))
+                                                    Text(stringResource(R.string.cleanup_resume_action),
+                                                        style = DecoType.Action, color = DecoInkOnGround)
+                                                    Text(resumableGalleryCleanup.spec.title, style = DecoType.Meta,
+                                                        color = DecoInkOnGround.copy(alpha = 0.74f))
                                                 }
                                             },
                                             leadingIcon = { DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold) },
-                                            modifier = Modifier.testTag("gallery_swipe_clean_button"),
+                                            modifier = Modifier.testTag("gallery_context_resume"),
                                             onClick = {
                                                 showTools = false
                                                 hapticEngine.pageFlipLift()
-                                                pendingCleanupScope = GalleryCleanupDraft(
-                                                    cleanupTitle, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds
-                                                )
+                                                onResumeGalleryCleanup(resumableGalleryCleanup)
                                             }
                                         )
                                         if (!similarityMode && burstEntries.isNotEmpty()) {
@@ -1247,8 +1235,7 @@ fun GalleryScreen(
                     }
                 }
 
-                val showPartialAccessHint = uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL ||
-                    uiState.inaccessibleMediaCount > 0
+                val showPartialAccessHint = uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL
                 if (showPartialAccessHint && !dismissedPartialAccessHint) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
@@ -1266,7 +1253,11 @@ fun GalleryScreen(
                         ) {
                             DecoIcon(DecoIconKind.INFO, DecoGold, iconSize = 17.dp)
                             Text(
-                                stringResource(R.string.gallery_partial_access_compact, uiState.inaccessibleMediaCount),
+                                if (uiState.inaccessibleMediaCount > 0) {
+                                    stringResource(R.string.gallery_partial_access_compact, uiState.inaccessibleMediaCount)
+                                } else {
+                                    stringResource(R.string.gallery_status_access_partial)
+                                },
                                 style = DecoType.Meta,
                                 color = DecoInkOnGround.copy(alpha = 0.86f),
                                 maxLines = 1,

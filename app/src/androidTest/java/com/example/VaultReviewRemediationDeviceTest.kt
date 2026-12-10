@@ -1,24 +1,43 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.content.ContentUris
+import android.net.Uri
+import android.view.accessibility.AccessibilityNodeInfo
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore.MediaColumns
 import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.data.EmbeddedMotionPhotoDetector
+import com.example.data.FlipYearDao
 import com.example.data.FlipYearDatabase
+import com.example.data.LocalMediaScanner
+import com.example.data.MediaAccessLevel
+import com.example.data.MotionPhotoType
+import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.ReclaimStage
+import com.example.data.SystemMediaState
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -105,92 +124,336 @@ class VaultReviewRemediationDeviceTest {
         }
     }
 
-    @Test fun vaultDeviceScopeDoesNotSqueezeActionTitle() {
+    @Test fun vaultDeviceScopeDoesNotSqueezeActionTitle() = withDeviceFixture { dao, _, photo ->
+        val id = photo.id
+        val restore = node("restore_photo_$id").fetchSemanticsNode()
+        check(restore.size.width >= (48 * context.resources.displayMetrics.density).toInt())
+        nodeUnmerged("vault_restore_icon_$id")
+        val review = node("vault_purge_button")
+        shot("11-vault-full-action-title")
+        val title = nodeUnmerged("vault_review_action_title")
+        val scope = nodeUnmerged("vault_review_action_scope")
+        verifyText(title, oneLine = true)
+        verifyText(scope)
+        check(title.fetchSemanticsNode().boundsInRoot.bottom <= scope.fetchSemanticsNode().boundsInRoot.top)
+        val restoreDock = node("vault_restore_all_button").fetchSemanticsNode().boundsInRoot
+        val reviewDock = review.fetchSemanticsNode().boundsInRoot
+        check(restoreDock.right <= reviewDock.left || restoreDock.bottom <= reviewDock.top)
+        review.performClick()
+        node("vault_purge_confirmation_sheet")
+        node("vault_purge_sheet_cancel").performClick()
+        node("restore_photo_$id")
+        assertEquals(PhotoStatus.TRASHED, runBlocking { dao.getPhotosByIds(listOf(id)).single().photoStatus })
+    }
+
+    @Test fun vaultPermanentDeleteRequiresConsentAndReleasedBytesMatchFixture() = withDeviceFixture { dao, uri, photo ->
+        val scanner = LocalMediaScanner(context)
+        assertEquals(MediaAccessLevel.FULL, scanner.checkMediaAccess())
+        assertEquals(SystemMediaState.ACTIVE, scanner.querySystemMediaState(photo))
+        val before = runBlocking { dao.getCleanupStatsSync() }
+        val allowance = setOf("Delete", "Allow", "Delete permanently")
+        val denial = setOf("Cancel", "Don't allow", "Don’t allow")
+        fun openConsent() {
+            // Never launch an irreversible provider operation for a list we did not create.
+            assertEquals(listOf(photo.id), runBlocking { dao.observeTrashedPhotos().first().map { it.id } })
+            assertEquals(uri.toString(), photo.contentUri)
+            node("vault_purge_button").performClick()
+            node("vault_purge_row_${photo.id}")
+            val confirm = node("vault_dialog_confirm_purge")
+            confirm.assertTextContains(context.getString(R.string.vault_purge_permanent_count, 1))
+            confirm.performClick()
+            ui.waitUntil(20_000) {
+                platformButton("providers.media", "button1", allowance) != null &&
+                    platformButton("providers.media", "button2", denial) != null
+            }
+            val selection = runBlocking { dao.observeOpenVaultSelection().first() }
+            check(selection.size == 1 && selection.single().photoId == photo.id && selection.single().consent == "AWAITING")
+        }
+        openConsent()
+        shot("14-vault-system-permanent-consent", composeVisible = false)
+        hitPlatformButton(requireNotNull(platformButton("providers.media", "button2", denial)))
+        ui.waitUntil(20_000) {
+            val selection = runBlocking { dao.observeOpenVaultSelection().first() }
+            selection.size == 1 && selection.single().photoId == photo.id && selection.single().consent == "DENIED"
+        }
+        node("restore_photo_${photo.id}")
+        assertEquals(SystemMediaState.ACTIVE, scanner.querySystemMediaState(photo))
+        assertEquals(before?.totalPurgedBytes ?: 0L, runBlocking { dao.getCleanupStatsSync() }?.totalPurgedBytes ?: 0L)
+        shot("15-vault-permanent-cancelled")
+
+        openConsent()
+        hitPlatformButton(requireNotNull(platformButton("providers.media", "button1", allowance)))
+        ui.waitUntil(30_000) {
+            val row = runBlocking { dao.getPhotosByIds(listOf(photo.id)).single() }
+            row.photoStatus == PhotoStatus.PURGED && row.reclaimStageKind == ReclaimStage.FREED_CONFIRMED
+        }
+        assertEquals(SystemMediaState.ABSENT, scanner.querySystemMediaState(photo))
+        val after = checkNotNull(runBlocking { dao.getCleanupStatsSync() })
+        assertEquals((before?.totalPurgedBytes ?: 0L) + photo.fileSizeBytes, after.totalPurgedBytes)
+        assertEquals((before?.totalPurgedCount ?: 0) + 1, after.totalPurgedCount)
+        assertEquals(before?.pendingSystemTrashBytes ?: 0L, after.pendingSystemTrashBytes)
+        node("vault_empty_organize_button")
+        shot("16-vault-permanent-confirmed")
+    }
+
+    @Test fun gallerySeedBeforePermissionRevoke() = withDeviceFixture(stageInVault = false, keepForRevoke = true) { _, _, _ ->
+        assertEquals(MediaAccessLevel.FULL, LocalMediaScanner(context).checkMediaAccess())
+        node("nav_tab_gallery").performClick()
+        node("main_gallery_grid")
+    }
+
+    @Test fun galleryShowsNoAccessAfterRealPermissionRevoke() {
+        requireDisposableEmulator()
+        verifyAppearance()
+        val marker = File(context.filesDir, "gallery-revoke-fixture")
+        val uri = Uri.parse(marker.readText())
+        check(uri.authority == android.provider.MediaStore.AUTHORITY)
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val indexed = runBlocking { dao.observeAllActivePhotos().first().filter { it.contentUri == uri.toString() } }.single()
+        check(!indexed.isSample && !indexed.mediaStoreKey.isNullOrBlank())
+        try {
+            assertEquals(MediaAccessLevel.NONE, LocalMediaScanner(context).checkMediaAccess())
+            node("nav_tab_gallery").performClick()
+            node("gallery_no_access_empty_state")
+            ui.onNodeWithTag("gallery_partial_access_hint").assertDoesNotExist()
+            node("gallery_tools_button").performClick()
+            node("gallery_access_status_action").performClick()
+            node("gallery_access_status_panel")
+            ui.onNodeWithText(context.getString(R.string.gallery_status_access_none)).assertIsDisplayed()
+            ui.onNodeWithText(context.getString(R.string.gallery_status_access_partial)).assertDoesNotExist()
+            shot("17-gallery-access-after-real-revoke")
+        } finally {
+            runCatching { context.contentResolver.delete(uri, null, null) }
+            marker.delete()
+        }
+    }
+
+    @Test fun embeddedMotionPhotoPlaysPausesAndResumes() = withDeviceFixture(
+        stageInVault = false, motion = true
+    ) { dao, _, photo ->
+        ui.waitUntil(45_000) {
+            runBlocking { dao.getPhotosByIds(listOf(photo.id)).single().motionPhotoKind == MotionPhotoType.EMBEDDED }
+        }
+        node("yearbook_card_${photo.year}").performClick()
+        node("annual_memory_review_button").performClick()
+        node("memory_review_random_button").performClick()
+        node("memory_review_card_playback").performTouchInput { click() }
+        node("memory_review_inline_pause")
+        val time = Regex("""(\d{1,2}):(\d{2})\s*/\s*\d{1,2}:\d{2}""")
+        fun secondsElapsed(): Int? = ui.onAllNodes(
+            hasText("/", substring = true), useUnmergedTree = true
+        ).fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+            .firstNotNullOfOrNull { text ->
+                time.find(text.text)?.destructured?.let { (minutes, seconds) -> minutes.toInt() * 60 + seconds.toInt() }
+            }
+        ui.waitUntil(12_000) { (secondsElapsed() ?: 0) > 0 }
+        node("memory_review_inline_pause").performTouchInput { click() }
+        node("memory_review_inline_play")
+        val pausedAt = requireNotNull(secondsElapsed())
+        shot("18-motion-paused")
+        SystemClock.sleep(1_100)
+        assertEquals(pausedAt, secondsElapsed())
+        node("memory_review_inline_play").performTouchInput { click() }
+        ui.waitUntil(12_000) { (secondsElapsed() ?: 0) > pausedAt }
+    }
+
+    @Test fun galleryCleanerDecisionCanBeUndone() {
+        openDemo()
+        node("nav_tab_gallery").performClick()
+        node("gallery_swipe_clean_button").performTouchInput { click() }
+        node("gallery_cleanup_confirm_scope").performTouchInput { click() }
+        node("cleaner_header_title")
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
+        val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
+        fun decisions() = runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.decisionRecorded } }
+        assertEquals(0, decisions())
+        val pad = ui.onAllNodesWithTag("single_swipe_gesture_pad").fetchSemanticsNodes()
+        if (pad.isNotEmpty()) {
+            val step = -65f * context.resources.displayMetrics.density
+            node("single_swipe_gesture_pad").performTouchInput {
+                down(center)
+                moveBy(Offset(0f, step))
+                moveBy(Offset(0f, step))
+                up()
+            }
+        } else {
+            // Some editions begin with a burst. Exercise its actual delete action.
+            node("trash_burst_button").performTouchInput { click() }
+        }
+        ui.waitUntil(20_000) { decisions() == 1 }
+        node("cleaner_undo_button").performTouchInput { click() }
+        ui.waitUntil(20_000) { decisions() == 0 }
+        assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
+        shot("19-gallery-cleaner-after-undo")
+    }
+
+    @Test fun yearbookCollageExportPublishesReadableJpeg() {
+        requireDisposableEmulator()
+        openDemo()
+        val resolver = context.contentResolver
+        val images = android.provider.MediaStore.Images.Media.getContentUri(
+            android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+        )
+        fun ownedExports(): Set<Uri> = resolver.query(
+            images, arrayOf(MediaColumns._ID),
+            "${MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaColumns.RELATIVE_PATH} = ? AND ${MediaColumns.IS_PENDING} = 0",
+            arrayOf("FlipYear_2026_Cover_%.jpg", "Pictures/FlipYear/"), null
+        )?.use { rows ->
+            buildSet { while (rows.moveToNext()) add(ContentUris.withAppendedId(images, rows.getLong(0))) }
+        }.orEmpty()
+        val before = ownedExports()
+        try {
+            node("customize_cover_button_2026").performClick()
+            node("cover_mode_collage").performClick()
+            val export = ui.onNodeWithTag("collage_export_hd_button")
+            export.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            ui.waitUntil(40_000) { (ownedExports() - before).size == 1 }
+            val uri = (ownedExports() - before).single()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            requireNotNull(resolver.openInputStream(uri)).use { BitmapFactory.decodeStream(it, null, bounds) }
+            check(bounds.outWidth == 1400 && bounds.outHeight == 2000 && bounds.outMimeType == "image/jpeg")
+            requireNotNull(resolver.openInputStream(uri)).use {
+                val decoded = requireNotNull(BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+                    inSampleSize = 8
+                }))
+                decoded.recycle()
+            }
+            shot("20-yearbook-collage-export")
+        } finally {
+            (ownedExports() - before).forEach { resolver.delete(it, null, null) }
+        }
+    }
+
+    private fun requireDisposableEmulator() {
         val args = InstrumentationRegistry.getArguments()
-        fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
-            instrumentation.uiAutomation.executeShellCommand(command)
-        ).use { it.readBytes().decodeToString() }
         org.junit.Assume.assumeTrue(
-            args.getString("disposableAuditEmulator") == "true" &&
+            "Only the disposable API 34+ emulator may modify these generated fixtures",
+            android.os.Build.VERSION.SDK_INT >= 34 && args.getString("disposableAuditEmulator") == "true" &&
                 (shell("getprop ro.kernel.qemu").trim() == "1" || shell("getprop ro.boot.qemu").trim() == "1")
         )
+    }
+
+    private fun withDeviceFixture(
+        stageInVault: Boolean = true,
+        keepForRevoke: Boolean = false,
+        motion: Boolean = false,
+        checkFixture: (FlipYearDao, Uri, PhotoItemEntity) -> Unit
+    ) {
+        requireDisposableEmulator()
         verifyAppearance()
         val resolver = context.contentResolver
+        val title = "SwipePP-QA-${java.util.UUID.randomUUID()}" + if (motion) "_motionphoto.jpg" else ".jpg"
         val uri = requireNotNull(resolver.insert(
             android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY),
             android.content.ContentValues().apply {
-                put(MediaColumns.DISPLAY_NAME, "SwipePP-QA-${java.util.UUID.randomUUID()}.jpg")
+                put(MediaColumns.DISPLAY_NAME, title)
                 put(MediaColumns.MIME_TYPE, "image/jpeg")
                 put(MediaColumns.RELATIVE_PATH, "Pictures/SwipePPAudit/")
                 put(MediaColumns.IS_PENDING, 1)
             }
         ))
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        var kept = false
         try {
-            val bmp = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
-            try {
-                bmp.eraseColor(android.graphics.Color.rgb(114, 36, 40))
-                requireNotNull(resolver.openOutputStream(uri)).use { check(bmp.compress(Bitmap.CompressFormat.JPEG, 93, it)) }
-            } finally { bmp.recycle() }
-            assertEquals(1, resolver.update(uri, android.content.ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }, null, null))
+            val poster = java.io.ByteArrayOutputStream().use { out ->
+                val bmp = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+                try {
+                    bmp.eraseColor(android.graphics.Color.rgb(114, 36, 40))
+                    check(bmp.compress(Bitmap.CompressFormat.JPEG, 93, out))
+                    out.toByteArray()
+                } finally { bmp.recycle() }
+            }
+            var expectedOffset: Long? = null
+            val embeddedVideo = if (motion) {
+                instrumentation.context.assets.open("ui_audit_motion.mp4").use { it.readBytes() }
+            } else null
+            requireNotNull(resolver.openOutputStream(uri)).use { out ->
+                if (embeddedVideo != null) {
+                    val xmp = ("http://ns.adobe.com/xap/1.0/\u0000" +
+                        """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" GCamera:MotionPhoto="1"/></rdf:RDF></x:xmpmeta>""" +
+                        " ".repeat(2300)).toByteArray()
+                    val size = xmp.size + 2
+                    out.write(poster, 0, 2)
+                    out.write(byteArrayOf(0xff.toByte(), 0xe1.toByte(), (size shr 8).toByte(), size.toByte()))
+                    out.write(xmp)
+                    out.write(poster, 2, poster.size - 2)
+                    out.write(embeddedVideo)
+                    expectedOffset = (poster.size + xmp.size + 4).toLong()
+                } else {
+                    out.write(poster)
+                    expectedOffset = null
+                }
+            }
+            assertEquals(1, resolver.update(uri, android.content.ContentValues().apply {
+                put(MediaColumns.IS_PENDING, 0)
+            }, null, null))
+            val offset = expectedOffset
+            if (offset != null && embeddedVideo != null) {
+                val info = requireNotNull(EmbeddedMotionPhotoDetector(context).detect(
+                    uri.toString(), "image/jpeg", title, offset + embeddedVideo.size
+                ))
+                check(info.videoOffset == offset && info.videoLength == embeddedVideo.size.toLong())
+            }
             node("onboarding_grant_media_button").performClick()
-            fun allowButton(): android.view.accessibility.AccessibilityNodeInfo? {
-                val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
-                if (root.packageName?.toString()?.contains("permissioncontroller") != true) return null
-                fun visit(n: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
-                    if (n.isVisibleToUser && n.isEnabled &&
-                        (n.viewIdResourceName?.substringAfterLast('/') == "permission_allow_all_button" ||
-                            n.text?.toString() == "Allow all")) return n
-                    for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it) }?.let { return it }
-                    return null
-                }
-                return visit(root)
-            }
-            ui.waitUntil(20_000) { allowButton() != null }
-            val target = checkNotNull(allowButton())
-            val bounds = android.graphics.Rect().also(target::getBoundsInScreen)
-            shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
-            // The system dialog can briefly leave no resumed Compose root.
-            ui.waitUntil(25_000) {
-                runCatching {
-                    ui.onAllNodesWithTag("bookshelf_brand_title", useUnmergedTree = true)
-                        .fetchSemanticsNodes().isNotEmpty()
-                }.getOrDefault(false)
-            }
+            fun allowAll() = platformButton("permissioncontroller", "permission_allow_all_button", setOf("Allow all"))
+            ui.waitUntil(20_000) { allowAll() != null }
+            hitPlatformButton(requireNotNull(allowAll()))
+            node("bookshelf_brand_title")
             fun indexed() = runBlocking {
-                dao.observeAllActivePhotos().first().firstOrNull {
-                    !it.isSample && it.contentUri?.substringAfterLast('/') == uri.lastPathSegment
-                }
+                dao.observeAllActivePhotos().first().firstOrNull { !it.isSample && it.contentUri == uri.toString() }
             }
             ui.waitUntil(25_000) { indexed() != null }
-            val id = checkNotNull(indexed()).id
-            runBlocking { dao.updatePhotosStatus(listOf(id), PhotoStatus.TRASHED.name, System.currentTimeMillis()) }
-            node("nav_tab_vault").performClick()
-            val restore = node("restore_photo_$id").fetchSemanticsNode()
-            check(restore.size.width >= (48 * context.resources.displayMetrics.density).toInt())
-            nodeUnmerged("vault_restore_icon_$id")
-            node("vault_purge_button")
-            shot("11-vault-full-action-title")
-            val title = nodeUnmerged("vault_review_action_title")
-            val scope = nodeUnmerged("vault_review_action_scope")
-            verifyText(title, oneLine = true)
-            verifyText(scope)
-            check(title.fetchSemanticsNode().boundsInRoot.bottom <= scope.fetchSemanticsNode().boundsInRoot.top)
-            val restoreDock = node("vault_restore_all_button").fetchSemanticsNode().boundsInRoot
-            val reviewDock = node("vault_purge_button").fetchSemanticsNode().boundsInRoot
-            check(restoreDock.right <= reviewDock.left || restoreDock.bottom <= reviewDock.top)
-            node("vault_purge_button").performClick()
-            node("vault_purge_confirmation_sheet")
-            node("vault_purge_sheet_cancel").performClick()
-            node("restore_photo_$id")
-            assertEquals(PhotoStatus.TRASHED, runBlocking { dao.getPhotosByIds(listOf(id)).single().photoStatus })
-        } finally { resolver.delete(uri, null, null) }
+            val photo = checkNotNull(indexed())
+            check(!photo.mediaStoreKey.isNullOrBlank())
+            if (stageInVault) {
+                check(runBlocking { dao.observeTrashedPhotos().first() }.isEmpty())
+                runBlocking { dao.updatePhotosStatus(listOf(photo.id), PhotoStatus.TRASHED.name, System.currentTimeMillis()) }
+                node("nav_tab_vault").performClick()
+            }
+            checkFixture(dao, uri, photo)
+            if (keepForRevoke) {
+                File(context.filesDir, "gallery-revoke-fixture").writeText(uri.toString())
+                kept = true
+            }
+        } finally {
+            if (!kept) runCatching { resolver.delete(uri, null, null) }
+        }
     }
+
+    private fun platformButton(packageFragment: String, id: String, labels: Set<String>): AccessibilityNodeInfo? {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
+        if (root.packageName?.toString()?.contains(packageFragment) != true) return null
+        fun visit(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.isEnabled && node.isVisibleToUser &&
+                (node.viewIdResourceName?.substringAfterLast('/') == id || node.text?.toString()?.let(labels::contains) == true)
+            ) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }?.let { return it }
+            return null
+        }
+        return visit(root)
+    }
+
+    private fun hitPlatformButton(node: AccessibilityNodeInfo) {
+        val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+        check(!bounds.isEmpty)
+        shell("input tap ${bounds.centerX()} ${bounds.centerY()}")
+    }
+
+    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        instrumentation.uiAutomation.executeShellCommand(command)
+    ).use { it.readBytes().decodeToString() }
 
     @Test fun galleryBatchDescriptionsShowCompleteText() {
         openDemo()
         node("nav_tab_gallery").performClick()
+        node("gallery_swipe_clean_button")
         node("gallery_tools_button").performClick()
+        node("gallery_access_status_action").performClick()
+        node("gallery_access_status_panel")
+        ui.onNodeWithText(context.getString(R.string.gallery_status_access_none)).assertIsDisplayed()
+        shot("13-gallery-access-status")
+        androidx.test.espresso.Espresso.pressBack()
         node("gallery_enter_multiselect_button").performClick()
         node("gallery_selection_toggle_all").performClick()
         node("bulk_more_button").performClick()
@@ -259,13 +522,16 @@ class VaultReviewRemediationDeviceTest {
     }
 
     private fun node(tag: String): SemanticsNodeInteraction {
-        ui.waitUntil(timeoutMillis = 25_000) { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(timeoutMillis = 25_000) {
+            // During a native permission dialog transition there may be no Compose root.
+            runCatching { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
         return ui.onNodeWithTag(tag).assertIsDisplayed()
     }
 
-    private fun shot(stem: String) {
+    private fun shot(stem: String, composeVisible: Boolean = true) {
         repeat(4) {
-            ui.waitForIdle()
+            if (composeVisible) ui.waitForIdle()
             SystemClock.sleep(350)
             val first = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
             try {

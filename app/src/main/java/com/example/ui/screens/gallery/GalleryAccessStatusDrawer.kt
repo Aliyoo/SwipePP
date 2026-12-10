@@ -59,21 +59,19 @@ internal fun GalleryAccessStatusDrawer(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val hasPartialMediaAccess = uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL ||
-                uiState.inaccessibleMediaCount > 0
-            val accessLabel = when {
-                hasPartialMediaAccess -> R.string.gallery_media_access_partial
-                uiState.mediaAccessLevel == MediaAccessLevel.FULL -> R.string.gallery_status_access_full
-                else -> R.string.gallery_status_access_none
+            val accessLabel = when (uiState.mediaAccessLevel) {
+                MediaAccessLevel.NONE -> R.string.gallery_status_access_none
+                MediaAccessLevel.PARTIAL -> R.string.gallery_status_access_partial
+                MediaAccessLevel.FULL -> R.string.gallery_status_access_full
             }
-            Text(text = if (hasPartialMediaAccess) {
-                    stringResource(accessLabel, uiState.inaccessibleMediaCount)
-                } else {
-                    stringResource(accessLabel)
-                },
+            Text(
+                text = stringResource(accessLabel),
                 style = DecoType.Action,
                 color = DecoInkOnGround
             )
+            if (uiState.mediaAccessLevel != MediaAccessLevel.NONE && uiState.inaccessibleMediaCount > 0) {
+                StatusLine(stringResource(R.string.gallery_status_known_unavailable, uiState.inaccessibleMediaCount))
+            }
 
             val scanErrorText = uiState.scanError?.let { error ->
                 when (error.kind) {
@@ -170,11 +168,14 @@ internal fun GalleryAccessStatusDrawer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                if (uiState.mediaAccessLevel != MediaAccessLevel.FULL || uiState.inaccessibleMediaCount > 0) {
+                if (uiState.mediaAccessLevel != MediaAccessLevel.FULL) {
+                    val permissionAction = if (uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
+                        R.string.action_grant_media
+                    } else R.string.gallery_action_expand_media_access
                     TextButton(
                         onClick = onRequestMediaPermission,
                         modifier = Modifier.testTag("gallery_status_expand_access")
-                    ) { Text(stringResource(R.string.gallery_action_expand_media_access), color = DecoGold) }
+                    ) { Text(stringResource(permissionAction), color = DecoGold) }
                 }
                 if (!uiState.hasMediaLocationPermission) {
                     TextButton(
@@ -193,7 +194,11 @@ internal fun GalleryAccessStatusDrawer(
                         modifier = Modifier.testTag("gallery_status_reparse_location")
                     ) { Text(stringResource(R.string.gallery_action_reparse_location), color = DecoGold) }
                 }
-                if (uiState.scanError != null && !uiState.isScanningDevice) {
+                if (
+                    uiState.scanError != null && !uiState.isScanningDevice &&
+                    uiState.scanError.kind != ScanErrorKind.PERMISSION_NONE &&
+                    uiState.scanError.kind != ScanErrorKind.PERMISSION_PARTIAL
+                ) {
                     TextButton(
                         onClick = {
                             onRetryRequested(GalleryStatusRetry.SCAN)
