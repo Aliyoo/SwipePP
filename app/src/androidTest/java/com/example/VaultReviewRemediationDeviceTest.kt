@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -261,7 +262,16 @@ class VaultReviewRemediationDeviceTest {
         openDemo()
         node("nav_tab_gallery").performClick()
         node("gallery_swipe_clean_button").performTouchInput { click() }
-        node("gallery_cleanup_confirm_scope").performTouchInput { click() }
+        node("gallery_cleanup_confirm_scope").performClick()
+        // Gallery freezes the selected result; the shared review validates that scope
+        // again before a durable session can be created.
+        node("cleanup_scope_review_drawer")
+        ui.waitUntil(25_000) {
+            ui.onAllNodesWithTag("cleanup_scope_review_confirm").fetchSemanticsNodes().any {
+                isEnabled().matches(it)
+            }
+        }
+        node("cleanup_scope_review_confirm").performClick()
         node("cleaner_header_title")
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
         ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
@@ -396,9 +406,14 @@ class VaultReviewRemediationDeviceTest {
                 check(info.videoOffset == offset && info.videoLength == embeddedVideo.size.toLong())
             }
             node("onboarding_grant_media_button").performClick()
-            fun allowAll() = platformButton("permissioncontroller", "permission_allow_all_button", setOf("Allow all"))
-            ui.waitUntil(20_000) { allowAll() != null }
-            hitPlatformButton(requireNotNull(allowAll()))
+            fun allowAll() = platformButton("permissioncontroller", "permission_allow_all_button", emptySet())
+            ui.waitUntil(20_000) { allowAll()?.isClickable == true }
+            // At large font scales the permission window may still be moving when
+            // accessibility first exposes the button. Click the actual view, not its coordinates.
+            check(requireNotNull(allowAll()).performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                "Android's Allow all button did not accept the click"
+            }
+            ui.waitUntil(20_000) { LocalMediaScanner(context).checkMediaAccess() == MediaAccessLevel.FULL }
             node("bookshelf_brand_title")
             fun indexed() = runBlocking {
                 dao.observeAllActivePhotos().first().firstOrNull { !it.isSample && it.contentUri == uri.toString() }
