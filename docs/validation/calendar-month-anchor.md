@@ -2,7 +2,7 @@
 
 Prior behavior used the tapped date to set both a day filter and that day's review status. An annual calendar tap and the monthly button now share a year/month scope (and the current media/permission rules). The optional date selects the closest currently eligible card, preserving the existing order for a tie and keeping a burst intact. A new round persists the full rotated queue, including the cards before the anchor. An already active round preserves its card membership and decisions; a calendar tap can rotate the visit without changing the saved task.
 
-Normal calendar starts revalidate real access and freeze the exact media IDs, then open the cleaner directly. They do not show the generic scope drawer. The already-finished month gives a short inline message rather than starting a re-review. The explicit re-review button continues to work. A genuinely different unfinished scope retains the switch/continue dialog, and system settings and deletion confirmations are not bypassed. Other cleaner entry points retain their existing confirmation.
+Normal calendar starts revalidate real access and freeze the exact media IDs, then open the cleaner directly. They do not show the generic scope drawer. On return, the existing monthly button resumes the saved round without a transient bottom hint covering it. The already-finished month gives a short inline message rather than starting a re-review. The explicit re-review button continues to work. A genuinely different unfinished scope retains the switch/continue dialog, and system settings and deletion confirmations are not bypassed. Other cleaner entry points retain their existing confirmation.
 
 ## Validation
 

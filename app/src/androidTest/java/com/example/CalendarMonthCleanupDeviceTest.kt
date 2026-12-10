@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.FlipYearDatabase
@@ -37,7 +39,7 @@ class CalendarMonthCleanupDeviceTest {
     @Test fun tappingADatePositionsAnUnfilteredMonthAndNoScopeDrawer() {
         seedOctober(allReviewed = false)
         openOctober()
-        node("calendar_day_10_12").performClick()
+        node("calendar_day_10_12").performTouchInput { click() }
         checkDate(12, 1, 4)
         val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
         assertEquals(2026, session.year)
@@ -62,14 +64,16 @@ class CalendarMonthCleanupDeviceTest {
         node("cleaner_back_button").performClick()
 
         // The explicit month button and the calendar day share the same saved round.
-        node("clean_month_button_10").performClick()
+        val monthButton = node("clean_month_button_10")
+        ui.onNodeWithTag("cleanup_resume_hint").assertDoesNotExist()
+        monthButton.performTouchInput { click() }
         checkDate(3, 1, 3)
         assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession()?.sessionId })
         node("cleaner_back_button").performClick()
 
         // The 18th has already been reviewed. Keep the same pending scope and
         // start at the closest pending day, the 21st, rather than opening a new round.
-        node("calendar_day_10_18").performClick()
+        node("calendar_day_10_18").performTouchInput { click() }
         checkDate(21, 1, 3)
         assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession()?.sessionId })
         assertEquals(originalOrder, runBlocking { dao.getCleanupSessionCards(session.sessionId) }.map { it.cardKey })

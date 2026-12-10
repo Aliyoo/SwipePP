@@ -1327,9 +1327,11 @@ fun FlipYearApp(
                             val entrySource = CleanerEntrySource.fromRouteKey(entry.arguments?.getString("source"))
                             val isCustomSession = entry.arguments?.getBoolean("custom") ?: false
                             val cleanerSessionId = entry.arguments?.getString("sessionId").orEmpty()
+                            val isFlipbookMonth = entrySource == CleanerEntrySource.FLIPBOOK &&
+                                yearArg != null && monthArg != null && dayArg == null &&
+                                locArg == null && !isCustomSession
                             val visitAnchor = entry.arguments?.getString("monthStartCard")
-                                ?.takeIf { it.isNotEmpty() && entrySource == CleanerEntrySource.FLIPBOOK &&
-                                    yearArg != null && monthArg != null && dayArg == null }
+                                ?.takeIf { it.isNotEmpty() && isFlipbookMonth }
                             val openedAtMillis = rememberSaveable { System.currentTimeMillis() }
                             val activeCleanerSession = uiState.activeCleanerSession?.takeIf { session ->
                                 val entity = session.entity
@@ -1464,7 +1466,9 @@ fun FlipYearApp(
                                     .ifEmpty { listOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) },
                                 onBack = {
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
-                                    if (navController.popBackStack() && cleanerSessionId.isNotEmpty()) {
+                                    // The month already has a persistent resume action. A bottom
+                                    // hint would cover that action just as the reader returns.
+                                    if (navController.popBackStack() && cleanerSessionId.isNotEmpty() && !isFlipbookMonth) {
                                         val returningTo = navController.currentBackStackEntry
                                         if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF) {
                                             cleanerLaunchScope.launch {
