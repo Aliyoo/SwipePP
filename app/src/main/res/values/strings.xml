@@ -549,6 +549,7 @@
     <string name="gallery_cleanup_filtered_title">整理筛选结果</string>
     <string name="gallery_cleanup_all_title">整理画廊媒体</string>
     <string name="gallery_cleanup_current">整理当前结果</string>
+    <string name="gallery_cleanup_start_scope">开始整理</string>
     <string name="gallery_multiselect">多选</string>
     <string name="gallery_global_filter_notice">全局筛选：仅显示%1$s</string>
     <string name="gallery_show_all">显示全部</string>
