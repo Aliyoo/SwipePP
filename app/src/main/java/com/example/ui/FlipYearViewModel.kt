@@ -279,7 +279,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
-    private val restoredCleanerUndoSessionIds = mutableSetOf<String>()
+    private var cleanerUndoBinding = 0L
     private val mediaFilter = MutableStateFlow(MediaFilter.ALL)
     private val themePreferences = ThemePreferences(application)
     private val privacyPreferences = LibraryPrivacyPreferences(application)
@@ -3505,6 +3505,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
+        // Let the previously queued UI decision reach Room before rolling it back.
+        if (snapshot.cleanerSessionId != null) enqueueCleanerSessionMutation { }.await()
         val ids = snapshot.photoStates.map { it.photoId }.distinct()
         val rows = repository.getPhotosByIds(ids)
         if (rows.size != ids.size || !validateSelection(rows)) {
@@ -3800,22 +3802,29 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun bindCleanerSession(sessionId: String) {
         currentCleanerSessionId.value = sessionId
-        if (!restoredCleanerUndoSessionIds.add(sessionId)) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val actions = database.flipYearDao().getActiveCleanupSessionActions(sessionId)
+        val binding = ++cleanerUndoBinding
+        viewModelScope.launch {
+            val actions = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                database.flipYearDao().getActiveCleanupSessionActions(sessionId)
+            }
+            if (cleanerUndoBinding != binding || currentCleanerSessionId.value != sessionId) return@launch
+            // An entry can be closed and reopened after the scoped stack is cleared.
+            // Restore its still-live actions, including ones already in the global stack.
             val snapshots = actions.mapNotNull(::undoSnapshotFromCleanupAction)
-            if (snapshots.isEmpty()) return@launch
-            val existingIds = undoStack.value.mapTo(HashSet()) { it.id }
-            val restored = snapshots.filter { it.id !in existingIds }
-            undoStack.value = (undoStack.value + restored).takeLast(25)
-            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + restored)
-                .distinctBy { it.id }
-                .takeLast(25)
+            if (snapshots.isNotEmpty()) {
+                undoStack.update { (it + snapshots).distinctBy { snapshot -> snapshot.id }.takeLast(25) }
+                cleanerSessionUndoStack.update { local ->
+                    (snapshots + local).distinctBy { it.id }.takeLast(25)
+                }
+            }
         }
     }
 
     fun unbindCleanerSession(sessionId: String) {
-        if (currentCleanerSessionId.value == sessionId) currentCleanerSessionId.value = null
+        if (currentCleanerSessionId.value == sessionId) {
+            currentCleanerSessionId.value = null
+            cleanerUndoBinding++
+        }
     }
 
     private fun pushUndo(snapshot: UndoSnapshot, inCleanerSession: Boolean = false) {

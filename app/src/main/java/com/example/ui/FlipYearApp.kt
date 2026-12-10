@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -71,6 +73,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +120,10 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
+import com.example.ui.screens.gallery.GalleryPrintOrigins
+import com.example.ui.screens.gallery.LocalGalleryPrintElement
+import com.example.ui.screens.gallery.LocalGalleryPrintOrigins
+import com.example.ui.screens.gallery.canShareGalleryPrint
 import com.example.data.PhotoStatus
 import com.example.ui.components.DecoPosterPanel
 import com.example.ui.components.DecoBottomDrawer
@@ -233,9 +240,15 @@ private data class CleanerScopeReview(
 private data class PendingCleanerNavigation(
     val entryId: String,
     val accessEpoch: Long,
-    val session: ActiveCleanerSession
+    val session: ActiveCleanerSession,
+    val printPhotoId: Long? = null
 )
 
+private data class GalleryPrintFlight(val originEntryId: String, val sessionId: String, val photoId: Long) {
+    val key: String get() = "gallery-cleaner-print:$sessionId:$photoId"
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FlipYearApp(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -490,6 +503,9 @@ fun FlipYearApp(
     var cleanerScopeReview by remember { mutableStateOf<CleanerScopeReview?>(null) }
     var pendingCleanerNavigation by remember { mutableStateOf<PendingCleanerNavigation?>(null) }
     val navigationHostView = LocalView.current
+    val galleryPrintOrigins = remember(access.epoch) { GalleryPrintOrigins() }
+    var galleryPrintFlight by remember(access.epoch) { mutableStateOf<GalleryPrintFlight?>(null) }
+    var confirmingGalleryScope by remember { mutableStateOf(false) }
 
     val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val expandContinueCleanup = rememberCleanupResumeExpanded(
@@ -514,9 +530,9 @@ fun FlipYearApp(
         navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId)) { launchSingleTop = true }
     }
 
-    fun openCleanerAfterDrawer(session: ActiveCleanerSession) {
+    fun openCleanerAfterDrawer(session: ActiveCleanerSession, printPhotoId: Long? = null) {
         val origin = navController.currentBackStackEntry ?: return
-        pendingCleanerNavigation = PendingCleanerNavigation(origin.id, access.epoch, session)
+        pendingCleanerNavigation = PendingCleanerNavigation(origin.id, access.epoch, session, printPhotoId)
     }
 
     LaunchedEffect(pendingCleanerNavigation, destinationId, access.epoch, cleanerScopeReview, cleanerSessionConflict) {
@@ -536,11 +552,28 @@ fun FlipYearApp(
             awaitClose { if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener) }
         }.first { it }
         withFrameNanos { }
-        if (pendingCleanerNavigation == pending) {
-            pendingCleanerNavigation = null
-            if (navController.currentBackStackEntry?.id == pending.entryId &&
-                viewModel.mediaAccessSnapshot.value.epoch == pending.accessEpoch) {
+        fun originIsCurrent() = pendingCleanerNavigation == pending &&
+            navController.currentBackStackEntry?.id == pending.entryId &&
+            viewModel.mediaAccessSnapshot.value.epoch == pending.accessEpoch
+        if (originIsCurrent()) {
+            val motionEnabled = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.animation.ValueAnimator.areAnimatorsEnabled()
+            } else {
+                Settings.Global.getFloat(
+                    context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+                ) > 0f
+            }
+            galleryPrintFlight = pending.printPhotoId
+                ?.takeIf { motionEnabled && currentRoute == FlipYearRoutes.GALLERY && galleryPrintOrigins.hasUsablePrint(it) }
+                ?.let { GalleryPrintFlight(pending.entryId, pending.session.sessionId, it) }
+            // Register the one source before the destination is added. Missing, clipped,
+            // unloaded or revoked source images use the plain navigation fade instead.
+            if (galleryPrintFlight != null) withFrameNanos { }
+            if (originIsCurrent()) {
+                pendingCleanerNavigation = null
                 openCleanerSession(pending.session)
+            } else {
+                galleryPrintFlight = null
             }
         }
     }
@@ -612,45 +645,64 @@ fun FlipYearApp(
     }
 
     fun confirmCleanerScope(review: CleanerScopeReview) {
+        val fromGallery = review.spec.source == CleanerEntrySource.GALLERY
+        if (fromGallery && confirmingGalleryScope) return
+        val entryAtConfirm = navController.currentBackStackEntry?.id
+        val epochAtConfirm = access.epoch
+        fun galleryConfirmationIsCurrent() = !fromGallery ||
+            (cleanerScopeReview === review && navController.currentBackStackEntry?.id == entryAtConfirm &&
+                viewModel.mediaAccessSnapshot.value.epoch == epochAtConfirm)
+        if (fromGallery) confirmingGalleryScope = true
         cleanerLaunchScope.launch {
-            val latestQueue = buildCleanerQueue(review.spec)
-            val latestSnapshot = cleanerQueueSnapshot(latestQueue)
-            val missingCustomIds = if (review.spec.isCustom) {
-                review.spec.customPhotoIds - latestSnapshot.photoIds
-            } else {
-                emptySet()
-            }
-            val inaccessibleCount = inaccessibleMediaInScope(review.spec)
-            if (latestSnapshot != review.snapshot || missingCustomIds.isNotEmpty() ||
-                inaccessibleCount != review.inaccessibleScopeCount || inaccessibleCount > 0) {
-                reviewCleanerScope(review.spec, changed = true, replaceExisting = review.replaceExisting)
-                return@launch
-            }
-            if (latestQueue.isEmpty() || !viewModel.validateCleanerQueue(latestQueue)) {
-                reviewCleanerScope(
-                    review.spec,
-                    changed = true,
-                    replaceExisting = review.replaceExisting,
-                    validationFailed = true
-                )
-                return@launch
-            }
+            try {
+                val latestQueue = buildCleanerQueue(review.spec)
+                val latestSnapshot = cleanerQueueSnapshot(latestQueue)
+                val missingCustomIds = if (review.spec.isCustom) {
+                    review.spec.customPhotoIds - latestSnapshot.photoIds
+                } else {
+                    emptySet()
+                }
+                val inaccessibleCount = inaccessibleMediaInScope(review.spec)
+                if (latestSnapshot != review.snapshot || missingCustomIds.isNotEmpty() ||
+                    inaccessibleCount != review.inaccessibleScopeCount || inaccessibleCount > 0) {
+                    reviewCleanerScope(review.spec, changed = true, replaceExisting = review.replaceExisting)
+                    return@launch
+                }
+                val valid = latestQueue.isNotEmpty() && viewModel.validateCleanerQueue(latestQueue)
+                if (!galleryConfirmationIsCurrent()) return@launch
+                if (!valid) {
+                    reviewCleanerScope(
+                        review.spec,
+                        changed = true,
+                        replaceExisting = review.replaceExisting,
+                        validationFailed = true
+                    )
+                    return@launch
+                }
 
-            val frozenSpec = freezeCleanerSessionSpec(review.spec, latestQueue)
-            when (val result = viewModel.prepareCleanerSession(
-                spec = frozenSpec,
-                initialCardKeys = latestQueue.map { it.stableKey },
-                replaceExisting = review.replaceExisting
-            )) {
-                is CleanerSessionStartResult.Conflict -> {
-                    cleanerScopeReview = null
-                    cleanerSessionConflict = frozenSpec to result.activeSession
+                val frozenSpec = freezeCleanerSessionSpec(review.spec, latestQueue)
+                when (val result = viewModel.prepareCleanerSession(
+                    spec = frozenSpec,
+                    initialCardKeys = latestQueue.map { it.stableKey },
+                    replaceExisting = review.replaceExisting
+                )) {
+                    is CleanerSessionStartResult.Conflict -> {
+                        if (!galleryConfirmationIsCurrent()) return@launch
+                        cleanerScopeReview = null
+                        cleanerSessionConflict = frozenSpec to result.activeSession
+                    }
+                    is CleanerSessionStartResult.Ready -> {
+                        if (!galleryConfirmationIsCurrent()) return@launch
+                        val firstCard = if (fromGallery) restoreCleanerQueueOrder(result.session, latestQueue).firstOrNull() else null
+                        val matchingPrint = (firstCard as? CleanupCardItem.SinglePhoto)?.photo
+                            ?.takeIf { it.canShareGalleryPrint() }?.id
+                        cleanerScopeReview = null
+                        cleanerSessionConflict = null
+                        openCleanerAfterDrawer(result.session, matchingPrint)
+                    }
                 }
-                is CleanerSessionStartResult.Ready -> {
-                    cleanerScopeReview = null
-                    cleanerSessionConflict = null
-                    openCleanerAfterDrawer(result.session)
-                }
+            } finally {
+                if (fromGallery) confirmingGalleryScope = false
             }
         }
     }
@@ -751,6 +803,8 @@ fun FlipYearApp(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    SharedTransitionLayout {
+                    val printScope = this
                     NavHost(
                         navController = navController,
                         startDestination = initialStartDestination,
@@ -759,6 +813,7 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
+                                fromRoute == FlipYearRoutes.GALLERY && toRoute == FlipYearRoutes.CLEANER -> fadeIn(animationSpec = tween(200))
                                 isTabSwitch -> {
                                     val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
                                     fadeIn(animationSpec = tween(155, easing = FastOutSlowInEasing)) +
@@ -790,6 +845,7 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
+                                fromRoute == FlipYearRoutes.GALLERY && toRoute == FlipYearRoutes.CLEANER -> fadeOut(animationSpec = tween(170))
                                 isTabSwitch -> {
                                     val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
                                     fadeOut(animationSpec = tween(105)) +
@@ -813,6 +869,7 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
+                                fromRoute == FlipYearRoutes.CLEANER && toRoute == FlipYearRoutes.GALLERY -> fadeIn(animationSpec = tween(175))
                                 isTabSwitch -> {
                                     val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
                                     fadeIn(animationSpec = tween(155, easing = FastOutSlowInEasing)) +
@@ -836,6 +893,7 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
+                                fromRoute == FlipYearRoutes.CLEANER && toRoute == FlipYearRoutes.GALLERY -> fadeOut(animationSpec = tween(145))
                                 isTabSwitch -> {
                                     val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
                                     fadeOut(animationSpec = tween(105)) +
@@ -928,8 +986,24 @@ fun FlipYearApp(
                         }
 
                         composable(FlipYearRoutes.GALLERY) { galleryEntry ->
+                            val galleryVisibility = this
+                            val galleryPrintElement: @Composable (Long) -> Modifier = { id ->
+                                val flight = galleryPrintFlight
+                                if (flight != null && flight.originEntryId == galleryEntry.id && flight.photoId == id) {
+                                    with(printScope) {
+                                        Modifier.sharedElement(
+                                            rememberSharedContentState(flight.key),
+                                            animatedVisibilityScope = galleryVisibility
+                                        )
+                                    }
+                                } else Modifier
+                            }
                             val activeEntry by navController.currentBackStackEntryAsState()
                             val semanticIndexScope by viewModel.semanticIndexScope.collectAsStateWithLifecycle()
+                            CompositionLocalProvider(
+                                LocalGalleryPrintOrigins provides galleryPrintOrigins,
+                                LocalGalleryPrintElement provides galleryPrintElement
+                            ) {
                             GalleryScreen(
                                 uiState = uiState,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
@@ -1010,6 +1084,7 @@ fun FlipYearApp(
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
                                 onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto
                             )
+                            }
                         }
 
                         composable(FlipYearRoutes.PRIVATE_ALBUM) {
@@ -1307,6 +1382,7 @@ fun FlipYearApp(
                                 else -> "整理媒体"
                             }
 
+                            val cleanerVisibility = this
                             ArcCleanerScreen(
                                 title = headerTitle,
                                 monthNumber = monthArg,
@@ -1360,6 +1436,19 @@ fun FlipYearApp(
                                 restoredSession = activeCleanerSession,
                                 canPersistCompletion = !uiState.isLoading && cleanerSessionId.isNotEmpty() && !waitingForMedia,
                                 waitingForMedia = waitingForMedia,
+                                galleryPrintModifier = { id ->
+                                    val flight = galleryPrintFlight
+                                    if (flight != null && flight.sessionId == cleanerSessionId && flight.photoId == id) {
+                                        with(printScope) {
+                                            val sharedState = rememberSharedContentState(flight.key)
+                                            LaunchedEffect(sharedState) {
+                                                snapshotFlow { sharedState.isMatchFound }.first { it }
+                                                android.util.Log.d("SwipePPGalleryPrint", "Matched Gallery artwork")
+                                            }
+                                            Modifier.sharedElement(sharedState, animatedVisibilityScope = cleanerVisibility)
+                                        }
+                                    } else Modifier
+                                },
                                 canActOnMedia = viewModel::canActOnMedia,
                                 onSessionDecision = { record ->
                                     if (cleanerSessionId.isNotEmpty()) {
@@ -1437,6 +1526,8 @@ fun FlipYearApp(
                                 }
                             )
                         }
+                    }
+
                     }
 
                     // Live Batch Task Progress Pill (compression / EXIF GPS write)
@@ -1523,7 +1614,8 @@ fun FlipYearApp(
                         MediaAccessLevel.PARTIAL -> R.string.cleanup_scope_access_partial
                         MediaAccessLevel.FULL -> R.string.cleanup_scope_access_full
                     }
-                    val scopeCanConfirm = review.queue.isNotEmpty() &&
+                    val checkingGallery = review.spec.source == CleanerEntrySource.GALLERY && confirmingGalleryScope
+                    val scopeCanConfirm = !checkingGallery && review.queue.isNotEmpty() &&
                         review.missingCustomPhotoIds.isEmpty() &&
                         review.inaccessibleScopeCount == 0 &&
                         !uiState.isLoading && !uiState.isScanningDevice
@@ -1642,7 +1734,8 @@ fun FlipYearApp(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        stringResource(R.string.cleanup_scope_review_confirm),
+                                        stringResource(if (checkingGallery) R.string.cleanup_scope_review_checking
+                                            else R.string.cleanup_scope_review_confirm),
                                         style = DecoType.Action
                                     )
                                 }

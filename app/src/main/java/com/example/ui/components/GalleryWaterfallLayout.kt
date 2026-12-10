@@ -57,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.screens.gallery.GalleryHandoffArtwork
 import com.example.R
 import com.example.data.ImageDownsampleTier
 import com.example.data.MonthStampEntity
@@ -663,13 +664,16 @@ private fun JustifiedWaterfallRow(
                                 )
                                 .testTag("gallery_single_${photo.id}")
                         ) {
-                            PhotoArtwork(
-                                photo = photo,
-                                contentDescription = photo.caption,
-                                downsampleTier = decodeTier,
-                                targetSizePx = decodePx,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            GalleryHandoffArtwork(photo) { print, ready ->
+                                PhotoArtwork(
+                                    photo = photo,
+                                    contentDescription = photo.caption,
+                                    downsampleTier = decodeTier,
+                                    targetSizePx = decodePx,
+                                    modifier = Modifier.fillMaxSize().then(print),
+                                    onReady = ready
+                                )
+                            }
 
                             if (isSelected) {
                                 Box(
