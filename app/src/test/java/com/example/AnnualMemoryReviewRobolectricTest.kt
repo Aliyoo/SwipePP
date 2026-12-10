@@ -9,6 +9,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.click
@@ -86,7 +88,15 @@ class AnnualMemoryReviewRobolectricTest {
             val queue = checkNotNull(yearPrefs.getString("ids", null)).split(',').map(String::toLong)
             assertEquals(setOf(1L, 2L, 3L), queue.toSet())
 
-            compose.onNodeWithTag("memory_review_next_button").performClick()
+            // Drag vertically and diagonally through the card without invoking any action.
+            compose.onNodeWithTag("memory_review_deck").performTouchInput {
+                swipe(center + Offset(0f, height * 0.26f), center - Offset(0f, height * 0.26f), durationMillis = 420)
+                swipe(center, center + Offset(width * 0.25f, -width * 0.25f), durationMillis = 420)
+            }
+            assertEquals(0, yearPrefs.getInt("index", -1))
+            compose.onNodeWithTag("memory_review_timeline").performSemanticsAction(SemanticsActions.SetProgress) { set ->
+                assertTrue(set(1f))
+            }
             compose.waitForIdle()
             assertEquals(1, yearPrefs.getInt("index", -1))
             assertEquals(0, writes)

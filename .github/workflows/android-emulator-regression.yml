@@ -66,6 +66,7 @@ jobs:
           API: ${{ matrix.api }}
           TEST_CLASSES: ${{ matrix.classes }}
           ANDROID_SERIAL: emulator-5554
+          RUN_ANNUAL_REVIEW: ${{ github.event_name == 'pull_request' && github.head_ref == 'review/annual-review-motion-20261210' && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           mkdir -p emulator-ci
           adb="$ANDROID_HOME/platform-tools/adb"
@@ -151,6 +152,9 @@ jobs:
               grep -Eq 'OK \(1 test\)' "$report/instrumentation.txt"
               test "$(find "$report" -maxdepth 1 -type f -name '*.png' | wc -l)" -eq 8
             done
+            if [ "$RUN_ANNUAL_REVIEW" = true ]; then
+              bash tools/ci/run-annual-review.sh
+            fi
             "$adb" uninstall "$test_package"
             "$adb" uninstall "$apk_package"
             "$adb" shell settings put system font_scale 1.0

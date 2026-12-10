@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollTo
@@ -100,6 +101,89 @@ class VaultReviewRemediationDeviceTest {
         shot("04-review-exclusion-sheet")
         node("memory_review_exclude_videos").performClick()
         shot("05-review-exclusion-video-selected")
+    }
+
+    @Test fun annualReviewOnlyBrowsesOnSwipeAndCommitsDateOnRelease() {
+        openDemo()
+        val year = 2026
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        val prefs = context.getSharedPreferences("memory_review_year_$year", android.content.Context.MODE_PRIVATE)
+        val originalStatuses = runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } }
+        node("yearbook_card_$year").performClick()
+        node("annual_memory_review_button").performClick()
+        node("memory_review_random_button").performClick()
+        val deck = node("memory_review_deck")
+        val date = node("memory_review_card_date")
+        val rail = node("memory_review_timeline")
+        val queue = requireNotNull(prefs.getString("ids", null)).split(',').map(String::toLong)
+        check(queue.size >= 3)
+        val queuePhotos = runBlocking { dao.getPhotosByIds(queue).associateBy { it.id } }
+        val datesInOrder = queue.map { id ->
+            queuePhotos.getValue(id).let {
+                assertEquals(year, it.year)
+                it.month * 100 + it.day
+            }
+        }
+        assertEquals(datesInOrder.sorted(), datesInOrder)
+        fun currentId() = prefs.getLong("current_id", -1)
+        fun expectPhoto(index: Int) {
+            ui.waitUntil(10_000) { currentId() == queue[index] }
+            val expected = queuePhotos.getValue(queue[index])
+            date.assertTextContains(context.getString(R.string.memory_review_photo_date, year, expected.month, expected.day))
+        }
+        val stage = deck.fetchSemanticsNode().boundsInRoot
+        val timeline = rail.fetchSemanticsNode().boundsInRoot
+        check(timeline.top >= stage.bottom && timeline.width > 55f)
+        expectPhoto(0)
+        shot("21-review-current")
+
+        // An upward swipe, strong diagonal, and reversed turn must neither browse nor write.
+        deck.performTouchInput {
+            swipe(center + Offset(0f, height * 0.3f), center - Offset(0f, height * 0.3f), durationMillis = 400L)
+            swipe(center, center + Offset(width * 0.24f, -width * 0.24f), durationMillis = 400L)
+            down(center)
+            moveTo(center - Offset(width * 0.28f, 0f), delayMillis = 110L)
+            moveTo(center, delayMillis = 200L)
+            up()
+        }
+        expectPhoto(0)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+
+        // Split injection deliberately: observe preview while the finger is still held,
+        // then inject Android ACTION_CANCEL and verify the persisted cursor did not move.
+        rail.performTouchInput {
+            down(Offset(width * 0.12f, center.y))
+            moveTo(Offset(width - 1f, center.y), delayMillis = 140L)
+        }
+        node("memory_review_timeline_preview")
+        assertEquals(queue.first(), currentId())
+        rail.performTouchInput { cancel() }
+        expectPhoto(0)
+        ui.onNodeWithTag("memory_review_timeline_preview").assertDoesNotExist()
+
+        rail.performTouchInput {
+            down(Offset(width * 0.12f, center.y))
+            moveTo(Offset(width - 1f, center.y), delayMillis = 140L)
+            up()
+        }
+        expectPhoto(queue.lastIndex)
+        shot("22-review-date-committed")
+
+        deck.performTouchInput {
+            swipe(centerLeft + Offset(width * 0.18f, 0f), centerRight - Offset(width * 0.18f, 0f), durationMillis = 400L)
+        }
+        expectPhoto(queue.lastIndex - 1)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+
+        val beforeAction = currentId()
+        node("memory_review_trash_button").performClick()
+        ui.waitUntil(12_000) {
+            runBlocking { dao.getPhotosByIds(listOf(beforeAction)).single().photoStatus == PhotoStatus.TRASHED }
+        }
+        enabledNode("memory_review_undo_button").performClick()
+        expectPhoto(queue.lastIndex - 1)
+        assertEquals(originalStatuses, runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()).associate { it.id to it.status } })
+        shot("23-review-undo-exact-card")
     }
 
     @Test fun coverSequenceHintHasItsOwnLine() {
@@ -257,6 +341,12 @@ class VaultReviewRemediationDeviceTest {
         assertEquals(pausedAt, secondsElapsed())
         node("memory_review_inline_play").performTouchInput { click() }
         ui.waitUntil(12_000) { (secondsElapsed() ?: 0) > pausedAt }
+        node("memory_review_settings_button").performClick()
+        node("memory_review_exclusion_panel")
+        ui.onNodeWithTag("memory_review_inline_pause").assertDoesNotExist()
+        androidx.test.espresso.Espresso.pressBack()
+        enabledNode("memory_review_card_playback")
+        ui.onNodeWithTag("memory_review_inline_pause").assertDoesNotExist()
     }
 
     @Test fun galleryCleanerDecisionCanBeUndone() {
