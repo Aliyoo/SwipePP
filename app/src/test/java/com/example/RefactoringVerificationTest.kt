@@ -298,9 +298,6 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
 
         // Frozen scope confirmation sends only the filtered burst photos into ArcCleaner
-        composeRule.onNodeWithTag("gallery_tools_button").performClick()
-        composeRule.onNodeWithTag("gallery_tools_drawer").assertIsDisplayed()
-        composeRule.onNodeWithTag("deco_drawer_drag_handle", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
         composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertIsDisplayed()
         assertEquals(emptySet<Long>(), launchedCustomIds)

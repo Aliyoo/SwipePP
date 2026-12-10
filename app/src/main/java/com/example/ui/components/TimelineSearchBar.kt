@@ -207,10 +207,10 @@ fun TimelineGlobalSearchBar(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .clip(SearchRowShape)
-                .background(DecoMat.copy(alpha = 0.55f))
+                .background(DecoMat.copy(alpha = 0.72f))
                 .border(
                     width = 1.dp,
-                    color = if (searchAccent) DecoGold.copy(alpha = 0.72f) else Color.Transparent,
+                    color = if (searchAccent) DecoGold.copy(alpha = 0.72f) else DecoGold.copy(alpha = 0.22f),
                     shape = SearchRowShape
                 )
                 .testTag("timeline_search_bar")
@@ -218,8 +218,8 @@ fun TimelineGlobalSearchBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(start = 12.dp, end = 2.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(start = 14.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 DecoIcon(
@@ -287,7 +287,8 @@ fun TimelineGlobalSearchBar(
                         onOpenFilterSheet()
                     },
                     shape = SearchRowShape,
-                    color = Color.Transparent,
+                    color = if (filterCount > 0) DecoGold.copy(alpha = 0.10f) else Color.Transparent,
+                    border = if (filterCount > 0) BorderStroke(1.dp, DecoGold.copy(alpha = 0.42f)) else null,
                     modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
                         .testTag("timeline_search_filter_button")
                 ) {

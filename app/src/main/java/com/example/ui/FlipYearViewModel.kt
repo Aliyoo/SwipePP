@@ -299,6 +299,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val isScanningDevice = MutableStateFlow(false)
     private val scanErrorState = MutableStateFlow<ScanErrorState?>(null)
     private val backgroundWorkFailures = MutableStateFlow<Map<BackgroundWorkKind, BackgroundWorkFailure>>(emptyMap())
+    private val isRetryingBackgroundWork = MutableStateFlow(false)
+    private var backgroundRetryJob: Job? = null
     private val gpsIndexProgress = MutableStateFlow(GpsIndexProgress())
     private val smartTagProgress = MutableStateFlow(SmartTagIndexProgress())
     private val batchTaskProgress = MutableStateFlow(BatchTaskProgress())
@@ -439,7 +441,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val access: MediaAccessLevel,
         val hasLocationPerm: Boolean,
         val scanError: ScanErrorState?,
-        val backgroundFailures: Map<BackgroundWorkKind, BackgroundWorkFailure>
+        val backgroundFailures: Map<BackgroundWorkKind, BackgroundWorkFailure>,
+        val isRetryingBackgroundWork: Boolean
     )
 
     private data class UiMeta(
@@ -449,6 +452,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val hasLocationPerm: Boolean,
         val scanError: ScanErrorState?,
         val backgroundFailures: Map<BackgroundWorkKind, BackgroundWorkFailure>,
+        val isRetryingBackgroundWork: Boolean,
         val scanning: Boolean,
         val gpsProgress: GpsIndexProgress,
         val smartTagProgress: SmartTagIndexProgress,
@@ -525,8 +529,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     private val metaFlow = combine(
         combine(undoStack, cleanerSessionUndoStack) { global, session -> global.size to session.size },
-        combine(mediaAccessLevel, hasMediaLocationPermission, scanErrorState, backgroundWorkFailures) { access, location, scanError, failures ->
-            RecoveryMeta(access, location, scanError, failures)
+        combine(mediaAccessLevel, hasMediaLocationPermission, scanErrorState, backgroundWorkFailures, isRetryingBackgroundWork) { access, location, scanError, failures, retrying ->
+            RecoveryMeta(access, location, scanError, failures, retrying)
         },
         combine(isScanningDevice, gpsIndexProgress, smartTagProgress, batchTaskProgress, similarityIndexProgress) { scan, gps, smartTag, batch, similarity ->
             listOf(scan, gps, smartTag, batch, similarity)
@@ -544,6 +548,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             hasLocationPerm = recoveryMeta.hasLocationPerm,
             scanError = recoveryMeta.scanError,
             backgroundFailures = recoveryMeta.backgroundFailures,
+            isRetryingBackgroundWork = recoveryMeta.isRetryingBackgroundWork,
             scanning = workList[0] as Boolean,
             gpsProgress = workList[1] as GpsIndexProgress,
             smartTagProgress = workList[2] as SmartTagIndexProgress,
@@ -747,6 +752,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             smartTagFailedCount = meta.smartTagProgress.failed,
             smartTagLastError = meta.smartTagProgress.lastError,
             backgroundWorkFailures = meta.backgroundFailures,
+            isRetryingBackgroundWork = meta.isRetryingBackgroundWork,
             isIndexingSimilarity = meta.similarityProgress.message != null,
             similarityIndexMessage = meta.similarityProgress.message,
             similarityIndexProcessed = meta.similarityProgress.processed,
@@ -882,10 +888,19 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun retryFailedBackgroundWork() {
-        startFullGpsBackfill()
-        retryFailedSmartTags()
-        startMediaProbeBackfill()
-        startPhotoTextBackfill()
+        if (backgroundRetryJob?.isActive == true) return
+        backgroundRetryJob = viewModelScope.launch {
+            isRetryingBackgroundWork.value = true
+            try {
+                startFullGpsBackfill()
+                retryFailedSmartTags()
+                startMediaProbeBackfill()
+                startPhotoTextBackfill()
+                listOfNotNull(gpsBackfillJob, smartTagJob, mediaProbeJob, photoTextJob).forEach { it.join() }
+            } finally {
+                isRetryingBackgroundWork.value = false
+            }
+        }
     }
 
     private fun recordBackgroundFailure(kind: BackgroundWorkKind, error: String, additionalFailures: Int = 1) {

@@ -502,6 +502,7 @@ data class FlipYearUiState(
     val smartTagFailedCount: Int = 0,
     val smartTagLastError: String? = null,
     val backgroundWorkFailures: Map<BackgroundWorkKind, BackgroundWorkFailure> = emptyMap(),
+    val isRetryingBackgroundWork: Boolean = false,
     val isIndexingSimilarity: Boolean = false,
     val similarityIndexMessage: String? = null,
     val similarityIndexProcessed: Int = 0,

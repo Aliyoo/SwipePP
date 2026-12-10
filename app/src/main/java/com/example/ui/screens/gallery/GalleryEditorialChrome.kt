@@ -64,8 +64,8 @@ internal fun GalleryEditorialTabs(
         LazyRow(
             state = listState,
             modifier = Modifier.fillMaxWidth().selectableGroup().testTag("gallery_quick_smart_strip"),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(end = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
+            contentPadding = PaddingValues(end = 20.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             items(galleryTabs, key = { it.name }) { filter ->

@@ -1,8 +1,10 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.data.CleanupSessionCardEntity
 import com.example.data.CleanupSessionState
@@ -88,7 +90,7 @@ class CleanupResumeTest {
         assertEquals(1, clicks)
     }
 
-    @Test fun galleryLayoutIsBesideFilterAndGalleryNeverShowsPersistentResumeEntry() {
+    @Test fun galleryLayoutIsBesideFilterAndPromotesResumableCleanupToHeader() {
         var resumed: ActiveCleanerSession? = null
         val photo = PhotoItemEntity(
             id = 1, year = 2024, month = 1, day = 2, takenAtMillis = 1704153600000,
@@ -117,8 +119,10 @@ class CleanupResumeTest {
         compose.onNodeWithTag("continue_cleanup_icon").assertDoesNotExist()
         toggle.performClick()
         toggle.assertIsDisplayed()
-        compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
-        compose.onNodeWithTag("gallery_tools_button").performClick()
+        compose.onNodeWithTag("gallery_context_resume")
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("继续整理")
+        compose.onNodeWithText("继续整理").assertDoesNotExist()
         compose.onNodeWithTag("gallery_context_resume").performClick()
         compose.runOnIdle { assertEquals(session, resumed) }
     }
