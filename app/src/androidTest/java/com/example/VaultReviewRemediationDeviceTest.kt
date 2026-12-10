@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -266,17 +267,14 @@ class VaultReviewRemediationDeviceTest {
         // Gallery freezes the selected result; the shared review validates that scope
         // again before a durable session can be created.
         node("cleanup_scope_review_drawer")
-        ui.waitUntil(25_000) {
-            ui.onAllNodesWithTag("cleanup_scope_review_confirm").fetchSemanticsNodes().any {
-                isEnabled().matches(it)
-            }
-        }
-        node("cleanup_scope_review_confirm").performClick()
+        enabledNode("cleanup_scope_review_confirm").performClick()
         node("cleaner_header_title")
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
         ui.waitUntil(20_000) { runBlocking { dao.getActiveCleanupSession() } != null }
         val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
         fun decisions() = runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.decisionRecorded } }
+        val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
+            .associate { it.id to it.photoStatus }
         assertEquals(0, decisions())
         val pad = ui.onAllNodesWithTag("single_swipe_gesture_pad").fetchSemanticsNodes()
         if (pad.isNotEmpty()) {
@@ -292,9 +290,26 @@ class VaultReviewRemediationDeviceTest {
             node("trash_burst_button").performTouchInput { click() }
         }
         ui.waitUntil(20_000) { decisions() == 1 }
-        node("cleaner_undo_button").performTouchInput { click() }
-        ui.waitUntil(20_000) { decisions() == 0 }
+        val affectedIds = checkNotNull(runBlocking { dao.getCleanupSession(session.sessionId) }).trashedPhotoIds
+        check(affectedIds.isNotEmpty() && priorStates.keys.containsAll(affectedIds))
+        val affectedStates = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
+        assertEquals(affectedIds.associateWith { PhotoStatus.TRASHED }, affectedStates)
+        // Room can commit the swipe before the undo stack reaches Compose. A
+        // displayed but disabled seal can't be tapped, so wait for a usable frame.
+        val undo = enabledNode("cleaner_undo_button")
+        shot("19a-gallery-cleaner-ready-to-undo")
+        undo.assertIsEnabled().performTouchInput { click() }
+        try {
+            ui.waitUntil(20_000) {
+                decisions() == 0 && runBlocking { dao.getActiveCleanupSessionActions(session.sessionId) }.isEmpty()
+            }
+        } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+            runCatching { shot("19b-gallery-cleaner-undo-timeout") }
+            throw error
+        }
         assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
+        val restored = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
+        assertEquals(priorStates.filterKeys { it in affectedIds }, restored)
         shot("19-gallery-cleaner-after-undo")
     }
 
@@ -316,8 +331,11 @@ class VaultReviewRemediationDeviceTest {
         try {
             node("customize_cover_button_2026").performClick()
             node("cover_mode_collage").performClick()
-            val export = ui.onNodeWithTag("collage_export_hd_button")
-            export.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            val export = ui.onNodeWithTag("collage_export_hd_button").performScrollTo().assertIsDisplayed()
+            fun exportLabel() = export.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty()
+            val readyLabel = exportLabel()
+            check(readyLabel.isNotEmpty())
+            export.performTouchInput { click() }
             ui.waitUntil(40_000) { (ownedExports() - before).size == 1 }
             val uri = (ownedExports() - before).single()
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -329,6 +347,7 @@ class VaultReviewRemediationDeviceTest {
                 }))
                 decoded.recycle()
             }
+            ui.waitUntil(20_000) { exportLabel() == readyLabel }
             shot("20-yearbook-collage-export")
         } finally {
             (ownedExports() - before).forEach { resolver.delete(it, null, null) }
@@ -534,6 +553,14 @@ class VaultReviewRemediationDeviceTest {
         verifyAppearance()
         node("onboarding_demo_button").performClick()
         node("yearbook_card_2026")
+    }
+
+    private fun enabledNode(tag: String): SemanticsNodeInteraction {
+        val enabled = isEnabled()
+        ui.waitUntil(25_000) {
+            ui.onAllNodesWithTag(tag).fetchSemanticsNodes().any(enabled::matches)
+        }
+        return ui.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
     }
 
     private fun node(tag: String): SemanticsNodeInteraction {
