@@ -290,12 +290,13 @@ fun FlipbookScreen(
     // gallery and footprint map. The scope persists after leaving this screen;
     // the user clears it explicitly from those screens' context banners.
     val memoryContinuityController = LocalMemoryContinuityController.current
+    val memoryScopeTitleTemplate = stringResource(R.string.memory_scope_month_title)
     LaunchedEffect(memoryContinuityController, activeMonthPage?.year, activeMonthPage?.month) {
         val page = activeMonthPage ?: return@LaunchedEffect
         if (page.totalPhotos > 0) {
             memoryContinuityController?.show(
                 MemoryContinuityScope(
-                    title = "${page.year}年 · ${monthChineseName(page.month)}",
+                    title = memoryScopeTitleTemplate.format(page.year, monthChineseName(page.month)),
                     year = page.year,
                     month = page.month
                 )
