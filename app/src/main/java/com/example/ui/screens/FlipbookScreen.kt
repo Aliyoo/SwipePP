@@ -79,6 +79,7 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,6 +87,9 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -119,6 +123,8 @@ import com.example.ui.AnnualTreasureMonthGroup
 import com.example.ui.TreasureRecommendation
 import com.example.ui.GalleryEntry
 import com.example.ui.LocationCluster
+import com.example.ui.LocalMemoryContinuityController
+import com.example.ui.MemoryContinuityScope
 import com.example.ui.MonthPageModel
 import com.example.ui.components.BatchCompressBottomSheet
 import com.example.ui.components.BatchLocationEditorSheet
@@ -132,6 +138,8 @@ import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.LocalPhotoTransitionRegistry
+import com.example.ui.components.yearbookCoverTransitionKey
 import com.example.ui.components.defaultGalleryZoomTier
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.monthChineseName
@@ -155,6 +163,7 @@ import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.TimelineSortOrder
+import com.example.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
@@ -215,6 +224,7 @@ fun FlipbookScreen(
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
     onStartMemoryReview: () -> Unit = {},
+    onOpenMemoryInMap: () -> Unit = {},
     monthCleanupNotice: Pair<Int, Int>? = null,
     modifier: Modifier = Modifier
 ) {
@@ -274,6 +284,23 @@ fun FlipbookScreen(
     val activeMonthPage = monthPages.getOrNull(activePageIndex)
     val activeMonthPhotos = remember(activeMonthPage) {
         activeMonthPage?.photos?.filter { it.photoStatus != PhotoStatus.TRASHED }.orEmpty()
+    }
+
+    // Browsing a chapter makes that year/month the "current memory" shared with
+    // gallery and footprint map. The scope persists after leaving this screen;
+    // the user clears it explicitly from those screens' context banners.
+    val memoryContinuityController = LocalMemoryContinuityController.current
+    LaunchedEffect(memoryContinuityController, activeMonthPage?.year, activeMonthPage?.month) {
+        val page = activeMonthPage ?: return@LaunchedEffect
+        if (page.totalPhotos > 0) {
+            memoryContinuityController?.show(
+                MemoryContinuityScope(
+                    title = "${page.year}年 · ${monthChineseName(page.month)}",
+                    year = page.year,
+                    month = page.month
+                )
+            )
+        }
     }
     val allYearVisiblePhotoMap = remember(monthPages, isSelectionMode) {
         if (!isSelectionMode) {
@@ -364,6 +391,21 @@ fun FlipbookScreen(
         showAnnualTreasure = false
     }
 
+    // Object-origin entry flight: the chapter grows out of the yearbook cover's
+    // measured window rect instead of scaling from the screen center. When the
+    // cover is not the entry source (deep links, process restore) or reduced
+    // motion is on, this degrades to a plain fade-through-alpha.
+    val coverTransitionRegistry = LocalPhotoTransitionRegistry.current
+    val flipbookReducedMotion = run {
+        val context = LocalContext.current
+        remember(context) { isReducedMotionEnabled(context) }
+    }
+    val coverEnterAnim = remember { Animatable(0f) }
+    var chapterWindowRect by remember { mutableStateOf<Rect?>(null) }
+    LaunchedEffect(Unit) {
+        coverEnterAnim.animateTo(1f, animationSpec = tween(230, easing = FastOutSlowInEasing))
+    }
+
     DecoPaperGround(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -372,6 +414,49 @@ fun FlipbookScreen(
                 .navigationBarsPadding()
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
+                .onGloballyPositioned { coordinates ->
+                    val position = coordinates.positionInWindow()
+                    val size = coordinates.size
+                    chapterWindowRect = Rect(
+                        left = position.x,
+                        top = position.y,
+                        right = position.x + size.width,
+                        bottom = position.y + size.height
+                    )
+                }
+                .graphicsLayer {
+                    val reveal = coverEnterAnim.value.coerceIn(0f, 1f)
+                    val destination = chapterWindowRect
+                    val source = if (flipbookReducedMotion) null else {
+                        coverTransitionRegistry?.boundsFor(yearbookCoverTransitionKey(year))
+                    }
+                    if (
+                        reveal < 0.999f &&
+                        source != null && destination != null &&
+                        destination.width > 1f && destination.height > 1f &&
+                        source.width > 1f && source.height > 1f
+                    ) {
+                        val left = lerp(source.left, destination.left, reveal)
+                        val top = lerp(source.top, destination.top, reveal)
+                        val right = lerp(source.right, destination.right, reveal)
+                        val bottom = lerp(source.bottom, destination.bottom, reveal)
+                        val width = (right - left).coerceAtLeast(1f)
+                        val height = (bottom - top).coerceAtLeast(1f)
+                        scaleX = width / destination.width
+                        scaleY = height / destination.height
+                        translationX = (left + width / 2f) - (destination.left + destination.width / 2f)
+                        translationY = (top + height / 2f) - (destination.top + destination.height / 2f)
+                        alpha = lerp(0.35f, 1f, reveal)
+                        clip = true
+                    } else {
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationX = 0f
+                        translationY = 0f
+                        alpha = reveal
+                        clip = false
+                    }
+                }
                 .then(
                     if (showAnnualTreasure) {
                         Modifier
@@ -766,24 +851,43 @@ fun FlipbookScreen(
                                 val monthName = monthChineseName(currentPageModel.month)
                                 val isCleanup = currentPageModel.unreviewedCount > 0
                                 val noticeRes = monthCleanupNotice?.takeIf { it.first == currentPageModel.month }?.second
-                                Text(
-                                    text = if (noticeRes != null) {
-                                        stringResource(noticeRes)
-                                    } else if (isCleanup) {
-                                        stringResource(R.string.flipbook_month_pending, currentPageModel.unreviewedCount, formatStorageSize(currentPageModel.reclaimableBytes))
-                                    } else {
-                                        stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
-                                    },
-                                    style = DecoType.Meta,
-                                    color = DecoInkOnGround.copy(alpha = 0.66f),
-                                    textAlign = TextAlign.End,
-                                    maxLines = if (noticeRes == null) 1 else 2,
-                                    modifier = Modifier.fillMaxWidth().then(
-                                        if (noticeRes == null) Modifier else Modifier
-                                            .semantics { liveRegion = LiveRegionMode.Polite }
-                                            .testTag("flipbook_month_cleanup_notice")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (noticeRes != null) {
+                                            stringResource(noticeRes)
+                                        } else if (isCleanup) {
+                                            stringResource(R.string.flipbook_month_pending, currentPageModel.unreviewedCount, formatStorageSize(currentPageModel.reclaimableBytes))
+                                        } else {
+                                            stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
+                                        },
+                                        style = DecoType.Meta,
+                                        color = DecoInkOnGround.copy(alpha = 0.66f),
+                                        textAlign = TextAlign.End,
+                                        maxLines = if (noticeRes == null) 1 else 2,
+                                        modifier = Modifier.weight(1f).then(
+                                            if (noticeRes == null) Modifier else Modifier
+                                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                                .testTag("flipbook_month_cleanup_notice")
+                                        )
                                     )
-                                )
+                                    TextButton(
+                                        onClick = {
+                                            haptics.bookshelfDetent()
+                                            onOpenMemoryInMap()
+                                        },
+                                        modifier = Modifier.testTag("flipbook_open_in_map")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.flipbook_open_in_map),
+                                            style = DecoType.Meta,
+                                            color = DecoGold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 DecoVermStrip(
                                     leftLabel = if (isCleanup) stringResource(R.string.flipbook_clean_month, monthName) else stringResource(R.string.flipbook_revisit_month, monthName),

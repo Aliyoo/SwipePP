@@ -368,8 +368,54 @@ fun BookshelfScreen(
                 }
             }
 
-            // 内置示例影集提示条：朱红描边画报横条，移除示例为朱红方章动作（入口基线不变）
-            if (uiState.hasSamplePhotos) {
+            // 示例影集提示的信息层级：当「仅有示例 + 未授权」两条提示同时成立时合并为单条横条，
+            // 授权为主线动作（金），移除示例降级为文字链，封面不再被两条连续卡片压缩。
+            val showSamplePermissionHint = books.isNotEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE
+            if (uiState.hasSamplePhotos && showSamplePermissionHint) {
+                Surface(
+                    onClick = onRequestMediaPermission,
+                    shape = RoundedCornerShape(3.dp),
+                    color = gold.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp, bottom = 2.dp)
+                        .testTag("bookshelf_sample_only_permission_hint")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.bookshelf_sample_only_permission),
+                            style = DecoType.Meta,
+                            color = groundInk.copy(alpha = 0.88f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_remove_sample),
+                            style = DecoType.Meta,
+                            color = groundInk.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = verm)
+                                ) { onRemoveDemoArchive() }
+                                .testTag("bookshelf_remove_demo_button")
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_grant_media),
+                            style = DecoType.Action,
+                            color = gold,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+                }
+            } else if (uiState.hasSamplePhotos) {
                 Surface(
                     shape = RoundedCornerShape(3.dp),
                     color = mat.copy(alpha = 0.55f),
@@ -414,9 +460,7 @@ fun BookshelfScreen(
                         }
                     }
                 }
-            }
-
-            if (books.isNotEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE) {
+            } else if (showSamplePermissionHint) {
                 Surface(
                     onClick = onRequestMediaPermission,
                     shape = RoundedCornerShape(3.dp),

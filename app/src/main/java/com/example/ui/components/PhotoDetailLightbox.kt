@@ -71,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,6 +80,8 @@ import kotlin.math.absoluteValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -115,6 +118,7 @@ import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.isReducedMotionEnabled
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
@@ -336,6 +340,15 @@ private fun PhotoDetailLightboxContent(
     )
     val currentIndex = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
     val currentPhoto = sessionPhotos[currentIndex]
+
+    // Spatial continuity: fly the pager out of the tapped thumbnail's measured window
+    // rect, and collapse back into the rect of whichever photo is showing at dismissal.
+    // Falls back to the original center scale/fade when no source tile is registered
+    // (non-grid entries) or when the system reduced-motion setting is on.
+    val transitionRegistry = LocalPhotoTransitionRegistry.current
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
+    val openingPhotoId = remember { photo.id }
+    var pagerWindowRect by remember { mutableStateOf<Rect?>(null) }
     val lightboxContentDescription = stringResource(
         if (currentPhoto.isVideo) R.string.lightbox_video_preview_cd else R.string.lightbox_photo_preview_cd,
         currentIndex + 1,
@@ -465,6 +478,18 @@ private fun PhotoDetailLightboxContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                // Measured on the untransformed root: the pager's own graphicsLayer
+                // transform must never feed back into the flight destination rect.
+                val position = coordinates.positionInWindow()
+                val size = coordinates.size
+                pagerWindowRect = Rect(
+                    left = position.x,
+                    top = position.y,
+                    right = position.x + size.width,
+                    bottom = position.y + size.height
+                )
+            }
             .drawBehind {
                 val reveal = revealAnim.value.coerceIn(0f, 1f)
                 val scrimAlpha = reveal
@@ -534,10 +559,34 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .graphicsLayer {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val combinedScale = lerp(0.93f, 1f, reveal)
-                    scaleX = combinedScale
-                    scaleY = combinedScale
-                    alpha = reveal
+                    val destination = pagerWindowRect
+                    val sourcePhotoId = if (isDismissing) currentPhoto.id else openingPhotoId
+                    val source = if (reducedMotion) null else transitionRegistry?.boundsFor(sourcePhotoId)
+                    if (
+                        reveal < 0.999f &&
+                        source != null && destination != null &&
+                        destination.width > 1f && destination.height > 1f &&
+                        source.width > 1f && source.height > 1f
+                    ) {
+                        val left = lerp(source.left, destination.left, reveal)
+                        val top = lerp(source.top, destination.top, reveal)
+                        val right = lerp(source.right, destination.right, reveal)
+                        val bottom = lerp(source.bottom, destination.bottom, reveal)
+                        val width = (right - left).coerceAtLeast(1f)
+                        val height = (bottom - top).coerceAtLeast(1f)
+                        scaleX = width / destination.width
+                        scaleY = height / destination.height
+                        translationX = (left + width / 2f) - (destination.left + destination.width / 2f)
+                        translationY = (top + height / 2f) - (destination.top + destination.height / 2f)
+                        alpha = lerp(0.35f, 1f, reveal)
+                    } else {
+                        val combinedScale = lerp(0.93f, 1f, reveal)
+                        scaleX = combinedScale
+                        scaleY = combinedScale
+                        translationX = 0f
+                        translationY = 0f
+                        alpha = reveal
+                    }
                 }
                 .testTag("lightbox_pager")
         ) { pageIndex ->

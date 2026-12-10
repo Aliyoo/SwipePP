@@ -65,6 +65,8 @@ import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.YearbookCollageCanvas
 import com.example.ui.components.YearbookCollageTemplates
+import com.example.ui.components.transitionSource
+import com.example.ui.components.yearbookCoverTransitionKey
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
@@ -186,6 +188,7 @@ internal fun ModernYearbook3DCard(
             // 内衬底色：金双框之间的画框衬纸
             .background(mat)
             .border(width = 1.5.dp, color = gold, shape = decoShape)
+            .transitionSource(yearbookCoverTransitionKey(summary.year))
             .clickable(
                 interactionSource = bookInteraction,
                 indication = androidx.compose.material3.ripple(color = gold),

@@ -131,6 +131,8 @@ import com.example.ui.components.FullScreenOverlayHost
 import com.example.ui.components.FullScreenOverlayLayer
 import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.OnboardingGestureGuideOverlay
+import com.example.ui.components.PhotoTransitionRegistry
+import com.example.ui.components.LocalPhotoTransitionRegistry
 import com.example.ui.components.monthChineseName
 import com.example.ui.screens.ArcCleanerScreen
 import com.example.ui.screens.BookshelfScreen
@@ -794,6 +796,8 @@ fun FlipYearApp(
         val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode
         val floatingDockInset = if (dockVisible) dockSlotHeight + 34.dp else 0.dp
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
+        val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
+        val memoryContinuityController = remember { MemoryContinuityController() }
         // 停靠栏顶缘实测 Y（px，窗口坐标系）；由 dock 自身 onGloballyPositioned 回写
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
         var vaultActionDockHeight by remember(currentRoute) { mutableStateOf(0.dp) }
@@ -803,7 +807,9 @@ fun FlipYearApp(
             LocalMediaPreviewAvailability provides previews,
             LocalFloatingDockInset provides floatingDockInset,
             LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
-            LocalFullScreenOverlayHost provides fullScreenOverlayHost
+            LocalFullScreenOverlayHost provides fullScreenOverlayHost,
+            LocalPhotoTransitionRegistry provides photoTransitionRegistry,
+            LocalMemoryContinuityController provides memoryContinuityController
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Full-bleed edge-to-edge content layer (extends completely behind the floating dock)
@@ -889,11 +895,9 @@ fun FlipYearApp(
                                         }
                                 }
                                 toRoute?.startsWith("flipbook") == true -> {
-                                    fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                        scaleIn(
-                                            initialScale = 0.93f,
-                                            animationSpec = tween(230, easing = FastOutSlowInEasing)
-                                        )
+                                    // The chapter screen performs its own object-origin flight
+                                    // from the yearbook cover; keep the host transition alpha-only.
+                                    fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
                                 }
                                 toRoute?.startsWith("arc_cleaner") == true -> {
                                     fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
@@ -1301,7 +1305,8 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) }
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
+                                onOpenMemoryInMap = { navigateToTabDiscardingIntermediates(FlipYearRoutes.MAP) }
                             )
                         }
 

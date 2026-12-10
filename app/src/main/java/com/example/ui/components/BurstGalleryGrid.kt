@@ -674,6 +674,7 @@ private fun SingleGalleryTile(
                 color = if (isSelected) LocalFlipYearPalette.current.decoVerm else LocalFlipYearPalette.current.decoGold.copy(alpha = 0.45f),
                 shape = TileShape
             )
+            .photoTransitionSource(photo.id)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -1353,6 +1354,7 @@ private fun BurstFrameCard(
                 .fillMaxWidth()
                 .aspectRatio(0.86f)
                 .clip(FrameImageShape)
+                .photoTransitionSource(photo.id)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick

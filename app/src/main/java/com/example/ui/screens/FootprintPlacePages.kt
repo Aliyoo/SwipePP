@@ -72,6 +72,7 @@ import com.example.ui.components.FootprintScrubStop
 import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.modalSheetTopClearance
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.LocalFlipYearPalette
@@ -420,6 +421,7 @@ private fun FootprintMediaGridBody(
                             modifier = (if (solo) Modifier.widthIn(max = 290.dp).fillMaxWidth().aspectRatio(0.88f)
                                 else Modifier.fillMaxWidth().aspectRatio(0.92f))
                                 .clip(PhotoPrint).border(1.dp, gold.copy(alpha = 0.27f), PhotoPrint)
+                                .photoTransitionSource(photo.id)
                                 .clickable(role = Role.Button) { onOpen(photo) }
                                 .testTag("footprint_grid_media_${photo.id}"),
                             downsampleTier = if (solo) ImageDownsampleTier.PREVIEW_CARD else ImageDownsampleTier.GRID_THUMB

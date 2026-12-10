@@ -102,6 +102,7 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.LocalMediaPreviewAvailability
+import com.example.ui.LocalMemoryContinuityController
 import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
@@ -564,13 +565,19 @@ fun GalleryScreen(
         if (includeDevice && partialIds == null) uiState.galleryEntries
         else uiState.galleryEntries.restrictGalleryPhotos(semanticIndexScope::canShowPhoto)
     }
-    val allEntries = remember(accessibleEntries, previewFailures) {
-        if (previewFailures.isEmpty()) accessibleEntries else accessibleEntries.restrictGalleryPhotos {
+    val memoryContinuityController = LocalMemoryContinuityController.current
+    val memoryScope = memoryContinuityController?.current
+    val memoryScopedEntries = remember(accessibleEntries, memoryScope) {
+        if (memoryScope == null) accessibleEntries
+        else accessibleEntries.restrictGalleryPhotos(memoryScope::matches)
+    }
+    val allEntries = remember(memoryScopedEntries, previewFailures) {
+        if (previewFailures.isEmpty()) memoryScopedEntries else memoryScopedEntries.restrictGalleryPhotos {
             it.previewIdentity() !in previewFailures
         }
     }
-    val hiddenPreviewCount = remember(accessibleEntries, previewFailures) {
-        if (previewFailures.isEmpty()) 0 else accessibleEntries.sumOf { entry ->
+    val hiddenPreviewCount = remember(memoryScopedEntries, previewFailures) {
+        if (previewFailures.isEmpty()) 0 else memoryScopedEntries.sumOf { entry ->
             when (entry) {
                 is GalleryEntry.Single -> if (entry.photo.previewIdentity() in previewFailures) 1 else 0
                 is GalleryEntry.Burst -> entry.photos.count { it.previewIdentity() in previewFailures }
@@ -1058,6 +1065,50 @@ fun GalleryScreen(
                                                     expandedBurstIds = if (allBurstsExpanded) emptySet()
                                                         else burstEntries.mapTo(hashSetOf()) { it.groupId }
                                                 }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (memoryScope != null) {
+                                Surface(
+                                    shape = GalleryTileOutline,
+                                    color = DecoGold.copy(alpha = 0.075f),
+                                    border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.34f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 8.dp)
+                                        .testTag("gallery_memory_context_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .padding(start = 10.dp, end = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        DecoIcon(DecoIconKind.ALBUM, DecoGold, iconSize = 16.dp)
+                                        Text(
+                                            text = stringResource(R.string.memory_context_banner, memoryScope.title),
+                                            style = DecoType.Action,
+                                            color = DecoInkOnGround,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = { memoryContinuityController?.clear() },
+                                            modifier = Modifier
+                                                .heightIn(min = 40.dp)
+                                                .testTag("gallery_clear_memory_context")
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.memory_context_clear),
+                                                style = DecoType.Action,
+                                                color = DecoVerm
                                             )
                                         }
                                     }
