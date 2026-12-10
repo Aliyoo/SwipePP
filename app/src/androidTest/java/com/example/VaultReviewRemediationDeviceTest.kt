@@ -129,7 +129,18 @@ class VaultReviewRemediationDeviceTest {
         fun expectPhoto(index: Int) {
             ui.waitUntil(10_000) { currentId() == queue[index] }
             val expected = queuePhotos.getValue(queue[index])
-            date.assertTextContains(context.getString(R.string.memory_review_photo_date, year, expected.month, expected.day))
+            val expectedDate = context.getString(R.string.memory_review_photo_date, year, expected.month, expected.day)
+            // Room commits before its accessible-media flow refreshes the visible deck.
+            // The screenshot must show the exact restored item, not the old date or a toast.
+            ui.waitUntil(10_000) {
+                ui.onAllNodesWithTag("memory_review_media_${expected.id}", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty() &&
+                    ui.onAllNodes(hasText(expectedDate), useUnmergedTree = true)
+                        .fetchSemanticsNodes().any {
+                            it.config.getOrNull(SemanticsProperties.TestTag) == "memory_review_card_date"
+                        }
+            }
+            date.assertTextContains(expectedDate)
         }
         val stage = deck.fetchSemanticsNode().boundsInRoot
         val timeline = rail.fetchSemanticsNode().boundsInRoot
@@ -323,8 +334,13 @@ class VaultReviewRemediationDeviceTest {
         node("yearbook_card_${photo.year}").performClick()
         node("annual_memory_review_button").performClick()
         node("memory_review_random_button").performClick()
-        node("memory_review_card_playback").performTouchInput { click() }
-        node("memory_review_inline_pause")
+        enabledNode("memory_review_card_playback").performTouchInput { click() }
+        try {
+            node("memory_review_inline_pause")
+        } catch (failure: Throwable) {
+            shot("18-motion-start-diagnostic")
+            throw failure
+        }
         val time = Regex("""(\d{1,2}):(\d{2})\s*/\s*\d{1,2}:\d{2}""")
         fun secondsElapsed(): Int? = ui.onAllNodes(
             hasText("/", substring = true), useUnmergedTree = true

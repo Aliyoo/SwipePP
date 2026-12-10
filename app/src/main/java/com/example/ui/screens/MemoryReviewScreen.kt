@@ -818,7 +818,10 @@ private fun MemoryReviewCard(
                         val isForeground = relative == 0 && previewStop == null
                         val canPlay = media.isLivePhoto || media.isVideo
                         PhotoArtwork(
-                            media, media.caption.takeIf { isForeground && !canPlay }, Modifier.fillMaxSize(),
+                            media, media.caption.takeIf { isForeground && !canPlay },
+                            Modifier.fillMaxSize().then(
+                                if (isForeground) Modifier.testTag("memory_review_media_${media.id}") else Modifier
+                            ),
                             ContentScale.Fit, showVideoBadge = false, showFormatBadge = false
                         )
                         if (relative == 0 && canPlay) {

@@ -4,7 +4,7 @@ This slice can be reviewed on its own. It does not depend on the Gallery/cleaner
 
 - **Read.** Horizontal drag moves the same decoded poster from adjacent to current, with a calm spring to dock it. Reverse before release or use the disabled edge: no page change. Reduced-motion mode keeps direct drag but drops deck transforms and settles immediately. Previous/next and TalkBack remain usable.
 - **Preview.** Drag the ink-dot rail to preview an available item's date and poster. The preview is a bounded-size image and never starts a player. Commit only on pointer-up or an explicit accessibility set-progress action. Cancelling, a second finger, or a dominant vertical drag restores the original selection. Newly sampled annual rounds play in chronological order; existing rounds retain their actual IDs, order and undo history. Nothing enters a year from outside that year.
-- **Act separately.** A vertical or ambiguous card gesture never calls keep, favorite, or trash. The existing three buttons still use the same scoped callbacks with durable undo. Tapping a video or motion photo card remains the sole media interaction; moving away from that card or opening the rules stops playback.
+- **Act separately.** A vertical or ambiguous card gesture never calls keep, favorite, or trash. The existing three buttons still use the same scoped callbacks with durable undo. Tapping a video or motion photo card remains the sole media interaction; moving away from that card or opening the rules stops playback. Embedded video preparation and release are bound to the UI looper rather than speculative composition.
 
 ## Acceptance
 

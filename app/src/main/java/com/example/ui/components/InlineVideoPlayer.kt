@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.net.Uri
+import android.os.Looper
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -86,7 +87,11 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Embedded inline Media3 ExoPlayer (TextureView-backed) that works cleanly inside both
@@ -149,25 +154,47 @@ fun InlineVideoPlayer(
     var scrubFraction by remember(contentUri) { mutableFloatStateOf(0f) }
     val currentPlayWhenReady by rememberUpdatedState(playWhenReady)
 
-    val exoPlayer = remember(contentUri) {
-        val builder = ExoPlayer.Builder(context)
-        if (contentUri.startsWith("privatevault://")) {
-            builder.setMediaSourceFactory(
-                ProgressiveMediaSource.Factory(PrivateVaultDataSource.Factory(context))
-            )
+    val playerState = remember(contentUri) { mutableStateOf<ExoPlayer?>(null) }
+    LaunchedEffect(playerState) {
+        var created: ExoPlayer? = null
+        try {
+            // Composition can be evaluated off the UI thread. Attach and prepare the
+            // player on the UI looper, not inside a speculative remember calculation.
+            withContext(Dispatchers.Main.immediate) {
+                val builder = ExoPlayer.Builder(context).setLooper(Looper.getMainLooper())
+                if (contentUri.startsWith("privatevault://")) {
+                    builder.setMediaSourceFactory(
+                        ProgressiveMediaSource.Factory(PrivateVaultDataSource.Factory(context))
+                    )
+                }
+                val player = builder.build()
+                created = player
+                player.repeatMode = if (pauseAfterCompletion) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+                player.volume = if (initialMuted) 0f else 1f
+                player.setMediaItem(MediaItem.fromUri(Uri.parse(contentUri)), initialPositionMs.coerceAtLeast(0L))
+                player.playWhenReady = currentPlayWhenReady
+                playerState.value = player
+            }
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { created?.release() }
         }
-        builder.build().apply {
-            repeatMode = if (pauseAfterCompletion) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
-            volume = if (initialMuted) 0f else 1f
-            setMediaItem(MediaItem.fromUri(Uri.parse(contentUri)), initialPositionMs.coerceAtLeast(0L))
-            this.playWhenReady = playWhenReady
-            prepare()
-        }
+    }
+    val exoPlayer = playerState.value
+    if (exoPlayer == null) {
+        PhotoArtwork(
+            photo = posterPhoto,
+            contentDescription = if (cardPlayback) null else posterPhoto.caption,
+            contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
+            showVideoBadge = false,
+            modifier = modifier.fillMaxSize()
+        )
+        return
     }
 
     // Sync external playWhenReady (e.g. when Arc Cleaner card scrolls in/out of focus)
     LaunchedEffect(exoPlayer, playWhenReady) {
-        if (playWhenReady && exoPlayer.playbackState == Player.STATE_IDLE) {
+        if (playWhenReady && playbackError != null && exoPlayer.playbackState == Player.STATE_IDLE) {
             exoPlayer.prepare()
         }
         exoPlayer.playWhenReady = playWhenReady
@@ -242,6 +269,9 @@ fun InlineVideoPlayer(
             }
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        // Register listeners before prepare so a fast clip cannot paint its first
+        // frame while the poster is still waiting for an unobserved callback.
+        if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()
 
         onDispose {
             if (!openingFullscreen) {
@@ -249,7 +279,6 @@ fun InlineVideoPlayer(
             }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
-            exoPlayer.release()
         }
     }
 
