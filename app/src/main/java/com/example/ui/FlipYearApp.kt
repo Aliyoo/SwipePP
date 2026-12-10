@@ -1327,11 +1327,9 @@ fun FlipYearApp(
                             val entrySource = CleanerEntrySource.fromRouteKey(entry.arguments?.getString("source"))
                             val isCustomSession = entry.arguments?.getBoolean("custom") ?: false
                             val cleanerSessionId = entry.arguments?.getString("sessionId").orEmpty()
-                            val isFlipbookMonth = entrySource == CleanerEntrySource.FLIPBOOK &&
-                                yearArg != null && monthArg != null && dayArg == null &&
-                                locArg == null && !isCustomSession
                             val visitAnchor = entry.arguments?.getString("monthStartCard")
-                                ?.takeIf { it.isNotEmpty() && isFlipbookMonth }
+                                ?.takeIf { it.isNotEmpty() && entrySource == CleanerEntrySource.FLIPBOOK &&
+                                    yearArg != null && monthArg != null && dayArg == null }
                             val openedAtMillis = rememberSaveable { System.currentTimeMillis() }
                             val activeCleanerSession = uiState.activeCleanerSession?.takeIf { session ->
                                 val entity = session.entity
@@ -1466,11 +1464,12 @@ fun FlipYearApp(
                                     .ifEmpty { listOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)) },
                                 onBack = {
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
-                                    // The month already has a persistent resume action. A bottom
-                                    // hint would cover that action just as the reader returns.
-                                    if (navController.popBackStack() && cleanerSessionId.isNotEmpty() && !isFlipbookMonth) {
+                                    if (navController.popBackStack() && cleanerSessionId.isNotEmpty()) {
                                         val returningTo = navController.currentBackStackEntry
-                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF) {
+                                        // The calendar has its own month CTA. Decide where to show
+                                        // the hint from the visible destination, not cleaner arguments.
+                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF &&
+                                            returningTo.destination.route != FlipYearRoutes.FLIPBOOK) {
                                             cleanerLaunchScope.launch {
                                                 val session = viewModel.cleanupPausedAfter(cleanerSessionId, openedAtMillis)
                                                 if (session != null && navController.currentBackStackEntry?.id == returningTo.id) {
@@ -1910,8 +1909,8 @@ fun FlipYearApp(
                     ?.takeIf { snapshot -> resumableCleanup?.sessionId == snapshot.sessionId }
                 val regularFeedback = uiState.snackbarMessage?.takeIf { !isFullScreenOverlayVisible || it.visibleOverMedia }
                 val resumeFeedback = resumeHint?.takeIf {
-                    regularFeedback == null && !isFullScreenOverlayVisible && !isGallerySelectionMode &&
-                        cleanerSessionConflict == null
+                    currentRoute != FlipYearRoutes.FLIPBOOK && regularFeedback == null &&
+                        !isFullScreenOverlayVisible && !isGallerySelectionMode && cleanerSessionConflict == null
                 }
                 AnimatedVisibility(
                     visible = (regularFeedback != null || resumeFeedback != null) &&
