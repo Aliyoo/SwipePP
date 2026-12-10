@@ -90,6 +90,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -213,6 +215,7 @@ fun FlipbookScreen(
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
     onStartMemoryReview: () -> Unit = {},
+    monthCleanupNotice: Pair<Int, Int>? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -640,23 +643,8 @@ fun FlipbookScreen(
                                     }
                                     lightboxPhoto = photo
                                 },
-                                onCleanClick = {
-                                    onStartMonthCleanup(
-                                        pageModel.year,
-                                        pageModel.month,
-                                        pageModel.unreviewedCount == 0,
-                                        null
-                                    )
-                                },
                                 onDayClick = { dayNum ->
-                                    val dayPhotos = pageModel.photosByDay[dayNum].orEmpty()
-                                    val dayHasUnreviewed = dayPhotos.any { it.photoStatus == PhotoStatus.UNREVIEWED }
-                                    onStartMonthCleanup(
-                                        pageModel.year,
-                                        pageModel.month,
-                                        !dayHasUnreviewed,
-                                        dayNum
-                                    )
+                                    onStartMonthCleanup(pageModel.year, pageModel.month, false, dayNum)
                                 }
                             )
                         }
@@ -777,8 +765,11 @@ fun FlipbookScreen(
                             ) {
                                 val monthName = monthChineseName(currentPageModel.month)
                                 val isCleanup = currentPageModel.unreviewedCount > 0
+                                val noticeRes = monthCleanupNotice?.takeIf { it.first == currentPageModel.month }?.second
                                 Text(
-                                    text = if (isCleanup) {
+                                    text = if (noticeRes != null) {
+                                        stringResource(noticeRes)
+                                    } else if (isCleanup) {
                                         stringResource(R.string.flipbook_month_pending, currentPageModel.unreviewedCount, formatStorageSize(currentPageModel.reclaimableBytes))
                                     } else {
                                         stringResource(R.string.flipbook_month_archived, currentPageModel.keptCount)
@@ -786,8 +777,12 @@ fun FlipbookScreen(
                                     style = DecoType.Meta,
                                     color = DecoInkOnGround.copy(alpha = 0.66f),
                                     textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    modifier = Modifier.fillMaxWidth()
+                                    maxLines = if (noticeRes == null) 1 else 2,
+                                    modifier = Modifier.fillMaxWidth().then(
+                                        if (noticeRes == null) Modifier else Modifier
+                                            .semantics { liveRegion = LiveRegionMode.Polite }
+                                            .testTag("flipbook_month_cleanup_notice")
+                                    )
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 DecoVermStrip(
@@ -1561,7 +1556,6 @@ private fun DecoMonthPosterPage(
     onKeepBestInBurst: (GalleryEntry.Burst, PhotoItemEntity) -> Unit,
     onTrashPhoto: (PhotoItemEntity) -> Unit,
     onPhotoClick: (PhotoItemEntity) -> Unit,
-    onCleanClick: () -> Unit,
     onDayClick: (Int) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
