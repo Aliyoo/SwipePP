@@ -3,6 +3,9 @@ package com.example
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -122,10 +125,20 @@ class CalendarMonthCleanupDeviceTest {
     }
 
     private fun checkDate(day: Int, index: Int, total: Int) {
-        node("cleaner_header_title")
         val wanted = context.getString(R.string.cleaner_active_date_progress, 10, day, index, total)
         val pill = hasTestTag("cleaner_active_date_pill") and hasText(wanted)
-        ui.waitUntil(12_000) { ui.onAllNodes(pill).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            node("cleaner_header_title")
+            ui.waitUntil(12_000) { ui.onAllNodes(pill).fetchSemanticsNodes().isNotEmpty() }
+        } catch (failure: Throwable) {
+            val actual = runCatching {
+                ui.onAllNodesWithTag("cleaner_active_date_pill").fetchSemanticsNodes()
+                    .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
+            }.getOrNull()
+            Log.e("CalendarMonthAcceptance", "Expected $wanted; actual $actual", failure)
+            runCatching { shot("diagnostic-day-$day") }
+            throw failure
+        }
         ui.onNodeWithTag("cleanup_scope_review_drawer").assertDoesNotExist()
         ui.onNodeWithTag("cleaner_conflict_drawer").assertDoesNotExist()
         ui.onNodeWithTag("cleaner_day_filter_toggle").assertDoesNotExist()

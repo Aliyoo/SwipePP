@@ -147,6 +147,7 @@ import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -239,6 +240,8 @@ private data class MonthCleanupConflict(
     val request: Pair<CleanerSessionSpec, ActiveCleanerSession>,
     val focusDay: Int?
 )
+
+private data class PendingMonthPosition(val entryId: String, val sessionId: String, val cardKey: String)
 
 private data class PendingCleanerNavigation(
     val entryId: String,
@@ -500,6 +503,7 @@ fun FlipYearApp(
     var cleanerScopeReview by remember { mutableStateOf<CleanerScopeReview?>(null) }
     var monthCleanupNotice by remember { mutableStateOf<MonthCleanupNotice?>(null) }
     var monthCleanupConflict by remember { mutableStateOf<MonthCleanupConflict?>(null) }
+    var pendingMonthPosition by remember { mutableStateOf<PendingMonthPosition?>(null) }
     var preparingMonthCleanup by remember { mutableStateOf(false) }
     var pendingCleanerNavigation by remember { mutableStateOf<PendingCleanerNavigation?>(null) }
     val navigationHostView = LocalView.current
@@ -517,7 +521,11 @@ fun FlipYearApp(
         cleanupResumeHint = null
     }
 
-    fun openCleanerSession(session: ActiveCleanerSession, monthStartCard: String? = null) {
+    fun openCleanerSession(session: ActiveCleanerSession) {
+        val monthStartCard = pendingMonthPosition?.takeIf {
+            it.entryId == navController.currentBackStackEntry?.id && it.sessionId == session.sessionId
+        }?.cardKey
+        pendingMonthPosition = null
         cleanupResumeHint = null
         val spec = session.spec
         if (spec.isCustom) {
@@ -530,6 +538,14 @@ fun FlipYearApp(
     fun openCleanerAfterDrawer(session: ActiveCleanerSession) {
         val origin = navController.currentBackStackEntry ?: return
         pendingCleanerNavigation = PendingCleanerNavigation(origin.id, access.epoch, session)
+    }
+
+    fun enqueueCalendarCleanup(session: ActiveCleanerSession, cardKey: String?) {
+        val entry = navController.currentBackStackEntry ?: return
+        pendingMonthPosition = cardKey?.let { PendingMonthPosition(entry.id, session.sessionId, it) }
+        // Wait for the focused navigation host and its next frame. Calendar entry
+        // does not show a drawer, but still must not race the Activity lifecycle.
+        openCleanerAfterDrawer(session)
     }
 
     LaunchedEffect(pendingCleanerNavigation, destinationId, access.epoch, cleanerScopeReview, cleanerSessionConflict) {
@@ -690,7 +706,7 @@ fun FlipYearApp(
 
         preparingMonthCleanup = true
         monthCleanupNotice = null
-        cleanerLaunchScope.launch {
+        cleanerLaunchScope.launch(Dispatchers.Main.immediate) {
             try {
                 val active = viewModel.activeCleanerSessionAtEntry()?.takeIf { it.remainingCount > 0 }
                 if (!currentEntry() || (replaceSessionId != null && active?.sessionId != replaceSessionId)) {
@@ -742,7 +758,7 @@ fun FlipYearApp(
                 val anchor = monthCleanupStartCard(pending, focusDay)
                 if (resume != null) {
                     // Preserve original IDs and processed flags. Reposition this visit only.
-                    openCleanerSession(resume, monthStartCard = anchor)
+                    enqueueCalendarCleanup(resume, anchor)
                     return@launch
                 }
                 val frozen = freezeCleanerSessionSpec(spec, checkedMonth)
@@ -756,8 +772,7 @@ fun FlipYearApp(
                     }
                     is CleanerSessionStartResult.Ready -> {
                         if (!currentEntry()) return@launch
-                        if (replaceSessionId != null) openCleanerAfterDrawer(result.session)
-                        else openCleanerSession(result.session, monthStartCard = anchor.takeIf { result.resumedExisting })
+                        enqueueCalendarCleanup(result.session, anchor.takeIf { result.resumedExisting })
                     }
                 }
             } finally {
