@@ -1011,4 +1011,8 @@
     <string name="private_album_restore_success">已还原到系统相册</string>
     <string name="private_album_restore_failed">还原失败，请重试</string>
     <string name="action_back">返回</string>
+    <string name="flipbook_cleanup_already_done">本月已整理完</string>
+    <string name="flipbook_cleanup_filtered_done">当前筛选下，本月没有待整理的照片或视频</string>
+    <string name="flipbook_cleanup_access_needed">本月有照片尚未授权，请恢复访问后再整理</string>
+    <string name="flipbook_cleanup_changed_retry">照片列表已更新，请再试一次</string>
 </resources>

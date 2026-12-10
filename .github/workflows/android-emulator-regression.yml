@@ -167,6 +167,9 @@ jobs:
             # The runner has JDK 21. Avoid any dependency on the optional JDK discovery service.
             sed -i '/^plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }$/d' settings.gradle.kts
             run_design_review
+            if [ "${GITHUB_HEAD_REF:-}" = review/calendar-month-anchor-20261210 ]; then
+              bash tools/ci/run-calendar-month-anchor.sh
+            fi
           fi
           run_device_tests() {
             bash ./gradlew :app:connectedDebugAndroidTest \

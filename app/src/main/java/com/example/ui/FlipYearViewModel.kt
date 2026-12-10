@@ -1952,6 +1952,13 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         customCleanerSession.value = null
     }
 
+    /** Immediate snapshot for entry, rather than the asynchronously derived library UI state. */
+    internal suspend fun activeCleanerSessionAtEntry(): ActiveCleanerSession? {
+        val dao = database.flipYearDao()
+        val active = dao.getActiveCleanupSession() ?: return null
+        return ActiveCleanerSession(active, dao.getCleanupSessionCards(active.sessionId))
+    }
+
     suspend fun prepareCleanerSession(
         spec: CleanerSessionSpec,
         initialCardKeys: List<String>,
