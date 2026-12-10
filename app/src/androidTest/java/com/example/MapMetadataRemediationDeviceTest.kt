@@ -131,8 +131,14 @@ class MapMetadataRemediationDeviceTest {
         node("footprint_group_place_$north")
         node("footprint_group_place_$south")
         shot("25-nearby-place-sheet")
+        Espresso.pressBack()
+        ui.waitUntil(10_000) { ui.onAllNodesWithTag("footprint_group_sheet").fetchSemanticsNodes().isEmpty() }
+        assertEquals(original.x, riverAnchor().x, 1f)
+        assertEquals(original.y, riverAnchor().y, 1f)
+        node("map_pin_$north").performClick()
         node("footprint_group_place_$south").performClick()
-        node("footprint_selected_location_name").assertTextContains(south)
+        // The label is intentionally merged into its clickable header for TalkBack.
+        node("footprint_selected_location_name", unmerged = true).assertTextContains(south)
         assertEquals(original.x, riverAnchor().x, 1f)
         assertEquals(original.y, riverAnchor().y, 1f)
 
@@ -154,11 +160,12 @@ class MapMetadataRemediationDeviceTest {
         Espresso.pressBack()
         node("footprint_media_grid")
         node("footprint_grid_back").performClick()
-        node("footprint_selected_location_name").assertTextContains(south)
+        node("footprint_selected_location_name", unmerged = true).assertTextContains(south)
         assertEquals(original.x, riverAnchor().x, 1f)
         assertEquals(original.y, riverAnchor().y, 1f)
 
         Espresso.pressBack() // expanded -> compact
+        ui.waitUntil(10_000) { ui.onAllNodesWithTag("view_location_media_button").fetchSemanticsNodes().isEmpty() }
         Espresso.pressBack() // compact -> map
         node("map_stats_pill").performClick()
         node("footprint_place_search").performTextInput("South Gate")
@@ -192,9 +199,15 @@ class MapMetadataRemediationDeviceTest {
         node("yearbook_card_2026")
     }
 
-    private fun node(tag: String): SemanticsNodeInteraction {
-        ui.waitUntil(25_000) { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-        return ui.onNodeWithTag(tag).assertIsDisplayed()
+    private fun node(tag: String, unmerged: Boolean = false): SemanticsNodeInteraction {
+        try {
+            ui.waitUntil(25_000) {
+                ui.onAllNodesWithTag(tag, useUnmergedTree = unmerged).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Control $tag not found (unmerged=$unmerged)", failure)
+        }
+        return ui.onNodeWithTag(tag, useUnmergedTree = unmerged).assertIsDisplayed()
     }
 
     private fun shot(stem: String) {
