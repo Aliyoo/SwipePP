@@ -126,6 +126,7 @@ private const val KEY_MODE = "mode"
 private const val KEY_IDS = "ids"
 private const val KEY_INDEX = "index"
 private const val KEY_CURRENT_ID = "current_id"
+private const val KEY_RESTORED_FOCUS_ID = "restored_focus_id"
 private const val KEY_KEPT = "kept"
 private const val KEY_TREASURED = "treasured"
 private const val KEY_TRASHED = "trashed"
@@ -151,7 +152,8 @@ private data class StoredMemorySession(
     val trashed: Int,
     val currentPhotoId: Long?,
     val actions: List<RecordedMemoryAction>,
-    val roundId: String
+    val roundId: String,
+    val restoredFocusPhotoId: Long? = null
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -183,7 +185,8 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
                 RecordedMemoryAction(id, kind).takeIf { id in ids }
             }
             .orEmpty(),
-        roundId = prefs.getString(KEY_ROUND_ID, null).orEmpty()
+        roundId = prefs.getString(KEY_ROUND_ID, null).orEmpty(),
+        restoredFocusPhotoId = prefs.getLong(KEY_RESTORED_FOCUS_ID, -1L).takeIf { it > 0L }
     )
 }
 
@@ -196,6 +199,7 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .putInt(KEY_TREASURED, session.treasured)
         .putInt(KEY_TRASHED, session.trashed)
         .putLong(KEY_CURRENT_ID, session.currentPhotoId ?: -1L)
+        .putLong(KEY_RESTORED_FOCUS_ID, session.restoredFocusPhotoId ?: -1L)
         .putString(KEY_IDENTIFIED_ACTIONS, session.actions.joinToString(",") { "${it.photoId}:${it.action.name}" })
         .remove(KEY_ACTIONS)
         .putString(KEY_ROUND_ID, session.roundId)
@@ -211,6 +215,7 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_TREASURED)
         .remove(KEY_TRASHED)
         .remove(KEY_CURRENT_ID)
+        .remove(KEY_RESTORED_FOCUS_ID)
         .remove(KEY_ACTIONS)
         .remove(KEY_IDENTIFIED_ACTIONS)
         .remove(KEY_ROUND_ID)
@@ -275,7 +280,6 @@ fun MemoryReviewScreen(
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember(prefs) { mutableStateOf(false) }
     var actionFailed by remember(prefs) { mutableStateOf(false) }
-    var pendingUndoPhotoId by remember(prefs) { mutableStateOf<Long?>(null) }
     val haptics = rememberHapticEngine()
 
     fun persist(session: StoredMemorySession?) {
@@ -314,11 +318,17 @@ fun MemoryReviewScreen(
     fun updateExclusions(next: MemoryReviewExclusions) {
         exclusions = next
         storeExclusions(rulePrefs, next)
+        storedSession?.let { active ->
+            val focus = active.restoredFocusPhotoId
+            if (focus != null && scopedPhotos.any { it.id == focus && it.isMemoryReviewBlocked(next) }) {
+                persist(active.copy(restoredFocusPhotoId = null))
+            }
+        }
     }
 
     fun goTo(active: StoredMemorySession, index: Int) {
         actionFailed = false
-        persist(active.copy(index = index, currentPhotoId = active.ids.getOrNull(index)))
+        persist(active.copy(index = index, currentPhotoId = active.ids.getOrNull(index), restoredFocusPhotoId = null))
     }
 
     val session = storedSession
@@ -326,23 +336,31 @@ fun MemoryReviewScreen(
     fun neighbor(active: StoredMemorySession, direction: Int): Int? =
         memoryReviewNeighbor(active.ids, active.index, direction, byId.keys, actedIds)
 
-    LaunchedEffect(pendingUndoPhotoId, byId) {
-        val id = pendingUndoPhotoId ?: return@LaunchedEffect
-        if (id !in byId) delay(2500)
-        pendingUndoPhotoId = null
+    // A completed undo pins the original cursor until the person browses away.
+    // Room may still emit a queued trash snapshot after the undo callback. Never
+    // let that stale emission skip the restored item, and never render outside byId.
+    val awaitingRestoredPhotoId = session?.let { active ->
+        active.restoredFocusPhotoId?.takeIf { id -> id == active.currentPhotoId && id !in byId }
     }
-    LaunchedEffect(session, byId, uiState.inaccessibleMediaIds, uiState.isLoading, pendingUndoPhotoId, actionInProgress) {
+    var canSkipRestored by remember(awaitingRestoredPhotoId) { mutableStateOf(false) }
+    LaunchedEffect(awaitingRestoredPhotoId) {
+        if (awaitingRestoredPhotoId != null) {
+            delay(2500)
+            canSkipRestored = true
+        }
+    }
+    LaunchedEffect(session, byId, uiState.inaccessibleMediaIds, uiState.isLoading, actionInProgress) {
         val active = session ?: return@LaunchedEffect
         if (active.index !in active.ids.indices || uiState.isLoading || actionInProgress) return@LaunchedEffect
         val currentId = active.ids[active.index]
         if ((currentId in byId && currentId !in actedIds) || currentId in uiState.inaccessibleMediaIds ||
-            currentId == pendingUndoPhotoId
+            currentId == active.restoredFocusPhotoId
         ) return@LaunchedEffect
         goTo(active, neighbor(active, 1) ?: neighbor(active, -1) ?: active.ids.size)
     }
     val finished = session != null && session.index >= session.ids.size
     val canUndo = session?.let { it.roundId in undoableRoundIds && it.actions.isNotEmpty() } == true &&
-        !actionInProgress && pendingUndoPhotoId == null
+        !actionInProgress && awaitingRestoredPhotoId == null
 
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
         Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -378,14 +396,14 @@ fun MemoryReviewScreen(
                                 actionInProgress = false
                                 actionFailed = !success
                                 if (success) {
-                                    pendingUndoPhotoId = record.photoId.takeIf { it !in byId }
                                     persist(current.copy(
                                         index = index,
                                         kept = (current.kept - if (record.action == MemoryAction.KEEP) 1 else 0).coerceAtLeast(0),
                                         treasured = (current.treasured - if (record.action == MemoryAction.TREASURE) 1 else 0).coerceAtLeast(0),
                                         trashed = (current.trashed - if (record.action == MemoryAction.TRASH) 1 else 0).coerceAtLeast(0),
                                         currentPhotoId = record.photoId,
-                                        actions = current.actions.dropLast(1)
+                                        actions = current.actions.dropLast(1),
+                                        restoredFocusPhotoId = record.photoId
                                     ))
                                 }
                             }
@@ -458,7 +476,14 @@ fun MemoryReviewScreen(
                 else -> {
                     val current = byId[session.ids.getOrNull(session.index)]
                     if (current == null) {
-                        if (session.ids.getOrNull(session.index) in uiState.inaccessibleMediaIds || pendingUndoPhotoId != null || uiState.isLoading) {
+                        if (awaitingRestoredPhotoId != null) {
+                            MemoryReviewWaitingForMedia(
+                                restoring = !canSkipRestored,
+                                onContinue = if (canSkipRestored) {
+                                    { goTo(session, neighbor(session, 1) ?: neighbor(session, -1) ?: session.ids.size) }
+                                } else null
+                            )
+                        } else if (session.ids.getOrNull(session.index) in uiState.inaccessibleMediaIds || uiState.isLoading) {
                             MemoryReviewWaitingForMedia()
                         } else {
                             MemoryReviewEmptySession(onRestart = { persist(null) })
@@ -478,17 +503,17 @@ fun MemoryReviewScreen(
                                 previousPhoto = previous?.let { byId[session.ids[it]] },
                                 nextPhoto = next?.let { byId[session.ids[it]] },
                                 stops = stops,
-                                canAct = !actionInProgress && pendingUndoPhotoId == null && !showSettings && !showDatePicker,
+                                canAct = !actionInProgress && awaitingRestoredPhotoId == null && !showSettings && !showDatePicker,
                                 onSeek = { index, expectedId ->
                                     val active = storedSession
-                                    if (active != null && active == session && !actionInProgress && pendingUndoPhotoId == null &&
+                                    if (active != null && active == session && !actionInProgress && awaitingRestoredPhotoId == null &&
                                         active.ids.getOrNull(index) == expectedId && expectedId in byId &&
                                         expectedId !in actedIds && index != active.index
                                     ) goTo(active, index)
                                 },
                                 onFinish = { goTo(session, session.ids.size) },
                                 onAction = { action ->
-                                    if (!actionInProgress && pendingUndoPhotoId == null && canActOnMedia(listOf(displayedPhoto))) {
+                                    if (!actionInProgress && awaitingRestoredPhotoId == null && canActOnMedia(listOf(displayedPhoto))) {
                                         actionInProgress = true
                                         actionFailed = false
                                         fun completeAction(success: Boolean) {
@@ -504,7 +529,8 @@ fun MemoryReviewScreen(
                                                 treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
                                                 trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
                                                 currentPhotoId = session.ids.getOrNull(nextIndex),
-                                                actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action)
+                                                actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action),
+                                                restoredFocusPhotoId = null
                                             ))
                                         }
                                         when (action) {
@@ -1144,24 +1170,34 @@ private fun MemoryReviewCompletion(
 }
 
 @Composable
-private fun MemoryReviewWaitingForMedia() {
+private fun MemoryReviewWaitingForMedia(
+    restoring: Boolean = false,
+    onContinue: (() -> Unit)? = null
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.memory_review_photo_unavailable),
+            text = stringResource(if (restoring) R.string.memory_review_restoring_photo else R.string.memory_review_photo_unavailable),
             style = DecoType.Sheet,
             color = DecoInkOnGround,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.memory_review_progress_kept),
+            text = stringResource(if (restoring) R.string.memory_review_restoring_hint else R.string.memory_review_progress_kept),
             color = DecoInkOnGround.copy(alpha = 0.66f),
             textAlign = TextAlign.Center
         )
+        if (onContinue != null) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onContinue,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_skip_unavailable")
+            ) { Text(stringResource(R.string.memory_review_skip_unavailable), style = DecoType.Action) }
+        }
     }
 }
 

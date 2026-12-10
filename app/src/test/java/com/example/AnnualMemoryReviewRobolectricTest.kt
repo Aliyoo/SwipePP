@@ -58,6 +58,7 @@ class AnnualMemoryReviewRobolectricTest {
         yearPrefs.edit().clear().commit()
         try {
             val photos = listOf(fixture(1L, 2025), fixture(2L, 2025), fixture(3L, 2025), fixture(9L, 2026))
+            var accessiblePhotos by mutableStateOf(photos)
             var writes = 0
             var undoRounds by mutableStateOf(emptySet<String>())
             var lastWritten: Long? = null
@@ -65,7 +66,7 @@ class AnnualMemoryReviewRobolectricTest {
             compose.setContent {
                 FlipYearTheme {
                     MemoryReviewScreen(
-                        uiState = FlipYearUiState(isLoading = false, allAccessiblePhotos = photos),
+                        uiState = FlipYearUiState(isLoading = false, allAccessiblePhotos = accessiblePhotos),
                         reviewYear = 2025,
                         onKeepPhoto = { photo, _, round, done ->
                             writes++
@@ -112,7 +113,16 @@ class AnnualMemoryReviewRobolectricTest {
             assertEquals(0, yearPrefs.getInt("index", -1))
             compose.onNodeWithTag("memory_review_undo_button").performClick()
             assertEquals(queue[1], lastUndone)
-            compose.onNodeWithContentDescription("annual-fixture-${queue[1]}").assertIsDisplayed()
+            val restored = queue[1]
+            compose.onNodeWithContentDescription("annual-fixture-$restored").assertIsDisplayed()
+            // A queued trash snapshot can arrive after the database undo callback.
+            // The cursor remains on this item without rendering inaccessible media.
+            compose.runOnIdle { accessiblePhotos = photos.filterNot { it.id == restored } }
+            compose.onNodeWithTag("memory_review_media_$restored", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(restored, yearPrefs.getLong("current_id", -1L))
+            compose.runOnIdle { accessiblePhotos = photos }
+            compose.onNodeWithContentDescription("annual-fixture-$restored").assertIsDisplayed()
+            assertEquals(restored, yearPrefs.getLong("current_id", -1L))
             assertEquals("9", libraryPrefs.getString("ids", null))
         } finally {
             libraryPrefs.edit().clear().commit()
