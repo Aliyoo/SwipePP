@@ -288,6 +288,7 @@ class VaultReviewRemediationDeviceTest {
             val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
                 .associate { it.id to it.photoStatus }
             assertEquals(0, decisions())
+            val firstKey = runBlocking { dao.getCleanupSessionCards(session.sessionId).first().cardKey }
             stage = "wait for a swipe pad or burst action"
             fun exists(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             ui.waitUntil(20_000) { exists("single_swipe_gesture_pad") || exists("trash_burst_button") }
@@ -306,7 +307,6 @@ class VaultReviewRemediationDeviceTest {
                 assertEquals(0, decisions())
                 check(runBlocking { dao.observeTrashedPhotos().first() }.isEmpty())
                 // The pad's reversal and the photo itself use the same decision rule.
-                val firstKey = runBlocking { dao.getCleanupSessionCards(session.sessionId).first().cardKey }
                 node("arc_card_$firstKey").performTouchInput {
                     down(center)
                     moveBy(Offset(0f, step))
@@ -332,7 +332,8 @@ class VaultReviewRemediationDeviceTest {
             assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession() }?.sessionId)
             val restored = runBlocking { dao.getPhotosByIds(affectedIds.toList()) }.associate { it.id to it.photoStatus }
             assertEquals(priorStates.filterKeys { it in affectedIds }, restored)
-            stage = "capture settled cleaner after undo"
+            stage = "wait for the exact restored photo to regain visible focus"
+            waitForCleanerFocus(firstKey)
             shot("19-gallery-cleaner-after-undo")
             println("Cleaner audit: verified undo and restored media before ActivityScenario closes")
         } catch (error: Throwable) {
@@ -425,12 +426,7 @@ class VaultReviewRemediationDeviceTest {
             ui.waitUntil(20_000) {
                 runBlocking { dao.getPhotosByIds(listOf(firstId)).single().photoStatus } == PhotoStatus.UNREVIEWED
             }
-            ui.waitUntil(20_000) {
-                ui.onAllNodesWithTag("arc_card_$first").fetchSemanticsNodes().any {
-                    it.config.getOrNull(SemanticsProperties.StateDescription) ==
-                        context.getString(R.string.cleaner_card_state_focused)
-                }
-            }
+            waitForCleanerFocus(first)
             shot("23-gallery-resumed-exact-undo")
         } catch (error: Throwable) {
             android.util.Log.e("SwipePPCleanerAudit", stage, error)
@@ -689,6 +685,16 @@ class VaultReviewRemediationDeviceTest {
             ui.onAllNodesWithTag(tag).fetchSemanticsNodes().any(enabled::matches)
         }
         return ui.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled()
+    }
+
+    private fun waitForCleanerFocus(cardKey: String) {
+        val focused = context.getString(R.string.cleaner_card_state_focused)
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithTag("arc_card_$cardKey").fetchSemanticsNodes().any {
+                it.config.getOrNull(SemanticsProperties.StateDescription) == focused
+            }
+        }
+        node("arc_card_$cardKey")
     }
 
     private fun node(tag: String): SemanticsNodeInteraction {
