@@ -187,6 +187,7 @@ fun TimelineGlobalSearchBar(
     smartTagAttemptedCount: Int = 0,
     smartTagRunTotalCount: Int = 0,
     showResultCount: Boolean = true,
+    showBackgroundProgress: Boolean = true,
     belowSearch: @Composable () -> Unit = {},
     trailingSearchAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -313,64 +314,66 @@ fun TimelineGlobalSearchBar(
 
         belowSearch()
 
-        val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
-        val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
-        AnimatedVisibility(
-            visible = downloadingModels.isNotEmpty(),
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            val downloaded = downloadingModels.sumOf { it.downloadedBytes }
-            val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .testTag("timeline_model_download_indicator"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        if (showBackgroundProgress) {
+            val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+            val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+            AnimatedVisibility(
+                visible = downloadingModels.isNotEmpty(),
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                DecoIcon(
-                    kind = DecoIconKind.ARROW_DOWN,
-                    color = DecoGold.copy(alpha = 0.85f),
-                    iconSize = 13.dp
-                )
-                Text(
-                    text = stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()),
-                    style = DecoType.Meta,
-                    color = DecoInkOnGround.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val downloaded = downloadingModels.sumOf { it.downloadedBytes }
+                val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .testTag("timeline_model_download_indicator"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.ARROW_DOWN,
+                        color = DecoGold.copy(alpha = 0.85f),
+                        iconSize = 13.dp
+                    )
+                    Text(
+                        text = stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()),
+                        style = DecoType.Meta,
+                        color = DecoInkOnGround.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-        }
 
-        // Subtle Smart-Tag Indexing Progress Notice (informs user why older photos are still indexing)
-        AnimatedVisibility(
-            visible = isIndexingSmartTags && smartTagRunTotalCount > 0,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .testTag("timeline_smart_tag_indexing_indicator"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Subtle Smart-Tag Indexing Progress Notice (informs user why older photos are still indexing)
+            AnimatedVisibility(
+                visible = isIndexingSmartTags && smartTagRunTotalCount > 0,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                DecoIcon(
-                    kind = DecoIconKind.LABEL,
-                    color = DecoGold.copy(alpha = 0.85f),
-                    iconSize = 13.dp
-                )
-                Text(
-                    text = stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount),
-                    style = DecoType.Meta,
-                    color = DecoInkOnGround.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .testTag("timeline_smart_tag_indexing_indicator"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.LABEL,
+                        color = DecoGold.copy(alpha = 0.85f),
+                        iconSize = 13.dp
+                    )
+                    Text(
+                        text = stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount),
+                        style = DecoType.Meta,
+                        color = DecoInkOnGround.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 

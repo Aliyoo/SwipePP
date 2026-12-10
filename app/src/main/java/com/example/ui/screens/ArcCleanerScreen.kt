@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -95,6 +96,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ImageDownsampleTier
+import com.example.data.FlipYearImageLoaders
+import com.example.ui.LocalMediaAccessEpoch
+import com.example.ui.screens.cleaner.GalleryCardDrag
+import com.example.ui.screens.cleaner.detectGalleryCardDrag
 import com.example.data.PhotoItemEntity
 import com.example.sensor.ShakeDetector
 import com.example.sensor.rememberHapticEngine
@@ -225,6 +230,7 @@ fun ArcCleanerScreen(
     restoredSession: ActiveCleanerSession? = null,
     canPersistCompletion: Boolean = true,
     waitingForMedia: Boolean = false,
+    galleryPrintModifier: (@Composable (Long) -> Modifier)? = null,
     canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onSessionDecision: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
@@ -234,6 +240,8 @@ fun ArcCleanerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val galleryMotion = entrySource == CleanerEntrySource.GALLERY
+    val mediaAccessEpoch = LocalMediaAccessEpoch.current
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
@@ -249,10 +257,10 @@ fun ArcCleanerScreen(
     var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
     var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
-    LaunchedEffect(restoredSession?.sessionId, restoredSession?.totalCount) {
-        val session = restoredSession
-        if (restoredSnapshot == null && session != null) {
-            restoredSnapshot = CleanerSessionRestoredSnapshot(
+    var lastGalleryLedger by remember(cleanerSessionId) { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
+    val liveLedger = remember(restoredSession) {
+        restoredSession?.let { session ->
+            CleanerSessionRestoredSnapshot(
                 processedCount = session.processedCount,
                 processedKeys = session.cards.filter { it.processed }.mapTo(HashSet()) { it.cardKey },
                 totalCount = session.totalCount,
@@ -264,25 +272,31 @@ fun ArcCleanerScreen(
             )
         }
     }
-    val restoredProcessedCount = restoredSnapshot?.processedCount ?: 0
-    val restoredProcessedKeys = restoredSnapshot?.processedKeys ?: emptySet()
-    val restoredTotalCount = restoredSnapshot?.totalCount ?: 0
-    val restoredKeptCount = restoredSnapshot?.keptCount ?: 0
-    val restoredFavoritedCount = restoredSnapshot?.favoritedCount ?: 0
-    val restoredTrashedCount = restoredSnapshot?.trashedCount ?: 0
-    val restoredTrashedBytes = restoredSnapshot?.trashedBytes ?: 0L
-    val restoredTrashedPhotoIds = restoredSnapshot?.trashedPhotoIds ?: emptySet()
-    val localKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
-    val localFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.treasuredKeptDelta } }
-    val localTrashedIds = remember(sessionHistory) {
-        sessionHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
+    LaunchedEffect(liveLedger) {
+        if (liveLedger == null) return@LaunchedEffect
+        if (restoredSnapshot == null) restoredSnapshot = liveLedger
+        if (galleryMotion) lastGalleryLedger = liveLedger
+    }
+    val ledger = if (galleryMotion) liveLedger ?: lastGalleryLedger else restoredSnapshot
+    val restoredProcessedCount = ledger?.processedCount ?: 0
+    val restoredProcessedKeys = ledger?.processedKeys ?: emptySet()
+    val restoredTotalCount = ledger?.totalCount ?: 0
+    val restoredTrashedPhotoIds = ledger?.trashedPhotoIds ?: emptySet()
+    val localUnreflected = remember(sessionHistory, restoredProcessedKeys, galleryMotion) {
+        if (galleryMotion) sessionHistory.filterNot { it.cardKey in restoredProcessedKeys } else sessionHistory
+    }
+    val localTrashedIds = remember(localUnreflected) {
+        localUnreflected.flatMapTo(LinkedHashSet()) { it.trashedIds }
     }
     val sessionTrashedIds = restoredTrashedPhotoIds + localTrashedIds
-    val localTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
-    val sessionKeptCount = restoredKeptCount + localKeptCount
-    val sessionFavoritedCount = restoredFavoritedCount + localFavoritedCount
-    val sessionTrashedCount = restoredTrashedCount + localTrashedIds.count { it !in restoredTrashedPhotoIds }
-    val sessionTrashedBytes = restoredTrashedBytes + localTrashedBytes
+    val sessionKeptCount = (ledger?.keptCount ?: 0) + localUnreflected.sumOf { it.keptDelta }
+    val sessionFavoritedCount = (ledger?.favoritedCount ?: 0) + localUnreflected.sumOf { it.treasuredKeptDelta }
+    val sessionTrashedCount = (ledger?.trashedCount ?: 0) + localTrashedIds.count { it !in restoredTrashedPhotoIds }
+    val sessionTrashedBytes = (ledger?.trashedBytes ?: 0L) + localUnreflected.sumOf { it.trashedBytes }
+
+    var pendingRestoreFocusKey by remember(cleanerSessionId) { mutableStateOf<String?>(null) }
+    var galleryRestoredFocus by remember(cleanerSessionId) { mutableStateOf<Pair<String, Long>?>(null) }
+    var galleryRevealRequest by remember(cleanerSessionId) { mutableStateOf<Pair<String, Long>?>(null) }
 
     fun recordDecision(record: SessionDecisionRecord) {
         val supersededRecord = sessionHistory.lastOrNull { it.cardKey == record.cardKey }
@@ -315,7 +329,13 @@ fun ArcCleanerScreen(
             processedCardKeys = processedCardKeys - notice.cardKey
             val rolledBackRecord = sessionHistory.lastOrNull { it.cardKey == notice.cardKey }
             sessionHistory = sessionHistory.filterNot { it.cardKey == notice.cardKey }
-            rolledBackRecord?.let(onSessionDecisionRollback)
+            if (galleryMotion) {
+                // The restore and ledger rollback were committed atomically by the ViewModel.
+                pendingRestoreFocusKey = notice.cardKey
+                galleryRevealRequest = notice.cardKey to notice.requestId
+            } else {
+                rolledBackRecord?.let(onSessionDecisionRollback)
+            }
         }
         onConsumeCleanerSessionUndoNotice()
     }
@@ -350,16 +370,17 @@ fun ArcCleanerScreen(
     var resumeBurstGroupIdAfterLightbox by remember { mutableStateOf<String?>(null) }
     var shakeVisualPulse by remember { mutableStateOf(false) }
     var previousQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
-    var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
     var awaitingUndoRestore by remember { mutableStateOf(false) }
     val initialQueueCount = maxOf(
         restoredTotalCount,
-        displayedQueue.size + restoredProcessedCount + processedCardKeys.size,
+        if (galleryMotion && restoredTotalCount > 0) restoredTotalCount
+        else displayedQueue.size + restoredProcessedCount + processedCardKeys.size,
         1
     )
 
     fun performSessionUndo(triggeredByShake: Boolean): Boolean {
         val restoredKey = onUndoSession(triggeredByShake) ?: return false
+        if (galleryMotion) return true // wait for the persisted undo notice before moving cards
         awaitingUndoRestore = true
         processedCardKeys = processedCardKeys - restoredKey
         val lastIdx = sessionHistory.indexOfLast { it.cardKey == restoredKey }
@@ -726,16 +747,27 @@ fun ArcCleanerScreen(
 
                 val safePage = pagerState.currentPage.coerceIn(0, displayedQueue.lastIndex)
                 val activeItem = displayedQueue[safePage]
-                val activeDragOffsetY = remember(activeItem.stableKey) { mutableFloatStateOf(0f) }
+                val legacyDragOffsetY = remember(activeItem.stableKey) { mutableFloatStateOf(0f) }
+                val galleryDrag = if (galleryMotion) remember(activeItem.stableKey) { GalleryCardDrag() } else null
+                val activeDragOffsetY = galleryDrag?.offset ?: legacyDragOffsetY
+                if (galleryDrag != null) DisposableEffect(galleryDrag) {
+                    onDispose { galleryDrag.cancel() }
+                }
 
-                LaunchedEffect(displayedQueue.size, pendingRestoreFocusKey, onlyFocusedDay) {
+                val pendingRestoreIndex = pendingRestoreFocusKey?.let { key ->
+                    displayedQueue.indexOfFirst { it.stableKey == key }
+                } ?: -1
+                LaunchedEffect(displayedQueue.size, pendingRestoreFocusKey, pendingRestoreIndex, onlyFocusedDay) {
                     if (displayedQueue.isEmpty()) return@LaunchedEffect
                     val restoreKey = pendingRestoreFocusKey
                     if (restoreKey != null) {
-                        val restoreIdx = displayedQueue.indexOfFirst { it.stableKey == restoreKey }
-                        pendingRestoreFocusKey = null
-                        if (restoreIdx in displayedQueue.indices && restoreIdx != pagerState.currentPage) {
-                            runCatching { pagerState.scrollToPage(restoreIdx) }
+                        val restoreIdx = pendingRestoreIndex
+                        if (restoreIdx in displayedQueue.indices) {
+                            if (restoreIdx != pagerState.currentPage) pagerState.scrollToPage(restoreIdx)
+                            if (galleryMotion) galleryRestoredFocus = galleryRevealRequest?.takeIf { it.first == restoreKey }
+                            pendingRestoreFocusKey = null
+                        } else if (!galleryMotion) {
+                            pendingRestoreFocusKey = null
                         }
                     } else if (onlyFocusedDay != previousOnlyFocusedDay) {
                         previousOnlyFocusedDay = onlyFocusedDay
@@ -851,9 +883,30 @@ fun ArcCleanerScreen(
                         (maxHeight * 0.92f) * 0.75f
                     ).coerceAtLeast(96.dp)
                     val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
+                    val liveDensity = LocalDensity.current
+                    val heroArtworkSize = if (galleryMotion) with(liveDensity) {
+                        (cardWidth.toPx() / 0.75f).roundToInt().coerceIn(480, 960)
+                    } else 960
+                    val nextPhoto = displayedQueue.getOrNull(safePage + 1)?.primaryPhoto
+                    if (galleryMotion && nextPhoto != null && !nextPhoto.isVideo && !nextPhoto.isAnimated) {
+                        val uri = nextPhoto.contentUri
+                        if (!uri.isNullOrBlank() && uri.startsWith("content://media/")) {
+                            DisposableEffect(uri, nextPhoto.mediaStoreKey, mediaAccessEpoch, heroArtworkSize) {
+                                val loader = FlipYearImageLoaders.getMediaImageLoader(context)
+                                val request = FlipYearImageLoaders.buildPhotoImageRequest(
+                                    context, uri, nextPhoto.mediaStoreKey, mediaAccessEpoch,
+                                    isVideo = false, tier = ImageDownsampleTier.HERO_CARD,
+                                    overrideSizePx = heroArtworkSize
+                                )
+                                val preload = loader.enqueue(request)
+                                onDispose { preload.dispose() }
+                            }
+                        }
+                    }
 
                     HorizontalPager(
                         state = pagerState,
+                        key = if (galleryMotion) { index -> displayedQueue.getOrNull(index)?.stableKey ?: index } else null,
                         pageSize = PageSize.Fixed(cardWidth),
                         contentPadding = PaddingValues(horizontal = sidePad),
                         pageSpacing = 12.dp,
@@ -882,14 +935,14 @@ fun ArcCleanerScreen(
                                     isVideoPlaybackActive = isFocused && lightboxPhoto == null,
                                     haptics = haptics,
                                     onSwipeUpTrash = {
-                                        haptics.swipeDeleteConfirm()
+                                        if (!galleryMotion) haptics.swipeDeleteConfirm()
                                         when (item) {
                                             is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
                                             is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
                                         }
                                     },
                                     onSwipeDownKeep = {
-                                        haptics.swipeKeepConfirm()
+                                        if (!galleryMotion) haptics.swipeKeepConfirm()
                                         when (item) {
                                             is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
                                             is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
@@ -927,7 +980,17 @@ fun ArcCleanerScreen(
                                         lightboxPhoto = photo
                                     },
                                     modifier = Modifier.fillMaxWidth(),
-                                    externalDragOffsetY = if (isFocused) activeDragOffsetY else null
+                                    externalDragOffsetY = if (isFocused) activeDragOffsetY else null,
+                                    galleryMotion = galleryMotion,
+                                    galleryDrag = if (isFocused) galleryDrag else null,
+                                    heroArtworkSizePx = heroArtworkSize,
+                                    galleryUndoRequest = galleryRestoredFocus?.takeIf { it.first == item.stableKey }?.second,
+                                    onGalleryUndoRevealed = { request ->
+                                        if (galleryRestoredFocus?.second == request) galleryRestoredFocus = null
+                                    },
+                                    gallerySharedPrint = if (galleryMotion && isFocused && item is CleanupCardItem.SinglePhoto) {
+                                        galleryPrintModifier?.invoke(item.photo.id) ?: Modifier
+                                    } else Modifier
                                 )
                             }
                         }
@@ -1154,7 +1217,15 @@ fun ArcCleanerScreen(
                             .background(DecoGround.copy(alpha = 0.42f))
                             .border(1.dp, DecoGold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
                             .semantics(mergeDescendants = true) { contentDescription = padCd }
-                            .pointerInput(current.stableKey) {
+                            .pointerInput(current.stableKey, galleryDrag) {
+                                if (galleryDrag != null) {
+                                    detectGalleryCardDrag(
+                                        galleryDrag, scope, haptics,
+                                        recycle = { handleTrashSingle(current.photo) },
+                                        keep = { handleKeepSingle(current.photo, false) }
+                                    )
+                                    return@pointerInput
+                                }
                                 val trashThresholdPx = 78.dp.toPx()
                                 val keepThresholdPx = 76.dp.toPx()
                                 val flingMinDistancePx = 42.dp.toPx()
