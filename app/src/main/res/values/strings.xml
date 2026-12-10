@@ -656,7 +656,12 @@
     <string name="footprint_expand_card">展开地点详情</string>
     <string name="footprint_collapse_card">收起地点详情</string>
     <string name="footprint_cluster_pin_compact_count">%1$s 地</string>
-    <string name="footprint_cluster_pin_a11y">%1$d 个地点，共 %2$d 项媒体，点击放大</string>
+    <string name="footprint_group_marker_a11y">%1$d 个附近地点，包括 %2$s，点击浏览地点</string>
+    <string name="footprint_group_sheet_title">附近的地点</string>
+    <string name="footprint_group_sheet_subtitle">%1$d 个地点 · 选一个展开地点卡</string>
+    <string name="footprint_card_compact">地点卡已收起</string>
+    <string name="footprint_card_expanded">地点卡已展开</string>
+    <string name="footprint_book_organize_place_short">整理 · %1$d</string>
     <string name="footprint_single_pin_a11y">%1$s，%2$d 项媒体</string>
     <string name="footprint_empty_no_gps">暂无带定位信息的照片</string>
     <string name="footprint_rescan_gps_cd">重新解析全部照片定位</string>

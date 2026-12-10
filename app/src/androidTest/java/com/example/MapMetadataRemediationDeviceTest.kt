@@ -3,6 +3,7 @@ package com.example
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +16,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.assertTextContains
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -94,6 +98,78 @@ class MapMetadataRemediationDeviceTest {
         node("lightbox_exif_drawer")
         ui.onNodeWithText("JPEG").assertIsDisplayed()
         shot("10-format-known-jpeg")
+    }
+
+    @Test fun stackedPhotoPinsOpenAllMembersAndReturnToTheSameMap() {
+        openDemo()
+        val dao = FlipYearDatabase.getInstance(context).flipYearDao()
+        // Only this cleared emulator's bundled samples are rewritten, never device media.
+        val demo = runBlocking { dao.getPhotosByIds(dao.getSamplePhotoIds()) }.filter { it.isSample }.sortedBy { it.isVideo }
+        check(demo.size >= 3)
+        val north = "QA · North Gate"
+        val south = "QA · South Gate"
+        val river = "QA · River Walk"
+        val clusteredPhotos = demo.mapIndexed { index, photo ->
+            val label = listOf(north, south, river).getOrNull(index)
+            photo.copy(
+                locationName = label,
+                latitude = if (label == null) null else if (index == 2) 43.0 else 31.0,
+                longitude = if (label == null) null else if (index == 2) 127.0 else 112.0,
+                gpsScanned = true
+            )
+        }
+        runBlocking { dao.insertPhotos(clusteredPhotos) }
+        openVectorMap()
+        node("map_fit_all_button").performClick()
+        fun riverAnchor(): Offset = node("map_pin_$river").fetchSemanticsNode().positionInRoot
+        node("map_pin_$river")
+        shot("24-map-two-independent-prints")
+        val original = riverAnchor()
+
+        node("map_pin_$north").performClick()
+        node("footprint_group_sheet")
+        node("footprint_group_place_$north")
+        node("footprint_group_place_$south")
+        shot("25-nearby-place-sheet")
+        node("footprint_group_place_$south").performClick()
+        node("footprint_selected_location_name").assertTextContains(south)
+        assertEquals(original.x, riverAnchor().x, 1f)
+        assertEquals(original.y, riverAnchor().y, 1f)
+
+        fun liftCard() {
+            node("footprint_location_expand").performTouchInput {
+                swipe(center + Offset(0f, height * 0.30f), center - Offset(0f, height * 1.20f), durationMillis = 430L)
+            }
+        }
+        liftCard()
+        node("view_location_media_button")
+        shot("26-expanded-place-card")
+        liftCard()
+        node("footprint_media_grid")
+        val tile = "footprint_grid_media_${clusteredPhotos[1].id}"
+        node(tile)
+        shot("27-place-media")
+        node(tile).performClick()
+        node("lightbox_exif_button")
+        Espresso.pressBack()
+        node("footprint_media_grid")
+        node("footprint_grid_back").performClick()
+        node("footprint_selected_location_name").assertTextContains(south)
+        assertEquals(original.x, riverAnchor().x, 1f)
+        assertEquals(original.y, riverAnchor().y, 1f)
+
+        Espresso.pressBack() // expanded -> compact
+        Espresso.pressBack() // compact -> map
+        node("map_stats_pill").performClick()
+        node("footprint_place_search").performTextInput("South Gate")
+        node("footprint_place_search").performImeAction()
+        Espresso.closeSoftKeyboard()
+        node("footprint_browse_media_$south").performClick()
+        node(tile)
+        node("footprint_grid_back").performClick()
+        node("footprint_place_search").assertTextContains("South Gate")
+        node("footprint_browse_media_$south")
+        shot("28-place-book-return")
     }
 
     private fun openVectorMap() {
