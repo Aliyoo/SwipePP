@@ -691,6 +691,29 @@ fun FlipYearApp(
         reviewCleanerScope(spec, replaceExisting = replaceExisting)
     }
 
+    // 「放弃旧会话并重新开始」沿用用户刚刚确认过的范围意图：以 replaceExisting 直接重跑
+    // 校验与冻结管线，不再弹出第二次「确认整理范围」。若期间媒体真的变化，管线自身会
+    // 回退到带 changed 标记的范围确认——那才是需要重新确认的唯一情况。
+    fun restartConfirmedCleanerScope(spec: CleanerSessionSpec) {
+        cleanerLaunchScope.launch {
+            val queue = buildCleanerQueue(spec)
+            confirmCleanerScope(
+                CleanerScopeReview(
+                    spec = spec,
+                    queue = queue,
+                    snapshot = cleanerQueueSnapshot(queue),
+                    missingCustomPhotoIds = if (spec.isCustom) {
+                        spec.customPhotoIds - cleanerQueueSnapshot(queue).photoIds
+                    } else {
+                        emptySet()
+                    },
+                    inaccessibleScopeCount = inaccessibleMediaInScope(spec),
+                    replaceExisting = true
+                )
+            )
+        }
+    }
+
     // A calendar tap has already chosen an unambiguous month. Validate and freeze
     // the same scope as a reviewed start, without an extra confirmation drawer.
     fun openCalendarMonthCleanup(spec: CleanerSessionSpec, focusDay: Int?, replaceSessionId: String? = null) {
@@ -1881,7 +1904,7 @@ fun FlipYearApp(
                                     dismissConflict()
                                     if (calendarRequest != null) {
                                         openCalendarMonthCleanup(requestedSpec, calendarRequest.focusDay, activeSession.sessionId)
-                                    } else reviewCleanerScope(requestedSpec, replaceExisting = true)
+                                    } else restartConfirmedCleanerScope(requestedSpec)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_restart_button")
