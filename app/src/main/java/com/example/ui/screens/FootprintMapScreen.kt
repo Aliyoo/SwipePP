@@ -107,6 +107,7 @@ import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerSessionSpec
+import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.domain.footprintFrameInsets
 import com.example.ui.domain.footprintCleanerSpec
 import com.example.ui.FlipYearUiState
@@ -184,29 +185,20 @@ fun FootprintMapScreen(
     val floatingDockInset = LocalFloatingDockInset.current
     val memoryContinuityController = LocalMemoryContinuityController.current
     val memoryScope = memoryContinuityController?.current
-    val clusters = remember(uiState.locationClusters, memoryScope) {
+    // 回忆范围下从筛选后的照片重新派生分组：同名地点跨月坐标不同时，
+    // 仅过滤照片而保留整组平均坐标会让图钉落在回忆之外的位置。
+    val scopedFootprint = remember(uiState.locationClusters, uiState.unlocatedPhotos, memoryScope) {
         if (memoryScope == null) {
-            uiState.locationClusters
+            null
         } else {
-            uiState.locationClusters.mapNotNull { cluster ->
-                val scopedPhotos = cluster.photos.filter(memoryScope::matches)
-                if (scopedPhotos.isEmpty()) {
-                    null
-                } else {
-                    cluster.copy(
-                        photos = scopedPhotos,
-                        coverPhoto = scopedPhotos.firstOrNull { it.id == cluster.coverPhoto.id } ?: scopedPhotos.first(),
-                        unreviewedCount = scopedPhotos.count { it.photoStatus == PhotoStatus.UNREVIEWED },
-                        totalBytes = scopedPhotos.sumOf { it.fileSizeBytes }
-                    )
-                }
-            }
+            val allFootprintPhotos = uiState.locationClusters.flatMap { it.photos } + uiState.unlocatedPhotos
+            LibraryDerivationEngine.buildLocationClustersAndUnlocatedLinear(
+                allFootprintPhotos.filter(memoryScope::matches)
+            )
         }
     }
-    val unlocatedPhotos = remember(uiState.unlocatedPhotos, memoryScope) {
-        if (memoryScope == null) uiState.unlocatedPhotos
-        else uiState.unlocatedPhotos.filter(memoryScope::matches)
-    }
+    val clusters = scopedFootprint?.first ?: uiState.locationClusters
+    val unlocatedPhotos = scopedFootprint?.second ?: uiState.unlocatedPhotos
     val locatedCount = remember(clusters) { clusters.sumOf { it.photos.size } }
     val totalVisibleCount = locatedCount + unlocatedPhotos.size
 

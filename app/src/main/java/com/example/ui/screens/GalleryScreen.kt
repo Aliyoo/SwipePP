@@ -103,6 +103,7 @@ import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.LocalMediaPreviewAvailability
 import com.example.ui.LocalMemoryContinuityController
+import com.example.ui.MemoryContinuityScope
 import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
@@ -125,6 +126,7 @@ import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatStorageSize
+import com.example.ui.components.monthChineseName
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
 import com.example.ui.components.TimelineSearchFilterSheet
@@ -498,6 +500,9 @@ fun GalleryScreen(
         }
     }
 
+    val memoryContinuityController = LocalMemoryContinuityController.current
+    val treasureMemoryScopeTitleTemplate = stringResource(R.string.memory_scope_month_title)
+
     LaunchedEffect(uiState.pendingTreasureGalleryRequest) {
         val request = uiState.pendingTreasureGalleryRequest ?: return@LaunchedEffect
         explicitSelectionMode = false
@@ -505,6 +510,17 @@ fun GalleryScreen(
         smartFilter = GallerySmartFilter.TREASURED
         selectedAlbumFilter = null
         rawSearchKeyword = ""
+        if (request.year != null && request.month != null) {
+            // 明确的「查看本月珍藏」请求决定当前回忆：旧回忆月份若不跟着切换，
+            // 刚珍藏的当月照片会被交叉过滤成空集。
+            memoryContinuityController?.show(
+                MemoryContinuityScope(
+                    title = treasureMemoryScopeTitleTemplate.format(request.year, monthChineseName(request.month)),
+                    year = request.year,
+                    month = request.month
+                )
+            )
+        }
         searchQuery = if (request.year != null && request.month != null) {
             TimelineSearchQuery(
                 dateRange = DateRangeFilter.monthPreset(request.year, request.month)
@@ -565,7 +581,6 @@ fun GalleryScreen(
         if (includeDevice && partialIds == null) uiState.galleryEntries
         else uiState.galleryEntries.restrictGalleryPhotos(semanticIndexScope::canShowPhoto)
     }
-    val memoryContinuityController = LocalMemoryContinuityController.current
     val memoryScope = memoryContinuityController?.current
     val memoryScopedEntries = remember(accessibleEntries, memoryScope) {
         if (memoryScope == null) accessibleEntries
@@ -714,8 +729,13 @@ fun GalleryScreen(
     }
     val semanticSearchResult by semanticResultState
     val semanticScores = semanticSearchResult.matches
-    val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds) {
-        uiState.allAccessiblePhotos.filter(semanticIndexScope::canShowPhoto).associateBy { it.id }
+    // 相似组同样按当前回忆过滤：否则「逐张整理」会把其他月份的照片带进整理队列。
+    // 忽略状态仍用未过滤的原始组签名，避免回忆切换后误恢复。
+    val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds, memoryScope) {
+        uiState.allAccessiblePhotos
+            .filter(semanticIndexScope::canShowPhoto)
+            .filter { memoryScope == null || memoryScope.matches(it) }
+            .associateBy { it.id }
     }
     val similarScopePhotos = remember(similarityPhotosById, uiState.mediaFilter) {
         if (uiState.mediaFilter == MediaFilter.VIDEOS) emptyMap()

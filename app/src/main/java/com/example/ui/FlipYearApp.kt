@@ -1307,7 +1307,10 @@ fun FlipYearApp(
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
                                 onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
-                                onOpenMemoryInMap = { navigateToTabDiscardingIntermediates(FlipYearRoutes.MAP) }
+                                // 足迹压入章节之上而非替换：系统返回应回到原来的年鉴章节。
+                                onOpenMemoryInMap = {
+                                    navController.navigate(FlipYearRoutes.MAP) { launchSingleTop = true }
+                                }
                             )
                         }
 
@@ -1449,7 +1452,7 @@ fun FlipYearApp(
                                 locArg != null -> "清理足迹 · $locArg"
                                 yearArg != null && monthArg != null -> "整理 ${yearArg}年${monthChineseName(monthArg)}"
                                 yearArg != null -> if (includeReviewed) "重温 ${yearArg}年影集" else "整理 ${yearArg}年影集"
-                                else -> "整理媒体"
+                                else -> stringResource(R.string.cleaner_generic_title)
                             }
 
                             // Cover candidates for the completion回流闭环: the treasured
