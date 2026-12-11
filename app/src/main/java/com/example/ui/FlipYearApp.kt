@@ -121,6 +121,7 @@ import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.YearbookCoverMode
 import com.example.ui.components.DecoPosterPanel
 import com.example.ui.components.DecoBottomDrawer
 import com.example.ui.components.DecoSheetHeading
@@ -1451,6 +1452,23 @@ fun FlipYearApp(
                                 else -> "整理媒体"
                             }
 
+                            // Cover candidates for the completion回流闭环: the treasured
+                            // photos of this session's year/month scope, most recent first.
+                            val yearCoverCandidates = remember(uiState.allPhotos, yearArg, monthArg) {
+                                if (yearArg == null) {
+                                    emptyList()
+                                } else {
+                                    uiState.allPhotos
+                                        .filter {
+                                            it.isFavorite && !it.isVideo &&
+                                                it.photoStatus != PhotoStatus.TRASHED &&
+                                                it.year == yearArg && (monthArg == null || it.month == monthArg)
+                                        }
+                                        .sortedByDescending { it.favoritedAtMillis ?: it.takenAtMillis }
+                                        .take(12)
+                                }
+                            }
+
                             ArcCleanerScreen(
                                 title = headerTitle,
                                 monthNumber = monthArg,
@@ -1460,6 +1478,15 @@ fun FlipYearApp(
                                 entrySource = entrySource,
                                 timelineSortOrder = uiState.timelineSortOrder,
                                 shakeUndoEnabled = userPreferences.shakeUndoEnabled,
+                                yearCoverCandidates = yearCoverCandidates,
+                                onSelectYearbookCover = { photo ->
+                                    viewModel.saveYearbookCover(
+                                        year = yearArg ?: photo.year,
+                                        mode = YearbookCoverMode.SINGLE_CUSTOM,
+                                        selectedPhotoIds = listOf(photo.id),
+                                        intervalSeconds = 6
+                                    )
+                                },
                                 queue = queue,
                                 undoStackDepth = uiState.cleanerSessionUndoDepth,
                                 existingAlbums = uiState.galleryIndex.existingAlbums,

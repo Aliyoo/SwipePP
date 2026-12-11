@@ -230,6 +230,8 @@ fun ArcCleanerScreen(
     onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
     onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
     onSessionCompleted: () -> Unit = {},
+    yearCoverCandidates: List<PhotoItemEntity> = emptyList(),
+    onSelectYearbookCover: (PhotoItemEntity) -> Unit = {},
     shakeUndoEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -700,6 +702,16 @@ fun ArcCleanerScreen(
                     onUndoLast = if (undoStackDepth > 0) {
                         {
                             if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                        }
+                    } else {
+                        null
+                    },
+                    coverYear = yearNumber,
+                    yearCoverCandidates = yearCoverCandidates,
+                    onSelectYearbookCover = if (yearCoverCandidates.isNotEmpty()) {
+                        { photo ->
+                            haptics.swipeKeepConfirm()
+                            onSelectYearbookCover(photo)
                         }
                     } else {
                         null

@@ -4,6 +4,7 @@ import androidx.compose.ui.res.stringResource
 import com.example.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -49,8 +53,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ImageDownsampleTier
+import com.example.data.PhotoItemEntity
 import com.example.ui.CleanerEntrySource
 import com.example.ui.components.CleanedCompletionBadge
+import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.GalleryActionButton
@@ -248,6 +255,9 @@ internal fun CleanupCompletedCelebration(
     onOpenVault: () -> Unit,
     onOpenMonthlyTreasures: (() -> Unit)? = null,
     onUndoLast: (() -> Unit)? = null,
+    coverYear: Int? = null,
+    yearCoverCandidates: List<PhotoItemEntity> = emptyList(),
+    onSelectYearbookCover: ((PhotoItemEntity) -> Unit)? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -357,6 +367,59 @@ internal fun CleanupCompletedCelebration(
             color = inkOnGround.copy(alpha = 0.72f),
             textAlign = TextAlign.Center
         )
+
+        if (coverYear != null && yearCoverCandidates.isNotEmpty() && onSelectYearbookCover != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            // 整理回流闭环：本月珍藏直接定格为年度封面，无需再进封面工坊找照片
+            Surface(
+                shape = RoundedCornerShape(3.dp),
+                color = decoMat,
+                border = BorderStroke(1.dp, decoGold.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("completion_cover_picker")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.completion_cover_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = DecoDisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = inkOnGround
+                    )
+                    Text(
+                        text = stringResource(R.string.completion_cover_section_subtitle, coverYear),
+                        fontSize = 12.sp,
+                        color = inkOnGround.copy(alpha = 0.66f)
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(yearCoverCandidates, key = { it.id }) { coverPhoto ->
+                            PhotoArtwork(
+                                photo = coverPhoto,
+                                contentDescription = stringResource(R.string.completion_cover_photo_cd),
+                                showVideoBadge = false,
+                                downsampleTier = ImageDownsampleTier.GRID_THUMB,
+                                targetSizePx = 192,
+                                modifier = Modifier
+                                    .size(width = 64.dp, height = 66.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .border(1.dp, decoGold.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                                    .clickable(role = Role.Button) { onSelectYearbookCover(coverPhoto) }
+                                    .testTag("completion_cover_candidate_${coverPhoto.id}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(22.dp))
 
