@@ -91,6 +91,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -115,6 +116,9 @@ internal const val SEMANTIC_STRONG_LIFT = 0.042f
 internal const val SEMANTIC_RAW_FLOOR = 0.435f
 internal const val SEMANTIC_MATCH_CAP = 200
 internal const val OCR_TEXT_DIRECT_MATCH_SCORE = 1f
+// Cleaner queue validation: photos per parallel validation shard. Small enough that
+// a year-scale queue spreads across many IO workers, large enough to batch the DB read.
+internal const val CLEANER_VALIDATION_CHUNK_SIZE = 64
 
 internal data class CachedEmbeddingRow(
     val photoId: Long,
@@ -846,11 +850,28 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun validateCleanerQueue(queue: List<CleanupCardItem>): Boolean {
         if (queue.isEmpty()) return false
-        return queue.all { item ->
+        // 逐卡校验会让每张卡各做一轮「数据库读取 + MediaStore IPC 查询」，
+        // 年度队列上千张卡时是数千次串行 IPC，点击后长时间无响应。
+        // 改为收集全部照片后分片并行批量校验，语义不变（任一照片失效即整体失败）。
+        val queuePhotos = ArrayList<PhotoItemEntity>(queue.size)
+        val burstGroupIds = LinkedHashSet<String>()
+        for (item in queue) {
             when (item) {
-                is CleanupCardItem.SinglePhoto -> validateSelection(listOf(item.photo))
-                is CleanupCardItem.BurstStack -> validateBurstSelection(item)
+                is CleanupCardItem.SinglePhoto -> queuePhotos.add(item.photo)
+                is CleanupCardItem.BurstStack -> {
+                    queuePhotos.addAll(item.photos)
+                    burstGroupIds.add(item.groupId)
+                }
             }
+        }
+        return coroutineScope {
+            val memberPhotos = burstGroupIds.map { groupId ->
+                async(Dispatchers.IO) { repository.getBurstMembers(groupId) }
+            }.awaitAll().flatten()
+            val allPhotos = (queuePhotos + memberPhotos).distinctBy { it.id }
+            allPhotos.chunked(CLEANER_VALIDATION_CHUNK_SIZE).map { chunk ->
+                async(Dispatchers.IO) { validateSelection(chunk) }
+            }.awaitAll().all { it }
         }
     }
 
