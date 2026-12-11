@@ -102,6 +102,8 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.GalleryEntry
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.LocalMediaPreviewAvailability
+import com.example.ui.LocalMemoryContinuityController
+import com.example.ui.MemoryContinuityScope
 import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
@@ -124,6 +126,7 @@ import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatStorageSize
+import com.example.ui.components.monthChineseName
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.TimelineGlobalSearchBar
 import com.example.ui.components.TimelineSearchFilterSheet
@@ -497,6 +500,9 @@ fun GalleryScreen(
         }
     }
 
+    val memoryContinuityController = LocalMemoryContinuityController.current
+    val treasureMemoryScopeTitleTemplate = stringResource(R.string.memory_scope_month_title)
+
     LaunchedEffect(uiState.pendingTreasureGalleryRequest) {
         val request = uiState.pendingTreasureGalleryRequest ?: return@LaunchedEffect
         explicitSelectionMode = false
@@ -504,6 +510,17 @@ fun GalleryScreen(
         smartFilter = GallerySmartFilter.TREASURED
         selectedAlbumFilter = null
         rawSearchKeyword = ""
+        if (request.year != null && request.month != null) {
+            // 明确的「查看本月珍藏」请求决定当前回忆：旧回忆月份若不跟着切换，
+            // 刚珍藏的当月照片会被交叉过滤成空集。
+            memoryContinuityController?.show(
+                MemoryContinuityScope(
+                    title = treasureMemoryScopeTitleTemplate.format(request.year, monthChineseName(request.month)),
+                    year = request.year,
+                    month = request.month
+                )
+            )
+        }
         searchQuery = if (request.year != null && request.month != null) {
             TimelineSearchQuery(
                 dateRange = DateRangeFilter.monthPreset(request.year, request.month)
@@ -564,13 +581,18 @@ fun GalleryScreen(
         if (includeDevice && partialIds == null) uiState.galleryEntries
         else uiState.galleryEntries.restrictGalleryPhotos(semanticIndexScope::canShowPhoto)
     }
-    val allEntries = remember(accessibleEntries, previewFailures) {
-        if (previewFailures.isEmpty()) accessibleEntries else accessibleEntries.restrictGalleryPhotos {
+    val memoryScope = memoryContinuityController?.current
+    val memoryScopedEntries = remember(accessibleEntries, memoryScope) {
+        if (memoryScope == null) accessibleEntries
+        else accessibleEntries.restrictGalleryPhotos(memoryScope::matches)
+    }
+    val allEntries = remember(memoryScopedEntries, previewFailures) {
+        if (previewFailures.isEmpty()) memoryScopedEntries else memoryScopedEntries.restrictGalleryPhotos {
             it.previewIdentity() !in previewFailures
         }
     }
-    val hiddenPreviewCount = remember(accessibleEntries, previewFailures) {
-        if (previewFailures.isEmpty()) 0 else accessibleEntries.sumOf { entry ->
+    val hiddenPreviewCount = remember(memoryScopedEntries, previewFailures) {
+        if (previewFailures.isEmpty()) 0 else memoryScopedEntries.sumOf { entry ->
             when (entry) {
                 is GalleryEntry.Single -> if (entry.photo.previewIdentity() in previewFailures) 1 else 0
                 is GalleryEntry.Burst -> entry.photos.count { it.previewIdentity() in previewFailures }
@@ -707,8 +729,13 @@ fun GalleryScreen(
     }
     val semanticSearchResult by semanticResultState
     val semanticScores = semanticSearchResult.matches
-    val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds) {
-        uiState.allAccessiblePhotos.filter(semanticIndexScope::canShowPhoto).associateBy { it.id }
+    // 相似组同样按当前回忆过滤：否则「逐张整理」会把其他月份的照片带进整理队列。
+    // 忽略状态仍用未过滤的原始组签名，避免回忆切换后误恢复。
+    val similarityPhotosById = remember(uiState.allAccessiblePhotos, includeDevice, partialIds, memoryScope) {
+        uiState.allAccessiblePhotos
+            .filter(semanticIndexScope::canShowPhoto)
+            .filter { memoryScope == null || memoryScope.matches(it) }
+            .associateBy { it.id }
     }
     val similarScopePhotos = remember(similarityPhotosById, uiState.mediaFilter) {
         if (uiState.mediaFilter == MediaFilter.VIDEOS) emptyMap()
@@ -1058,6 +1085,50 @@ fun GalleryScreen(
                                                     expandedBurstIds = if (allBurstsExpanded) emptySet()
                                                         else burstEntries.mapTo(hashSetOf()) { it.groupId }
                                                 }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (memoryScope != null) {
+                                Surface(
+                                    shape = GalleryTileOutline,
+                                    color = DecoGold.copy(alpha = 0.075f),
+                                    border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.34f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 8.dp)
+                                        .testTag("gallery_memory_context_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .padding(start = 10.dp, end = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        DecoIcon(DecoIconKind.ALBUM, DecoGold, iconSize = 16.dp)
+                                        Text(
+                                            text = stringResource(R.string.memory_context_banner, memoryScope.title),
+                                            style = DecoType.Action,
+                                            color = DecoInkOnGround,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = { memoryContinuityController?.clear() },
+                                            modifier = Modifier
+                                                .heightIn(min = 40.dp)
+                                                .testTag("gallery_clear_memory_context")
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.memory_context_clear),
+                                                style = DecoType.Action,
+                                                color = DecoVerm
                                             )
                                         }
                                     }

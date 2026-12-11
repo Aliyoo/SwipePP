@@ -1009,4 +1009,13 @@
     <string name="flipbook_cleanup_filtered_done">当前筛选下，本月没有待整理的照片或视频</string>
     <string name="flipbook_cleanup_access_needed">本月有照片尚未授权，请恢复访问后再整理</string>
     <string name="flipbook_cleanup_changed_retry">照片列表已更新，请再试一次</string>
+    <string name="memory_scope_month_title">%1$d年 · %2$s</string>
+    <string name="cleaner_generic_title">整理媒体</string>
+    <string name="memory_context_banner">当前回忆 · %1$s</string>
+    <string name="memory_context_clear">查看全部</string>
+    <string name="memory_context_clear_cd">清除当前回忆范围，查看全部媒体</string>
+    <string name="flipbook_open_in_map">在足迹查看这段回忆</string>
+    <string name="completion_cover_section_title">定格这段回忆</string>
+    <string name="completion_cover_section_subtitle">选一张作为 %1$d 年封面</string>
+    <string name="completion_cover_photo_cd">设为年度封面</string>
 </resources>

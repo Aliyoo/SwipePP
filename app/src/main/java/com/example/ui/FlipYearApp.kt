@@ -121,6 +121,7 @@ import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.YearbookCoverMode
 import com.example.ui.components.DecoPosterPanel
 import com.example.ui.components.DecoBottomDrawer
 import com.example.ui.components.DecoSheetHeading
@@ -131,6 +132,8 @@ import com.example.ui.components.FullScreenOverlayHost
 import com.example.ui.components.FullScreenOverlayLayer
 import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.OnboardingGestureGuideOverlay
+import com.example.ui.components.PhotoTransitionRegistry
+import com.example.ui.components.LocalPhotoTransitionRegistry
 import com.example.ui.components.monthChineseName
 import com.example.ui.screens.ArcCleanerScreen
 import com.example.ui.screens.BookshelfScreen
@@ -688,6 +691,29 @@ fun FlipYearApp(
         reviewCleanerScope(spec, replaceExisting = replaceExisting)
     }
 
+    // 「放弃旧会话并重新开始」沿用用户刚刚确认过的范围意图：以 replaceExisting 直接重跑
+    // 校验与冻结管线，不再弹出第二次「确认整理范围」。若期间媒体真的变化，管线自身会
+    // 回退到带 changed 标记的范围确认——那才是需要重新确认的唯一情况。
+    fun restartConfirmedCleanerScope(spec: CleanerSessionSpec) {
+        cleanerLaunchScope.launch {
+            val queue = buildCleanerQueue(spec)
+            confirmCleanerScope(
+                CleanerScopeReview(
+                    spec = spec,
+                    queue = queue,
+                    snapshot = cleanerQueueSnapshot(queue),
+                    missingCustomPhotoIds = if (spec.isCustom) {
+                        spec.customPhotoIds - cleanerQueueSnapshot(queue).photoIds
+                    } else {
+                        emptySet()
+                    },
+                    inaccessibleScopeCount = inaccessibleMediaInScope(spec),
+                    replaceExisting = true
+                )
+            )
+        }
+    }
+
     // A calendar tap has already chosen an unambiguous month. Validate and freeze
     // the same scope as a reviewed start, without an extra confirmation drawer.
     fun openCalendarMonthCleanup(spec: CleanerSessionSpec, focusDay: Int?, replaceSessionId: String? = null) {
@@ -794,6 +820,8 @@ fun FlipYearApp(
         val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode
         val floatingDockInset = if (dockVisible) dockSlotHeight + 34.dp else 0.dp
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
+        val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
+        val memoryContinuityController = remember { MemoryContinuityController() }
         // 停靠栏顶缘实测 Y（px，窗口坐标系）；由 dock 自身 onGloballyPositioned 回写
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
         var vaultActionDockHeight by remember(currentRoute) { mutableStateOf(0.dp) }
@@ -803,7 +831,9 @@ fun FlipYearApp(
             LocalMediaPreviewAvailability provides previews,
             LocalFloatingDockInset provides floatingDockInset,
             LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
-            LocalFullScreenOverlayHost provides fullScreenOverlayHost
+            LocalFullScreenOverlayHost provides fullScreenOverlayHost,
+            LocalPhotoTransitionRegistry provides photoTransitionRegistry,
+            LocalMemoryContinuityController provides memoryContinuityController
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Full-bleed edge-to-edge content layer (extends completely behind the floating dock)
@@ -889,11 +919,9 @@ fun FlipYearApp(
                                         }
                                 }
                                 toRoute?.startsWith("flipbook") == true -> {
-                                    fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                        scaleIn(
-                                            initialScale = 0.93f,
-                                            animationSpec = tween(230, easing = FastOutSlowInEasing)
-                                        )
+                                    // The chapter screen performs its own object-origin flight
+                                    // from the yearbook cover; keep the host transition alpha-only.
+                                    fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
                                 }
                                 toRoute?.startsWith("arc_cleaner") == true -> {
                                     fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
@@ -1301,7 +1329,12 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) }
+                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
+                                // 足迹是标签根路由，不能像详情页一样压栈——否则标签切换的
+                                // saveState/restoreState 会把弹出的章节与足迹原样恢复，点影集标签
+                                // 看似无效。改用标准标签导航（saveState=true）：章节状态随书架标签
+                                // 保存，回到影集时直接恢复原章节，不需要重新翻找月份。
+                                onOpenMemoryInMap = { navigateToTab(FlipYearRoutes.MAP) }
                             )
                         }
 
@@ -1443,7 +1476,24 @@ fun FlipYearApp(
                                 locArg != null -> "清理足迹 · $locArg"
                                 yearArg != null && monthArg != null -> "整理 ${yearArg}年${monthChineseName(monthArg)}"
                                 yearArg != null -> if (includeReviewed) "重温 ${yearArg}年影集" else "整理 ${yearArg}年影集"
-                                else -> "整理媒体"
+                                else -> stringResource(R.string.cleaner_generic_title)
+                            }
+
+                            // Cover candidates for the completion回流闭环: the treasured
+                            // photos of this session's year/month scope, most recent first.
+                            val yearCoverCandidates = remember(uiState.allPhotos, yearArg, monthArg) {
+                                if (yearArg == null) {
+                                    emptyList()
+                                } else {
+                                    uiState.allPhotos
+                                        .filter {
+                                            it.isFavorite && !it.isVideo &&
+                                                it.photoStatus != PhotoStatus.TRASHED &&
+                                                it.year == yearArg && (monthArg == null || it.month == monthArg)
+                                        }
+                                        .sortedByDescending { it.favoritedAtMillis ?: it.takenAtMillis }
+                                        .take(12)
+                                }
                             }
 
                             ArcCleanerScreen(
@@ -1455,6 +1505,15 @@ fun FlipYearApp(
                                 entrySource = entrySource,
                                 timelineSortOrder = uiState.timelineSortOrder,
                                 shakeUndoEnabled = userPreferences.shakeUndoEnabled,
+                                yearCoverCandidates = yearCoverCandidates,
+                                onSelectYearbookCover = { photo ->
+                                    viewModel.saveYearbookCover(
+                                        year = yearArg ?: photo.year,
+                                        mode = YearbookCoverMode.SINGLE_CUSTOM,
+                                        selectedPhotoIds = listOf(photo.id),
+                                        intervalSeconds = 6
+                                    )
+                                },
                                 queue = queue,
                                 undoStackDepth = uiState.cleanerSessionUndoDepth,
                                 existingAlbums = uiState.galleryIndex.existingAlbums,
@@ -1845,7 +1904,7 @@ fun FlipYearApp(
                                     dismissConflict()
                                     if (calendarRequest != null) {
                                         openCalendarMonthCleanup(requestedSpec, calendarRequest.focusDay, activeSession.sessionId)
-                                    } else reviewCleanerScope(requestedSpec, replaceExisting = true)
+                                    } else restartConfirmedCleanerScope(requestedSpec)
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_restart_button")

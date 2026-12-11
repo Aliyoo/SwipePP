@@ -313,44 +313,26 @@ fun TimelineGlobalSearchBar(
 
         belowSearch()
 
+        // 首屏信息层级：模型下载与智能索引同属后台索引状态，合并为单行弱 meta，
+        // 不再让两行进度连续占据画廊首屏。
         val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
         val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+        val showIndexingLine = downloadingModels.isNotEmpty() || (isIndexingSmartTags && smartTagRunTotalCount > 0)
         AnimatedVisibility(
-            visible = downloadingModels.isNotEmpty(),
+            visible = showIndexingLine,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            val downloaded = downloadingModels.sumOf { it.downloadedBytes }
-            val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .testTag("timeline_model_download_indicator"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DecoIcon(
-                    kind = DecoIconKind.ARROW_DOWN,
-                    color = DecoGold.copy(alpha = 0.85f),
-                    iconSize = 13.dp
-                )
-                Text(
-                    text = stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()),
-                    style = DecoType.Meta,
-                    color = DecoInkOnGround.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            val statusParts = buildList {
+                if (downloadingModels.isNotEmpty()) {
+                    val downloaded = downloadingModels.sumOf { it.downloadedBytes }
+                    val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                    add(stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()))
+                }
+                if (isIndexingSmartTags && smartTagRunTotalCount > 0) {
+                    add(stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount))
+                }
             }
-        }
-
-        // Subtle Smart-Tag Indexing Progress Notice (informs user why older photos are still indexing)
-        AnimatedVisibility(
-            visible = isIndexingSmartTags && smartTagRunTotalCount > 0,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,11 +347,12 @@ fun TimelineGlobalSearchBar(
                     iconSize = 13.dp
                 )
                 Text(
-                    text = stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount),
+                    text = statusParts.joinToString(" · "),
                     style = DecoType.Meta,
                     color = DecoInkOnGround.copy(alpha = 0.68f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("timeline_model_download_indicator")
                 )
             }
         }

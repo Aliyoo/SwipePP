@@ -107,12 +107,14 @@ import com.example.data.SameDayLocationMatch
 import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerSessionSpec
+import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.domain.footprintFrameInsets
 import com.example.ui.domain.footprintCleanerSpec
 import com.example.ui.FlipYearUiState
 import com.example.ui.BackgroundWorkKind
 import com.example.ui.LocalDockTopYPx
 import com.example.ui.LocalFloatingDockInset
+import com.example.ui.LocalMemoryContinuityController
 import com.example.ui.MediaFilter
 import com.example.ui.OnlineMapRecovery
 import com.example.ui.onlineMapRecovery
@@ -130,6 +132,7 @@ import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.InteractiveSlippyMap
 import com.example.ui.components.MapTileStatus
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.computeChinaFocusTarget
 import com.example.ui.components.formatStorageSize
@@ -180,8 +183,22 @@ fun FootprintMapScreen(
     val cream = DecoPaperCream
     val haptics = rememberHapticEngine()
     val floatingDockInset = LocalFloatingDockInset.current
-    val clusters = uiState.locationClusters
-    val unlocatedPhotos = uiState.unlocatedPhotos
+    val memoryContinuityController = LocalMemoryContinuityController.current
+    val memoryScope = memoryContinuityController?.current
+    // 回忆范围下从筛选后的照片重新派生分组：同名地点跨月坐标不同时，
+    // 仅过滤照片而保留整组平均坐标会让图钉落在回忆之外的位置。
+    val scopedFootprint = remember(uiState.locationClusters, uiState.unlocatedPhotos, memoryScope) {
+        if (memoryScope == null) {
+            null
+        } else {
+            val allFootprintPhotos = uiState.locationClusters.flatMap { it.photos } + uiState.unlocatedPhotos
+            LibraryDerivationEngine.buildLocationClustersAndUnlocatedLinear(
+                allFootprintPhotos.filter(memoryScope::matches)
+            )
+        }
+    }
+    val clusters = scopedFootprint?.first ?: uiState.locationClusters
+    val unlocatedPhotos = scopedFootprint?.second ?: uiState.unlocatedPhotos
     val locatedCount = remember(clusters) { clusters.sumOf { it.photos.size } }
     val totalVisibleCount = locatedCount + unlocatedPhotos.size
 
@@ -562,6 +579,43 @@ fun FootprintMapScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (memoryScope != null) {
+                DecoPosterPanel(
+                    radius = 3.dp,
+                    borderAlpha = 0.34f,
+                    shadowElevation = 1.dp,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .fillMaxWidth()
+                        .testTag("map_memory_context_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .padding(start = 11.dp, end = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        DecoIcon(DecoIconKind.ALBUM, gold, iconSize = 15.dp)
+                        Text(
+                            text = stringResource(R.string.memory_context_banner, memoryScope.title),
+                            style = DecoType.Action,
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { memoryContinuityController?.clear() },
+                            modifier = Modifier.heightIn(min = 40.dp).testTag("map_clear_memory_context")
+                        ) {
+                            Text(stringResource(R.string.memory_context_clear), style = DecoType.Action, color = verm)
                         }
                     }
                 }
@@ -1494,6 +1548,7 @@ private fun DecoThumbRail(
                     .size(width = 64.dp, height = 66.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .border(1.dp, gold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
+                    .photoTransitionSource(photo.id)
                     .clickable { onPhotoClick(photo) }
             ) {
                 PhotoArtwork(
