@@ -1307,10 +1307,11 @@ fun FlipYearApp(
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
                                 onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
-                                // 足迹压入章节之上而非替换：系统返回应回到原来的年鉴章节。
-                                onOpenMemoryInMap = {
-                                    navController.navigate(FlipYearRoutes.MAP) { launchSingleTop = true }
-                                }
+                                // 足迹是标签根路由，不能像详情页一样压栈——否则标签切换的
+                                // saveState/restoreState 会把弹出的章节与足迹原样恢复，点影集标签
+                                // 看似无效。改用标准标签导航（saveState=true）：章节状态随书架标签
+                                // 保存，回到影集时直接恢复原章节，不需要重新翻找月份。
+                                onOpenMemoryInMap = { navigateToTab(FlipYearRoutes.MAP) }
                             )
                         }
 
