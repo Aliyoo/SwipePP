@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -101,6 +104,8 @@ private val TrayShape = RoundedCornerShape(4.dp)
 private val SmallButtonShape = RoundedCornerShape(3.dp)
 private val PillShape = RoundedCornerShape(50)
 
+private val LocalReadingAnchor = compositionLocalOf<Long?> { null }
+
 private val BurstBottomScrimBrush = Brush.verticalGradient(
     colors = listOf(Color.Transparent, Color(0xAD000000))
 )
@@ -168,8 +173,9 @@ fun BurstGalleryGrid(
     onZoomTierChanged: ((GalleryZoomTier) -> Unit)? = null,
     enablePinchZoom: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
+    readingAnchor: Long? = null,
     modifier: Modifier = Modifier
-) {
+) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -259,6 +265,23 @@ fun BurstGalleryGrid(
             internalZoomTier = next
         }
         zoomHudPulseToken++
+    }
+
+    // Drive the existing layout-aware anchor only for a real item. A visible source
+    // keeps its exact offset. Missing IDs must never jump to the first row.
+    val sources = LocalPhotoTransitionRegistry.current
+    val sourceOwner = LocalLifecycleOwner.current
+    LaunchedEffect(readingAnchor) {
+        val id = readingAnchor ?: return@LaunchedEffect
+        if (sources?.boundsFor(PhotoSource(sourceOwner, id)) != null) return@LaunchedEffect
+        val entry = entries.firstOrNull { item ->
+            when (item) {
+                is GalleryEntry.Single -> item.photo.id == id
+                is GalleryEntry.Burst -> item.photos.any { it.id == id }
+            }
+        } ?: return@LaunchedEffect
+        if (entry is GalleryEntry.Burst && entry.groupId !in expandedBurstIds) onToggleBurst(entry.groupId)
+        pendingAnchorEntryKey = entry.stableKey
     }
 
     // Preserve visual scroll anchor cleanly across Grid <-> Waterfall transitions
@@ -1260,8 +1283,17 @@ internal fun ExpandedBurstStackTray(
                 }
             }
 
-            // Horizontal Strip of Individual Burst Shots (instantaneous recycling, zero stagger lag)
+            val strip = rememberLazyListState()
+            val anchor = LocalReadingAnchor.current
+            LaunchedEffect(anchor) {
+                val index = burst.photos.indexOfFirst { it.id == anchor }
+                if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.index == index &&
+                        it.offset >= 0 && it.offset + it.size <= strip.layoutInfo.viewportEndOffset }) {
+                    strip.scrollToItem(index)
+                }
+            }
             LazyRow(
+                state = strip,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {

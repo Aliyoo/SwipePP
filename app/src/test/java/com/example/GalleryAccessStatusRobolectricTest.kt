@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.ui.FlipYearUiState
+import com.example.ui.GalleryEntry
+import com.example.ui.components.BurstGalleryGrid
 import com.example.ui.ScanErrorKind
 import com.example.ui.ScanErrorState
 import com.example.ui.domain.LibraryDerivationEngine
@@ -138,6 +140,33 @@ class GalleryAccessStatusRobolectricTest {
     }
 
     @Test
+    fun settlingOnAnOffscreenPhotoRevealsItAndAnUnknownIdDoesNotJumpToTheTop() {
+        val entries = (1L..60L).map { id ->
+            GalleryEntry.Single(PhotoItemEntity(
+                id = id, year = 2026, month = 10, day = 12, takenAtMillis = id,
+                widthPx = 1200, heightPx = 1800, fileSizeBytes = 64, drawableName = "img_photo_alps"
+            ))
+        }
+        var anchor by mutableStateOf<Long?>(null)
+        composeRule.setContent {
+            FlipYearTheme {
+                BurstGalleryGrid(
+                    entries = entries, expandedBurstIds = emptySet(), readingAnchor = anchor,
+                    onToggleBurst = {}, onSelectBestInBurst = { _, _ -> }, onKeepBestInBurst = { _, _ -> },
+                    onTrashSinglePhoto = {}, onPhotoClick = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("gallery_single_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_single_57").assertDoesNotExist()
+        composeRule.runOnIdle { anchor = 57L }
+        composeRule.onNodeWithTag("gallery_single_57").assertIsDisplayed()
+        composeRule.runOnIdle { anchor = 404L }
+        composeRule.onNodeWithTag("gallery_single_57").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_single_1").assertDoesNotExist()
+    }
+
+    @Test
     fun primaryCleanupAndMultiSelectAreDirectHeaderActions() {
         val photo = PhotoItemEntity(
             id = 1, year = 2024, month = 1, day = 2, takenAtMillis = 1704153600000,
@@ -180,8 +209,7 @@ class GalleryAccessStatusRobolectricTest {
         assertTrue("multi-select should precede the overflow menu", selectionBounds.right <= overflowBounds.left)
 
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
-        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertIsDisplayed()
-        composeRule.onNodeWithTag("gallery_cleanup_confirm_scope").performClick()
+        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
         composeRule.waitForIdle()
         assertTrue("cleanup should still launch for the displayed photo", startedCleanupIds == setOf(photo.id))
 

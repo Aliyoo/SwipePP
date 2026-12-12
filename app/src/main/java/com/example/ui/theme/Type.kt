@@ -70,7 +70,7 @@ private val editorialPage = xiaowei(21, 27, 0.2f)
 private val editorialHeading = xiaowei(17, 22)
 
 /**
- * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；操作按钮同用小薇；说明、数据和输入保留功能字。
+ * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；图注和整理流程的可操作文案使用系统字体；说明、数据和输入保留功能字。
  * 印刷封面、月份印章允许艺术字号，语义文本优先用这些字阶。
  */
 object DecoType {
@@ -84,6 +84,7 @@ object DecoType {
     val Stamp = xiaowei(12, 16, 0.2f)
     val Navigation = xiaowei(13, 17, 0.25f)
     val Action = xiaowei(14, 20)
+    val Control = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp)
     val Meta get() = FlipYearTypography.labelMedium
     val Reading get() = FlipYearTypography.bodyMedium
     val RowTitle get() = FlipYearTypography.titleSmall

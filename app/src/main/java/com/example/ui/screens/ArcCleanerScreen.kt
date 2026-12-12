@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.screens.cleaner.CleanerRelease
 import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -251,9 +252,9 @@ fun ArcCleanerScreen(
     var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
     var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
-    LaunchedEffect(restoredSession?.sessionId, restoredSession?.totalCount) {
+    LaunchedEffect(restoredSession) {
         val session = restoredSession
-        if (restoredSnapshot == null && session != null) {
+        if (session != null) {
             restoredSnapshot = CleanerSessionRestoredSnapshot(
                 processedCount = session.processedCount,
                 processedKeys = session.cards.filter { it.processed }.mapTo(HashSet()) { it.cardKey },
@@ -274,13 +275,18 @@ fun ArcCleanerScreen(
     val restoredTrashedCount = restoredSnapshot?.trashedCount ?: 0
     val restoredTrashedBytes = restoredSnapshot?.trashedBytes ?: 0L
     val restoredTrashedPhotoIds = restoredSnapshot?.trashedPhotoIds ?: emptySet()
-    val localKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
-    val localFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.treasuredKeptDelta } }
-    val localTrashedIds = remember(sessionHistory) {
-        sessionHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
+    // The most recent Room snapshot includes decisions from before and after re-entry.
+    // Only bridge successful writes that the snapshot has not emitted yet.
+    val pendingHistory = remember(sessionHistory, restoredProcessedKeys) {
+        sessionHistory.filterNot { it.cardKey in restoredProcessedKeys }
+    }
+    val localKeptCount = pendingHistory.sumOf { it.keptDelta }
+    val localFavoritedCount = pendingHistory.sumOf { it.treasuredKeptDelta }
+    val localTrashedIds = remember(pendingHistory) {
+        pendingHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
     }
     val sessionTrashedIds = restoredTrashedPhotoIds + localTrashedIds
-    val localTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
+    val localTrashedBytes = pendingHistory.sumOf { it.trashedBytes }
     val sessionKeptCount = restoredKeptCount + localKeptCount
     val sessionFavoritedCount = restoredFavoritedCount + localFavoritedCount
     val sessionTrashedCount = restoredTrashedCount + localTrashedIds.count { it !in restoredTrashedPhotoIds }
@@ -311,13 +317,14 @@ fun ArcCleanerScreen(
         onConsumeCleanerMutationRejection()
     }
 
+    var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(cleanerSessionUndoNotice) {
         val notice = cleanerSessionUndoNotice ?: return@LaunchedEffect
         if (notice.sessionId == cleanerSessionId) {
             processedCardKeys = processedCardKeys - notice.cardKey
-            val rolledBackRecord = sessionHistory.lastOrNull { it.cardKey == notice.cardKey }
+            // The DAO has already restored rows and reversed the session summary atomically.
             sessionHistory = sessionHistory.filterNot { it.cardKey == notice.cardKey }
-            rolledBackRecord?.let(onSessionDecisionRollback)
+            pendingRestoreFocusKey = notice.cardKey
         }
         onConsumeCleanerSessionUndoNotice()
     }
@@ -352,16 +359,18 @@ fun ArcCleanerScreen(
     var resumeBurstGroupIdAfterLightbox by remember { mutableStateOf<String?>(null) }
     var shakeVisualPulse by remember { mutableStateOf(false) }
     var previousQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
-    var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
     var awaitingUndoRestore by remember { mutableStateOf(false) }
     val initialQueueCount = maxOf(
         restoredTotalCount,
-        displayedQueue.size + restoredProcessedCount + processedCardKeys.size,
+        displayedQueue.size + restoredProcessedCount + pendingHistory.size,
         1
     )
 
     fun performSessionUndo(triggeredByShake: Boolean): Boolean {
         val restoredKey = onUndoSession(triggeredByShake) ?: return false
+        // A persisted session receives CleanerSessionUndoNotice only after a successful
+        // restore (including any system consent). Keep its UI intact until then.
+        if (cleanerSessionId.isNotEmpty()) return true
         awaitingUndoRestore = true
         processedCardKeys = processedCardKeys - restoredKey
         val lastIdx = sessionHistory.indexOfLast { it.cardKey == restoredKey }
@@ -485,7 +494,9 @@ fun ArcCleanerScreen(
             // Top Bar — 方章返回/撤销 + 画报题名 + 已释放空间朱红计费章
             val isDarkHeader = LocalIsDarkTheme.current
             val vermInk = DecoVermInk
-            val stackedHeader = !compactLandscape && (configuration.screenWidthDp <= 360 || largeActionText)
+            // Exact-set tasks should keep the month and count readable, not squeeze them between seals.
+            val stackedHeader = !compactLandscape &&
+                (entrySource.perPhoto || configuration.screenWidthDp <= 360 || largeActionText)
             @Composable fun headerTitle(modifier: Modifier) {
                 Column(modifier = modifier) {
                     Text(
@@ -740,12 +751,12 @@ fun ArcCleanerScreen(
                 val activeItem = displayedQueue[safePage]
                 val activeDragOffsetY = remember(activeItem.stableKey) { mutableFloatStateOf(0f) }
 
-                LaunchedEffect(displayedQueue.size, pendingRestoreFocusKey, onlyFocusedDay) {
+                LaunchedEffect(displayedQueue, pendingRestoreFocusKey, onlyFocusedDay) {
                     if (displayedQueue.isEmpty()) return@LaunchedEffect
                     val restoreKey = pendingRestoreFocusKey
                     if (restoreKey != null) {
                         val restoreIdx = displayedQueue.indexOfFirst { it.stableKey == restoreKey }
-                        pendingRestoreFocusKey = null
+                        if (restoreIdx >= 0) pendingRestoreFocusKey = null
                         if (restoreIdx in displayedQueue.indices && restoreIdx != pagerState.currentPage) {
                             runCatching { pagerState.scrollToPage(restoreIdx) }
                         }
@@ -1100,6 +1111,7 @@ fun ArcCleanerScreen(
                 }
 
                 fun settlePadGesture(
+                    release: CleanerRelease,
                     velocityY: Float,
                     cancelled: Boolean,
                     trashThresholdPx: Float,
@@ -1111,10 +1123,10 @@ fun ArcCleanerScreen(
                     current: CleanupCardItem.SinglePhoto
                 ) {
                     val currentY = activeDragOffsetY.floatValue
-                    val shouldTrash = !cancelled && (currentY < -trashThresholdPx ||
-                        (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx))
-                    val shouldKeep = !cancelled && (currentY > keepThresholdPx ||
-                        (velocityY > flingVelocityPxPerSec && currentY > flingMinDistancePx))
+                    val intent = release.decide(currentY, velocityY, trashThresholdPx,
+                        keepThresholdPx, flingMinDistancePx, flingVelocityPxPerSec, cancelled)
+                    val shouldTrash = intent < 0
+                    val shouldKeep = intent > 0
                     scope.launch {
                         when {
                             shouldTrash -> {
@@ -1175,11 +1187,13 @@ fun ArcCleanerScreen(
                                 val exitUpPx = 420.dp.toPx()
                                 val exitDownPx = 320.dp.toPx()
                                 val flingVelocityPxPerSec = 560.dp.toPx()
+                                var release = CleanerRelease()
                                 var velocityTracker = VelocityTracker()
                                 var lastDragPosition = Offset.Zero
                                 var crossedDirection = 0
                                 detectVerticalDragGestures(
                                     onDragStart = { offset ->
+                                        release = CleanerRelease()
                                         velocityTracker = VelocityTracker()
                                         velocityTracker.addPosition(SystemClock.uptimeMillis(), offset)
                                         lastDragPosition = offset
@@ -1190,6 +1204,7 @@ fun ArcCleanerScreen(
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         lastDragPosition = change.position
                                         val next = (activeDragOffsetY.floatValue + dragAmount).coerceIn(-maxUpDragPx, maxDownDragPx)
+                                        release.track(next)
                                         val nextDirection = when {
                                             next < -trashThresholdPx -> -1
                                             next > keepThresholdPx -> 1
@@ -1204,6 +1219,7 @@ fun ArcCleanerScreen(
                                     onDragEnd = {
                                         velocityTracker.addPosition(SystemClock.uptimeMillis(), lastDragPosition)
                                         settlePadGesture(
+                                            release = release,
                                             velocityY = velocityTracker.calculateVelocity().y,
                                             cancelled = false,
                                             trashThresholdPx = trashThresholdPx,
@@ -1217,6 +1233,7 @@ fun ArcCleanerScreen(
                                     },
                                     onDragCancel = {
                                         settlePadGesture(
+                                            release = release,
                                             velocityY = 0f,
                                             cancelled = true,
                                             trashThresholdPx = trashThresholdPx,
@@ -1319,7 +1336,7 @@ fun ArcCleanerScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = stringResource(R.string.cleaner_action_assign_album),
-                                style = DecoType.Action,
+                                style = DecoType.Control,
                                 color = DecoInkOnGround.copy(alpha = 0.72f)
                             )
                         }
@@ -1341,7 +1358,7 @@ fun ArcCleanerScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.cleaner_action_skip),
-                                    style = DecoType.Action,
+                                    style = DecoType.Control,
                                     color = DecoInkOnGround.copy(alpha = 0.72f)
                                 )
                                 Spacer(Modifier.width(4.dp))

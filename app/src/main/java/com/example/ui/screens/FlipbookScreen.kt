@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.FlipYearUiState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -226,12 +227,16 @@ fun FlipbookScreen(
     onStartMemoryReview: () -> Unit = {},
     onOpenMemoryInMap: () -> Unit = {},
     monthCleanupNotice: Pair<Int, Int>? = null,
+    initialMonth: Int? = null,
+    editorial: EditorialNavigation? = null,
+    readerState: FlipYearUiState? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberHapticEngine()
     val focusManager = LocalFocusManager.current
-    var showGalleryMode by remember(year, defaultShowGalleryMode) { mutableStateOf(defaultShowGalleryMode) }
+    var readingAnchor by rememberSaveable(year) { mutableStateOf<Long?>(null) }
+    var showGalleryMode by rememberSaveable(year, defaultShowGalleryMode) { mutableStateOf(defaultShowGalleryMode) }
     var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var lightboxContextPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
@@ -274,7 +279,8 @@ fun FlipbookScreen(
         }
     }
 
-    val defaultPage = remember(year, timelineSortOrder, showEmptyMonths, monthPages.size) {
+    val defaultPage = remember(year, initialMonth, timelineSortOrder, showEmptyMonths, monthPages.size) {
+        monthPages.indexOfFirst { it.month == initialMonth }.takeIf { it >= 0 } ?:
         monthPages.indexOfFirst { it.totalPhotos > 0 }.takeIf { it >= 0 } ?: 0
     }
     var activePageIndex by remember(year, timelineSortOrder, showEmptyMonths) {
@@ -293,7 +299,7 @@ fun FlipbookScreen(
     val memoryScopeTitleTemplate = stringResource(R.string.memory_scope_month_title)
     LaunchedEffect(memoryContinuityController, activeMonthPage?.year, activeMonthPage?.month) {
         val page = activeMonthPage ?: return@LaunchedEffect
-        if (page.totalPhotos > 0) {
+        if (page.totalPhotos > 0 && initialMonth == null) {
             memoryContinuityController?.show(
                 MemoryContinuityScope(
                     title = memoryScopeTitleTemplate.format(page.year, monthChineseName(page.month)),
@@ -680,6 +686,7 @@ fun FlipbookScreen(
 
                             DecoMonthPosterPage(
                                 page = pageModel,
+                                readingAnchor = if (isCurrentPage) readingAnchor else null,
                                 isCurrentPage = isCurrentPage,
                                 pageOffsetProvider = {
                                     val rawOffset = pagerState.currentPageOffsetFraction
@@ -1109,7 +1116,24 @@ fun FlipbookScreen(
     lightboxPhoto?.let { photo ->
         val list = lightboxContextPhotos.ifEmpty { listOf(photo) }
         val startIdx = list.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
-        PhotoDetailLightbox(
+        if (readerState != null && editorial != null && !showAnnualTreasure) {
+            val visible = remember(list, allPhotos) {
+                val byId = allPhotos.associateBy { it.id }
+                list.mapNotNull { byId[it.id] }
+            }
+            EditorialPhotoReader(
+                photo = photo,
+                photos = visible,
+                state = readerState,
+                groups = readerState.similarityGroups,
+                navigation = editorial,
+                onSettled = { readingAnchor = it },
+                onDismiss = { lightboxPhoto = null },
+                onKeep = onKeepPhoto,
+                onTrash = onTrashPhoto,
+                onToggleFavorite = onToggleFavorite
+            )
+        } else PhotoDetailLightbox(
             photo = photo,
             photos = list,
             initialIndex = startIdx,
@@ -1642,6 +1666,7 @@ private val DecoPageShape = RoundedCornerShape(3.dp)
 @Composable
 private fun DecoMonthPosterPage(
     page: MonthPageModel,
+    readingAnchor: Long?,
     isCurrentPage: Boolean,
     pageOffsetProvider: () -> Float,
     animateBadge: Boolean,
@@ -1947,6 +1972,7 @@ private fun DecoMonthPosterPage(
 
                         BurstGalleryGrid(
                             entries = monthGalleryEntries,
+                            readingAnchor = readingAnchor,
                             expandedBurstIds = expandedBurstIds,
                             onToggleBurst = onToggleBurst,
                             onSelectBestInBurst = onSelectBestInBurst,

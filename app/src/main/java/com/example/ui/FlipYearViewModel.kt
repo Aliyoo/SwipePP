@@ -283,7 +283,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private val undoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val cleanerSessionUndoStack = MutableStateFlow<List<UndoSnapshot>>(emptyList())
     private val currentCleanerSessionId = MutableStateFlow<String?>(null)
-    private val restoredCleanerUndoSessionIds = mutableSetOf<String>()
+    private var cleanerBindingGeneration = 0L
     private val mediaFilter = MutableStateFlow(MediaFilter.ALL)
     private val themePreferences = ThemePreferences(application)
     private val privacyPreferences = LibraryPrivacyPreferences(application)
@@ -848,7 +848,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         return valid
     }
 
-    suspend fun validateCleanerQueue(queue: List<CleanupCardItem>): Boolean {
+    suspend fun validateCleanerQueue(queue: List<CleanupCardItem>, perPhoto: Boolean = false): Boolean {
         if (queue.isEmpty()) return false
         // 逐卡校验会让每张卡各做一轮「数据库读取 + MediaStore IPC 查询」，
         // 年度队列上千张卡时是数千次串行 IPC，点击后长时间无响应。
@@ -857,7 +857,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val burstGroupIds = LinkedHashSet<String>()
         for (item in queue) {
             when (item) {
-                is CleanupCardItem.SinglePhoto -> queuePhotos.add(item.photo)
+                is CleanupCardItem.SinglePhoto -> {
+                    queuePhotos.add(item.photo)
+                    if (perPhoto) item.photo.burstGroupId?.let(burstGroupIds::add)
+                }
                 is CleanupCardItem.BurstStack -> {
                     queuePhotos.addAll(item.photos)
                     burstGroupIds.add(item.groupId)
@@ -2178,7 +2181,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         locationName: String?,
         includeReviewed: Boolean = false,
         state: FlipYearUiState = uiState.value,
-        customPhotoIds: Set<Long>? = null
+        customPhotoIds: Set<Long>? = null,
+        perPhoto: Boolean = false
     ): List<CleanupCardItem> {
         return LibraryDerivationEngine.buildArcQueue(
             allPhotos = state.allAccessiblePhotos.filter { it.burstGroupId !in state.inaccessibleBurstGroupIds },
@@ -2187,6 +2191,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             locationName = locationName,
             includeReviewed = includeReviewed,
             customPhotoIds = customPhotoIds,
+            perPhoto = perPhoto,
             sortOrder = state.timelineSortOrder
         )
     }
@@ -3414,7 +3419,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (undoStack.value.none { it.id == snapshot.id }) {
             undoStack.value = (undoStack.value + snapshot).takeLast(25)
         }
-        if (snapshot.cleanerSessionId != null && cleanerSessionUndoStack.value.none { it.id == snapshot.id }) {
+        if (snapshot.cleanerSessionId != null && snapshot.cleanerSessionId == currentCleanerSessionId.value &&
+            cleanerSessionUndoStack.value.none { it.id == snapshot.id }) {
             cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + snapshot).takeLast(25)
         }
     }
@@ -3458,9 +3464,10 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
      * Returns the restored cardKey if any, so ArcCleanerScreen can unmark it in Revisit mode.
      */
     fun undoCleanerSessionAction(triggeredByShake: Boolean = false): String? {
+        if (cleanerSessionUndoRestoreInProgress.value != 0) return null
+        val sessionId = currentCleanerSessionId.value ?: return null
         val current = cleanerSessionUndoStack.value
-        if (current.isEmpty()) return null
-        val snapshot = current.last()
+        val snapshot = current.lastOrNull()?.takeIf { it.cleanerSessionId == sessionId } ?: return null
         if (!canUndoMediaAction(snapshot)) return null
         cleanerSessionUndoStack.value = current.dropLast(1)
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
@@ -3828,29 +3835,38 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     fun bindCleanerSession(sessionId: String) {
         currentCleanerSessionId.value = sessionId
-        if (!restoredCleanerUndoSessionIds.add(sessionId)) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val actions = database.flipYearDao().getActiveCleanupSessionActions(sessionId)
-            val snapshots = actions.mapNotNull(::undoSnapshotFromCleanupAction)
-            if (snapshots.isEmpty()) return@launch
-            val existingIds = undoStack.value.mapTo(HashSet()) { it.id }
-            val restored = snapshots.filter { it.id !in existingIds }
-            undoStack.value = (undoStack.value + restored).takeLast(25)
-            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + restored)
-                .distinctBy { it.id }
-                .takeLast(25)
+        // Rebuild each time from committed, non-undone actions. The global undo list
+        // may already hold every ID and must never suppress this session's stack.
+        val generation = ++cleanerBindingGeneration
+        cleanerSessionUndoStack.value = emptyList()
+        viewModelScope.launch {
+            val restored = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                database.flipYearDao().getActiveCleanupSessionActions(sessionId)
+                    .takeLast(25).mapNotNull(::undoSnapshotFromCleanupAction)
+            }
+            if (generation != cleanerBindingGeneration || currentCleanerSessionId.value != sessionId) return@launch
+            val recent = cleanerSessionUndoStack.value.filter { it.cleanerSessionId == sessionId }
+            cleanerSessionUndoStack.value = (restored + recent).distinctBy { it.id }.takeLast(25)
+            undoStack.value = (restored + undoStack.value).distinctBy { it.id }.takeLast(25)
         }
     }
 
     fun unbindCleanerSession(sessionId: String) {
-        if (currentCleanerSessionId.value == sessionId) currentCleanerSessionId.value = null
+        if (currentCleanerSessionId.value == sessionId) {
+            cleanerBindingGeneration++
+            currentCleanerSessionId.value = null
+            cleanerSessionUndoStack.value = emptyList()
+        }
     }
 
     private fun pushUndo(snapshot: UndoSnapshot, inCleanerSession: Boolean = false) {
         val boundSnapshot = if (inCleanerSession) bindUndoSnapshotToCleanerSession(snapshot) else snapshot
         undoStack.value = (undoStack.value + boundSnapshot).takeLast(25)
         if (inCleanerSession) {
-            cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + boundSnapshot).takeLast(25)
+            if (boundSnapshot.cleanerSessionId != null && boundSnapshot.cleanerSessionId == currentCleanerSessionId.value) {
+                cleanerSessionUndoStack.value = (cleanerSessionUndoStack.value + boundSnapshot)
+                    .distinctBy { it.id }.takeLast(25)
+            }
             persistCleanerUndoSnapshot(boundSnapshot)
         }
     }
