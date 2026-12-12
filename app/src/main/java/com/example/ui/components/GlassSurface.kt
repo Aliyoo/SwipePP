@@ -784,6 +784,11 @@ fun DecoSealButton(
         label = "deco_seal_scale"
     )
     val hitSize = if (size < 48.dp) 48.dp else size
+    // Dense two-character seals cannot honor unlimited system font scaling inside a fixed print badge.
+    val systemFontScale = LocalDensity.current.fontScale
+    val fontScaleCompensation = if (systemFontScale > 1.15f) 1.15f / systemFontScale else 1f
+    val sealFontSize = fontSize * fontScaleCompensation
+    val sealLineHeight = sealFontSize * 1.08f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -816,8 +821,8 @@ fun DecoSealButton(
                     text = labelTop,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = fontSize,
-                    lineHeight = fontSize * 1.15f,
+                    fontSize = sealFontSize,
+                    lineHeight = sealLineHeight,
                     letterSpacing = 0.5.sp,
                     color = gold.copy(alpha = textAlpha)
                 )
@@ -825,8 +830,8 @@ fun DecoSealButton(
                     text = labelBottom,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = fontSize,
-                    lineHeight = fontSize * 1.15f,
+                    fontSize = sealFontSize,
+                    lineHeight = sealLineHeight,
                     letterSpacing = 0.5.sp,
                     color = gold.copy(alpha = textAlpha)
                 )

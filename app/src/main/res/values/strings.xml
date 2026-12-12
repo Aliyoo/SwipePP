@@ -1037,4 +1037,5 @@
     <string name="cleanup_back_map">返回足迹</string>
     <string name="cleanup_back_gallery">返回画廊</string>
     <string name="cleanup_back_chapter">返回年鉴</string>
+    <string name="burst_scroll_next_cd">查看连拍组下一张照片</string>
 </resources>

@@ -70,6 +70,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -78,6 +81,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -1292,34 +1296,95 @@ internal fun ExpandedBurstStackTray(
                     strip.scrollToItem(index)
                 }
             }
-            LazyRow(
-                state = strip,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                itemsIndexed(
-                    items = burst.photos,
-                    key = { _, p -> p.id },
-                    contentType = { _, _ -> "burst_frame" }
-                ) { idx, photo ->
-                    val isBest = photo.id == burst.bestPhoto.id
-                    val isSelected = isSelectionMode && (photo.id in selectedPhotoIds)
-                    val deltaSeconds = ((photo.takenAtMillis - firstTimestamp) / 1000L).coerceAtLeast(0L)
+            // Swallow only the horizontal overscroll left after the strip reaches an edge.
+            // Otherwise that remainder continues into the outer month pager during the same gesture.
+            val stripOverscrollGuard = remember {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        return if (source == NestedScrollSource.UserInput && available.x != 0f) {
+                            Offset(available.x, 0f)
+                        } else {
+                            Offset.Zero
+                        }
+                    }
 
-                    BurstFrameCard(
-                        index = idx,
-                        photo = photo,
-                        isBest = isBest,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = isSelected,
-                        deltaSeconds = deltaSeconds,
-                        onSelectBest = { onSelectBest(photo) },
-                        onTrash = { onTrashPhoto(photo) },
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        return if (available.x != 0f) Velocity(available.x, 0f) else Velocity.Zero
+                    }
+                }
+            }
+            val stripCanScroll = strip.canScrollForward || strip.canScrollBackward
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (stripCanScroll) Modifier.nestedScroll(stripOverscrollGuard) else Modifier)
+            ) {
+                LazyRow(
+                    state = strip,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(
+                        items = burst.photos,
+                        key = { _, p -> p.id },
+                        contentType = { _, _ -> "burst_frame" }
+                    ) { idx, photo ->
+                        val isBest = photo.id == burst.bestPhoto.id
+                        val isSelected = isSelectionMode && (photo.id in selectedPhotoIds)
+                        val deltaSeconds = ((photo.takenAtMillis - firstTimestamp) / 1000L).coerceAtLeast(0L)
+
+                        BurstFrameCard(
+                            index = idx,
+                            photo = photo,
+                            isBest = isBest,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            deltaSeconds = deltaSeconds,
+                            onSelectBest = { onSelectBest(photo) },
+                            onTrash = { onTrashPhoto(photo) },
+                            onClick = {
+                                if (isSelectionMode) onToggleSelectPhoto(photo) else onPhotoClick(photo)
+                            },
+                            onLongClick = { onLongPressSelectPhoto(photo) }
+                        )
+                    }
+                }
+
+                if (strip.canScrollForward) {
+                    val trayScope = rememberCoroutineScope()
+                    val deco = LocalFlipYearPalette.current
+                    Surface(
                         onClick = {
-                            if (isSelectionMode) onToggleSelectPhoto(photo) else onPhotoClick(photo)
+                            val viewportEnd = strip.layoutInfo.viewportEndOffset
+                            val peekingIndex = strip.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.offset + it.size > viewportEnd }
+                                ?.index
+                            val nextIndex = (peekingIndex ?: (strip.firstVisibleItemIndex + 1))
+                                .coerceAtMost(burst.photos.lastIndex)
+                            trayScope.launch { strip.animateScrollToItem(nextIndex) }
                         },
-                        onLongClick = { onLongPressSelectPhoto(photo) }
-                    )
+                        shape = CircleShape,
+                        color = deco.decoMat.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.72f)),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 5.dp)
+                            .size(40.dp)
+                            .testTag("burst_scroll_next_button_${burst.groupId}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            DecoIcon(
+                                kind = DecoIconKind.CHEVRON_RIGHT,
+                                color = deco.decoGold,
+                                iconSize = 18.dp,
+                                contentDescription = stringResource(R.string.burst_scroll_next_cd)
+                            )
+                        }
+                    }
                 }
             }
 
