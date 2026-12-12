@@ -124,7 +124,6 @@ import com.example.ui.components.GallerySmartFilter
 import com.example.ui.components.displayLabel
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
-import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.monthChineseName
 import com.example.ui.components.TimelineDateRangePickerDialog
@@ -391,6 +390,7 @@ fun GalleryScreen(
     onResetGlobalMediaFilter: () -> Unit = {},
     onConsumeTreasureGalleryRequest: () -> Unit = {},
     galleryColumns: Int = 3,
+    editorial: EditorialNavigation? = null,
     modifier: Modifier = Modifier
 ) {
     val hapticEngine = rememberHapticEngine()
@@ -428,7 +428,7 @@ fun GalleryScreen(
     var rawSearchKeyword by rememberSaveable { mutableStateOf("") }
     var searchQuery by rememberSaveable(stateSaver = galleryQuerySaver) { mutableStateOf(TimelineSearchQuery()) }
     var showSearchFilterSheet by remember { mutableStateOf(false) }
-    var pendingCleanupScope by remember { mutableStateOf<GalleryCleanupDraft?>(null) }
+    var readingAnchor by rememberSaveable { mutableStateOf<Long?>(null) }
     var showDateRangePicker by remember { mutableStateOf(false) }
     var pendingPickerInitialRange by remember { mutableStateOf<DateRangeFilter?>(null) }
     val permissionScopeKey = remember(uiState.mediaAccessLevel, uiState.inaccessibleMediaIds) {
@@ -521,7 +521,9 @@ fun GalleryScreen(
                 )
             )
         }
-        searchQuery = if (request.year != null && request.month != null) {
+        // A shared chapter is already a date constraint. Do not create a second,
+        // indistinguishable user date that would survive "all months" on either tab.
+        searchQuery = if (memoryContinuityController == null && request.year != null && request.month != null) {
             TimelineSearchQuery(
                 dateRange = DateRangeFilter.monthPreset(request.year, request.month)
             )
@@ -801,7 +803,7 @@ fun GalleryScreen(
             for (entry in displayedEntries) {
                 when (entry) {
                     is GalleryEntry.Single -> result.add(entry.photo)
-                    is GalleryEntry.Burst -> result.addAll(entry.photos)
+                    is GalleryEntry.Burst -> result.addAll(entry.photos.filter { entry.searchMatchedPhotoIds?.contains(it.id) != false })
                 }
             }
             result
@@ -970,6 +972,7 @@ fun GalleryScreen(
                                 else -> stringResource(R.string.gallery_cleanup_all_title)
                             }
                             val scopeLabels = buildList {
+                                memoryScope?.title?.let(::add)
                                 selectedAlbumFilter?.let(::add)
                                 if (smartFilter != GallerySmartFilter.ALL) add(smartFilter.displayLabel())
                                 if (uiState.mediaFilter != MediaFilter.ALL) add(uiState.mediaFilter.label)
@@ -980,7 +983,7 @@ fun GalleryScreen(
                                 searchQuery.keyword.trim().takeIf { it.isNotEmpty() }?.let(::add)
                             }
                             val scopeText = scopeLabels.joinToString(" · ")
-                            val cleanupTitle = if (scopeText.isEmpty() || !searchQuery.isActive) fallbackCleanupTitle else
+                            val cleanupTitle = if (scopeText.isEmpty() || (!searchQuery.isActive && memoryScope == null)) fallbackCleanupTitle else
                                 stringResource(R.string.gallery_cleanup_exact_title, scopeText)
                             val canCleanCurrentScope = !similarityMode && cleanupPhotoIds.isNotEmpty() &&
                                 rawSearchKeyword == searchQuery.keyword &&
@@ -1003,9 +1006,7 @@ fun GalleryScreen(
                                         DecoGold,
                                         {
                                             hapticEngine.pageFlipLift()
-                                            pendingCleanupScope = GalleryCleanupDraft(
-                                                cleanupTitle, scopeText.ifEmpty { cleanupTitle }, cleanupPhotoIds
-                                            )
+                                            onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
                                         },
                                         Modifier.testTag("gallery_swipe_clean_button")
                                     )
@@ -1591,6 +1592,7 @@ fun GalleryScreen(
                     ) {
                         BurstGalleryGrid(
                             entries = displayedEntries,
+                            readingAnchor = readingAnchor,
                             expandedBurstIds = expandedBurstIds,
                             onToggleBurst = onToggleBurstStable,
                             onSelectBestInBurst = onSelectBestInBurst,
@@ -1834,8 +1836,9 @@ fun GalleryScreen(
                     closeComparison()
                 },
                 onReviewIndividually = {
-                    onStartCustomCleanup(similarityCleanupTitle,
-                        groupPhotos.mapTo(hashSetOf()) { it.id }, true)
+                    val ids = groupPhotos.mapTo(linkedSetOf()) { it.id }
+                    if (editorial == null) onStartCustomCleanup(similarityCleanupTitle, ids, true)
+                    else editorial.review(similarityCleanupTitle, ids)
                     closeComparison()
                 },
                 onMove = { chosen, targetIds ->
@@ -1847,32 +1850,6 @@ fun GalleryScreen(
         }
     }
 
-    pendingCleanupScope?.let { draft ->
-        val stillAvailable = draft.ids.isNotEmpty() && cleanupPhotoIds.containsAll(draft.ids)
-        GalleryActionsDrawer(
-            title = stringResource(R.string.gallery_cleanup_scope_heading),
-            onDismiss = { pendingCleanupScope = null },
-            modifier = Modifier.testTag("gallery_cleanup_scope_drawer")
-        ) {
-            Text(stringResource(R.string.gallery_cleanup_scope_detail, draft.scopeLabel, draft.ids.size),
-                style = DecoType.Reading, color = DecoInkOnGround,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            Text(stringResource(if (stillAvailable) R.string.gallery_cleanup_scope_frozen else R.string.gallery_cleanup_scope_changed),
-                style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.80f),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-            GalleryActionButton(
-                text = stringResource(R.string.gallery_cleanup_start_scope),
-                tone = GalleryButtonTone.IMMERSIVE,
-                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
-                enabled = stillAvailable,
-                onClick = {
-                    pendingCleanupScope = null
-                    onStartCustomCleanup(draft.title, draft.ids, true)
-                },
-                modifier = Modifier.fillMaxWidth().testTag("gallery_cleanup_confirm_scope")
-            )
-        }
-    }
     if (showSearchFilterSheet) {
         val availableYears = remember(uiState.yearbooks) {
             uiState.yearbooks.map { it.year }.distinct().sortedDescending()
@@ -1959,15 +1936,24 @@ fun GalleryScreen(
             similarityLightboxPhotos?.mapNotNull { similarityPhotosById[it.id] } ?: displayedEntries.flatMap { entry ->
                 when (entry) {
                     is GalleryEntry.Single -> listOf(entry.photo)
-                    is GalleryEntry.Burst -> entry.photos
+                    is GalleryEntry.Burst -> entry.photos.filter { entry.searchMatchedPhotoIds?.contains(it.id) != false }
                 }
             }
         }
-        val startIdx = flatPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
-        PhotoDetailLightbox(
+        // Burst trays can show a context frame outside the active search. Let the
+        // user inspect that frame without extending the set eligible for review.
+        val outsideResult = remember(photo.id, flatPhotos, displayedEntries) {
+            flatPhotos.none { it.id == photo.id } && displayedEntries.any { entry ->
+                entry is GalleryEntry.Burst && entry.photos.any { it.id == photo.id }
+            }
+        }
+        EditorialPhotoReader(
             photo = photo,
-            photos = flatPhotos.ifEmpty { listOf(photo) },
-            initialIndex = startIdx,
+            photos = if (outsideResult) listOf(photo) else flatPhotos,
+            state = uiState,
+            groups = visibleSimilarityGroups,
+            navigation = if (similarityLightboxPhotos == null) editorial else null,
+            onSettled = { if (similarityLightboxPhotos == null) readingAnchor = it },
             onDismiss = {
                 lightboxPhoto = null
                 similarityLightboxPhotos = null
@@ -2153,5 +2139,3 @@ private fun List<GalleryEntry>.restrictGalleryPhotos(
         }
     }
 }
-
-private data class GalleryCleanupDraft(val title: String, val scopeLabel: String, val ids: Set<Long>)

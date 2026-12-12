@@ -50,7 +50,7 @@ fun ContinueCleanupCard(
         ) {
             Text(
                 text = stringResource(R.string.cleanup_resume_title, session.title),
-                style = DecoType.Section,
+                style = DecoType.Control,
                 color = DecoInkOnGround,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

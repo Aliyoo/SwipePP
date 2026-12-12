@@ -408,7 +408,8 @@ object LibraryDerivationEngine {
         locationName: String? = null,
         includeReviewed: Boolean = false,
         customPhotoIds: Set<Long>? = null,
-        sortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST
+        sortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
+        perPhoto: Boolean = false
     ): List<CleanupCardItem> {
         val candidates = ArrayList<PhotoItemEntity>()
         for (photo in allPhotos) {
@@ -430,6 +431,10 @@ object LibraryDerivationEngine {
         } else {
             candidates.sortBy { it.takenAtMillis }
         }
+
+        // Explicit individual review uses the exact filtered members in timeline order.
+        // Calendar and ordinary gallery visits still keep each burst as a single card.
+        if (perPhoto) return candidates.map { CleanupCardItem.SinglePhoto(it) }
 
         val burstGroups = HashMap<String, ArrayList<PhotoItemEntity>>()
         for (photo in candidates) {

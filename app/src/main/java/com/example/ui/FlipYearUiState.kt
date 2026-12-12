@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.R
 import android.app.PendingIntent
 import androidx.compose.runtime.Immutable
 import com.example.data.CleanupSessionCardEntity
@@ -146,11 +147,15 @@ data class SnackbarMessage(
     val visibleOverMedia: Boolean = true
 )
 
-enum class CleanerEntrySource(val routeKey: String, val backLabel: String) {
-    FLIPBOOK("flipbook", "返回月历"),
-    BOOKSHELF("bookshelf", "返回书架"),
-    MAP("map", "返回足迹"),
-    GALLERY("gallery", "返回画廊");
+enum class CleanerEntrySource(val routeKey: String, val backLabelRes: Int, val perPhoto: Boolean = false) {
+    FLIPBOOK("flipbook", R.string.flipbook_back_calendar),
+    BOOKSHELF("bookshelf", R.string.cleanup_back_bookshelf),
+    MAP("map", R.string.cleanup_back_map),
+    GALLERY("gallery", R.string.cleanup_back_gallery),
+    // The persisted source preserves the card shape and keeps comparison tasks
+    // distinct from ordinary gallery/month tasks containing the very same IDs.
+    GALLERY_COMPARE("gallery_compare", R.string.cleanup_back_gallery, true),
+    FLIPBOOK_COMPARE("flipbook_compare", R.string.cleanup_back_chapter, true);
 
     companion object {
         fun fromRouteKey(key: String?): CleanerEntrySource =

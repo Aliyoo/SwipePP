@@ -831,6 +831,7 @@
     <string name="cleanup_scope_review_title">确认整理范围</string>
     <string name="cleanup_scope_review_source">入口：%1$s · %2$s</string>
     <string name="cleanup_scope_review_conditions">范围条件：%1$s</string>
+    <string name="caption_review_count">本次仅整理 %1$d 张照片，逐张显示为 %2$d 张卡片。</string>
     <string name="cleanup_scope_review_count">范围内 %1$d 张媒体，分为 %2$d 张整理卡片；连拍会合并为一张卡片。</string>
     <string name="cleanup_scope_review_context">媒体类型：%1$s · 媒体访问：%2$s</string>
     <string name="cleanup_scope_review_changed">确认前范围或媒体状态发生变化。请重新核对当前数量后再确认。</string>
@@ -1018,4 +1019,14 @@
     <string name="completion_cover_section_title">定格这段回忆</string>
     <string name="completion_cover_section_subtitle">选一张作为 %1$d 年封面</string>
     <string name="completion_cover_photo_cd">设为年度封面</string>
+    <string name="caption_day">%1$d月%2$d日</string>
+    <string name="caption_chapter">返回拍摄月份</string>
+    <string name="caption_footprint">在足迹中定位</string>
+    <string name="caption_burst">同刻 %1$d 张</string>
+    <string name="caption_similar">相似 %1$d 张</string>
+    <string name="caption_review_title">%1$d年%2$d月 · 对比的 %3$d 张照片</string>
+    <string name="cleanup_back_bookshelf">返回书架</string>
+    <string name="cleanup_back_map">返回足迹</string>
+    <string name="cleanup_back_gallery">返回画廊</string>
+    <string name="cleanup_back_chapter">返回年鉴</string>
 </resources>

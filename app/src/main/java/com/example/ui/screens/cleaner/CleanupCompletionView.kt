@@ -481,7 +481,7 @@ internal fun CleanupCompletedCelebration(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 DecoGoldTextLink(
-                    text = entrySource.backLabel,
+                    text = stringResource(entrySource.backLabelRes),
                     gold = decoGold,
                     onClick = onDone,
                     modifier = Modifier
@@ -490,7 +490,7 @@ internal fun CleanupCompletedCelebration(
                 )
             } else {
                 GalleryActionButton(
-                    text = entrySource.backLabel,
+                    text = stringResource(entrySource.backLabelRes),
                     onClick = onDone,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 48.dp,
@@ -513,7 +513,7 @@ internal fun CleanupCompletedCelebration(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 GalleryActionButton(
-                    text = entrySource.backLabel,
+                    text = stringResource(entrySource.backLabelRes),
                     onClick = onDone,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 48.dp,
@@ -524,7 +524,7 @@ internal fun CleanupCompletedCelebration(
                 )
             } else {
                 DecoVermStripButton(
-                    title = entrySource.backLabel,
+                    title = stringResource(entrySource.backLabelRes),
                     onClick = onDone,
                     modifier = Modifier
                         .fillMaxWidth()

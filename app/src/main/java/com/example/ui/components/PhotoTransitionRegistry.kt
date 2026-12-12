@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
@@ -21,7 +23,7 @@ class PhotoTransitionRegistry {
 
     internal fun update(owner: Any, key: Any, rect: Rect) {
         val existing = bounds[key]
-        if (existing?.rect != rect) {
+        if (existing == null || existing.rect != rect || existing.owner !== owner) {
             bounds[key] = SourceBounds(owner, rect)
         }
     }
@@ -55,8 +57,14 @@ fun Modifier.transitionSource(key: Any?): Modifier = composed {
         }
         Modifier.onGloballyPositioned { coordinates ->
             if (coordinates.isAttached) {
-                val position = coordinates.positionInWindow()
                 val size = coordinates.size
+                val clipped = coordinates.boundsInWindow()
+                if (clipped.width < size.width - 1f || clipped.height < size.height - 1f ||
+                    clipped.width <= 1f || clipped.height <= 1f) {
+                    registry.remove(owner, key)
+                    return@onGloballyPositioned
+                }
+                val position = coordinates.positionInWindow()
                 registry.update(
                     owner = owner,
                     key = key,
@@ -73,4 +81,9 @@ fun Modifier.transitionSource(key: Any?): Modifier = composed {
 }
 
 /** Marks a thumbnail as the spatial source for opening the darkroom viewer. */
-fun Modifier.photoTransitionSource(photoId: Long?): Modifier = transitionSource(photoId)
+fun Modifier.photoTransitionSource(photoId: Long?): Modifier = composed {
+    transitionSource(photoId?.let { PhotoSource(LocalLifecycleOwner.current, it) })
+}
+
+/** Different destinations may show the same ID during navigation. Only return to the caller. */
+internal data class PhotoSource(val owner: Any, val id: Long)

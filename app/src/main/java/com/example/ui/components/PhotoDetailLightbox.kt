@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -148,8 +149,11 @@ fun PhotoDetailLightbox(
     initialIndex: Int = 0,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
     livePhotoSource: List<PhotoItemEntity>? = null,
+    onSettledPhoto: ((Long) -> Unit)? = null,
+    caption: (@Composable (PhotoItemEntity) -> Unit)? = null,
     nestedNavigation: Boolean = false
 ) {
+    val sourceOwner = LocalLifecycleOwner.current
     val overlayHost = LocalFullScreenOverlayHost.current
     if (overlayHost != null) {
         val entryId = remember { Any() }
@@ -163,6 +167,8 @@ fun PhotoDetailLightbox(
         val latestOnSecurePrivate by rememberUpdatedState(onSecurePrivate)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
         val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
+        val latestCaption by rememberUpdatedState(caption)
+        val latestSettled by rememberUpdatedState(onSettledPhoto)
         val latestNestedNavigation by rememberUpdatedState(nestedNavigation)
 
         DisposableEffect(overlayHost, entryId) {
@@ -178,6 +184,9 @@ fun PhotoDetailLightbox(
                     onSecurePrivate = latestOnSecurePrivate,
                     onToggleFavorite = latestOnToggleFavorite,
                     livePhotoSource = latestLivePhotoSource,
+                    sourceOwner = sourceOwner,
+                    caption = latestCaption,
+                    onSettledPhoto = latestSettled,
                     nestedNavigation = latestNestedNavigation
                 )
             }
@@ -231,6 +240,9 @@ fun PhotoDetailLightbox(
             onSecurePrivate = onSecurePrivate,
             onToggleFavorite = onToggleFavorite,
             livePhotoSource = livePhotoSource,
+            sourceOwner = sourceOwner,
+            caption = caption,
+            onSettledPhoto = onSettledPhoto,
             nestedNavigation = nestedNavigation
         )
     }
@@ -249,6 +261,9 @@ private fun PhotoDetailLightboxContent(
     onSecurePrivate: ((PhotoItemEntity) -> Unit)?,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
     livePhotoSource: List<PhotoItemEntity>?,
+    caption: (@Composable (PhotoItemEntity) -> Unit)?,
+    sourceOwner: Any,
+    onSettledPhoto: ((Long) -> Unit)?,
     nestedNavigation: Boolean
 ) {
     val haptics = rememberHapticEngine()
@@ -261,7 +276,7 @@ private fun PhotoDetailLightboxContent(
     val shareChooserTitle = stringResource(R.string.lightbox_share_chooser_title)
 
     LaunchedEffect(Unit) {
-        revealAnim.animateTo(
+        if (isReducedMotionEnabled(context)) revealAnim.snapTo(1f) else revealAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
         )
@@ -272,7 +287,7 @@ private fun PhotoDetailLightboxContent(
         isDismissing = true
         scope.launch {
             try {
-                revealAnim.animateTo(
+                if (isReducedMotionEnabled(context)) revealAnim.snapTo(0f) else revealAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
                 )
@@ -340,6 +355,8 @@ private fun PhotoDetailLightboxContent(
     )
     val currentIndex = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
     val currentPhoto = sessionPhotos[currentIndex]
+    val settledId = sessionPhotos.getOrNull(pagerState.settledPage)?.id
+    LaunchedEffect(settledId) { settledId?.let { onSettledPhoto?.invoke(it) } }
 
     // Spatial continuity: fly the pager out of the tapped thumbnail's measured window
     // rect, and collapse back into the rect of whichever photo is showing at dismissal.
@@ -400,6 +417,7 @@ private fun PhotoDetailLightboxContent(
         { targetPhoto, videoScrubber ->
             LightboxBottomHud(
                 photo = targetPhoto,
+                caption = if (targetPhoto.id == settledId && !pagerState.isScrollInProgress && !isDismissing) caption else null,
                 footprintChrome = nestedNavigation,
                 visible = showChrome,
                 zoomScale = if (targetPhoto.id == currentPhoto.id) scale else 1f,
@@ -561,7 +579,7 @@ private fun PhotoDetailLightboxContent(
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
                     val destination = pagerWindowRect
                     val sourcePhotoId = if (isDismissing) currentPhoto.id else openingPhotoId
-                    val source = if (reducedMotion) null else transitionRegistry?.boundsFor(sourcePhotoId)
+                    val source = if (reducedMotion) null else transitionRegistry?.boundsFor(PhotoSource(sourceOwner, sourcePhotoId))
                     if (
                         reveal < 0.999f &&
                         source != null && destination != null &&
@@ -580,7 +598,7 @@ private fun PhotoDetailLightboxContent(
                         translationY = (top + height / 2f) - (destination.top + destination.height / 2f)
                         alpha = lerp(0.35f, 1f, reveal)
                     } else {
-                        val combinedScale = lerp(0.93f, 1f, reveal)
+                        val combinedScale = if (reducedMotion || source == null) 1f else lerp(0.93f, 1f, reveal)
                         scaleX = combinedScale
                         scaleY = combinedScale
                         translationX = 0f
@@ -974,6 +992,7 @@ private fun LivePhotoDetailBadge() {
 @Composable
 private fun LightboxBottomHud(
     photo: PhotoItemEntity,
+    caption: (@Composable (PhotoItemEntity) -> Unit)?,
     footprintChrome: Boolean,
     visible: Boolean,
     zoomScale: Float,
@@ -1020,6 +1039,7 @@ private fun LightboxBottomHud(
                     .widthIn(max = 540.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                caption?.invoke(photo)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1036,7 +1056,7 @@ private fun LightboxBottomHud(
                             formatEditorialPhotoTitle(photo)
                         }
                         if (hasLocation) {
-                            Row(
+                            if (caption == null || !com.example.ui.domain.LibraryDerivationEngine.hasValidLocation(photo)) Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1306,7 +1326,7 @@ private fun FootprintViewerAction(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             DecoIcon(icon, ink, selected = selected, iconSize = DecoIconSize.Field)
-            Text(label, style = DecoType.Action, color = ink,
+            Text(label, style = DecoType.Control, color = ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }

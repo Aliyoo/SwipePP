@@ -266,9 +266,7 @@ class VaultReviewRemediationDeviceTest {
             stage = "confirm Gallery scope"
             node("nav_tab_gallery").performClick()
             node("gallery_swipe_clean_button").performTouchInput { click() }
-            node("gallery_cleanup_confirm_scope").performClick()
-            // Gallery freezes the selected result. The shared review validates it again.
-            stage = "confirm shared review"
+            ui.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
             node("cleanup_scope_review_drawer")
             enabledNode("cleanup_scope_review_confirm").performClick()
             stage = "open cleaner and its persisted session"

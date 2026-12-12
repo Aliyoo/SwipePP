@@ -639,6 +639,7 @@ private fun JustifiedWaterfallRow(
                             modifier = Modifier
                                 .weight(cell.aspectRatio)
                                 .fillMaxHeight()
+                                .photoTransitionSource(photo.id)
                                 .then(scaleMod)
                                 .clip(shape)
                                 .background(DecoMat)

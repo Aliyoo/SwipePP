@@ -171,6 +171,7 @@ fun FootprintMapScreen(
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onMediaFilterChanged: (MediaFilter) -> Unit = {},
+    focusPhotoId: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -347,11 +348,21 @@ fun FootprintMapScreen(
         insetBottomPx = (overviewBottomOcclusion - frame.bottomPx).coerceAtLeast(0f),
         units = density
     )
+    val focusCluster = remember(clusters, focusPhotoId) {
+        focusPhotoId?.let { id -> clusters.firstOrNull { place -> place.photos.any { it.id == id && it.canReadCaption() } } }
+    }
     var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(clusters.size, mapViewportSize, overlayHeightPx) {
+    LaunchedEffect(clusters.size, mapViewportSize, overlayHeightPx, focusCluster, uiState.isLoading) {
         if (clusters.isNotEmpty() && !hasAutoFitted && mapViewportSize != IntSize.Zero && overlayHeightPx > 0) {
+            if (focusPhotoId != null && focusCluster == null && uiState.isLoading) return@LaunchedEffect
             hasAutoFitted = true
-            if (mapStyle == FootprintMapStyle.AMAP_ZH) {
+            if (focusCluster != null) {
+                selectedLocationName = focusCluster.locationName
+                cameraState.animateToLatLng(scope = scope, lat = focusCluster.latitude,
+                    lon = focusCluster.longitude, targetZoom = 11f,
+                    durationMs = if (com.example.ui.theme.isReducedMotionEnabled(context)) 0 else 350,
+                    verticalOffsetPx = 0f, tileSizePx = with(density) { 256.dp.toPx() })
+            } else if (mapStyle == FootprintMapStyle.AMAP_ZH) {
                 cameraState.focusChinaRegion(scope, clusters, durationMs = 450)
             } else {
                 cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)

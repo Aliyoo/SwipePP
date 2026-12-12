@@ -180,8 +180,7 @@ class GalleryAccessStatusRobolectricTest {
         assertTrue("multi-select should precede the overflow menu", selectionBounds.right <= overflowBounds.left)
 
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
-        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertIsDisplayed()
-        composeRule.onNodeWithTag("gallery_cleanup_confirm_scope").performClick()
+        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
         composeRule.waitForIdle()
         assertTrue("cleanup should still launch for the displayed photo", startedCleanupIds == setOf(photo.id))
 

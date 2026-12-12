@@ -1,5 +1,12 @@
 package com.example
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.espresso.Espresso
+import com.example.data.SimilarityGroupEntity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
@@ -90,6 +97,116 @@ class CalendarMonthCleanupDeviceTest {
         ui.onNodeWithTag("cleaner_header_title").assertDoesNotExist()
         assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
         shot("32-month-already-finished")
+    }
+
+    /** Real MainActivity entry, bundled samples only. The out-of-month representative is deliberate. */
+    @Test fun captionReviewReturnsToTheLastPhotoAndRestoresUndoAcrossVisits() {
+        seedOctober(allReviewed = false)
+        val samples = runBlocking { dao.getPhotosForMonth(2026, 10) }.filter { it.isSample }.sortedBy { it.id }
+        val fixture = samples.take(5).mapIndexed { i, p ->
+            val month = if (i == 4) 9 else 10
+            val day = listOf(25, 12, 11, 10, 30)[i]
+            p.copy(day = day, month = month, mediaType = "IMAGE", durationMs = 0L,
+                takenAtMillis = Calendar.getInstance().apply { set(2026, month - 1, day, 16, 42, 0) }.timeInMillis,
+                status = PhotoStatus.UNREVIEWED.name, burstGroupId = null, isFavorite = false,
+                locationName = if (i == 0) null else "京都 · 祇园",
+                latitude = if (i == 0) null else 35.0037, longitude = if (i == 0) null else 135.7786)
+        }
+        val expected = fixture.slice(1..3).map { it.id }.toSet()
+        val a = "gallery_single_" + fixture[0].id
+        val b = "gallery_single_" + fixture[1].id
+        runBlocking {
+            dao.insertPhotos(fixture)
+            dao.replaceSimilarityIndex(listOf(SimilarityGroupEntity("rain", 1, fixture[4].id,
+                fixture.drop(1).joinToString(",") { it.id.toString() }, 4, 100, 1)), emptyList())
+        }
+        fun exists(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        fun enabled(tag: String): SemanticsNodeInteraction {
+            ui.waitUntil(20_000) { ui.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            return ui.onNodeWithTag(tag)
+        }
+        fun openReview() {
+            node("caption_compare").assertTextContains(context.getString(R.string.caption_similar, 3)).performClick()
+            node("gallery_similarity_compare_sheet")
+            ui.onNodeWithTag("similarity_open_cleanup_button").performScrollTo().performClick()
+            node("cleanup_scope_review_drawer")
+            ui.onNode(hasText(context.getString(R.string.caption_review_count, 3, 3))).assertExists()
+            ui.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
+        }
+
+        ui.waitUntil(12_000) { !exists("bottom_feedback_snackbar") }
+        node("nav_tab_gallery").performClick()
+        node(b)
+        node(a).performClick()
+        node("caption_chapter")
+        ui.onNodeWithTag("caption_place").assertDoesNotExist()
+        ui.onNodeWithTag("caption_compare").assertDoesNotExist()
+        node("lightbox_pager").performTouchInput { swipeLeft() }
+        node("caption_place")
+        node("caption_compare").assertTextContains(context.getString(R.string.caption_similar, 3))
+        shot("40-caption")
+        node("lightbox_close_button").performClick()
+        ui.waitUntil(15_000) { !exists("photo_detail_lightbox") }
+        node(b).performClick()
+        node("caption_chapter").performClick()
+        node("calendar_day_10_12")
+        node("flipbook_back_button").performClick()
+        node(b).performClick()
+        node("caption_place").performClick()
+        node("footprint_location_expand").assertTextContains("京都 · 祇园")
+        Espresso.pressBack()
+        node(b).performClick()
+        openReview()
+        shot("41-exact-scope")
+        ui.onNodeWithTag("cleanup_scope_review_cancel").performScrollTo().performClick()
+        assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
+        node(b).performClick()
+        openReview()
+        enabled("cleanup_scope_review_confirm").performScrollTo().performClick()
+        node("cleaner_header_title")
+        val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
+        assertEquals(expected, session.customPhotoIds)
+        fun cards() = runBlocking { dao.getCleanupSessionCards(session.sessionId) }
+        assertEquals(3, cards().size)
+        checkDate(12, 1, 3)
+        val dp = context.resources.displayMetrics.density
+        node("single_swipe_gesture_pad").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -75f * dp))
+            moveBy(Offset(0f, -75f * dp))
+            moveBy(Offset(0f, 38f * dp))
+            up()
+        }
+        ui.waitForIdle()
+        SystemClock.sleep(650)
+        assertEquals(0, cards().count { it.processed })
+        node("arc_keep_button").performClick()
+        ui.waitUntil(15_000) { cards().count { it.processed } == 1 }
+        enabled("cleaner_undo_button")
+        node("cleaner_back_button").performClick()
+        node(b)
+        node("nav_tab_bookshelf").performClick()
+        repeat(2) { visit ->
+            ui.waitUntil(20_000) { exists("continue_cleanup_entry") || exists("continue_cleanup_icon") }
+            node(if (exists("continue_cleanup_icon")) "continue_cleanup_icon" else "continue_cleanup_entry").performClick()
+            node("cleaner_header_title")
+            assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession()?.sessionId })
+            val undo = enabled("cleaner_undo_button")
+            if (visit == 1) {
+                undo.performClick()
+                ui.waitUntil(20_000) {
+                    cards().none { it.processed } && runBlocking { dao.getActiveCleanupSessionActions(session.sessionId) }.isEmpty()
+                }
+                assertEquals(0, runBlocking { dao.getActiveCleanupSession()?.keptCount })
+                check(runBlocking { dao.getPhotosByIds(expected.toList()) }.all { it.photoStatus == PhotoStatus.UNREVIEWED })
+                checkDate(12, 1, 3)
+                node("arc_keep_button")
+                shot("42-restored")
+            }
+            node("cleaner_back_button").performClick()
+        }
+        node("nav_tab_gallery").performClick()
+        node(b)
     }
 
     private fun seedOctober(allReviewed: Boolean) {

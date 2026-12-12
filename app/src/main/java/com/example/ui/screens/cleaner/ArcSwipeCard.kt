@@ -234,6 +234,7 @@ internal fun ModernArcSwipeCard(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (isCommitting) return@awaitEachGesture
+                    val release = CleanerRelease()
                     var totalDx = 0f
                     var totalDy = 0f
                     var lockAxis = 0
@@ -248,10 +249,11 @@ internal fun ModernArcSwipeCard(
                                 val velocityY = velocityTracker.calculateVelocity().y
                                 val currentY = dragOffsetYState.floatValue
                                 crossedDirection = 0
-                                val shouldTrash = currentY < -trashThresholdPx ||
-                                    (velocityY < -flingVelocityPxPerSec && currentY < -flingMinDistancePx)
-                                val shouldKeep = currentY > keepThresholdPx ||
-                                    (velocityY > flingVelocityPxPerSec && currentY > flingMinDistancePx)
+                                val intent = release.decide(currentY, velocityY, trashThresholdPx,
+                                    keepThresholdPx, flingMinDistancePx, flingVelocityPxPerSec,
+                                    cancelled = change.isConsumed)
+                                val shouldTrash = intent < 0
+                                val shouldKeep = intent > 0
                                 val settle = scope.launch {
                                     when {
                                         shouldTrash -> {
@@ -308,6 +310,7 @@ internal fun ModernArcSwipeCard(
                             change.consume()
                             velocityTracker.addPosition(change.uptimeMillis, change.position)
                             val next = (dragOffsetYState.floatValue + delta.y).coerceIn(-maxUpDragPx, maxDownDragPx)
+                            release.track(next)
                             val nextDir = when {
                                 next < -trashThresholdPx -> -1
                                 next > keepThresholdPx -> 1

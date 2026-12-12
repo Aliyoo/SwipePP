@@ -142,7 +142,7 @@ internal fun GallerySimilarityCompare(
                     TextButton(onClick = {
                         onDraftChange(SimilarityDraft(baselineId = candidate.id, comparisonId = baseline.id))
                     }, modifier = Modifier.heightIn(min = 48.dp).testTag("similarity_make_baseline")) {
-                        Text(stringResource(R.string.gallery_similarity_make_baseline), style = DecoType.Action, color = DecoGold)
+                        Text(stringResource(R.string.gallery_similarity_make_baseline), style = DecoType.Control, color = DecoGold)
                     }
                     if (!candidateProtected) {
                         TextButton(onClick = {
@@ -150,7 +150,7 @@ internal fun GallerySimilarityCompare(
                                 overrides = draft.overrides + (candidate.id to !candidateTargeted)))
                         }, modifier = Modifier.heightIn(min = 48.dp).testTag("similarity_toggle_target")) {
                             Text(stringResource(if (candidateTargeted) R.string.gallery_similarity_unmark
-                                else R.string.gallery_similarity_mark), style = DecoType.Action,
+                                else R.string.gallery_similarity_mark), style = DecoType.Control,
                                 color = DecoInkOnGround)
                         }
                     }
@@ -209,14 +209,14 @@ internal fun GallerySimilarityCompare(
                         .testTag("similarity_open_cleanup_button")) {
                         DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold, iconSize = 16.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.similarity_review_individually), style = DecoType.Action, color = DecoGold)
+                        Text(stringResource(R.string.similarity_review_individually), style = DecoType.Control, color = DecoGold)
                     }
                     if (onIgnoreGroup != null) {
                         TextButton(onClick = onIgnoreGroup, modifier = Modifier.heightIn(min = 48.dp)
                             .testTag("similarity_ignore_group_button")) {
                             Text(
                                 stringResource(R.string.gallery_similarity_ignore_group),
-                                style = DecoType.Action,
+                                style = DecoType.Control,
                                 color = DecoInkOnGround.copy(alpha = 0.72f)
                             )
                         }
@@ -287,7 +287,7 @@ private fun KeepSimilarityGroupButton(onClick: () -> Unit, modifier: Modifier) {
         border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.38f)),
         modifier = modifier.heightIn(min = 48.dp).testTag("similarity_keep_group_button")) {
         Box(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.similarity_keep_group), style = DecoType.Action, color = DecoInkOnGround)
+            Text(stringResource(R.string.similarity_keep_group), style = DecoType.Control, color = DecoInkOnGround)
         }
     }
 }
@@ -300,7 +300,7 @@ private fun MoveSimilarityButton(count: Int, onClick: () -> Unit, modifier: Modi
         Box(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
             Text(if (count > 0) stringResource(R.string.gallery_similarity_move_count, count)
                 else stringResource(R.string.gallery_similarity_no_moves),
-                style = DecoType.Action, color = if (count > 0) DecoMat else DecoInkOnGround)
+                style = DecoType.Control, color = if (count > 0) DecoMat else DecoInkOnGround)
         }
     }
 }

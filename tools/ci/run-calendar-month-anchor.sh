@@ -57,7 +57,18 @@ run_case light-large "$method" 1.5 no 1
 run_case dark-large "$method" 1.5 yes 1
 run_case light-no-animation "$method" 1.0 no 0
 run_case dark-large reviewedMonthDayShowsInlineNoticeWithoutRestarting 1.5 yes 1
+cases=5
+shots=9
+if [ "${GITHUB_HEAD_REF:-}" = review/editorial-caption-loop-20261212 ]; then
+  method=captionReviewReturnsToTheLastPhotoAndRestoresUndoAcrossVisits
+  run_case light-standard "$method" 1.0 no 1
+  run_case light-large "$method" 1.5 no 1
+  run_case dark-large "$method" 1.5 yes 1
+  run_case light-no-animation "$method" 1.0 no 0
+  cases=9
+  shots=21
+fi
 cat "$report_dir/results.csv"
 test "$failed" = 0
-test "$(grep -c '^PASS,' "$report_dir/results.csv")" -eq 5
-test "$(find "$report_dir" -name '*.png' | wc -l)" -eq 9
+test "$(grep -c '^PASS,' "$report_dir/results.csv")" -eq "$cases"
+test "$(find "$report_dir" -name '*.png' | wc -l)" -eq "$shots"

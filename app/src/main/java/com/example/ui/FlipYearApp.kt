@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.ui.screens.EditorialNavigation
 import com.example.ui.domain.monthCleanupStartCard
 import com.example.ui.domain.rotateMonthCleanupAt
 
@@ -187,10 +188,12 @@ object FlipYearRoutes {
     const val PRIVATE_ALBUM = "private_album"
     const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
     fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
-    const val FLIPBOOK = "flipbook/{year}"
+    const val FLIPBOOK = "flipbook/{year}?chapter={chapter}"
+    const val PHOTO_MAP = "footprint_photo/{photoId}"
     const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}&monthStartCard={monthStartCard}"
 
     fun flipbook(year: Int) = "flipbook/$year"
+    fun chapter(year: Int, month: Int) = "flipbook/$year?chapter=$month"
 
     fun cleanerForSpec(spec: CleanerSessionSpec): String =
         "arc_cleaner?year=${spec.year ?: -1}&month=${spec.month ?: -1}&day=${spec.day ?: -1}" +
@@ -584,6 +587,7 @@ fun FlipYearApp(
             locationName = spec.locationKey,
             includeReviewed = spec.includeReviewed,
             state = state,
+            perPhoto = spec.source.perPhoto,
             customPhotoIds = spec.customPhotoIds.takeIf { spec.isCustom }
         )
         return filterCleanupQueueByScope(raw, spec.day, state.mediaFilter)
@@ -658,7 +662,7 @@ fun FlipYearApp(
                 reviewCleanerScope(review.spec, changed = true, replaceExisting = review.replaceExisting)
                 return@launch
             }
-            if (latestQueue.isEmpty() || !viewModel.validateCleanerQueue(latestQueue)) {
+            if (latestQueue.isEmpty() || !viewModel.validateCleanerQueue(latestQueue, review.spec.source.perPhoto)) {
                 reviewCleanerScope(
                     review.spec,
                     changed = true,
@@ -690,6 +694,21 @@ fun FlipYearApp(
     fun launchCleanerSession(spec: CleanerSessionSpec, replaceExisting: Boolean = false) {
         reviewCleanerScope(spec, replaceExisting = replaceExisting)
     }
+
+    // A caption opens a child destination. Do not switch tabs, overwrite an existing
+    // map camera or mutate the caller's current memory and explicit gallery filters.
+    fun editorial(source: CleanerEntrySource) = EditorialNavigation(
+        chapter = { target -> navController.navigate(FlipYearRoutes.chapter(target.year, target.month)) },
+        footprint = { id -> navController.navigate("footprint_photo/$id") },
+        review = { title, ids ->
+            if (ids.size >= 2) launchCleanerSession(CleanerSessionSpec(
+                title = title, source = source, includeReviewed = true,
+                isCustom = true, customPhotoIds = ids
+            ))
+        },
+        keep = { photos -> viewModel.bulkKeepPhotos(photos, false) },
+        move = viewModel::keepOnlySimilarPhoto
+    )
 
     // 「放弃旧会话并重新开始」沿用用户刚刚确认过的范围意图：以 replaceExisting 直接重跑
     // 校验与冻结管线，不再弹出第二次「确认整理范围」。若期间媒体真的变化，管线自身会
@@ -1081,6 +1100,7 @@ fun FlipYearApp(
                             val activeEntry by navController.currentBackStackEntryAsState()
                             val semanticIndexScope by viewModel.semanticIndexScope.collectAsStateWithLifecycle()
                             GalleryScreen(
+                                editorial = editorial(CleanerEntrySource.GALLERY_COMPARE),
                                 uiState = uiState,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
                                 onRequestMediaPermission = requestMediaAccess,
@@ -1202,34 +1222,41 @@ fun FlipYearApp(
                             )
                         }
 
-                        composable(FlipYearRoutes.MAP) {
-                            FootprintMapScreen(
-                                uiState = uiState,
-                                onCleanLocation = { spec -> launchCleanerSession(spec) },
-                                onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
-                                onToggleFavorite = viewModel::toggleFavoritePhoto,
-                                onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
-                                onRequestMediaLocationPermission = requestMediaAccess,
-                                onRetryScanDeviceMedia = viewModel::retryScanDeviceMedia,
-                                onTriggerGpsBackfill = { forceRescan ->
-                                    viewModel.startFullGpsBackfill(
-                                        notifyResult = forceRescan,
-                                        forceRescan = forceRescan
-                                    )
-                                },
-                                onBatchManualLocation = { photos, name, lat, lon, writeExif ->
-                                    launchWriteIfNeeded(
-                                        viewModel.requestBatchManualLocation(photos, name, lat, lon, writeExif)
-                                    )
-                                },
-                                onBatchSameDayLocation = { matches, writeExif ->
-                                    launchWriteIfNeeded(
-                                        viewModel.requestBatchSameDayLocation(matches, writeExif)
-                                    )
-                                },
-                                onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onMediaFilterChanged = viewModel::setMediaFilter
-                            )
+                        for (mapRoute in listOf(FlipYearRoutes.MAP, FlipYearRoutes.PHOTO_MAP)) {
+                            composable(
+                                route = mapRoute,
+                                arguments = if (mapRoute == FlipYearRoutes.MAP) emptyList() else
+                                    listOf(navArgument("photoId") { type = NavType.LongType })
+                            ) { mapEntry ->
+                                FootprintMapScreen(
+                                    focusPhotoId = mapEntry.arguments?.getLong("photoId")?.takeIf { it > 0 },
+                                    uiState = uiState,
+                                    onCleanLocation = { spec -> launchCleanerSession(spec) },
+                                    onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
+                                    onToggleFavorite = viewModel::toggleFavoritePhoto,
+                                    onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
+                                    onRequestMediaLocationPermission = requestMediaAccess,
+                                    onRetryScanDeviceMedia = viewModel::retryScanDeviceMedia,
+                                    onTriggerGpsBackfill = { forceRescan ->
+                                        viewModel.startFullGpsBackfill(
+                                            notifyResult = forceRescan,
+                                            forceRescan = forceRescan
+                                        )
+                                    },
+                                    onBatchManualLocation = { photos, name, lat, lon, writeExif ->
+                                        launchWriteIfNeeded(
+                                            viewModel.requestBatchManualLocation(photos, name, lat, lon, writeExif)
+                                        )
+                                    },
+                                    onBatchSameDayLocation = { matches, writeExif ->
+                                        launchWriteIfNeeded(
+                                            viewModel.requestBatchSameDayLocation(matches, writeExif)
+                                        )
+                                    },
+                                    onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                    onMediaFilterChanged = viewModel::setMediaFilter
+                                )
+                            }
                         }
 
                         composable(FlipYearRoutes.VAULT) {
@@ -1250,7 +1277,10 @@ fun FlipYearApp(
 
                         composable(
                             route = FlipYearRoutes.FLIPBOOK,
-                            arguments = listOf(navArgument("year") { type = NavType.IntType })
+                            arguments = listOf(
+                                navArgument("year") { type = NavType.IntType },
+                                navArgument("chapter") { type = NavType.IntType; defaultValue = -1 }
+                            )
                         ) { entry ->
                             val year = entry.arguments?.getInt("year") ?: 2026
                             val pages = remember(
@@ -1273,12 +1303,16 @@ fun FlipYearApp(
                                     .ifEmpty { listOf(year) }
                             }
                             FlipbookScreen(
+                                editorial = editorial(CleanerEntrySource.FLIPBOOK_COMPARE),
+                                readerState = uiState,
+                                initialMonth = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 },
                                 year = year,
                                 monthPages = pages,
                                 recentlyStampedMonthKey = uiState.recentlyStampedMonthKey,
                                 timelineSortOrder = uiState.timelineSortOrder,
                                 showEmptyMonths = userPreferences.showEmptyMonths,
-                                defaultShowGalleryMode = userPreferences.flipbookDefaultView == FlipbookDefaultView.GALLERY,
+                                defaultShowGalleryMode = (entry.arguments?.getInt("chapter") ?: -1) !in 1..12 &&
+                                    userPreferences.flipbookDefaultView == FlipbookDefaultView.GALLERY,
                                 galleryColumns = userPreferences.galleryGridDensity.columns,
                                 existingAlbums = uiState.galleryIndex.existingAlbums,
                                 availableYears = flipbookAvailableYears,
@@ -1401,6 +1435,7 @@ fun FlipYearApp(
                                 locArg,
                                 includeReviewed,
                                 customSession,
+                                entrySource,
                                 uiState.allAccessiblePhotos,
                                 uiState.inaccessibleBurstGroupIds,
                                 uiState.timelineSortOrder
@@ -1414,6 +1449,7 @@ fun FlipYearApp(
                                         locationName = locArg,
                                         includeReviewed = customSession?.includeReviewed ?: includeReviewed,
                                         state = uiState,
+                                        perPhoto = entrySource.perPhoto,
                                         customPhotoIds = customSession?.photoIds
                                     )
                                 }
@@ -1527,7 +1563,7 @@ fun FlipYearApp(
                                         val returningTo = navController.currentBackStackEntry
                                         // The calendar has its own month CTA. Decide where to show
                                         // the hint from the visible destination, not cleaner arguments.
-                                        if (returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF &&
+                                        if (!entrySource.perPhoto && returningTo != null && returningTo.destination.route != FlipYearRoutes.BOOKSHELF &&
                                             returningTo.destination.route != FlipYearRoutes.FLIPBOOK) {
                                             cleanerLaunchScope.launch {
                                                 val session = viewModel.cleanupPausedAfter(cleanerSessionId, openedAtMillis)
@@ -1715,8 +1751,8 @@ fun FlipYearApp(
                     }
                     val sourceRes = when (review.spec.source) {
                         CleanerEntrySource.BOOKSHELF -> R.string.cleanup_scope_source_bookshelf
-                        CleanerEntrySource.GALLERY -> R.string.cleanup_scope_source_gallery
-                        CleanerEntrySource.FLIPBOOK -> R.string.cleanup_scope_source_flipbook
+                        CleanerEntrySource.GALLERY, CleanerEntrySource.GALLERY_COMPARE -> R.string.cleanup_scope_source_gallery
+                        CleanerEntrySource.FLIPBOOK, CleanerEntrySource.FLIPBOOK_COMPARE -> R.string.cleanup_scope_source_flipbook
                         CleanerEntrySource.MAP -> R.string.cleanup_scope_source_map
                     }
                     val accessRes = when (uiState.mediaAccessLevel) {
@@ -1750,7 +1786,7 @@ fun FlipYearApp(
                                     stringResource(sourceRes),
                                     review.spec.title
                                 ),
-                                style = DecoType.Action,
+                                style = DecoType.Control,
                                 color = DecoInkOnGround
                             )
                             if (explicitScopeConditions.isNotEmpty()) {
@@ -1765,7 +1801,8 @@ fun FlipYearApp(
                             }
                             Text(
                                 stringResource(
-                                    R.string.cleanup_scope_review_count,
+                                    if (review.spec.source.perPhoto) R.string.caption_review_count
+                                    else R.string.cleanup_scope_review_count,
                                     review.snapshot.photoIds.size,
                                     review.snapshot.cardKeys.size
                                 ),
@@ -1844,7 +1881,7 @@ fun FlipYearApp(
                                 ) {
                                     Text(
                                         stringResource(R.string.cleanup_scope_review_confirm),
-                                        style = DecoType.Action
+                                        style = DecoType.Control
                                     )
                                 }
                             }
@@ -1855,7 +1892,7 @@ fun FlipYearApp(
                             ) {
                                 Text(
                                     stringResource(R.string.cleanup_scope_review_cancel),
-                                    style = DecoType.Action,
+                                    style = DecoType.Control,
                                     color = DecoInkOnGround
                                 )
                             }
@@ -1884,7 +1921,7 @@ fun FlipYearApp(
                             DecoSheetHeading(stringResource(R.string.cleanup_conflict_title), DecoInkOnGround, dismissConflict)
                             Text(
                                 stringResource(R.string.cleanup_conflict_remaining, activeSession.title, activeSession.remainingCount),
-                                style = DecoType.Action, color = DecoInkOnGround
+                                style = DecoType.Control, color = DecoInkOnGround
                             )
                             Surface(
                                 onClick = {
@@ -1896,7 +1933,7 @@ fun FlipYearApp(
                                 shape = RoundedCornerShape(3.dp), color = DecoGold, contentColor = DecoMat
                             ) {
                                 Box(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
-                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Action)
+                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Control)
                                 }
                             }
                                 TextButton(
@@ -1909,7 +1946,7 @@ fun FlipYearApp(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .testTag("cleaner_conflict_restart_button")
                             ) {
-                                Text(stringResource(R.string.cleanup_conflict_replace), style = DecoType.Action, color = DecoVermInk)
+                                Text(stringResource(R.string.cleanup_conflict_replace), style = DecoType.Control, color = DecoVermInk)
                             }
                         }
                     }
@@ -1997,7 +2034,7 @@ fun FlipYearApp(
                                     },
                                     modifier = Modifier.testTag("cleanup_resume_hint_action")
                                 ) {
-                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Action, color = DecoGold)
+                                    Text(stringResource(R.string.cleanup_resume_action), style = DecoType.Control, color = DecoGold)
                                 }
                             }
                         ) {
@@ -2022,7 +2059,7 @@ fun FlipYearApp(
                                     ) {
                                         Text(
                                             text = snack.undoLabel ?: stringResource(R.string.action_undo),
-                                            style = DecoType.Action,
+                                            style = DecoType.Control,
                                             color = DecoVermInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
