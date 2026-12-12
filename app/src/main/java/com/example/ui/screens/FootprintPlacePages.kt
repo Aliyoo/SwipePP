@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.LocationCluster
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.ui.components.DecoIcon
@@ -255,7 +256,7 @@ internal fun FootprintLocationOverview(
                             FlowRow(
                                 maxItemsInEachRow = 2,
                                 modifier = Modifier.fillMaxWidth().padding(start = 44.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.Start),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 val viewMediaLabel = stringResource(R.string.footprint_book_view_media, place.displayName)
@@ -281,15 +282,10 @@ internal fun FootprintLocationOverview(
                                             .semantics { contentDescription = organizeLabel }
                                             .testTag("footprint_organize_place_${place.id}")
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(stringResource(R.string.footprint_book_organize_place),
-                                                style = DecoType.Action, color = ink)
-                                            Text(stringResource(
-                                                R.string.footprint_book_organize_quantity,
-                                                place.unreviewedCount,
-                                                scopeLabel
-                                            ), style = DecoType.Meta, color = ink.copy(alpha = 0.82f))
-                                        }
+                                        Text(
+                                            stringResource(R.string.footprint_book_organize_place_short, place.unreviewedCount),
+                                            style = DecoType.Action, color = ink
+                                        )
                                     }
                                 }
                             }
@@ -320,12 +316,86 @@ internal fun FootprintLocationOverview(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FootprintGroupedPlaces(
+    places: List<LocationCluster>,
+    onDismiss: () -> Unit,
+    onChoose: (LocationCluster) -> Unit
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val gold = palette.decoGold
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = DecoMat,
+        contentColor = ink,
+        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+        dragHandle = { DecoSheetDragHandle() },
+        modifier = Modifier.modalSheetTopClearance().testTag("footprint_group_sheet")
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        stringResource(R.string.footprint_group_sheet_title), style = DecoType.Sheet,
+                        color = ink, modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        stringResource(R.string.footprint_group_sheet_subtitle, places.size),
+                        style = DecoType.Meta, color = ink.copy(alpha = 0.82f)
+                    )
+                }
+                DecoIconControl(DecoIconKind.CLOSE, stringResource(R.string.cd_back), ink, onDismiss,
+                    modifier = Modifier.testTag("footprint_group_close"))
+            }
+            Box(Modifier.fillMaxWidth().padding(vertical = 9.dp).height(1.dp).background(gold.copy(alpha = 0.32f)))
+            if (places.isEmpty()) {
+                Text(stringResource(R.string.footprint_book_empty), style = DecoType.Reading,
+                    color = ink, modifier = Modifier.padding(bottom = 16.dp))
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).testTag("footprint_group_places"),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    items(places, key = { it.locationName }) { place ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(PhotoPrint)
+                                .background(gold.copy(alpha = 0.08f))
+                                .clickable(role = Role.Button) { onChoose(place) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("footprint_group_place_${place.locationName}"),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PhotoArtwork(
+                                place.coverPhoto, null,
+                                Modifier.size(40.dp).clip(PhotoPrint).border(1.dp, gold.copy(alpha = 0.40f), PhotoPrint),
+                                showVideoBadge = false, showFormatBadge = false,
+                                downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 128
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(place.locationName, style = DecoType.Place, color = ink)
+                                Text(stringResource(R.string.footprint_atlas_media_count, place.photos.size),
+                                    style = DecoType.Meta, color = ink.copy(alpha = 0.82f))
+                            }
+                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, gold, iconSize = 18.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun FootprintMediaGrid(
     title: String,
     photos: List<PhotoItemEntity>,
     scopeLabel: String,
-    coordinates: String?,
+    coordinates: List<String>?,
     previewOpen: Boolean,
     onDismiss: () -> Unit,
     onOpen: (PhotoItemEntity) -> Unit
@@ -357,12 +427,13 @@ internal fun FootprintMediaGrid(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FootprintMediaGridBody(
     title: String,
     photos: List<PhotoItemEntity>,
     scopeLabel: String,
-    coordinates: String?,
+    coordinates: List<String>?,
     onDismiss: () -> Unit,
     onOpen: (PhotoItemEntity) -> Unit
 ) {
@@ -388,11 +459,19 @@ private fun FootprintMediaGridBody(
                     Text(title, color = ink, style = DecoType.Page, modifier = Modifier.semantics { heading() })
                     Text(stringResource(R.string.footprint_grid_summary, photos.size, scopeLabel),
                         style = DecoType.Meta, color = ink.copy(alpha = 0.82f))
-                    coordinates?.let {
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            DecoIcon(DecoIconKind.LOCATION, ink, iconSize = 14.dp)
-                            Text(it, style = DecoType.Data, color = ink.copy(alpha = 0.82f))
+                    coordinates?.let { values ->
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 3.dp).testTag("footprint_grid_coordinates")
+                        ) {
+                            values.forEachIndexed { index, coordinate ->
+                                Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    if (index == 0) DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 14.dp)
+                                    Text(coordinate, style = DecoType.Data, color = ink.copy(alpha = 0.82f))
+                                }
+                            }
                         }
                     }
                 }

@@ -108,6 +108,9 @@ jobs:
             test -f "$test_apk"
             "$adb" install -t "$app_apk"
             "$adb" install -t "$test_apk"
+            if [ "${GITHUB_HEAD_REF:-}" = review/footprint-flow-20261210 ]; then
+              bash tools/ci/run-footprint-flow.sh
+            fi
             for appearance in light-standard light-large dark-large; do
               case "$appearance" in
                 light-standard) font=1.0; night=no ;;
