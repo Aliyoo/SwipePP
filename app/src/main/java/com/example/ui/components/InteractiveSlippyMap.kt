@@ -297,7 +297,8 @@ internal data class FootprintFitTarget(val x: Double, val y: Double, val zoom: F
 /** Frame the entire pin affordance, not just its projected coordinate. */
 internal fun calculateFootprintFit(
     positions: List<Pair<Double, Double>>,
-    viewport: FootprintFitViewport
+    viewport: FootprintFitViewport,
+    maxZoom: Float = 8.5f
 ): FootprintFitTarget {
     require(positions.isNotEmpty())
     // Cut the circle at its largest empty arc so stops across ±180° fit together.
@@ -324,7 +325,7 @@ internal fun calculateFootprintFit(
     val scaleX = availableWidth / ((maxX - minX).coerceAtLeast(1e-7) * tilePx)
     val scaleY = availableHeight / ((maxY - minY).coerceAtLeast(1e-7) * tilePx)
     val zoom = if (positions.size == 1) 6.2f else
-        (ln(min(scaleX, scaleY)) / ln(2.0)).toFloat().coerceIn(MIN_ZOOM, 8.5f)
+        (ln(min(scaleX, scaleY)) / ln(2.0)).toFloat().coerceIn(MIN_ZOOM, maxZoom)
     val worldPx = tilePx * 2.0.pow(zoom.toDouble())
     val visibleCenterY = (top + bottom) / 2f
     val centerY = (minY + maxY) / 2.0 + (viewport.heightPx / 2f - visibleCenterY) / worldPx
@@ -411,21 +412,28 @@ class SlippyMapCameraState(
         scope: CoroutineScope,
         clusters: List<LocationCluster>,
         viewport: FootprintFitViewport,
-        durationMs: Int = 580
+        durationMs: Int = 580,
+        maxZoom: Float = 8.5f
     ) {
         if (clusters.isEmpty() || viewport.widthPx <= 0 || viewport.heightPx <= 0) return
         val target = calculateFootprintFit(
             clusters.map { lonToNormX(it.longitude) to latToNormY(it.latitude) },
-            viewport
+            viewport,
+            maxZoom = maxZoom
         )
         animateToNorm(scope, target.x, target.y, target.zoom, durationMs)
     }
 
-    fun focusChinaRegion(
+    internal fun focusChinaRegion(
         scope: CoroutineScope,
         clusters: List<LocationCluster>,
+        viewport: FootprintFitViewport? = null,
         durationMs: Int = 520
     ) {
+        if (viewport != null && viewport.widthPx > 0 && viewport.heightPx > 0) {
+            fitClusters(scope, clusters, viewport, durationMs, maxZoom = CHINA_MAX_FIT_ZOOM)
+            return
+        }
         val target = computeChinaFocusTarget(clusters)
         animateToLatLng(
             scope = scope,

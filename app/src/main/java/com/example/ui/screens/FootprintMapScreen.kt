@@ -371,7 +371,7 @@ fun FootprintMapScreen(
                     durationMs = if (com.example.ui.theme.isReducedMotionEnabled(context)) 0 else 350,
                     verticalOffsetPx = 0f, tileSizePx = with(density) { 256.dp.toPx() })
             } else if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                cameraState.focusChinaRegion(scope, clusters, durationMs = 450)
+                cameraState.focusChinaRegion(scope, clusters, viewport = fitViewport, durationMs = 450)
             } else {
                 cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)
             }
@@ -431,7 +431,7 @@ fun FootprintMapScreen(
         clearLocationSelection()
         if (mapStyle == FootprintMapStyle.AMAP_ZH &&
             (!clusters.any { !isInsideChinaMainland(it.latitude, it.longitude) } || !cameraState.isFramingChinaOverview())
-        ) cameraState.focusChinaRegion(scope, clusters)
+        ) cameraState.focusChinaRegion(scope, clusters, viewport = fitViewport)
         else cameraState.fitClusters(scope, clusters, fitViewport)
         Unit
     }
