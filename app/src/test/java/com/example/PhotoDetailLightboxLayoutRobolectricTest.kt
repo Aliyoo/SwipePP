@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,7 +16,10 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
@@ -25,11 +29,13 @@ import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.FlipYearTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -101,6 +107,7 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         assertTrue(headerBounds.right <= rootBounds.right)
         assertTrue(headerBounds.bottom < dockBounds.top)
 
+        composeRule.onNodeWithTag("lightbox_reader_actions_button").assertDoesNotExist()
         composeRule.onNodeWithTag("lightbox_bottom_dock").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_trash_button").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_favorite_button").assertIsDisplayed()
@@ -124,6 +131,56 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(kept)
         composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+    }
+
+    @Test
+    fun editorialReading_keepsActionsOffThePhotoAndTargetsOnlyTheSettledPage() {
+        val first = sampleMedia(isVideo = false)
+        val second = first.copy(id = 102L, caption = "second")
+        val selected = mutableListOf<Pair<Long, Boolean>>()
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        PhotoDetailLightbox(
+                            photo = first,
+                            photos = listOf(first, second),
+                            editorialReading = true,
+                            caption = { Text(it.id.toString(), Modifier.testTag("test_reader_caption")) },
+                            onDismiss = {},
+                            onKeep = { _, _ -> },
+                            onTrash = {},
+                            onToggleFavorite = { target, value -> selected += target.id to value }
+                        )
+                        FullScreenOverlayLayer(host)
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("test_reader_caption").assertIsDisplayed()
+        val more = composeRule.onNodeWithTag("lightbox_reader_actions_button")
+        more.assertIsDisplayed()
+        val bounds = more.getUnclippedBoundsInRoot()
+        assertTrue(bounds.height >= 47.dp && bounds.width >= 47.dp)
+        composeRule.onNodeWithTag("lightbox_bottom_dock").assertDoesNotExist()
+        composeRule.onNodeWithTag("lightbox_trash_button").assertDoesNotExist()
+        more.performClick()
+        composeRule.onNodeWithTag("lightbox_reader_actions_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("lightbox_trash_button").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(RuntimeEnvironment.getApplication().getString(R.string.cd_close_sheet))
+            .performClick()
+        composeRule.onNodeWithTag("lightbox_reader_actions_drawer").assertDoesNotExist()
+        composeRule.runOnIdle { assertTrue(selected.isEmpty()) }
+
+        // Use the pager, not by rebuilding the component with a new initial index.
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        more.performClick()
+        composeRule.onNodeWithTag("lightbox_favorite_button").performClick()
+        composeRule.onNodeWithTag("lightbox_reader_actions_drawer").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(listOf(second.id to true), selected) }
     }
 
     @Test
@@ -196,6 +253,7 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         val dockBounds = composeRule.onNodeWithTag("lightbox_bottom_dock").getUnclippedBoundsInRoot()
         val keepBounds = composeRule.onNodeWithTag("lightbox_keep_button").getUnclippedBoundsInRoot()
 
+        composeRule.onNodeWithTag("lightbox_reader_actions_button").assertDoesNotExist()
         composeRule.onNodeWithTag("lightbox_bottom_dock").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_trash_button").assertIsDisplayed()
         composeRule.onNodeWithTag("lightbox_favorite_button").assertIsDisplayed()

@@ -144,7 +144,21 @@ class CalendarMonthCleanupDeviceTest {
         node("lightbox_pager").performTouchInput { swipeLeft() }
         node("caption_place")
         node("caption_compare").assertTextContains(context.getString(R.string.caption_similar, 3))
+        ui.onNodeWithTag("lightbox_bottom_dock").assertDoesNotExist()
+        ui.onNodeWithTag("lightbox_keep_button").assertDoesNotExist()
+        ui.onNodeWithTag("lightbox_favorite_button").assertDoesNotExist()
+        ui.onNodeWithTag("lightbox_trash_button").assertDoesNotExist()
         shot("40-caption")
+        node("lightbox_reader_actions_button").performClick()
+        node("lightbox_reader_actions_drawer")
+        node("lightbox_keep_button")
+        node("lightbox_favorite_button")
+        node("lightbox_trash_button")
+        shot("43-reader-actions")
+        Espresso.pressBack()
+        ui.waitUntil(10_000) { !exists("lightbox_reader_actions_drawer") }
+        node("caption_compare")
+        check(runBlocking { dao.getPhotosByIds(expected.toList()) }.all { it.photoStatus == PhotoStatus.UNREVIEWED })
         node("lightbox_close_button").performClick()
         ui.waitUntil(15_000) { !exists("photo_detail_lightbox") }
         node(b).performClick()

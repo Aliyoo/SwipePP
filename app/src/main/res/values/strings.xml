@@ -948,6 +948,9 @@
     <string name="vault_purge_permanent_count">永久删除 %1$d 项</string>
     <string name="vault_restore_partial_result">请求还原 %1$d 项，实际还原 %2$d 项；其余项目状态已变化</string>
     <string name="footprint_book_view_media_short">查看此地</string>
+    <string name="lightbox_reader_actions_title">照片操作</string>
+    <string name="lightbox_reader_position">%1$d / %2$d</string>
+    <string name="lightbox_reader_remove_treasure">移出珍藏</string>
     <string name="lightbox_exif_cd">查看照片参数与详情</string>
     <string name="lightbox_share_cd">分享</string>
     <string name="lightbox_exif_sheet_title">画片详情与参数</string>

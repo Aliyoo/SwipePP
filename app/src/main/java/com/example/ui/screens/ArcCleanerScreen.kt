@@ -494,7 +494,9 @@ fun ArcCleanerScreen(
             // Top Bar — 方章返回/撤销 + 画报题名 + 已释放空间朱红计费章
             val isDarkHeader = LocalIsDarkTheme.current
             val vermInk = DecoVermInk
-            val stackedHeader = !compactLandscape && (configuration.screenWidthDp <= 360 || largeActionText)
+            // Exact-set tasks should keep the month and count readable, not squeeze them between seals.
+            val stackedHeader = !compactLandscape &&
+                (entrySource.perPhoto || configuration.screenWidthDp <= 360 || largeActionText)
             @Composable fun headerTitle(modifier: Modifier) {
                 Column(modifier = modifier) {
                     Text(

@@ -9,6 +9,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -151,7 +153,8 @@ fun PhotoDetailLightbox(
     livePhotoSource: List<PhotoItemEntity>? = null,
     onSettledPhoto: ((Long) -> Unit)? = null,
     caption: (@Composable (PhotoItemEntity) -> Unit)? = null,
-    nestedNavigation: Boolean = false
+    nestedNavigation: Boolean = false,
+    editorialReading: Boolean = false
 ) {
     val sourceOwner = LocalLifecycleOwner.current
     val overlayHost = LocalFullScreenOverlayHost.current
@@ -170,6 +173,7 @@ fun PhotoDetailLightbox(
         val latestCaption by rememberUpdatedState(caption)
         val latestSettled by rememberUpdatedState(onSettledPhoto)
         val latestNestedNavigation by rememberUpdatedState(nestedNavigation)
+        val latestEditorialReading by rememberUpdatedState(editorialReading)
 
         DisposableEffect(overlayHost, entryId) {
             overlayHost.upsert(entryId) {
@@ -187,7 +191,8 @@ fun PhotoDetailLightbox(
                     sourceOwner = sourceOwner,
                     caption = latestCaption,
                     onSettledPhoto = latestSettled,
-                    nestedNavigation = latestNestedNavigation
+                    nestedNavigation = latestNestedNavigation,
+                    editorialReading = latestEditorialReading
                 )
             }
             onDispose {
@@ -243,7 +248,8 @@ fun PhotoDetailLightbox(
             sourceOwner = sourceOwner,
             caption = caption,
             onSettledPhoto = onSettledPhoto,
-            nestedNavigation = nestedNavigation
+            nestedNavigation = nestedNavigation,
+            editorialReading = editorialReading
         )
     }
 }
@@ -264,7 +270,8 @@ private fun PhotoDetailLightboxContent(
     caption: (@Composable (PhotoItemEntity) -> Unit)?,
     sourceOwner: Any,
     onSettledPhoto: ((Long) -> Unit)?,
-    nestedNavigation: Boolean
+    nestedNavigation: Boolean,
+    editorialReading: Boolean
 ) {
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -273,6 +280,8 @@ private fun PhotoDetailLightboxContent(
     val revealAnim = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     var showExifDrawer by remember { mutableStateOf(false) }
+    // Freeze the action sheet to a settled public photo. Never retarget it on paging.
+    var actionPhotoId by remember { mutableStateOf<Long?>(null) }
     val shareChooserTitle = stringResource(R.string.lightbox_share_chooser_title)
 
     LaunchedEffect(Unit) {
@@ -297,7 +306,13 @@ private fun PhotoDetailLightboxContent(
         }
     }
 
-    BackHandler(onBack = { requestAnimatedDismiss() })
+    BackHandler(onBack = {
+        when {
+            actionPhotoId != null -> actionPhotoId = null
+            showExifDrawer -> showExifDrawer = false
+            else -> requestAnimatedDismiss()
+        }
+    })
 
     DisposableEffect(view) {
         val window = (view as? DialogWindowProvider)?.window
@@ -357,6 +372,10 @@ private fun PhotoDetailLightboxContent(
     val currentPhoto = sessionPhotos[currentIndex]
     val settledId = sessionPhotos.getOrNull(pagerState.settledPage)?.id
     LaunchedEffect(settledId) { settledId?.let { onSettledPhoto?.invoke(it) } }
+    LaunchedEffect(editorialReading, currentPhoto.id, settledId, pagerState.isScrollInProgress) {
+        if (!editorialReading || actionPhotoId != currentPhoto.id ||
+            actionPhotoId != settledId || pagerState.isScrollInProgress) actionPhotoId = null
+    }
 
     // Spatial continuity: fly the pager out of the tapped thumbnail's measured window
     // rect, and collapse back into the rect of whichever photo is showing at dismissal.
@@ -413,13 +432,90 @@ private fun PhotoDetailLightboxContent(
         }
     }
 
+    fun openExif() {
+        haptics.undoPulse()
+        showExifDrawer = true
+    }
+
+    fun canTrash(target: PhotoItemEntity) =
+        target.photoStatus != PhotoStatus.TRASHED && onTrash != null
+
+    fun canFavorite(target: PhotoItemEntity) =
+        target.photoStatus != PhotoStatus.TRASHED && (onToggleFavorite != null || onKeep != null)
+
+    fun canKeep(target: PhotoItemEntity) =
+        target.photoStatus != PhotoStatus.TRASHED && onKeep != null
+
+    fun canSecure(target: PhotoItemEntity) =
+        !target.isPrivate && !target.isSample && target.contentUri?.startsWith("content://") == true &&
+            onSecurePrivate != null
+
+    fun trash(target: PhotoItemEntity) {
+        haptics.swipeDeleteConfirm()
+        onTrash?.invoke(target)
+        removeCurrentOrDismiss()
+    }
+
+    fun favorite(target: PhotoItemEntity) {
+        haptics.swipeKeepConfirm()
+        if (onToggleFavorite != null) {
+            val nextFav = !target.isFavorite
+            onToggleFavorite(target, nextFav)
+            val idx = sessionPhotos.indexOfFirst { it.id == target.id }
+            if (idx >= 0) {
+                sessionPhotos[idx] = sessionPhotos[idx].copy(
+                    isFavorite = nextFav,
+                    favoritedAtMillis = if (nextFav) System.currentTimeMillis() else null,
+                    status = PhotoStatus.KEPT.name
+                )
+            }
+        } else if (onKeep != null) {
+            onKeep(target, true)
+            advanceOrDismiss()
+        }
+    }
+
+    fun keep(target: PhotoItemEntity) {
+        haptics.swipeKeepConfirm()
+        onKeep?.invoke(target, false)
+        advanceOrDismiss()
+    }
+
+    fun secure(target: PhotoItemEntity) {
+        haptics.undoPulse()
+        onSecurePrivate?.invoke(target)
+        removeCurrentOrDismiss()
+    }
+
+    fun shareAction(target: PhotoItemEntity): (() -> Unit)? =
+        target.contentUri?.takeIf { !target.isSample && it.startsWith("content://") }?.let { uri ->
+            {
+                haptics.undoPulse()
+                val mime = target.mimeType ?: if (target.isVideo) "video/*" else "image/*"
+                MediaShareAndExifHelper.launchShareIntent(context, android.net.Uri.parse(uri), mime, shareChooserTitle)
+            }
+        }
+
+    fun runReaderAction(photoId: Long, action: (PhotoItemEntity) -> Unit) {
+        // Recheck the pager at the moment of the click, not just at composition time.
+        if (actionPhotoId != photoId) return
+        actionPhotoId = null
+        if (isDismissing || pagerState.isScrollInProgress ||
+            pagerState.currentPage != pagerState.settledPage) return
+        sessionPhotos.getOrNull(pagerState.settledPage)
+            ?.takeIf { it.id == photoId && !it.isPrivate && it.photoStatus != PhotoStatus.TRASHED }
+            ?.let(action)
+    }
+
     val renderUnifiedBottomHud: @Composable (targetPhoto: PhotoItemEntity, videoScrubber: (@Composable () -> Unit)?) -> Unit =
         { targetPhoto, videoScrubber ->
             LightboxBottomHud(
                 photo = targetPhoto,
                 caption = if (targetPhoto.id == settledId && !pagerState.isScrollInProgress && !isDismissing) caption else null,
                 footprintChrome = nestedNavigation,
+                readerChrome = editorialReading,
                 visible = showChrome,
+                reducedMotion = editorialReading && reducedMotion,
                 zoomScale = if (targetPhoto.id == currentPhoto.id) scale else 1f,
                 videoScrubber = videoScrubber,
                 onRestore = if (targetPhoto.photoStatus == PhotoStatus.TRASHED && onRestore != null) {
@@ -429,67 +525,12 @@ private fun PhotoDetailLightboxContent(
                         removeCurrentOrDismiss()
                     }
                 } else null,
-                onTrash = if (targetPhoto.photoStatus != PhotoStatus.TRASHED && onTrash != null) {
-                    {
-                        haptics.swipeDeleteConfirm()
-                        onTrash(targetPhoto)
-                        removeCurrentOrDismiss()
-                    }
-                } else null,
-                onFavorite = if (targetPhoto.photoStatus != PhotoStatus.TRASHED && (onToggleFavorite != null || onKeep != null)) {
-                    {
-                        haptics.swipeKeepConfirm()
-                        if (onToggleFavorite != null) {
-                            val nextFav = !targetPhoto.isFavorite
-                            onToggleFavorite(targetPhoto, nextFav)
-                            val idx = sessionPhotos.indexOfFirst { it.id == targetPhoto.id }
-                            if (idx >= 0) {
-                                sessionPhotos[idx] = sessionPhotos[idx].copy(
-                                    isFavorite = nextFav,
-                                    favoritedAtMillis = if (nextFav) System.currentTimeMillis() else null,
-                                    status = PhotoStatus.KEPT.name
-                                )
-                            }
-                        } else if (onKeep != null) {
-                            onKeep(targetPhoto, true)
-                            advanceOrDismiss()
-                        }
-                    }
-                } else null,
-                onKeep = if (targetPhoto.photoStatus != PhotoStatus.TRASHED && onKeep != null) {
-                    {
-                        haptics.swipeKeepConfirm()
-                        onKeep(targetPhoto, false)
-                        advanceOrDismiss()
-                    }
-                } else null,
-                onSecurePrivate = if (!targetPhoto.isPrivate && !targetPhoto.isSample &&
-                    targetPhoto.contentUri?.startsWith("content://") == true && onSecurePrivate != null
-                ) {
-                    {
-                        haptics.undoPulse()
-                        onSecurePrivate(targetPhoto)
-                        removeCurrentOrDismiss()
-                    }
-                } else null,
-                onOpenExif = {
-                    haptics.undoPulse()
-                    showExifDrawer = true
-                },
-                onShare = targetPhoto.contentUri
-                    ?.takeIf { !targetPhoto.isSample && it.startsWith("content://") }
-                    ?.let { uriStr ->
-                        {
-                            haptics.undoPulse()
-                            val mime = targetPhoto.mimeType ?: if (targetPhoto.isVideo) "video/*" else "image/*"
-                            MediaShareAndExifHelper.launchShareIntent(
-                                context,
-                                android.net.Uri.parse(uriStr),
-                                mime,
-                                shareChooserTitle
-                            )
-                        }
-                    }
+                onTrash = if (!editorialReading && canTrash(targetPhoto)) ({ trash(targetPhoto) }) else null,
+                onFavorite = if (!editorialReading && canFavorite(targetPhoto)) ({ favorite(targetPhoto) }) else null,
+                onKeep = if (!editorialReading && canKeep(targetPhoto)) ({ keep(targetPhoto) }) else null,
+                onSecurePrivate = if (!editorialReading && canSecure(targetPhoto)) ({ secure(targetPhoto) }) else null,
+                onOpenExif = if (!editorialReading) ::openExif else null,
+                onShare = if (!editorialReading) shareAction(targetPhoto) else null
             )
         }
 
@@ -518,7 +559,7 @@ private fun PhotoDetailLightboxContent(
                 isTraversalGroup = true
                 contentDescription = lightboxContentDescription
                 customActions = buildList {
-                    if (currentIndex > 0) {
+                    if (actionPhotoId == null && currentIndex > 0) {
                         add(
                             CustomAccessibilityAction(previousPhotoLabel) {
                                 scope.launch { pagerState.animateScrollToPage(currentIndex - 1) }
@@ -526,7 +567,7 @@ private fun PhotoDetailLightboxContent(
                             }
                         )
                     }
-                    if (currentIndex < sessionPhotos.lastIndex) {
+                    if (actionPhotoId == null && currentIndex < sessionPhotos.lastIndex) {
                         add(
                             CustomAccessibilityAction(nextPhotoLabel) {
                                 scope.launch { pagerState.animateScrollToPage(currentIndex + 1) }
@@ -571,7 +612,7 @@ private fun PhotoDetailLightboxContent(
         // so a downward drag never conflicts with the cleaner screen's keep gesture contract.
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = scale <= 1.05f,
+            userScrollEnabled = scale <= 1.05f && actionPhotoId == null,
             key = { index -> sessionPhotos.getOrNull(index)?.id ?: index.toLong() },
             modifier = Modifier
                 .fillMaxSize()
@@ -775,10 +816,11 @@ private fun PhotoDetailLightboxContent(
         // Top High-Contrast Darkroom Header Scrim + Controls
         AnimatedVisibility(
             visible = showChrome,
-            enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 3 },
-            exit = fadeOut(tween(130)) +
-                slideOutVertically(tween(140)) { -it / 3 },
+            enter = if (editorialReading && reducedMotion) EnterTransition.None else
+                fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 3 },
+            exit = if (editorialReading && reducedMotion) ExitTransition.None else
+                fadeOut(tween(130)) + slideOutVertically(tween(140)) { -it / 3 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
@@ -815,7 +857,9 @@ private fun PhotoDetailLightboxContent(
                     modifier = modifier.testTag("lightbox_header_metadata")
                 ) {
                     Text(
-                        text = buildString {
+                        text = if (editorialReading) stringResource(
+                            R.string.lightbox_reader_position, currentIndex + 1, sessionPhotos.size
+                        ) else buildString {
                             append(formatPhotoDateTime(currentPhoto.takenAtMillis))
                             if (sessionPhotos.size > 1) {
                                 append(" · ${currentIndex + 1}/${sessionPhotos.size}")
@@ -838,7 +882,7 @@ private fun PhotoDetailLightboxContent(
                             append(" · ${formatVideoDuration(currentPhoto.durationMs)}")
                         }
                     }
-                    Text(
+                    if (!editorialReading) Text(
                         text = metaLine,
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
@@ -885,8 +929,8 @@ private fun PhotoDetailLightboxContent(
                         LivePhotoDetailBadge()
                     }
 
-                    // Quality Score Badge with explicit "画质" label (Stage 4)
-                    Surface(
+                    // Reader chrome leaves the quality score in the existing Details drawer.
+                    if (!editorialReading) Surface(
                         shape = RoundedCornerShape(3.dp),
                         color = DecoVerm,
                         border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.28f))
@@ -940,12 +984,49 @@ private fun PhotoDetailLightboxContent(
                     closeControl()
                     metadata(Modifier.weight(1f))
                     if (!stackBadges) badges(Modifier)
+                    if (editorialReading && !currentPhoto.isPrivate && currentPhoto.photoStatus != PhotoStatus.TRASHED) {
+                        ObsidianIconOrb(
+                            iconKind = DecoIconKind.MORE_HORIZ,
+                            contentDescription = stringResource(R.string.lightbox_reader_actions_title),
+                            onClick = {
+                                if (!isDismissing && !pagerState.isScrollInProgress &&
+                                    currentPhoto.id == settledId && !currentPhoto.isPrivate &&
+                                    currentPhoto.photoStatus != PhotoStatus.TRASHED) {
+                                    actionPhotoId = currentPhoto.id
+                                }
+                            },
+                            color = ObsidianOverlayGlass,
+                            borderColor = DecoGoldOnPhoto.copy(alpha = 0.42f),
+                            shape = RoundedCornerShape(3.dp),
+                            iconSize = 20.dp,
+                            modifier = Modifier.testTag("lightbox_reader_actions_button")
+                        )
+                    }
                 }
-                if (stackBadges) badges(Modifier.align(Alignment.End))
+                if (stackBadges && (!editorialReading || currentPhoto.isFavorite || currentPhoto.isLivePhoto)) {
+                    badges(Modifier.align(Alignment.End))
+                }
             }
         }
     }
 
+    val actionTarget = currentPhoto.takeIf {
+        editorialReading && !isDismissing && !pagerState.isScrollInProgress &&
+            it.id == actionPhotoId && it.id == settledId && !it.isPrivate && it.photoStatus != PhotoStatus.TRASHED
+    }
+    if (actionTarget != null) {
+        val id = actionTarget.id
+        EditorialPhotoActions(
+            isFavorite = actionTarget.isFavorite,
+            onDismiss = { actionPhotoId = null },
+            onDetails = { runReaderAction(id) { openExif() } },
+            onFavorite = if (canFavorite(actionTarget)) ({ runReaderAction(id) { if (canFavorite(it)) favorite(it) } }) else null,
+            onKeep = if (canKeep(actionTarget)) ({ runReaderAction(id) { if (canKeep(it)) keep(it) } }) else null,
+            onShare = if (shareAction(actionTarget) != null) ({ runReaderAction(id) { shareAction(it)?.invoke() } }) else null,
+            onSecure = if (canSecure(actionTarget)) ({ runReaderAction(id) { if (canSecure(it)) secure(it) } }) else null,
+            onTrash = if (canTrash(actionTarget)) ({ runReaderAction(id) { if (canTrash(it)) trash(it) } }) else null
+        )
+    }
     if (showExifDrawer) {
         PhotoExifDetailDrawer(
             photo = currentPhoto,
@@ -994,7 +1075,9 @@ private fun LightboxBottomHud(
     photo: PhotoItemEntity,
     caption: (@Composable (PhotoItemEntity) -> Unit)?,
     footprintChrome: Boolean,
+    readerChrome: Boolean,
     visible: Boolean,
+    reducedMotion: Boolean,
     zoomScale: Float,
     videoScrubber: (@Composable () -> Unit)?,
     onRestore: (() -> Unit)?,
@@ -1009,8 +1092,8 @@ private fun LightboxBottomHud(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
+        enter = if (reducedMotion) EnterTransition.None else fadeIn(),
+        exit = if (reducedMotion) ExitTransition.None else fadeOut(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
@@ -1031,13 +1114,13 @@ private fun LightboxBottomHud(
                         .union(WindowInsets.displayCutout)
                         .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
-                .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 14.dp)
+                .padding(start = 16.dp, end = 16.dp, top = if (readerChrome) 16.dp else 28.dp, bottom = 14.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 540.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(if (readerChrome) 4.dp else 10.dp)
             ) {
                 caption?.invoke(photo)
                 Row(
@@ -1079,7 +1162,7 @@ private fun LightboxBottomHud(
                                     text = photo.caption,
                                     style = if (isMachineGeneratedFilename(photo.caption)) DecoType.Data else DecoType.Reading,
                                     color = Color.White.copy(alpha = 0.84f),
-                                    maxLines = 1,
+                                    maxLines = if (readerChrome) 2 else 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

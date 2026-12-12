@@ -106,6 +106,7 @@ internal fun EditorialPhotoReader(
         onDismiss = onDismiss, onKeep = onKeep, onTrash = onTrash, onToggleFavorite = onToggleFavorite,
         onSecurePrivate = onSecurePrivate, livePhotoSource = readable,
         onSettledPhoto = { readingId = it; onSettled(it) },
+        editorialReading = navigation != null,
         caption = if (navigation == null) null else { current ->
             val target = index.byId[current.id]
             if (target != null && target.id in accessible) {
