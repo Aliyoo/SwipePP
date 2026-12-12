@@ -398,7 +398,7 @@
     <string name="completion_remaining_items">%1$d 项</string>
     <string name="memory_review_title">轻量回顾</string>
     <string name="memory_review_year_title">%1$d 年度回顾</string>
-    <string name="memory_review_year_random_subtitle">只从 %1$d 年的照片和视频中抽取</string>
+    <string name="memory_review_year_random_subtitle">从 %1$d 年挑选少量照片和视频，按日期翻阅</string>
     <string name="memory_review_year_empty">%1$d 年没有可回顾的媒体</string>
     <string name="memory_review_previous">上一项</string>
     <string name="memory_review_next">下一项</string>
@@ -407,7 +407,7 @@
     <string name="memory_review_block_rules">屏蔽规则</string>
     <string name="memory_review_block_dialog_title">屏蔽这段时间的回忆</string>
     <string name="memory_review_intro_title">轻轻翻几张旧照片</string>
-    <string name="memory_review_intro_body">每轮只取少量照片，不显示剩余总量。看到哪里停下都可以。</string>
+    <string name="memory_review_intro_body">左右翻阅，或拖动日期线预览。只翻看不会改变照片。</string>
     <string name="memory_review_random_title">随机回顾</string>
     <string name="memory_review_random_subtitle">从整个相册随机挑约 24 张</string>
     <string name="memory_review_on_this_day_title">往年今日</string>
@@ -418,13 +418,17 @@
     <string name="memory_review_photo_date_location">%1$d年%2$d月%3$d日 · %4$s</string>
     <string name="memory_review_play_motion_photo">播放动态照片</string>
     <string name="memory_review_pause_motion_photo">暂停动态照片</string>
-    <string name="memory_review_gesture_hint">左右翻页不改状态 · 上滑移入回收站 · 下滑保留</string>
+    <string name="memory_review_year_start">翻阅这一年</string>
+    <string name="memory_review_timeline">本轮日期预览</string>
     <string name="memory_review_round_finished">这一轮翻完了</string>
     <string name="memory_review_round_summary">本次保留 %1$d · 珍藏 %2$d · 移入回收站 %3$d</string>
     <string name="memory_review_next_round">再来一轮</string>
     <string name="memory_review_next_round_subtitle">重新选择模式与照片</string>
     <string name="memory_review_open_vault">查看回收站</string>
     <string name="memory_review_open_vault_subtitle">核对已移入回收站的项目</string>
+    <string name="memory_review_restoring_photo">正在把照片放回原位</string>
+    <string name="memory_review_restoring_hint">已撤销操作，正在更新照片。</string>
+    <string name="memory_review_skip_unavailable">暂时跳过这张</string>
     <string name="memory_review_photo_unavailable">当前照片暂时不可访问</string>
     <string name="memory_review_progress_kept">回顾进度已保留；恢复媒体授权后会回到这一项。</string>
     <string name="memory_review_media_missing">媒体可能已被移动、删除或暂时不可访问。</string>
