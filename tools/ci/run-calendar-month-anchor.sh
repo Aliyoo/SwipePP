@@ -66,7 +66,8 @@ if [ "${GITHUB_HEAD_REF:-}" = review/editorial-caption-loop-20261212 ]; then
   run_case dark-large "$method" 1.5 yes 1
   run_case light-no-animation "$method" 1.0 no 0
   cases=9
-  shots=21
+  # Four reader profiles each capture the additional settled actions drawer.
+  shots=25
 fi
 cat "$report_dir/results.csv"
 test "$failed" = 0
