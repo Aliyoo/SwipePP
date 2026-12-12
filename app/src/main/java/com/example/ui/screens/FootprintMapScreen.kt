@@ -4,6 +4,7 @@ import com.example.ui.components.DecoIconSize
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -70,6 +71,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +91,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -211,6 +214,11 @@ fun FootprintMapScreen(
     var showMapLayerMenu by remember { mutableStateOf(false) }
     var showMediaFilterMenu by remember { mutableStateOf(false) }
     var showLocationOverview by rememberSaveable { mutableStateOf(false) }
+    var groupedPlaceKeys by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val groupedPlaces = remember(clusters, groupedPlaceKeys) {
+        val byKey = clusters.associateBy { it.locationName }
+        groupedPlaceKeys.mapNotNull(byKey::get)
+    }
     var locationBookQuery by rememberSaveable { mutableStateOf("") }
     val locationBookListState = rememberLazyListState()
     var gridOpenedFromBook by rememberSaveable { mutableStateOf(false) }
@@ -245,7 +253,7 @@ fun FootprintMapScreen(
     }
 
     val showingUnlocated = selectedLocationName == UNLOCATED_LOCATION_KEY && unlocatedPhotos.isNotEmpty()
-    // 详情卡展开态（默认展开；显式按钮已移除，由竖拖/卡头点按驱动）
+    // Pin taps open a compact print. The card can then lift into a place detail.
     var isCardExpanded by rememberSaveable { mutableStateOf(false) }
     val selectedCluster = remember(clusters, selectedLocationName) {
         clusters.firstOrNull { it.locationName == selectedLocationName }
@@ -399,14 +407,21 @@ fun FootprintMapScreen(
     }
 
     val stepFootprintStop: (Int) -> Unit = { delta ->
-        if (activeStopIndex >= 0) {
+        if (activeStopIndex in scrubStops.indices) {
             val nextIdx = (activeStopIndex + delta).coerceIn(0, scrubStops.lastIndex)
             haptics.bookshelfDetent()
             if (nextIdx != activeStopIndex) commitFootprintStop(scrubStops[nextIdx], delta)
         }
     }
 
+    fun openPlaceMedia(key: String, fromBook: Boolean = false) {
+        cameraState.cancelAnimation()
+        gridOpenedFromBook = fromBook
+        showLocationOverview = false
+        browseLocationKey = key
+    }
     val openUnlocated = {
+        cameraState.cancelAnimation()
         showLocationOverview = false
         selectedLocationName = UNLOCATED_LOCATION_KEY
         isCardExpanded = true
@@ -427,10 +442,18 @@ fun FootprintMapScreen(
     )
     val changeFilter: (MediaFilter) -> Unit = { filter ->
         if (filter != uiState.mediaFilter) {
+            groupedPlaceKeys = arrayListOf()
             clearLocationSelection()
             onMediaFilterChanged(filter)
         }
         showMediaFilterMenu = false
+    }
+
+    BackHandler(
+        enabled = selectedLocationName != null && browseLocationKey == null && lightboxPhoto == null &&
+            !showLocationOverview && groupedPlaceKeys.isEmpty() && !showBatchLocationSheet
+    ) {
+        if (isCardExpanded) isCardExpanded = false else clearLocationSelection()
     }
 
     Box(
@@ -470,10 +493,12 @@ fun FootprintMapScreen(
                     if (selectedLocationName != cluster.locationName) isCardExpanded = false
                     selectedLocationName = cluster.locationName
                 },
+                onSelectGroup = { places ->
+                    groupedPlaceKeys = ArrayList(places.map { it.locationName })
+                },
                 onBlankMapTap = ::clearLocationSelection,
                 tileRetryTrigger = tileRetryTrigger,
                 onTileStatusChanged = { tileStatus = it },
-                focusVerticalOffsetPx = cameraOffsetPx,
                 modifier = Modifier.fillMaxSize().onSizeChanged { mapViewportSize = it }
             )
         }
@@ -635,15 +660,14 @@ fun FootprintMapScreen(
             val gpsIndexFailure = uiState.backgroundWorkFailures[BackgroundWorkKind.GPS]
             val showMediaStateCard = uiState.mediaAccessLevel != MediaAccessLevel.FULL ||
                 uiState.isLoading || uiState.isScanningDevice || uiState.scanError != null ||
-                !uiState.hasMediaLocationPermission ||
+                (uiState.hasDeviceMedia && !uiState.hasMediaLocationPermission) ||
                 (gpsIndexFailure != null && uiState.hasMediaLocationPermission)
             if (showMediaStateCard) {
                 DecoPosterPanel(
                     borderAlpha = 0.70f,
                     shadowElevation = 6.dp,
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 16.dp)
                         .testTag("footprint_media_index_state")
                 ) {
                     Column(
@@ -678,10 +702,18 @@ fun FootprintMapScreen(
                             }
                             Text(stringResource(errorText), style = DecoType.Meta, color = verm)
                         }
-                        if (!uiState.hasMediaLocationPermission) {
-                            Text(stringResource(R.string.map_location_permission_title), style = DecoType.Meta, color = ink)
+                        if (uiState.hasDeviceMedia && !uiState.hasMediaLocationPermission &&
+                            uiState.mediaAccessLevel == MediaAccessLevel.FULL
+                        ) {
+                            Text(
+                                stringResource(R.string.map_location_permission_title), style = DecoType.Meta,
+                                color = ink, modifier = Modifier.testTag("footprint_location_permission_card")
+                            )
                             Text(stringResource(R.string.map_location_permission_subtitle), style = DecoType.Meta, color = ink.copy(alpha = 0.78f))
-                            TextButton(onClick = onRequestMediaLocationPermission) {
+                            TextButton(
+                                onClick = onRequestMediaLocationPermission,
+                                modifier = Modifier.testTag("footprint_grant_location_button")
+                            ) {
                                 Text(stringResource(R.string.action_authorize), style = DecoType.Action, color = verm)
                             }
                         }
@@ -727,52 +759,6 @@ fun FootprintMapScreen(
                     color = gold,
                     trackColor = mat
                 )
-            }
-
-            // Explicit ACCESS_MEDIA_LOCATION authorization prompt when system redacts EXIF GPS
-            if (uiState.hasDeviceMedia && !uiState.hasMediaLocationPermission) {
-                DecoPosterPanel(
-                    borderAlpha = 0.70f,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .testTag("footprint_location_permission_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.GPS,
-                            color = verm,
-                            iconSize = 20.dp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.map_location_permission_title),
-                                style = DecoType.Section,
-                                color = ink
-                            )
-                            Text(
-                                text = stringResource(R.string.map_location_permission_subtitle),
-                                style = DecoType.Meta,
-                                color = ink.copy(alpha = 0.82f)
-                            )
-                        }
-                        GalleryActionButton(
-                            text = stringResource(R.string.action_authorize),
-                            onClick = onRequestMediaLocationPermission,
-                            tone = GalleryButtonTone.IMMERSIVE,
-                            height = 38.dp,
-                            shape = RoundedCornerShape(3.dp),
-                            modifier = Modifier.testTag("footprint_grant_location_button")
-                        )
-                    }
-                }
             }
 
             val tileRecovery = onlineMapRecovery(
@@ -1029,7 +1015,10 @@ fun FootprintMapScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier.weight(1f).heightIn(min = 52.dp)
-                            .clickable(role = Role.Button) { showLocationOverview = true }
+                            .clickable(role = Role.Button) {
+                                cameraState.cancelAnimation()
+                                showLocationOverview = true
+                            }
                             .padding(horizontal = 12.dp, vertical = 5.dp).testTag("map_stats_pill"),
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1069,6 +1058,12 @@ fun FootprintMapScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp + floatingDockInset)
         ) {
             val currentKey = activeStopKey ?: return@AnimatedVisibility
+            val expanded by rememberUpdatedState(isCardExpanded)
+            val activeKey by rememberUpdatedState(currentKey)
+            val goToPlaceMedia by rememberUpdatedState<(String) -> Unit>({ openPlaceMedia(it) })
+            val cardStateLabel = stringResource(
+                if (isCardExpanded) R.string.footprint_card_expanded else R.string.footprint_card_compact
+            )
             val horizontalSwipeModifier = Modifier.pointerInput(scrubStops.size, activeStopIndex) {
                 if (scrubStops.size < 2) return@pointerInput
                 var totalDx = 0f
@@ -1121,14 +1116,17 @@ fun FootprintMapScreen(
                             stiffness = Spring.StiffnessMediumLow
                         )
                     )
-                    .pointerInput(expandThresholdPx) {
+                    .pointerInput(currentKey, expandThresholdPx) {
                         var totalDrag = 0f
+                        var beganExpanded = false
                         detectVerticalDragGestures(
-                            onDragStart = { totalDrag = 0f },
+                            onDragStart = { totalDrag = 0f; beganExpanded = expanded },
                             onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
                             onDragEnd = {
-                                if (totalDrag < -expandThresholdPx) isCardExpanded = true
-                                else if (totalDrag > expandThresholdPx) isCardExpanded = false
+                                if (totalDrag < -expandThresholdPx) {
+                                    if (beganExpanded) goToPlaceMedia(activeKey)
+                                    else isCardExpanded = true
+                                } else if (totalDrag > expandThresholdPx) isCardExpanded = false
                             }
                         )
                     }
@@ -1165,6 +1163,7 @@ fun FootprintMapScreen(
                             .then(horizontalSwipeModifier)
                             .heightIn(min = 48.dp)
                             .clickable(role = Role.Button) { isCardExpanded = !isCardExpanded }
+                            .semantics { stateDescription = cardStateLabel }
                             .testTag("footprint_location_expand"),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1208,14 +1207,14 @@ fun FootprintMapScreen(
                                     lightboxPhoto = photo
                                 },
                                 showAllLabel = if (unlocatedPhotos.size > 6) stringResource(R.string.action_view_all) else null,
-                                onShowAllClick = { browseLocationKey = UNLOCATED_LOCATION_KEY },
+                                onShowAllClick = { openPlaceMedia(UNLOCATED_LOCATION_KEY) },
                                 keyPrefix = "unlocated"
                             )
 
                             FootprintCardActions(
                                 pending = unreviewedUnlocated,
                                 scopeLabel = scopeLabel,
-                                onBrowse = { browseLocationKey = UNLOCATED_LOCATION_KEY },
+                                onBrowse = { openPlaceMedia(UNLOCATED_LOCATION_KEY) },
                                 onOrganize = { organize(UNLOCATED_LOCATION_KEY, unlocatedTitle, orderedUnlocated) },
                                 cleanerTag = "clean_unlocated_button"
                             )
@@ -1249,6 +1248,7 @@ fun FootprintMapScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth().then(horizontalSwipeModifier).heightIn(min = 48.dp)
                                         .clickable(role = Role.Button) { isCardExpanded = !isCardExpanded }
+                                        .semantics { stateDescription = cardStateLabel }
                                         .testTag("footprint_location_expand"),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -1295,14 +1295,14 @@ fun FootprintMapScreen(
                                     lightboxPhoto = photo
                                 },
                                 showAllLabel = if (cluster.photos.size > 6) stringResource(R.string.action_view_all) else null,
-                                onShowAllClick = { browseLocationKey = cluster.locationName },
+                                onShowAllClick = { openPlaceMedia(cluster.locationName) },
                                 keyPrefix = "cluster_${cluster.locationName}"
                             )
 
                             FootprintCardActions(
                                 pending = cluster.unreviewedCount,
                                 scopeLabel = scopeLabel,
-                                onBrowse = { browseLocationKey = cluster.locationName },
+                                onBrowse = { openPlaceMedia(cluster.locationName) },
                                 onOrganize = { organize(cluster.locationName, cluster.locationName, orderedClusterPhotos) },
                                 browseLabelRes = R.string.footprint_book_view_media_short,
                                 organizeLabelRes = R.string.footprint_book_organize_place
@@ -1315,6 +1315,18 @@ fun FootprintMapScreen(
                 }
             }
         }
+    }
+
+    if (groupedPlaceKeys.isNotEmpty()) {
+        FootprintGroupedPlaces(
+            places = groupedPlaces,
+            onDismiss = { groupedPlaceKeys = arrayListOf() },
+            onChoose = { place ->
+                groupedPlaceKeys = arrayListOf()
+                selectedLocationName = place.locationName
+                isCardExpanded = false
+            }
+        )
     }
 
     if (showLocationOverview && browseLocationKey == null) {
@@ -1337,11 +1349,7 @@ fun FootprintMapScreen(
                 showLocationOverview = false
                 commitFootprintStop(it, null)
             },
-            onOpenPlaceMedia = { stop ->
-                gridOpenedFromBook = true
-                showLocationOverview = false
-                browseLocationKey = stop.id
-            },
+            onOpenPlaceMedia = { stop -> openPlaceMedia(stop.id, fromBook = true) },
             onOrganizePlace = { stop ->
                 val cluster = clusters.firstOrNull { it.locationName == stop.id }
                 if (cluster != null) {
@@ -1379,7 +1387,8 @@ fun FootprintMapScreen(
 
     browseLocationKey?.let { key ->
         val cluster = clusters.firstOrNull { it.locationName == key }
-        val title = cluster?.locationName ?: stringResource(R.string.timeline_no_location)
+        val title = if (key == UNLOCATED_LOCATION_KEY) stringResource(R.string.timeline_no_location)
+        else cluster?.locationName ?: key
         val gridPhotos = remember(cluster, unlocatedPhotos, key, uiState.timelineSortOrder) {
             val source = if (key == UNLOCATED_LOCATION_KEY) unlocatedPhotos else cluster?.photos.orEmpty()
             if (uiState.timelineSortOrder == TimelineSortOrder.OLDEST_FIRST) source.sortedBy { it.takenAtMillis }
@@ -1389,9 +1398,12 @@ fun FootprintMapScreen(
             title = title,
             photos = gridPhotos,
             scopeLabel = scopeLabel,
-            coordinates = cluster?.let { String.format(Locale.US, "%.2f° %s   %.2f° %s",
-                abs(it.latitude), if (it.latitude >= 0) "N" else "S",
-                abs(it.longitude), if (it.longitude >= 0) "E" else "W") },
+            coordinates = cluster?.let {
+                listOf(
+                    String.format(Locale.US, "%.2f° %s", abs(it.latitude), if (it.latitude >= 0) "N" else "S"),
+                    String.format(Locale.US, "%.2f° %s", abs(it.longitude), if (it.longitude >= 0) "E" else "W")
+                )
+            },
             previewOpen = lightboxPhoto != null,
             onDismiss = {
                 browseLocationKey = null

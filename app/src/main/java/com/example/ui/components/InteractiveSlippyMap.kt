@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,7 +34,6 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,13 +60,17 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
@@ -200,6 +205,7 @@ internal data class ProjectedClusterMeta(
 internal data class DisplayedMapPin(
     val stableKey: String,
     val primaryCluster: LocationCluster,
+    val members: List<LocationCluster>,
     val mergedClustersCount: Int,
     val totalPhotosCount: Int,
     val totalUnreviewedCount: Int,
@@ -304,10 +310,10 @@ internal fun calculateFootprintFit(
     val minY = positions.minOf { it.second }
     val maxY = positions.maxOf { it.second }
     val topClearance = with(viewport.units) {
-        (PIN_HIT_HEIGHT_DP.dp - PIN_ANCHOR_BOTTOM_OFFSET_DP.dp + 7.dp).toPx()
+        (pinGroupHeightDp(fontScale).dp - PIN_ANCHOR_BOTTOM_OFFSET_DP.dp + 7.dp).toPx()
     }
     val bottomClearance = with(viewport.units) { (PIN_ANCHOR_BOTTOM_OFFSET_DP.dp + 7.dp).toPx() }
-    val sideClearance = with(viewport.units) { (PIN_HIT_WIDTH_DP.dp / 2 + 7.dp).toPx() }
+    val sideClearance = with(viewport.units) { (PIN_GROUP_WIDTH_DP.dp / 2 + 7.dp).toPx() }
     val tilePx = with(viewport.units) { BASE_TILE_DP.dp.toPx() }.coerceAtLeast(128f)
     val insetTop = viewport.insetTopPx.coerceIn(0f, viewport.heightPx / 3f)
     val insetBottom = viewport.insetBottomPx.coerceIn(0f, viewport.heightPx / 3f)
@@ -591,12 +597,11 @@ internal fun InteractiveSlippyMap(
     tileRetryTrigger: Int = 0,
     onTileStatusChanged: (MapTileStatus) -> Unit,
     modifier: Modifier = Modifier,
-    focusVerticalOffsetPx: Float? = null,
+    onSelectGroup: (List<LocationCluster>) -> Unit,
     onBlankMapTap: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val tileImageLoader = remember(context) { FlipYearImageLoaders.getMapTileImageLoader(context) }
 
     val tileCache = remember { MapTileCache<ImageBitmap>(MAX_RENDERED_TILES) }
@@ -632,7 +637,10 @@ internal fun InteractiveSlippyMap(
         val minPinSeparationPx = with(density) {
             footprintPinSpacing(zoom, fontScale).dp.toPx()
         }
-        val selectedSeparationPx = with(density) { 54.dp.toPx() }.coerceAtLeast(50f)
+        val selectedSeparationPx = with(density) { 48.dp.toPx() }
+        val singlePrintHeightPx = with(density) { 45.dp.toPx() }
+        val stackPrintWidthPx = with(density) { PIN_GROUP_WIDTH_DP.dp.toPx() }
+        val stackPrintHeightPx = with(density) { (pinGroupHeightDp(fontScale) - 4).dp.toPx() }
         val maxVisiblePins = footprintPinBudget(zoom)
         val centerX = cameraState.centerX
         val centerY = cameraState.centerY
@@ -850,59 +858,54 @@ internal fun InteractiveSlippyMap(
                 }
             }
 
-            // Layer 4: Radial screen-space aggregation of nearby photo pins.
-            val hitWidthPx = with(density) { PIN_HIT_WIDTH_DP.dp.toPx() }
-            val hitHeightPx = with(density) { PIN_HIT_HEIGHT_DP.dp.toPx() }
-            val anchorOffsetYFromBottomPx = with(density) { PIN_ANCHOR_BOTTOM_OFFSET_DP.dp.toPx() }
-            val selectedName = selectedCluster?.locationName
-
+            // The photo prints, not an arbitrary geographic radius, decide which pins collide.
+            val anchorBelowPx = with(density) { PIN_ANCHOR_BOTTOM_OFFSET_DP.dp.toPx() }
             val visiblePins = buildVisibleAggregatedPins(
                 metas = projectedMeta,
-                selectedLocationName = selectedName,
+                selectedLocationName = selectedCluster?.locationName,
                 viewportWidthPx = viewportWidthPx,
                 viewportHeightPx = viewportHeightPx,
                 minSeparationPx = minPinSeparationPx,
                 selectedSeparationPx = selectedSeparationPx,
                 maxVisiblePins = maxVisiblePins,
+                singleHeightPx = singlePrintHeightPx,
+                groupWidthPx = stackPrintWidthPx,
+                groupHeightPx = stackPrintHeightPx,
                 project = ::projectToScreen
             )
 
             for (pin in visiblePins) {
                 key(pin.stableKey) {
+                    val grouped = pin.members.size > 1
+                    val hitWidthDp = if (grouped) PIN_GROUP_WIDTH_DP else PIN_HIT_WIDTH_DP
+                    val hitHeightDp = if (grouped) pinGroupHeightDp(density.fontScale) else PIN_HIT_HEIGHT_DP
+                    val offsets = with(density) {
+                        Offset(hitWidthDp.dp.toPx() * 0.5f, hitHeightDp.dp.toPx() - anchorBelowPx)
+                    }
+                    val spoken = if (grouped) {
+                        stringResource(com.example.R.string.footprint_group_marker_a11y, pin.members.size,
+                            pin.members.take(2).joinToString(", ") { it.locationName })
+                    } else {
+                        stringResource(com.example.R.string.footprint_single_pin_a11y,
+                            pin.primaryCluster.locationName, pin.totalPhotosCount)
+                    }
                     Box(
                         contentAlignment = Alignment.BottomCenter,
                         modifier = Modifier
                             .zIndex(if (pin.isSelected) 10f else 1f)
-                            .size(width = PIN_HIT_WIDTH_DP.dp, height = PIN_HIT_HEIGHT_DP.dp)
-                            .offset {
-                                IntOffset(
-                                    x = (pin.screenX - hitWidthPx / 2f).roundToInt(),
-                                    y = (pin.screenY - (hitHeightPx - anchorOffsetYFromBottomPx)).roundToInt()
-                                )
+                            .size(width = hitWidthDp.dp, height = hitHeightDp.dp)
+                            .offset { IntOffset((pin.screenX - offsets.x).roundToInt(), (pin.screenY - offsets.y).roundToInt()) }
+                            .clickable(role = Role.Button) {
+                                cameraState.cancelAnimation()
+                                if (grouped) onSelectGroup(pin.members) else onSelectCluster(pin.primaryCluster)
                             }
-                            .clickable {
-                                val expandsGroup = pin.mergedClustersCount > 1 && cameraState.zoom < 11.5f
-                                if (!expandsGroup) onSelectCluster(pin.primaryCluster)
-                                val targetZoom = if (expandsGroup) {
-                                    (cameraState.zoom + 2.0f).coerceIn(5.8f, 12.0f)
-                                } else {
-                                    max(cameraState.zoom, 6.4f)
-                                }
-                                cameraState.animateToLatLng(
-                                    scope = scope,
-                                    lat = pin.primaryCluster.latitude,
-                                    lon = pin.primaryCluster.longitude,
-                                    targetZoom = targetZoom,
-                                    verticalOffsetPx = focusVerticalOffsetPx,
-                                    tileSizePx = baseTilePx
-                                )
-                            }
+                            .semantics { contentDescription = spoken }
                             .testTag("map_pin_${pin.primaryCluster.locationName}")
                     ) {
                         FootprintPinMarker(
                             cluster = pin.primaryCluster,
                             totalPhotosCount = pin.totalPhotosCount,
-                            mergedClustersCount = pin.mergedClustersCount,
+                            members = pin.members,
                             isSelected = pin.isSelected
                         )
                     }
@@ -914,17 +917,10 @@ internal fun InteractiveSlippyMap(
 
 private const val PIN_HIT_WIDTH_DP = 52f
 private const val PIN_HIT_HEIGHT_DP = 60f
+private const val PIN_GROUP_WIDTH_DP = 64f
 private const val PIN_ANCHOR_BOTTOM_OFFSET_DP = 4f
 
-private class RadialPinClusterAcc(
-    val primary: LocationCluster,
-    val anchorX: Float,
-    val anchorY: Float,
-    var mergedCount: Int,
-    var totalPhotos: Int,
-    var totalUnreviewed: Int,
-    var containsSelected: Boolean
-)
+private fun pinGroupHeightDp(fontScale: Float) = if (fontScale >= 1.3f) 92f else 77f
 
 internal fun footprintPinSpacing(zoom: Float, fontScale: Float): Float =
     if (fontScale >= 1.3f) {
@@ -934,24 +930,24 @@ internal fun footprintPinSpacing(zoom: Float, fontScale: Float): Float =
     }
 
 internal fun footprintPinBudget(zoom: Float): Int = when {
-    zoom < 4.5f -> 22
-    zoom < 7.5f -> 30
-    else -> 38
+    zoom < 4.5f -> 32
+    zoom < 7.5f -> 44
+    else -> 52
 }
 
-private data class VisibleProjectedCandidate(
+private data class MapPinCandidate(
     val cluster: LocationCluster,
     val screenX: Float,
     val screenY: Float,
-    val isSelected: Boolean,
-    val intersectsViewport: Boolean
+    val selected: Boolean,
+    val onScreen: Boolean,
+    val members: MutableList<LocationCluster> = mutableListOf(cluster)
 )
 
 /**
- * Greedy Euclidean screen-space clustering:
- * Clusters only actual nearby anchors. Prefer on-screen pins so a just-offscreen location cannot
- * swallow a visible one; do not add a distant place to a count merely because the budget is full.
- * Anchors stay at the primary cluster's real location.
+ * Place each displayed print at its real projected anchor. Only intersecting prints
+ * aggregate; when a stack first grows a wider caption, resolve any new collision with
+ * the actual enlarged print, not with the invisible bounds of its former members.
  */
 internal fun buildVisibleAggregatedPins(
     metas: List<ProjectedClusterMeta>,
@@ -961,88 +957,99 @@ internal fun buildVisibleAggregatedPins(
     minSeparationPx: Float,
     selectedSeparationPx: Float = minSeparationPx * 1.2f,
     maxVisiblePins: Int = 16,
+    singleHeightPx: Float = minSeparationPx,
+    groupWidthPx: Float = minSeparationPx,
+    groupHeightPx: Float = singleHeightPx,
     project: (Double, Double) -> Offset
 ): List<DisplayedMapPin> {
-    if (metas.isEmpty()) return emptyList()
+    if (metas.isEmpty() || maxVisiblePins <= 0) return emptyList()
 
-    val margin = 72f
-    val candidates = ArrayList<VisibleProjectedCandidate>(metas.size)
-    for (meta in metas) {
+    val margin = maxOf(groupWidthPx * 0.5f, groupHeightPx, singleHeightPx)
+    val candidates = metas.mapNotNull { meta ->
         val pos = project(meta.normX, meta.normY)
-        if (pos.x < -margin || pos.x > viewportWidthPx + margin || pos.y < -margin || pos.y > viewportHeightPx + margin) {
-            continue
-        }
-        val cluster = meta.cluster
-        candidates.add(
-            VisibleProjectedCandidate(
-                cluster = cluster,
-                screenX = pos.x,
-                screenY = pos.y,
-                isSelected = cluster.locationName == selectedLocationName,
-                intersectsViewport = pos.x in 0f..viewportWidthPx && pos.y in 0f..viewportHeightPx
-            )
-        )
-    }
-    if (candidates.isEmpty()) return emptyList()
-
-    // Active selection first; prefer visible anchors, then break ties by size and name.
-    candidates.sortWith(
-        compareByDescending<VisibleProjectedCandidate> { it.isSelected }
-            .thenByDescending { it.intersectsViewport }
+        if (!pos.x.isFinite() || !pos.y.isFinite() ||
+            pos.x !in -margin..viewportWidthPx + margin || pos.y !in -margin..viewportHeightPx + margin
+        ) return@mapNotNull null
+        MapPinCandidate(meta.cluster, pos.x, pos.y,
+            meta.cluster.locationName == selectedLocationName,
+            pos.x in 0f..viewportWidthPx && pos.y in 0f..viewportHeightPx)
+    }.sortedWith(
+        compareByDescending<MapPinCandidate> { it.onScreen }
+            .thenByDescending { it.selected }
             .thenByDescending { it.cluster.photos.size }
             .thenBy { it.cluster.locationName }
     )
 
-    val minSepSq = minSeparationPx * minSeparationPx
-    val selSepSq = selectedSeparationPx * selectedSeparationPx
-    val accepted = ArrayList<RadialPinClusterAcc>(min(candidates.size, maxVisiblePins))
-
-    for (cand in candidates) {
-        var nearestAcc: RadialPinClusterAcc? = null
-        var nearestDistSq = Float.POSITIVE_INFINITY
-
-        for (acc in accepted) {
-            val dx = cand.screenX - acc.anchorX
-            val dy = cand.screenY - acc.anchorY
-            val distSq = dx * dx + dy * dy
-            val thresholdSq = if (acc.containsSelected || cand.isSelected) selSepSq else minSepSq
-            if (distSq < thresholdSq && distSq < nearestDistSq) {
-                nearestDistSq = distSq
-                nearestAcc = acc
+    fun width(pin: MapPinCandidate): Float = when {
+        pin.members.size > 1 -> maxOf(groupWidthPx, if (pin.selected) selectedSeparationPx else 0f)
+        pin.selected -> selectedSeparationPx
+        else -> minSeparationPx
+    }
+    fun height(pin: MapPinCandidate): Float = when {
+        pin.members.size > 1 -> groupHeightPx
+        pin.selected -> maxOf(singleHeightPx, selectedSeparationPx)
+        else -> singleHeightPx
+    }
+    fun collides(a: MapPinCandidate, b: MapPinCandidate): Boolean =
+        abs(a.screenX - b.screenX) < (width(a) + width(b)) / 2f &&
+            // Both prints are bottom-anchored; use the height of the lower one.
+            abs(a.screenY - b.screenY) < if (a.screenY >= b.screenY) height(a) else height(b)
+    fun distance(a: MapPinCandidate, b: MapPinCandidate): Float {
+        val dx = a.screenX - b.screenX
+        val dy = a.screenY - b.screenY
+        return dx * dx + dy * dy
+    }
+    val accepted = ArrayList<MapPinCandidate>(min(candidates.size, maxVisiblePins))
+    for (candidate in candidates) {
+        var hit: MapPinCandidate? = null
+        var nearest = Float.POSITIVE_INFINITY
+        for (pin in accepted) {
+            if (!collides(pin, candidate)) continue
+            val dist = distance(pin, candidate)
+            val previous = hit
+            if (previous == null || (pin.selected && !previous.selected) ||
+                (pin.selected == previous.selected && dist < nearest)
+            ) {
+                hit = pin
+                nearest = dist
             }
         }
-
-        if (nearestAcc != null) {
-            nearestAcc.mergedCount++
-            nearestAcc.totalPhotos += cand.cluster.photos.size
-            nearestAcc.totalUnreviewed += cand.cluster.unreviewedCount
-            if (cand.isSelected) nearestAcc.containsSelected = true
-        } else if (accepted.size < maxVisiblePins) {
-            accepted.add(
-                RadialPinClusterAcc(
-                    primary = cand.cluster,
-                    anchorX = cand.screenX,
-                    anchorY = cand.screenY,
-                    mergedCount = 1,
-                    totalPhotos = cand.cluster.photos.size,
-                    totalUnreviewed = cand.cluster.unreviewedCount,
-                    containsSelected = cand.isSelected
-                )
-            )
-
+        val hitPin = hit
+        if (hitPin == null) {
+            if (accepted.size < maxVisiblePins && candidate.onScreen) accepted.add(candidate)
+            continue
+        }
+        val grown = hitPin.members.size == 1
+        hitPin.members.addAll(candidate.members)
+        if (grown && (groupWidthPx > minSeparationPx || groupHeightPx > singleHeightPx)) {
+            // A selected print must keep its anchor. Otherwise the earlier priority
+            // winner remains the stack center, keeping it stable while the map pans.
+            val collisions = accepted.filter { it !== hitPin && collides(hitPin, it) }
+            // If the larger print now touches the selected anchor, put the stack there
+            // rather than obscuring the current selection.
+            val owner = collisions.firstOrNull { it.selected } ?: hitPin
+            if (owner !== hitPin) {
+                owner.members.addAll(hitPin.members)
+                accepted.remove(hitPin)
+            }
+            accepted.filter { it !== owner && collides(owner, it) }.forEach {
+                owner.members.addAll(it.members)
+                accepted.remove(it)
+            }
         }
     }
 
-    return accepted.map { acc ->
+    return accepted.map { pin ->
         DisplayedMapPin(
-            stableKey = acc.primary.locationName,
-            primaryCluster = acc.primary,
-            mergedClustersCount = acc.mergedCount,
-            totalPhotosCount = acc.totalPhotos,
-            totalUnreviewedCount = acc.totalUnreviewed,
-            screenX = acc.anchorX,
-            screenY = acc.anchorY,
-            isSelected = acc.containsSelected
+            stableKey = pin.cluster.locationName,
+            primaryCluster = pin.cluster,
+            members = pin.members.toList(),
+            mergedClustersCount = pin.members.size,
+            totalPhotosCount = pin.members.sumOf { it.photos.size },
+            totalUnreviewedCount = pin.members.sumOf { it.unreviewedCount },
+            screenX = pin.screenX,
+            screenY = pin.screenY,
+            isSelected = pin.members.any { it.locationName == selectedLocationName }
         )
     }
 }
@@ -1059,7 +1066,7 @@ private fun formatCompactPinCount(count: Int): String {
 private fun FootprintPinMarker(
     cluster: LocationCluster,
     totalPhotosCount: Int,
-    mergedClustersCount: Int,
+    members: List<LocationCluster>,
     isSelected: Boolean
 ) {
     val palette = LocalFlipYearPalette.current
@@ -1067,17 +1074,12 @@ private fun FootprintPinMarker(
     val mat = palette.decoMat
     val inkOnGround = palette.decoInkOnGround
     val cream = DecoPaperCream
-    val markerDescription = if (mergedClustersCount > 1) {
-        stringResource(com.example.R.string.footprint_cluster_pin_a11y, mergedClustersCount, totalPhotosCount)
-    } else {
-        stringResource(com.example.R.string.footprint_single_pin_a11y, cluster.locationName, totalPhotosCount)
-    }
-    val isGroup = mergedClustersCount > 1
+    val isGroup = members.size > 1
 
     val thumbSize by animateDpAsState(
-        targetValue = if (isSelected) 42.dp else 32.dp,
+        targetValue = if (isSelected && !isGroup) 42.dp else 32.dp,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "map_pin_thumb_size"
@@ -1136,7 +1138,7 @@ private fun FootprintPinMarker(
             ) {
                 PhotoArtwork(
                     photo = cluster.coverPhoto,
-                    contentDescription = markerDescription,
+                    contentDescription = null,
                     showVideoBadge = false,
                     showFormatBadge = false,
                     downsampleTier = ImageDownsampleTier.MICRO_THUMB,
@@ -1160,7 +1162,7 @@ private fun FootprintPinMarker(
             ) {
                 Text(
                     text = if (isGroup) {
-                        stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(mergedClustersCount))
+                        stringResource(com.example.R.string.footprint_cluster_pin_compact_count, formatCompactPinCount(members.size))
                     } else formatCompactPinCount(totalPhotosCount),
                     style = (if (isGroup) DecoType.Stamp else DecoType.Data)
                         .copy(fontSize = 9.5.sp, lineHeight = 11.sp),
@@ -1169,6 +1171,23 @@ private fun FootprintPinMarker(
                     color = cream,
                     modifier = Modifier.clearAndSetSemantics { }
                 )
+            }
+        }
+
+        if (isGroup) {
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 2.dp).clip(RoundedCornerShape(2.dp))
+                    .background(mat).border(1.dp, gold.copy(alpha = 0.62f), RoundedCornerShape(2.dp))
+                    .padding(horizontal = 4.dp, vertical = 2.dp).clearAndSetSemantics { },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                members.take(2).forEach { place ->
+                    Text(
+                        text = place.locationName.substringAfterLast('·').substringAfterLast('・').trim(),
+                        style = DecoType.Meta.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                        color = inkOnGround, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
