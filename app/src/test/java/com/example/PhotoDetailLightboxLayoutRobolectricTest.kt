@@ -163,7 +163,7 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         val more = composeRule.onNodeWithTag("lightbox_reader_actions_button")
         more.assertIsDisplayed()
         val bounds = more.getUnclippedBoundsInRoot()
-        assertTrue(bounds.height >= 47.dp && bounds.width >= 47.dp)
+        assertTrue(bounds.bottom - bounds.top >= 47.dp && bounds.right - bounds.left >= 47.dp)
         composeRule.onNodeWithTag("lightbox_bottom_dock").assertDoesNotExist()
         composeRule.onNodeWithTag("lightbox_trash_button").assertDoesNotExist()
         more.performClick()
