@@ -34,6 +34,9 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Prefer Maven Central mirror in CI
+        run: bash tools/ci/prefer-maven-central-mirror.sh
+
       - name: Provision Android virtual device
         env:
           API: ${{ matrix.api }}
