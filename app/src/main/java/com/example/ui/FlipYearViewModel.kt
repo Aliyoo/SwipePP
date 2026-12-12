@@ -3840,7 +3840,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val generation = ++cleanerBindingGeneration
         cleanerSessionUndoStack.value = emptyList()
         viewModelScope.launch {
-            val restored = withContext(Dispatchers.IO) {
+            val restored = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 database.flipYearDao().getActiveCleanupSessionActions(sessionId)
                     .takeLast(25).mapNotNull(::undoSnapshotFromCleanupAction)
             }
