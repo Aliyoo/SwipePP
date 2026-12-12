@@ -167,6 +167,8 @@ class MapMetadataRemediationDeviceTest {
         Espresso.pressBack() // expanded -> compact
         ui.waitUntil(10_000) { ui.onAllNodesWithTag("view_location_media_button").fetchSemanticsNodes().isEmpty() }
         Espresso.pressBack() // compact -> map
+        // Demo indexing can briefly cover the place dock with a completion snackbar.
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("bottom_feedback_snackbar").fetchSemanticsNodes().isEmpty() }
         node("map_stats_pill").performClick()
         node("footprint_place_search").performTextInput("South Gate")
         node("footprint_place_search").performImeAction()
