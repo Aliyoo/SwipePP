@@ -254,7 +254,8 @@ internal fun PhotoExifDetailDrawer(
                         if (photo.isLivePhoto) append(" · LIVE")
                     }
                 }
-                ExifSpecRow(stringResource(R.string.lightbox_exif_format), formatLabel, mono = true)
+                val formatHasDataGlyphs = photo.isVideo || photo.isLivePhoto || photo.imageFormatKind != ImageFormat.UNKNOWN
+                ExifSpecRow(stringResource(R.string.lightbox_exif_format), formatLabel, mono = formatHasDataGlyphs)
                 photo.bucketName?.takeIf { it.isNotBlank() }?.let {
                     ExifSpecRow(stringResource(R.string.lightbox_exif_album), it)
                 }
@@ -265,7 +266,7 @@ internal fun PhotoExifDetailDrawer(
                         ImageQualityAnalyzer.VARIANT_OVEREXPOSED -> stringResource(R.string.lightbox_exif_quality_overexposed, photo.qualityScore)
                         else -> stringResource(R.string.lightbox_exif_quality_crisp, photo.qualityScore)
                     }
-                    ExifSpecRow(stringResource(R.string.lightbox_exif_quality), qualityLabel)
+                    ExifSpecRow(stringResource(R.string.lightbox_exif_quality), qualityLabel, mono = true)
                 }
             }
 

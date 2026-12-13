@@ -622,9 +622,8 @@ fun TimelineSearchFilterSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.timeline_reset_filters),
-                            fontFamily = DecoDisplayFontFamily,
-                            color = DecoVerm,
-                            fontWeight = FontWeight.SemiBold
+                            style = DecoType.Action,
+                            color = DecoVerm
                         )
                     }
                 }
@@ -1013,8 +1012,7 @@ fun TimelineDateRangePickerDialog(
             ) {
                 Text(
                     text = stringResource(R.string.action_confirm),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    style = DecoType.Action,
                     color = DecoGold
                 )
             }
@@ -1028,7 +1026,7 @@ fun TimelineDateRangePickerDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.action_clear),
-                            fontFamily = DecoDisplayFontFamily,
+                            style = DecoType.Action,
                             color = DecoVerm
                         )
                     }
@@ -1036,7 +1034,7 @@ fun TimelineDateRangePickerDialog(
                 TextButton(onClick = onDismiss) {
                     Text(
                         text = stringResource(R.string.action_cancel),
-                        fontFamily = DecoDisplayFontFamily,
+                        style = DecoType.Action,
                         color = DecoInkOnGround.copy(alpha = 0.66f)
                     )
                 }

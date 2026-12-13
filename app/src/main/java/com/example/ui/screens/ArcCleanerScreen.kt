@@ -848,9 +848,7 @@ fun ArcCleanerScreen(
                                     } else {
                                         stringResource(R.string.cleaner_only_day_enable, initialFocusDay, focusedDayCount)
                                     },
-                                    fontSize = 12.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = DecoType.ActionCompact,
                                     color = if (onlyFocusedDay) onGold else DecoInkOnGround
                                     )
                             }
@@ -1076,18 +1074,18 @@ fun ArcCleanerScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.cleaner_keep_best_only),
-                                    fontSize = if (largeActionText) 15.sp else 18.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
+                                    style = DecoType.Action.copy(
+                                        fontSize = if (largeActionText) 15.sp else 18.sp,
+                                        lineHeight = if (largeActionText) 20.sp else 24.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = DecoPaperCream,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1),
-                                    fontSize = 12.sp,
-                                    fontFamily = DecoDisplayFontFamily,
+                                    style = DecoType.Meta,
                                     color = DecoPaperCream.copy(alpha = 0.78f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1261,9 +1259,7 @@ fun ArcCleanerScreen(
                             )
                             Text(
                                 text = stringResource(R.string.cleaner_hint_swipe_up_trash),
-                                fontSize = 13.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.SemiBold,
+                                style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                 color = DecoVerm
                             )
                         }
@@ -1278,9 +1274,7 @@ fun ArcCleanerScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.cleaner_hint_swipe_down_keep),
-                                fontSize = 13.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.SemiBold,
+                                style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                                 color = DecoGold
                             )
                             DecoIcon(

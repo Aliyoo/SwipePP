@@ -13,10 +13,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.ui.screens.FootprintCardActions
-import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.FlipYearTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 class FootprintActionLabelsRobolectricTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun largeTextWithThousandsOfItemsKeepsBothEditorialActionsAligned() {
+    @Test fun largeTextWithThousandsOfItemsKeepsBothActionsAligned() {
         var clicks = 0
         compose.setContent {
             val density = LocalDensity.current.density
@@ -71,7 +71,7 @@ class FootprintActionLabelsRobolectricTest {
                 ) { "$tag clipped ${rendered[index]}: $rect, measured=${layout.size}" }
             }
             if (tag != "footprint_organize_quantity") {
-                assertEquals(tag, DecoDisplayFontFamily, layout.layoutInput.style.fontFamily)
+                assertEquals(tag, FontFamily.SansSerif, layout.layoutInput.style.fontFamily)
             }
         }
         organize.performClick()

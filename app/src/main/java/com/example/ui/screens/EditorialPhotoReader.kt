@@ -13,10 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.PhotoItemEntity
 import com.example.data.SimilarityGroupEntity
@@ -30,6 +28,7 @@ import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.screens.gallery.GallerySimilarityCompare
 import com.example.ui.screens.gallery.SimilarityDraft
 import com.example.ui.theme.DecoGoldOnPhoto
+import com.example.ui.theme.DecoType
 
 /** Only public library destinations opt in. Never install navigation on the overlay host. */
 class EditorialNavigation(
@@ -144,9 +143,7 @@ private fun CaptionLinks(
             Text(
                 label,
                 color = DecoGoldOnPhoto,
-                fontFamily = FontFamily.SansSerif,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
+                style = DecoType.Control,
                 textDecoration = TextDecoration.Underline
             )
             DecoIcon(

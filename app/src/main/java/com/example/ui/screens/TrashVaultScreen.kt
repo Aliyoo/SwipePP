@@ -1365,10 +1365,7 @@ private fun VaultDecoOutlineButton(
             }
             Text(
                 text = text,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                style = DecoType.Action.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
                 color = gold,
                 maxLines = 2,
                 overflow = TextOverflow.Clip,

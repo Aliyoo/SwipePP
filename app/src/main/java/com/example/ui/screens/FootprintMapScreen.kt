@@ -1472,7 +1472,7 @@ internal fun FootprintCardActions(
     val shape = RoundedCornerShape(3.dp)
     val density = LocalDensity.current
     val lineBudget = with(density) { DecoType.Action.lineHeight.toDp() + DecoType.Meta.lineHeight.toDp() }
-    val rowHeight = (lineBudget + 20.dp).coerceAtLeast(52.dp)
+    val rowHeight = (lineBudget + 24.dp).coerceAtLeast(52.dp)
     val contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
     @Composable fun browse(modifier: Modifier) {
         TextButton(onClick = onBrowse, shape = shape, contentPadding = contentPadding,
@@ -1506,8 +1506,8 @@ internal fun FootprintCardActions(
         val minPairWidth = if (density.fontScale >= 1.3f) 360.dp else 290.dp
         if (pending > 0 && (maxWidth < minPairWidth || density.fontScale >= 1.8f)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                browse(Modifier.fillMaxWidth().heightIn(min = rowHeight))
-                organize(Modifier.fillMaxWidth().heightIn(min = rowHeight))
+                browse(Modifier.fillMaxWidth().height(rowHeight))
+                organize(Modifier.fillMaxWidth().height(rowHeight))
             }
         } else {
             Row(Modifier.fillMaxWidth().height(rowHeight),

@@ -403,7 +403,7 @@ fun BookshelfScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.action_remove_sample),
-                                    style = DecoType.Meta,
+                                    style = DecoType.Control,
                                     color = groundInk.copy(alpha = 0.62f),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(3.dp))
@@ -436,7 +436,7 @@ fun BookshelfScreen(
                             )
                             Text(
                                 text = stringResource(R.string.action_remove_sample),
-                                style = DecoType.Meta,
+                                style = DecoType.Control,
                                 color = groundInk.copy(alpha = 0.62f),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(3.dp))

@@ -59,7 +59,7 @@ internal fun DecoEditorialTab(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(top = 4.dp, bottom = 9.dp)
         ) {
-            Text(label, style = DecoType.Action, color = labelColor)
+            Text(label, style = DecoType.Navigation, color = labelColor)
             if (count != null) Text(
                 count, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,

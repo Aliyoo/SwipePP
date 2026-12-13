@@ -52,7 +52,6 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 
 /* ---- 摩登画报 · 多选工具：纸色底，朱红只标记回收动作 ---- */
@@ -180,8 +179,7 @@ private fun BatchActionSheetRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = DecoDisplayFontFamily,
+                    style = DecoType.RowTitle,
                     fontWeight = FontWeight.SemiBold,
                     color = if (enabled) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.5f)
                 )
@@ -265,7 +263,7 @@ internal fun GallerySelectionTopBar(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "已选 $selectedCount 项",
-                    fontFamily = DecoDisplayFontFamily,
+                    style = DecoType.RowTitle,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = DecoInkOnGround,
@@ -418,11 +416,8 @@ private fun BulkActionPillItem(
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = DecoDisplayFontFamily,
-            fontSize = 12.sp,
+            style = DecoType.ActionCompact,
             textAlign = TextAlign.Center,
-            fontWeight = FontWeight.SemiBold,
             color = contentColor,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

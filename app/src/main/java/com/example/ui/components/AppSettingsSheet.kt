@@ -195,9 +195,7 @@ fun AppSettingsSheet(
                 DecoSheetHeading(stringResource(R.string.settings_sheet_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.settings_sheet_subtitle),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp,
+                    style = DecoType.Meta,
                     color = InkSecondary
                 )
             }
@@ -298,22 +296,36 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_cover_style_title),
-                            style = DecoType.Section,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_cover_style_subtitle),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
-                            color = InkTertiary
-                        )
+                    if (LocalDensity.current.fontScale >= 1.25f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_title),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_title),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
                     }
 
                     SettingsSegmentedCapsule(
@@ -561,23 +573,36 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_default_start_tab),
-                            style = DecoType.Section,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_default_start_tab_subtitle),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.sp,
-                            color = InkTertiary
-                        )
+                    if (LocalDensity.current.fontScale >= 1.25f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
                     }
                     SettingsSegmentedCapsule(
                         items = listOf(
@@ -780,9 +805,7 @@ fun AppSettingsSheet(
                 }
                 Text(
                     text = modelStatusText,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    lineHeight = 17.sp,
+                    style = DecoType.Meta,
                     color = InkSecondary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_model_download_status")
                 )
@@ -1171,11 +1194,8 @@ private fun <T> SettingsSegmentedCapsule(
                         }
                         Text(
                             text = option.label,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
+                            style = DecoType.Control.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            letterSpacing = 0.8.sp,
                             color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

@@ -83,8 +83,21 @@ object DecoType {
     val Place = xiaowei(16, 22)
     val Stamp = xiaowei(12, 16, 0.2f)
     val Navigation = xiaowei(13, 17, 0.25f)
-    val Action = xiaowei(14, 20)
+    val Action = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    )
     val Control = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp)
+    val ActionCompact = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
+    )
     val Meta get() = FlipYearTypography.labelMedium
     val Reading get() = FlipYearTypography.bodyMedium
     val RowTitle get() = FlipYearTypography.titleSmall
