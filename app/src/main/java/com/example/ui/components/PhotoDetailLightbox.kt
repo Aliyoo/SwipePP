@@ -793,6 +793,7 @@ private fun PhotoDetailLightboxContent(
                             contentScale = ContentScale.Fit,
                             showVideoBadge = false,
                             downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
+                            containerColor = Color.Transparent,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {

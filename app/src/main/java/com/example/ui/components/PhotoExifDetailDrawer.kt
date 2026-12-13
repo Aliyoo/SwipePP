@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -104,6 +105,10 @@ internal fun PhotoExifDetailDrawer(
         }
     }
 
+    // Keep the cap below the visible sheet viewport after top clearance and sheet chrome;
+    // otherwise the content can fit inside the cap while its bottom is still clipped off-screen.
+    val sheetMaxHeight = (LocalConfiguration.current.screenHeightDp * 0.58f).dp
+
     DecoBottomDrawer(
         onDismiss = onDismiss,
         modifier = Modifier.testTag("lightbox_exif_drawer")
@@ -111,6 +116,7 @@ internal fun PhotoExifDetailDrawer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = sheetMaxHeight)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)

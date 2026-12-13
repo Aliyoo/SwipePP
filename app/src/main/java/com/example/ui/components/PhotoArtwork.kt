@@ -70,7 +70,8 @@ fun PhotoArtwork(
     downsampleTier: ImageDownsampleTier = ImageDownsampleTier.PREVIEW_CARD,
     targetSizePx: Int? = null,
     enableCrossfade: Boolean = false,
-    badgeBottomPadding: Dp = 6.dp
+    badgeBottomPadding: Dp = 6.dp,
+    containerColor: Color = SurfaceMuted
 ) {
     val mediaBadgeLabel = when {
         photo.isLivePhoto -> "LIVE"
@@ -117,7 +118,7 @@ fun PhotoArtwork(
                 onError = { previews?.report(photo, it.result.throwable) },
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                modifier = modifier.background(SurfaceMuted)
+                modifier = modifier.background(containerColor)
             )
             }
         } else {
@@ -125,7 +126,7 @@ fun PhotoArtwork(
                 painter = painterResource(id = resolveSampleDrawable(photo.drawableName)),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                modifier = modifier.background(SurfaceMuted)
+                modifier = modifier.background(containerColor)
             )
         }
         return
@@ -133,7 +134,7 @@ fun PhotoArtwork(
 
     Box(
         modifier = modifier
-            .background(SurfaceMuted)
+            .background(containerColor)
             .clipToBounds()
     ) {
         val imageModifier = Modifier.fillMaxSize()

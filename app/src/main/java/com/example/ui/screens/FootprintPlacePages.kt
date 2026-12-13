@@ -335,7 +335,7 @@ internal fun FootprintGroupedPlaces(
         dragHandle = { DecoSheetDragHandle() },
         modifier = Modifier.modalSheetTopClearance().testTag("footprint_group_sheet")
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
