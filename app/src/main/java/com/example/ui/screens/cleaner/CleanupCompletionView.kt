@@ -67,6 +67,7 @@ import com.example.ui.components.monthChineseName
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
@@ -549,10 +550,7 @@ private fun DecoGoldTextLink(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelLarge,
-            fontFamily = DecoDisplayFontFamily,
-            fontSize = 13.sp,
-            letterSpacing = 1.sp,
+            style = DecoType.Control.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
             color = gold,
             textDecoration = TextDecoration.Underline
         )
@@ -575,8 +573,7 @@ private fun CompletionMetricSlot(
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
-            fontFamily = DecoDisplayFontFamily,
+            style = DecoType.Meta,
             color = inkOnGround.copy(alpha = 0.55f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -592,8 +589,7 @@ private fun CompletionMetricSlot(
         )
         Text(
             text = subLabel,
-            fontSize = 12.sp,
-            fontFamily = DecoDisplayFontFamily,
+            style = DecoType.Meta,
             color = inkOnGround.copy(alpha = 0.72f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

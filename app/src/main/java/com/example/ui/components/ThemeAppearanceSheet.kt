@@ -51,7 +51,6 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LightFlipYearPalette
 import com.example.ui.theme.LocalFlipYearPalette
 
@@ -86,9 +85,7 @@ fun ThemeAppearanceSheet(
                 DecoSheetHeading(stringResource(R.string.theme_appearance_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.theme_appearance_subtitle),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp,
+                    style = DecoType.Meta,
                     color = InkSecondary
                 )
             }

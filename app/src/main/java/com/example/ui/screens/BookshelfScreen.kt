@@ -561,10 +561,7 @@ fun BookshelfScreen(
                         )
                         Text(
                             text = stringResource(R.string.action_grant_access_short),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.14.sp,
+                            style = DecoType.ActionCompact,
                             color = gold
                         )
                     }

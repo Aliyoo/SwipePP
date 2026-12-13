@@ -2069,8 +2069,7 @@ private fun SemanticSearchFeedback(
 private fun SemanticSearchFeedbackText(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
-        fontFamily = DecoDisplayFontFamily,
+        style = DecoType.Meta,
         color = DecoInkOnGround.copy(alpha = 0.72f)
     )
 }

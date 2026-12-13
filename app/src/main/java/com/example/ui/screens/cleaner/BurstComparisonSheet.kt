@@ -54,6 +54,7 @@ import com.example.ui.components.formatStorageSize
 import com.example.ui.components.isMachineGeneratedFilename
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
@@ -183,9 +184,7 @@ internal fun PhotoComparisonSheet(
                     )
                     Text(
                         text = stringResource(R.string.burst_inspect_label),
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
+                        style = DecoType.ActionCompact,
                         color = decoGold
                     )
                 }
@@ -355,9 +354,7 @@ internal fun PhotoComparisonSheet(
                             val targeted = isTargeted(photo)
                             Text(
                                 text = if (targeted) stringResource(R.string.comparison_targeted_label) else stringResource(R.string.comparison_untargeted_label),
-                                fontSize = 11.sp,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
+                                style = DecoType.ActionCompact,
                                 color = if (targeted) decoVerm else decoGold,
                                 modifier = Modifier
                                     .fillMaxWidth()
