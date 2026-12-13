@@ -100,6 +100,7 @@ import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.monoNumericDataAnnotatedString
 
 // Hoisted static shapes & invariant overlay colors to guarantee zero per-tile allocations during high-FPS scrolling
 // 摩登画报造型语法：画片圆角 2~4dp（弃 10~22dp 大圆角）
@@ -1252,7 +1253,7 @@ internal fun ExpandedBurstStackTray(
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                         Text(
-                            text = headerSubtitle,
+                            text = monoNumericDataAnnotatedString(headerSubtitle),
                             style = DecoType.Meta,
                             color = LocalFlipYearPalette.current.decoInkOnGround.copy(alpha = 0.65f),
                             maxLines = 1,
@@ -1282,7 +1283,7 @@ internal fun ExpandedBurstStackTray(
                         )
                         Text(
                             text = stringResource(R.string.action_collapse_text),
-                            style = DecoType.Action,
+                            style = DecoType.ActionCompact,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                     }
@@ -1555,19 +1556,14 @@ private fun BurstFrameCard(
                 )
                 Text(
                     text = photo.qualityScore.toString(),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
+                    style = DecoType.Data.copy(fontWeight = FontWeight.Bold),
                     color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.95f else 0.78f),
                     maxLines = 1
                 )
             }
             Text(
                 text = formatStorageSize(photo.fileSizeBytes),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
-                letterSpacing = 0.8.sp,
+                style = DecoType.Data,
                 color = deco.decoInkOnGround.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1697,7 +1693,7 @@ private fun DecoMonthClusterHeader(
 
     val metadata: @Composable (Modifier) -> Unit = { textModifier ->
         Text(
-            text = cluster.compactSummaryText,
+            text = monoNumericDataAnnotatedString(cluster.compactSummaryText),
             style = DecoType.Meta,
             color = deco.decoInkOnGround.copy(alpha = 0.62f),
             maxLines = 1,

@@ -1,10 +1,14 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.example.R
 
@@ -68,6 +72,21 @@ private fun xiaowei(size: Int, leading: Int, tracking: Float = 0f) = TextStyle(
 private val editorialHero = xiaowei(30, 37, 0.3f)
 private val editorialPage = xiaowei(21, 27, 0.2f)
 private val editorialHeading = xiaowei(17, 22)
+
+private val MonoNumericDataRun = Regex("""[0-9]+(?:[.:][0-9]+)*(?:\s?(?:KB|MB|GB|s))?""")
+
+/** Keep Chinese prose neutral while giving embedded numeric/time/storage readouts the shared mono data voice. */
+fun monoNumericDataAnnotatedString(text: String): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    MonoNumericDataRun.findAll(text).forEach { match ->
+        append(text.substring(cursor, match.range.first))
+        withStyle(SpanStyle(fontFamily = JetBrainsMonoFontFamily)) {
+            append(match.value)
+        }
+        cursor = match.range.last + 1
+    }
+    append(text.substring(cursor))
+}
 
 /**
  * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；图注和整理流程的可操作文案使用系统字体；说明、数据和输入保留功能字。

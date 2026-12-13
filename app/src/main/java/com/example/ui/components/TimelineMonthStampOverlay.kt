@@ -85,6 +85,7 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.monoNumericDataAnnotatedString
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -338,7 +339,7 @@ fun MonthlyClusterHeaderStamp(
 
     val metadata: @Composable (Modifier) -> Unit = { textModifier ->
         Text(
-            text = cluster.compactSummaryText,
+            text = monoNumericDataAnnotatedString(cluster.compactSummaryText),
             style = DecoType.Meta,
             color = deco.decoInkOnGround.copy(alpha = 0.62f),
             maxLines = 1,
