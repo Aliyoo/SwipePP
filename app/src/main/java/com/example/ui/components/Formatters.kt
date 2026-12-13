@@ -138,7 +138,7 @@ fun formatTimeOfDayLabel(millis: Long): String {
  * Converts raw camera/system filenames (e.g. "20261109_091925", "IMG_20250812_183000")
  * into warm editorial titles while preserving user/curated captions untouched.
  */
-fun formatEditorialPhotoTitle(photo: PhotoItemEntity): String {
+fun formatEditorialPhotoTitle(photo: PhotoItemEntity, includeDateFallback: Boolean = true): String {
     val raw = photo.caption.trim()
     if (raw.isNotEmpty() && !isMachineGeneratedFilename(raw)) {
         return raw
@@ -155,8 +155,10 @@ fun formatEditorialPhotoTitle(photo: PhotoItemEntity): String {
     }
     return if (cleanLoc != null) {
         "$cleanLoc · ${timeMood}${mediaNoun}"
-    } else {
+    } else if (includeDateFallback) {
         "${photo.month}月${photo.day}日 · ${timeMood}${mediaNoun}"
+    } else {
+        "${timeMood}${mediaNoun}"
     }
 }
 

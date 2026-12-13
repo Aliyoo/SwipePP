@@ -115,19 +115,14 @@ import com.example.data.PhotoStatus
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
-import com.example.ui.theme.DecoGround
-import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkDeep
-import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.isReducedMotionEnabled
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.EmeraldKeep
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ObsidianOverlayGlass
 import com.example.ui.theme.SolarAmber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -552,7 +547,7 @@ private fun PhotoDetailLightboxContent(
             .drawBehind {
                 val reveal = revealAnim.value.coerceIn(0f, 1f)
                 val scrimAlpha = reveal
-                drawRect(Color(0xFF0A0C12).copy(alpha = scrimAlpha))
+                drawRect(DecoScrimInk.copy(alpha = scrimAlpha))
             }
             .focusable()
             .semantics(mergeDescendants = false) {
@@ -589,7 +584,7 @@ private fun PhotoDetailLightboxContent(
         // Static GPU-blurred ambient photo radiance behind darkroom veil (GPU-modulated alpha, zero recomposition)
         BlurredAmbientPhotoBackdrop(
             photo = currentPhoto,
-            alpha = 0.28f,
+            alpha = 0.32f,
             blurRadius = 34.dp,
             modifier = Modifier
                 .fillMaxSize()
@@ -603,8 +598,8 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .drawBehind {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val veilAlpha = 0.76f * reveal
-                    drawRect(Color(0xFF090B10).copy(alpha = veilAlpha))
+                    val veilAlpha = 0.70f * reveal
+                    drawRect(DecoScrimInk.copy(alpha = veilAlpha))
                 }
         )
 
@@ -838,7 +833,7 @@ private fun PhotoDetailLightboxContent(
                         iconKind = DecoIconKind.ARROW_BACK,
                         contentDescription = closePreviewLabel,
                         onClick = { requestAnimatedDismiss() },
-                        color = ObsidianOverlayGlass,
+                        color = DecoScrimInk.copy(alpha = 0.78f),
                         borderColor = DecoGoldOnPhoto.copy(alpha = 0.60f),
                         shape = RoundedCornerShape(3.dp),
                         iconSize = 20.dp,
@@ -848,7 +843,7 @@ private fun PhotoDetailLightboxContent(
                     iconKind = DecoIconKind.CLOSE,
                     contentDescription = closePreviewLabel,
                     onClick = { requestAnimatedDismiss() },
-                    color = ObsidianOverlayGlass,
+                    color = DecoScrimInk.copy(alpha = 0.78f),
                     modifier = Modifier.testTag("lightbox_close_button")
                 )
             }
@@ -903,8 +898,8 @@ private fun PhotoDetailLightboxContent(
                     if (currentPhoto.isFavorite) {
                         Surface(
                             shape = RoundedCornerShape(3.dp),
-                            color = DecoGold,
-                            border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.36f)),
+                            color = DecoScrimInk.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
                             modifier = Modifier.testTag("lightbox_treasure_status_badge")
                         ) {
                             Row(
@@ -914,13 +909,13 @@ private fun PhotoDetailLightboxContent(
                             ) {
                                 DecoIcon(
                                     kind = DecoIconKind.FAVORITE,
-                                    color = DecoGroundDeep,
+                                    color = DecoGoldOnPhoto,
                                     iconSize = 13.dp
                                 )
                                 Text(
                                     text = stringResource(R.string.lightbox_treasured_state),
                                     style = DecoType.Meta,
-                                    color = DecoGroundDeep
+                                    color = DecoGoldOnPhoto
                                 )
                             }
                         }
@@ -963,10 +958,10 @@ private fun PhotoDetailLightboxContent(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xF206080D),
-                            0.68f to Color(0xDC06080D),
-                            0.84f to Color(0x6606080D),
-                            1f to Color(0x0006080D)
+                            0f to DecoScrimInk.copy(alpha = 0.95f),
+                            0.68f to DecoScrimInk.copy(alpha = 0.86f),
+                            0.84f to DecoScrimInk.copy(alpha = 0.40f),
+                            1f to DecoScrimInk.copy(alpha = 0f)
                         )
                     )
                     .windowInsetsPadding(
@@ -996,9 +991,7 @@ private fun PhotoDetailLightboxContent(
                                     actionPhotoId = currentPhoto.id
                                 }
                             },
-                            color = ObsidianOverlayGlass,
-                            borderColor = DecoGoldOnPhoto.copy(alpha = 0.42f),
-                            shape = RoundedCornerShape(3.dp),
+                            color = DecoScrimInk.copy(alpha = 0.78f),
                             iconSize = 20.dp,
                             modifier = Modifier.testTag("lightbox_reader_actions_button")
                         )
@@ -1104,9 +1097,9 @@ private fun LightboxBottomHud(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.20f to Color(0xA807090F),
-                        0.55f to Color(0xE607090F),
-                        1.0f to Color(0xF207090F)
+                        0.20f to DecoScrimInk.copy(alpha = 0.66f),
+                        0.55f to DecoScrimInk.copy(alpha = 0.90f),
+                        1.0f to DecoScrimInk.copy(alpha = 0.95f)
                     )
                 )
                 .pointerInput(Unit) {}
@@ -1123,7 +1116,6 @@ private fun LightboxBottomHud(
                     .widthIn(max = 540.dp),
                 verticalArrangement = Arrangement.spacedBy(if (readerChrome) 4.dp else 10.dp)
             ) {
-                caption?.invoke(photo)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1136,36 +1128,49 @@ private fun LightboxBottomHud(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         val hasLocation = !photo.locationName.isNullOrBlank()
-                        val editorialTitle = remember(photo.id, photo.caption, photo.locationName, photo.takenAtMillis) {
-                            formatEditorialPhotoTitle(photo)
+                        val hasCaptionLinks = caption != null
+                        val editorialTitle = remember(photo.id, photo.caption, photo.locationName, photo.takenAtMillis, hasCaptionLinks) {
+                            formatEditorialPhotoTitle(photo, includeDateFallback = !hasCaptionLinks)
                         }
                         if (hasLocation) {
-                            if (caption == null || !com.example.ui.domain.LibraryDerivationEngine.hasValidLocation(photo)) Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                DecoIcon(
-                                    kind = DecoIconKind.LOCATION,
-                                    // 压照片暗 scrim：亮香槟金定位印迹（替代旧克莱因蓝 #8FB0FF）
-                                    color = DecoGoldOnPhoto,
-                                    iconSize = 14.dp
-                                )
+                            val hasCaptionPlaceLink = hasCaptionLinks &&
+                                com.example.ui.domain.LibraryDerivationEngine.hasValidLocation(photo)
+                            if (hasCaptionPlaceLink) {
                                 Text(
-                                    text = photo.locationName.orEmpty(),
+                                    text = editorialTitle,
                                     style = if (footprintChrome) DecoType.Place else DecoType.Heading,
                                     color = Color.White,
                                     maxLines = if (footprintChrome) 2 else 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                            if (photo.caption.isNotBlank()) {
-                                Text(
-                                    text = photo.caption,
-                                    style = if (isMachineGeneratedFilename(photo.caption)) DecoType.Data else DecoType.Reading,
-                                    color = Color.White.copy(alpha = 0.84f),
-                                    maxLines = if (readerChrome) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    DecoIcon(
+                                        kind = DecoIconKind.LOCATION,
+                                        // 压照片暗 scrim：亮香槟金定位印迹（替代旧克莱因蓝 #8FB0FF）
+                                        color = DecoGoldOnPhoto,
+                                        iconSize = 14.dp
+                                    )
+                                    Text(
+                                        text = photo.locationName.orEmpty(),
+                                        style = if (footprintChrome) DecoType.Place else DecoType.Heading,
+                                        color = Color.White,
+                                        maxLines = if (footprintChrome) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (photo.caption.isNotBlank() && (!readerChrome || !isMachineGeneratedFilename(photo.caption))) {
+                                    Text(
+                                        text = photo.caption,
+                                        style = if (isMachineGeneratedFilename(photo.caption)) DecoType.Data else DecoType.Reading,
+                                        color = Color.White.copy(alpha = 0.84f),
+                                        maxLines = if (readerChrome) 2 else 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         } else {
                             Text(
@@ -1175,7 +1180,7 @@ private fun LightboxBottomHud(
                                 maxLines = if (footprintChrome) 2 else 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val showRawFilename = photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)
+                            val showRawFilename = !readerChrome && photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)
                             if (showRawFilename) {
                                 Text(
                                     text = photo.caption,
@@ -1190,7 +1195,7 @@ private fun LightboxBottomHud(
                             Text(
                                 text = formatTreasurePickupStatus(photo.favoritedAtMillis),
                                 style = DecoType.Meta,
-                                color = DecoGoldOnPhoto,
+                                color = Color.White.copy(alpha = 0.64f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("lightbox_treasure_pickup_status")
@@ -1227,7 +1232,7 @@ private fun LightboxBottomHud(
                                 iconKind = DecoIconKind.LOCK,
                                 contentDescription = stringResource(R.string.private_album_secure_action_cd),
                                 onClick = onSecurePrivate,
-                                color = ObsidianOverlayGlass,
+                                color = DecoScrimInk.copy(alpha = 0.78f),
                                 borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
                                 shape = RoundedCornerShape(3.dp),
                                 iconSize = 18.dp,
@@ -1239,7 +1244,7 @@ private fun LightboxBottomHud(
                                 iconKind = DecoIconKind.SHARE,
                                 contentDescription = stringResource(R.string.lightbox_share_cd),
                                 onClick = onShare,
-                                color = ObsidianOverlayGlass,
+                                color = DecoScrimInk.copy(alpha = 0.78f),
                                 borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
                                 shape = RoundedCornerShape(3.dp),
                                 iconSize = 18.dp,
@@ -1251,7 +1256,7 @@ private fun LightboxBottomHud(
                                 iconKind = DecoIconKind.INFO,
                                 contentDescription = stringResource(R.string.lightbox_exif_cd),
                                 onClick = onOpenExif,
-                                color = ObsidianOverlayGlass,
+                                color = DecoScrimInk.copy(alpha = 0.78f),
                                 borderColor = DecoGoldOnPhoto.copy(alpha = 0.55f),
                                 shape = RoundedCornerShape(3.dp),
                                 iconSize = 18.dp,
@@ -1261,26 +1266,26 @@ private fun LightboxBottomHud(
                     }
                 }
 
+                caption?.invoke(photo)
+
                 if (videoScrubber != null || hasActions) {
-                    // 摩登画报：底栏托盘与停靠栏同语法——纸地渐变面板 + 1dp 金细线，3dp 小圆角
+                    // 暗房媒体托盘：深墨底融入阅读 veil，仅用亮金发丝界定边界。
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("lightbox_bottom_dock")
                             .clip(RoundedCornerShape(3.dp))
-                            .background(
-                                Brush.verticalGradient(listOf(DecoGround, DecoGroundDeep))
-                            )
-                            .border(1.dp, DecoGold.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .background(DecoScrimInk.copy(alpha = 0.90f))
+                            .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.42f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (videoScrubber != null) {
                             videoScrubber()
                             if (hasActions) {
                                 HorizontalDivider(
                                     thickness = 0.8.dp,
-                                    color = DecoGold.copy(alpha = 0.35f)
+                                    color = DecoGoldOnPhoto.copy(alpha = 0.32f)
                                 )
                             }
                         }
@@ -1387,11 +1392,10 @@ private fun FootprintViewerAction(
     danger: Boolean = false,
     selected: Boolean = false
 ) {
-    val palette = LocalFlipYearPalette.current
     val ink = when {
         selected -> DecoInkDeep
         danger -> DecoPaperCream
-        else -> palette.decoInkOnGround
+        else -> DecoPaperCream
     }
     Surface(
         onClick = onClick,
@@ -1404,7 +1408,7 @@ private fun FootprintViewerAction(
             danger -> DecoVerm
             else -> Color.Transparent
         },
-        border = BorderStroke(1.dp, palette.decoGold.copy(alpha = 0.68f))
+        border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f))
     ) {
         Column(Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
