@@ -596,6 +596,7 @@
     <string name="burst_frame_detail_cd">查看第 %1$d 张详情</string>
     <string name="comparison_keep_label">保留</string>
     <string name="comparison_quality_label">画质 %1$d</string>
+    <string name="comparison_quality_word">画质</string>
     <string name="comparison_protected_label">受保护 · 保留原处</string>
     <string name="comparison_targeted_label">将移入回收站 · 点按保留</string>
     <string name="comparison_untargeted_label">保留原处 · 点按移入</string>

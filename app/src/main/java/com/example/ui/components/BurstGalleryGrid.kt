@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -119,9 +120,9 @@ private val DecoBadgeBorder = Color(0x40EFE3C8)
 private val SequencePillBg = Color(0x8C000000)
 private val UnselectedCheckBg = Color(0x47000000)
 private val UnselectedCheckBorder = Color(0xEBEFE3C8)
-// 最优签边框：主题金 40%（与相邻 decoGold 派生编码一致，弃 0x66C9A24A 固定暗金写法）
+// 最优签边框：主题金高置信描边，避免选中态在深绿纸面上发灰
 private val BestActiveBorder: Color
-    @Composable get() = DecoGold.copy(alpha = 0.40f)
+    @Composable get() = DecoGold.copy(alpha = 0.78f)
 
 // 干支纪年（2026 丙午 / 2025 乙巳 / 2024 甲辰 / 2023 癸卯 / 2022 壬寅 —— 通式推算）
 private val DecoStems = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
@@ -1355,7 +1356,14 @@ internal fun ExpandedBurstStackTray(
                     }
                 }
 
-                if (strip.canScrollForward) {
+                val stripDensity = LocalDensity.current
+                val viewportEnd = strip.layoutInfo.viewportEndOffset
+                val peekingNextWidth = strip.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.offset + it.size > viewportEnd }
+                    ?.let { (viewportEnd - it.offset).coerceAtLeast(0) }
+                    ?: 0
+                val enoughNextPeek = peekingNextWidth >= with(stripDensity) { 12.dp.toPx() }
+                if (strip.canScrollForward && !enoughNextPeek) {
                     val trayScope = rememberCoroutineScope()
                     val deco = LocalFlipYearPalette.current
                     Surface(
@@ -1369,19 +1377,19 @@ internal fun ExpandedBurstStackTray(
                             trayScope.launch { strip.animateScrollToItem(nextIndex) }
                         },
                         shape = CircleShape,
-                        color = deco.decoMat.copy(alpha = 0.94f),
+                        color = Color.Black.copy(alpha = 0.52f),
                         border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.72f)),
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .padding(end = 5.dp)
-                            .size(40.dp)
+                            .size(32.dp)
                             .testTag("burst_scroll_next_button_${burst.groupId}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             DecoIcon(
                                 kind = DecoIconKind.CHEVRON_RIGHT,
-                                color = deco.decoGold,
-                                iconSize = 18.dp,
+                                color = DecoPaperCream,
+                                iconSize = 16.dp,
                                 contentDescription = stringResource(R.string.burst_scroll_next_cd)
                             )
                         }
@@ -1398,7 +1406,7 @@ internal fun ExpandedBurstStackTray(
                 GalleryActionButton(
                     text = keepBestLabel,
                     leadingIconKind = DecoIconKind.SPARKLE,
-                    tone = GalleryButtonTone.IMMERSIVE,
+                    tone = GalleryButtonTone.DECO_VERMILION,
                     height = 44.dp,
                     shape = TileShape,
                     onClick = { onKeepBest(burst.bestPhoto) },
@@ -1427,6 +1435,7 @@ private fun BurstFrameCard(
 ) {
     val highlight = isSelected || isBest
     val deco = LocalFlipYearPalette.current
+    val frameWidth = if (LocalDensity.current.fontScale >= 1.25f) 176.dp else 146.dp
     val containerColor = when {
         isSelected -> deco.decoVerm.copy(alpha = 0.16f)
         isBest -> deco.decoGold.copy(alpha = 0.16f)
@@ -1436,7 +1445,7 @@ private fun BurstFrameCard(
 
     Column(
         modifier = Modifier
-            .width(146.dp)
+            .width(frameWidth)
             .clip(FrameCardShape)
             .background(containerColor)
             .border(
@@ -1521,7 +1530,7 @@ private fun BurstFrameCard(
                     )
                     Text(
                         text = stringResource(R.string.burst_best_label),
-                        style = DecoType.Meta,
+                        style = DecoType.Stamp,
                         color = DecoPaperCream
                     )
                 }
@@ -1535,26 +1544,46 @@ private fun BurstFrameCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.comparison_quality_label, photo.qualityScore),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.95f else 0.78f)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.comparison_quality_word),
+                    style = DecoType.Meta,
+                    color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.88f else 0.72f)
+                )
+                Text(
+                    text = photo.qualityScore.toString(),
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.95f else 0.78f),
+                    maxLines = 1
+                )
+            }
             Text(
                 text = formatStorageSize(photo.fileSizeBytes),
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 12.sp,
                 letterSpacing = 0.8.sp,
-                color = deco.decoInkOnGround.copy(alpha = 0.55f)
+                color = deco.decoInkOnGround.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        val bestActiveBrush = activeChromeSatinBrush()
+        val bestActiveBrush = remember(deco) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    deco.decoGold.copy(alpha = 0.30f),
+                    deco.decoGold.copy(alpha = 0.16f)
+                )
+            )
+        }
         val bestIdleBrush = remember(deco) {
             Brush.verticalGradient(
                 colors = listOf(
@@ -1573,7 +1602,7 @@ private fun BurstFrameCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .clip(SmallButtonShape)
                     .background(if (isBest) bestActiveBrush else bestIdleBrush)
                     .border(
@@ -1586,7 +1615,7 @@ private fun BurstFrameCard(
                 Text(
                     text = stringResource(if (isBest) R.string.burst_best_selected else R.string.burst_set_best),
                     style = DecoType.Action,
-                    color = if (isBest) deco.decoMat else deco.decoInkOnGround
+                    color = deco.decoInkOnGround
                 )
             }
 

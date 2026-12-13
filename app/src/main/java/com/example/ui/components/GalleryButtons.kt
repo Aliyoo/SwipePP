@@ -81,7 +81,10 @@ enum class GalleryButtonTone {
     /**
      * 摩登画报 Deco paper button: 浅象牙底 + 深墨字，浅暗主题同值（design-demos/deco-app.html 纸材）
      */
-    IMMERSIVE
+    IMMERSIVE,
+
+    /** 摩登画报朱红通栏：决定性/舍弃类动作使用，纸黄字与弱金边 */
+    DECO_VERMILION
 }
 
 /**
@@ -116,7 +119,7 @@ fun GalleryActionButton(
     // 未显式传 shape 时按分支取默认：IMMERSIVE 画报纸面 / GLASS 玻璃面 = 3dp（画片圆角语法），
     // 其余 satin 分支维持旧 16dp 胶囊
     val resolvedShape = shape
-        ?: if (tone == GalleryButtonTone.IMMERSIVE || tone == GalleryButtonTone.GLASS) RoundedCornerShape(3.dp) else RoundedCornerShape(16.dp)
+        ?: if (tone == GalleryButtonTone.IMMERSIVE || tone == GalleryButtonTone.GLASS || tone == GalleryButtonTone.DECO_VERMILION) RoundedCornerShape(3.dp) else RoundedCornerShape(16.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -129,7 +132,7 @@ fun GalleryActionButton(
         label = "gallery_btn_scale"
     )
 
-    val fillBrush = remember(tone, isDark, activeBrush, glassTop, glassBottom, cobalt, cobaltDark, coral) {
+    val fillBrush = remember(tone, isDark, activeBrush, glassTop, glassBottom, cobalt, cobaltDark, coral, palette) {
         when (tone) {
             GalleryButtonTone.OBSIDIAN -> activeBrush
             GalleryButtonTone.SAPPHIRE -> if (isDark) {
@@ -150,6 +153,8 @@ fun GalleryActionButton(
             }
             // 画报纸面：浅象牙平涂，浅暗主题同值
             GalleryButtonTone.IMMERSIVE -> SolidColor(DecoPaperCream)
+            // 画报朱红通栏：主题朱红平涂，避免亮纸面在暗房中喧宾夺主
+            GalleryButtonTone.DECO_VERMILION -> SolidColor(palette.decoVerm)
         }
     }
 
@@ -178,6 +183,9 @@ fun GalleryActionButton(
             GalleryButtonTone.IMMERSIVE -> Brush.linearGradient(
                 colors = listOf(palette.decoGold.copy(alpha = 0.92f), palette.decoGold, palette.decoGold.copy(alpha = 0.72f))
             )
+            GalleryButtonTone.DECO_VERMILION -> Brush.linearGradient(
+                colors = listOf(DecoPaperCream.copy(alpha = 0.30f), palette.decoGold.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.18f))
+            )
         }
     }
 
@@ -187,6 +195,7 @@ fun GalleryActionButton(
         GalleryButtonTone.DANGER_GLASS -> coral
         // 画报深墨字，浅暗主题同值
         GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream
     }
 
     val resolvedIconTint = iconTint ?: when (tone) {
@@ -195,6 +204,7 @@ fun GalleryActionButton(
         GalleryButtonTone.GLASS -> DecoGold
         GalleryButtonTone.DANGER_GLASS -> coral
         GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream
     }
 
     val shadowColor = when (tone) {
@@ -204,12 +214,14 @@ fun GalleryActionButton(
         GalleryButtonTone.GLASS -> (if (isDark) Color.Black else inkPrimary).copy(alpha = if (isDark) 0.42f else 0.12f)
         GalleryButtonTone.DANGER_GLASS -> coral.copy(alpha = 0.18f)
         GalleryButtonTone.IMMERSIVE -> DecoInkDeep.copy(alpha = 0.22f)
+        GalleryButtonTone.DECO_VERMILION -> Color.Black.copy(alpha = if (isDark) 0.38f else 0.24f)
     }
 
     val topSheenColor = when (tone) {
         GalleryButtonTone.GLASS, GalleryButtonTone.DANGER_GLASS ->
             Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
         GalleryButtonTone.IMMERSIVE -> Color.Transparent // 画报纸面无高光
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream.copy(alpha = 0.18f)
         else -> Color.White.copy(alpha = 0.24f)
     }
 
