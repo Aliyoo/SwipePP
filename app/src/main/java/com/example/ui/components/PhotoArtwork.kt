@@ -109,6 +109,7 @@ fun PhotoArtwork(
                     photo = photo,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
+                    containerColor = containerColor,
                     modifier = modifier
                 )
             } else {
@@ -159,6 +160,7 @@ fun PhotoArtwork(
                     photo = photo,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
+                    containerColor = containerColor,
                     modifier = imageModifier
                 )
             } else {
@@ -241,7 +243,8 @@ private fun PrivateVaultVideoPoster(
     photo: PhotoItemEntity,
     contentDescription: String?,
     modifier: Modifier,
-    contentScale: ContentScale
+    contentScale: ContentScale,
+    containerColor: Color
 ) {
     val context = LocalContext.current
     val frame by produceState<Bitmap?>(initialValue = null, photo.id) {
@@ -278,5 +281,5 @@ private fun PrivateVaultVideoPoster(
             contentScale = contentScale,
             modifier = modifier
         )
-    } ?: Box(modifier = modifier.background(SurfaceMuted))
+    } ?: Box(modifier = modifier.background(containerColor))
 }
