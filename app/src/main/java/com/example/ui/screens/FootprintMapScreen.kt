@@ -12,6 +12,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -146,6 +147,7 @@ import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.example.ui.theme.LocalFlipYearPalette
 import java.text.NumberFormat
@@ -1058,6 +1060,8 @@ fun FootprintMapScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp + floatingDockInset)
         ) {
             val currentKey = activeStopKey ?: return@AnimatedVisibility
+            val cardLiftY = remember(currentKey) { mutableFloatStateOf(0f) }
+            var cardLiftSettleJob by remember(currentKey) { mutableStateOf<Job?>(null) }
             val expanded by rememberUpdatedState(isCardExpanded)
             val activeKey by rememberUpdatedState(currentKey)
             val goToPlaceMedia by rememberUpdatedState<(String) -> Unit>({ openPlaceMedia(it) })
@@ -1109,7 +1113,10 @@ fun FootprintMapScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { cardHeightPx = it.height }
-                    .graphicsLayer { translationX = cardSwipeNudgeX.value }
+                    .graphicsLayer {
+                        translationX = cardSwipeNudgeX.value
+                        translationY = cardLiftY.floatValue
+                    }
                     .animateContentSize(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -1119,18 +1126,58 @@ fun FootprintMapScreen(
                     .pointerInput(currentKey, expandThresholdPx) {
                         var totalDrag = 0f
                         var beganExpanded = false
+                        fun settleCardLift() {
+                            cardLiftSettleJob?.cancel()
+                            cardLiftSettleJob = scope.launch {
+                                animate(
+                                    initialValue = cardLiftY.floatValue,
+                                    targetValue = 0f,
+                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                ) { value, _ -> cardLiftY.floatValue = value }
+                                cardLiftSettleJob = null
+                            }
+                        }
                         detectVerticalDragGestures(
-                            onDragStart = { totalDrag = 0f; beganExpanded = expanded },
-                            onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                            onDragStart = {
+                                cardLiftSettleJob?.cancel()
+                                cardLiftSettleJob = null
+                                totalDrag = 0f
+                                beganExpanded = expanded
+                            },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDrag += dragAmount
+                                // 拖动过程先跟手抬升/压回；越过半程时卡片已开始连续展开，
+                                // 拖回中线再松手仍可取消这次状态切换。
+                                cardLiftY.floatValue = if (totalDrag < 0f) {
+                                    (totalDrag * 0.24f).coerceIn(-30f, 0f)
+                                } else {
+                                    (totalDrag * 0.18f).coerceIn(0f, 18f)
+                                }
+                                if (!beganExpanded && totalDrag < -expandThresholdPx * 0.72f) {
+                                    isCardExpanded = true
+                                } else if (beganExpanded && totalDrag > expandThresholdPx * 0.72f) {
+                                    isCardExpanded = false
+                                }
+                            },
                             onDragEnd = {
-                                // 三段连续手势：短拉停在展开卡，一次长拉直接进照片网格；下拉回到紧凑态。
+                                // 三段目的地：短拉停在展开卡，一次长拉直接进照片网格；下拉回到紧凑态。
                                 val gridThresholdPx = expandThresholdPx * 4f
                                 if (totalDrag < -gridThresholdPx) {
                                     goToPlaceMedia(activeKey)
                                 } else if (totalDrag < -expandThresholdPx) {
                                     if (beganExpanded) goToPlaceMedia(activeKey)
                                     else isCardExpanded = true
-                                } else if (totalDrag > expandThresholdPx) isCardExpanded = false
+                                } else if (totalDrag > expandThresholdPx) {
+                                    isCardExpanded = false
+                                } else {
+                                    isCardExpanded = beganExpanded
+                                }
+                                settleCardLift()
+                            },
+                            onDragCancel = {
+                                isCardExpanded = beganExpanded
+                                settleCardLift()
                             }
                         )
                     }
