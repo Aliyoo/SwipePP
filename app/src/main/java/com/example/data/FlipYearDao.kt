@@ -788,9 +788,13 @@ interface FlipYearDao {
         bestPhotoId: Long,
         otherPhotoIds: List<Long>,
         trashedAtMillis: Long,
-        cleanupStreakDays: Int?
+        cleanupStreakDays: Int?,
+        additionalKeptPhotoIds: List<Long> = emptyList()
     ) {
-        updatePhotoStatus(bestPhotoId, PhotoStatus.KEPT.name, null)
+        val keptPhotoIds = (listOf(bestPhotoId) + additionalKeptPhotoIds).distinct()
+        keptPhotoIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            updatePhotosStatus(chunk, PhotoStatus.KEPT.name, null)
+        }
         otherPhotoIds.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             updatePhotosStatus(chunk, PhotoStatus.TRASHED.name, trashedAtMillis)
         }
@@ -815,19 +819,32 @@ interface FlipYearDao {
         trashedBytesDelta: Long,
         trashedPhotoIds: Set<Long>,
         processedAtMillis: Long,
-        action: CleanupSessionActionEntity?
+        action: CleanupSessionActionEntity?,
+        keptPhotoIds: List<Long> = emptyList()
     ) {
         val existingCard = getCleanupSessionCard(sessionId, cardKey)
         check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
             "Cleanup card is already processed"
         }
-        val requestedIds = ids.distinct()
-        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }
-        check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size && currentRows.all { it.status != status }) {
+        val primaryIds = ids.distinct()
+        val additionalKeptIds = keptPhotoIds.distinct()
+        check(primaryIds.isNotEmpty() && additionalKeptIds.none { it in primaryIds }) {
+            "Cleanup decision contains invalid photo targets"
+        }
+        val requestedIds = (primaryIds + additionalKeptIds).distinct()
+        val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }.associateBy { it.id }
+        check(currentRows.size == requestedIds.size &&
+            primaryIds.all { currentRows[it]?.status != status } &&
+            additionalKeptIds.all {
+                currentRows[it]?.status !in setOf(PhotoStatus.KEPT.name, PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name)
+            }) {
             "Cleanup decision contains missing or already-decided photos"
         }
-        val changedCount = updatePhotosStatusWithCleanupStreak(ids, status, trashedAtMillis, cleanupStreakDays)
-        check(changedCount == requestedIds.size) {
+        val changedCount = updatePhotosStatusWithCleanupStreak(primaryIds, status, trashedAtMillis, cleanupStreakDays)
+        val keptChangedCount = additionalKeptIds.chunked(SQLITE_BIND_CHUNK).sumOf { chunk ->
+            updatePhotosStatus(chunk, PhotoStatus.KEPT.name, null)
+        }
+        check(changedCount == primaryIds.size && keptChangedCount == additionalKeptIds.size) {
             "Cleanup decision did not change every requested photo"
         }
         recordCleanupSessionDecision(
@@ -934,20 +951,34 @@ interface FlipYearDao {
         trashedBytesDelta: Long,
         trashedPhotoIds: Set<Long>,
         processedAtMillis: Long,
-        action: CleanupSessionActionEntity?
+        action: CleanupSessionActionEntity?,
+        additionalKeptPhotoIds: List<Long> = emptyList()
     ) {
         val existingCard = getCleanupSessionCard(sessionId, cardKey)
         check(existingCard == null || (!existingCard.processed && !existingCard.decisionRecorded)) {
             "Cleanup card is already processed"
         }
-        val requestedIds = (listOf(bestPhotoId) + otherPhotoIds).distinct()
+        val additionalKeptIds = additionalKeptPhotoIds.distinct()
+        check(otherPhotoIds.none { it == bestPhotoId || it in additionalKeptIds }) {
+            "Cleanup burst decision contains conflicting photo targets"
+        }
+        val requestedIds = (listOf(bestPhotoId) + additionalKeptIds + otherPhotoIds).distinct()
         val currentRows = requestedIds.chunked(SQLITE_BIND_CHUNK).flatMap { getPhotosByIds(it) }.associateBy { it.id }
         check(requestedIds.isNotEmpty() && currentRows.size == requestedIds.size &&
             currentRows[bestPhotoId]?.status !in setOf(PhotoStatus.KEPT.name, PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name) &&
+            additionalKeptIds.all { id ->
+                currentRows[id]?.status !in setOf(PhotoStatus.KEPT.name, PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name)
+            } &&
             otherPhotoIds.distinct().all { id -> currentRows[id]?.status !in setOf(PhotoStatus.TRASHED.name, PhotoStatus.PURGED.name) }) {
             "Cleanup burst decision contains missing or already-decided photos"
         }
-        keepBestAndTrashOthersWithCleanupStreak(bestPhotoId, otherPhotoIds, trashedAtMillis, cleanupStreakDays)
+        keepBestAndTrashOthersWithCleanupStreak(
+            bestPhotoId = bestPhotoId,
+            otherPhotoIds = otherPhotoIds,
+            trashedAtMillis = trashedAtMillis,
+            cleanupStreakDays = cleanupStreakDays,
+            additionalKeptPhotoIds = additionalKeptIds
+        )
         recordCleanupSessionDecision(
             sessionId, cardKey, keptDelta, favoritedDelta, trashedDelta,
             trashedBytesDelta, trashedPhotoIds, processedAtMillis

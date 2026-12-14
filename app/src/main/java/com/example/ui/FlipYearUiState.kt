@@ -176,7 +176,9 @@ data class PhotoStateBackup(
     val previousLatitude: Double? = null,
     val previousLongitude: Double? = null,
     val previousGpsScanned: Boolean = false,
-    val favoriteTouched: Boolean = false
+    val favoriteTouched: Boolean = false,
+    // Status-only cleanup did not move the photo; undo must not overwrite a later album move.
+    val preserveOrganizationOnUndo: Boolean = false
 )
 
 data class PendingFavoriteConsent(
