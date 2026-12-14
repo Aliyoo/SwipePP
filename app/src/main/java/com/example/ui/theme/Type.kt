@@ -1,10 +1,14 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.example.R
 
@@ -69,6 +73,21 @@ private val editorialHero = xiaowei(30, 37, 0.3f)
 private val editorialPage = xiaowei(21, 27, 0.2f)
 private val editorialHeading = xiaowei(17, 22)
 
+private val MonoNumericDataRun = Regex("""[0-9]+(?:[.:][0-9]+)*(?:\s?(?:KB|MB|GB|s))?""")
+
+/** Keep Chinese prose neutral while giving embedded numeric/time/storage readouts the shared mono data voice. */
+fun monoNumericDataAnnotatedString(text: String): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    MonoNumericDataRun.findAll(text).forEach { match ->
+        append(text.substring(cursor, match.range.first))
+        withStyle(SpanStyle(fontFamily = JetBrainsMonoFontFamily)) {
+            append(match.value)
+        }
+        cursor = match.range.last + 1
+    }
+    append(text.substring(cursor))
+}
+
 /**
  * 画报编辑字阶。小薇用于题头、分章、作品标题和导航版签；图注和整理流程的可操作文案使用系统字体；说明、数据和输入保留功能字。
  * 印刷封面、月份印章允许艺术字号，语义文本优先用这些字阶。
@@ -83,8 +102,21 @@ object DecoType {
     val Place = xiaowei(16, 22)
     val Stamp = xiaowei(12, 16, 0.2f)
     val Navigation = xiaowei(13, 17, 0.25f)
-    val Action = xiaowei(14, 20)
+    val Action = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    )
     val Control = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp)
+    val ActionCompact = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
+    )
     val Meta get() = FlipYearTypography.labelMedium
     val Reading get() = FlipYearTypography.bodyMedium
     val RowTitle get() = FlipYearTypography.titleSmall

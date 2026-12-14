@@ -34,6 +34,9 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Prefer Maven Central mirror in CI
+        run: bash tools/ci/prefer-maven-central-mirror.sh
+
       - name: Provision Android virtual device
         env:
           API: ${{ matrix.api }}
@@ -108,6 +111,9 @@ jobs:
             test -f "$test_apk"
             "$adb" install -t "$app_apk"
             "$adb" install -t "$test_apk"
+            if [ "$API" = 34 ]; then
+              bash tools/ci/run-footprint-flow.sh
+            fi
             for appearance in light-standard light-large dark-large; do
               case "$appearance" in
                 light-standard) font=1.0; night=no ;;

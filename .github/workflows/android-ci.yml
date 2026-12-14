@@ -31,6 +31,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prefer Maven Central mirror in CI
+        run: bash tools/ci/prefer-maven-central-mirror.sh
+
       - name: Generate debug signing keystore
         run: |
           if [ ! -f debug.keystore ]; then

@@ -4,28 +4,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.PhotoItemEntity
 import com.example.data.SimilarityGroupEntity
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocalMediaAccessEpoch
 import com.example.ui.LocalMemoryContinuityController
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.screens.gallery.GallerySimilarityCompare
 import com.example.ui.screens.gallery.SimilarityDraft
 import com.example.ui.theme.DecoGoldOnPhoto
+import com.example.ui.theme.DecoType
 
 /** Only public library destinations opt in. Never install navigation on the overlay host. */
 class EditorialNavigation(
@@ -130,12 +133,28 @@ private fun CaptionLinks(
     onChapter: () -> Unit, onPlace: () -> Unit, onCompare: () -> Unit
 ) {
     @Composable fun link(tag: String, label: String, intent: String, click: () -> Unit) {
-        Text(label, color = DecoGoldOnPhoto, fontFamily = FontFamily.SansSerif, fontSize = 15.sp,
-            lineHeight = 20.sp, modifier = Modifier.testTag(tag)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.testTag(tag)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .clickable(role = Role.Button, onClickLabel = intent, onClick = click)
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 6.dp, vertical = 12.dp))
+        ) {
+            Text(
+                label,
+                color = DecoGoldOnPhoto,
+                style = DecoType.Control,
+                textDecoration = TextDecoration.Underline
+            )
+            DecoIcon(
+                kind = DecoIconKind.CHEVRON_RIGHT,
+                color = DecoGoldOnPhoto.copy(alpha = 0.82f),
+                iconSize = 11.dp,
+                contentDescription = null
+            )
+        }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (photo.hasCaptionDay()) {
             link("caption_chapter", stringResource(R.string.caption_day, photo.month, photo.day),
                 stringResource(R.string.caption_chapter), onChapter)

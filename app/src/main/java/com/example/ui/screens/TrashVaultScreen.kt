@@ -286,9 +286,7 @@ fun TrashVaultScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.vault_session_filter_only, displayedTrashed.size),
-                            fontSize = 13.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.SemiBold,
+                            style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                             color = DecoInkOnGround,
                             modifier = Modifier.weight(1f)
                         )
@@ -300,9 +298,8 @@ fun TrashVaultScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.vault_view_all_count, uiState.trashedPhotos.size),
-                                fontFamily = DecoDisplayFontFamily,
-                                color = DecoGold,
-                                fontWeight = FontWeight.Bold
+                                style = DecoType.ActionCompact,
+                                color = DecoGold
                             )
                         }
                     }
@@ -1365,10 +1362,7 @@ private fun VaultDecoOutlineButton(
             }
             Text(
                 text = text,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                style = DecoType.Action.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
                 color = gold,
                 maxLines = 2,
                 overflow = TextOverflow.Clip,

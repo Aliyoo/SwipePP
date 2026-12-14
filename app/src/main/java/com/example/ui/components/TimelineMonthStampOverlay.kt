@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -81,7 +83,9 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.monoNumericDataAnnotatedString
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -304,15 +308,13 @@ fun MonthlyClusterHeaderStamp(
         )
         return
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp)
-            .testTag("timeline_cluster_header_${cluster.yearMonthKey}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // 画报月名 + 干支纪年副标
+    val stackMetaForLargeText = LocalDensity.current.fontScale >= 1.25f
+    val headerModifier = modifier
+        .fillMaxWidth()
+        .padding(top = 10.dp, bottom = 4.dp)
+        .testTag("timeline_cluster_header_${cluster.yearMonthKey}")
+
+    val monthTitle: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -333,56 +335,90 @@ fun MonthlyClusterHeaderStamp(
                 color = deco.decoGold
             )
         }
+    }
 
-        // 栏目细线（弱金发丝）
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(deco.decoGold.copy(alpha = 0.45f))
+    val metadata: @Composable (Modifier) -> Unit = { textModifier ->
+        Text(
+            text = monoNumericDataAnnotatedString(cluster.compactSummaryText),
+            style = DecoType.Meta,
+            color = deco.decoInkOnGround.copy(alpha = 0.62f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = textModifier
         )
+    }
 
-        // 计数 + 金边动作跳签（选本月 / 整理·重温 / 已整理金章）
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = cluster.compactSummaryText,
-                fontSize = 12.sp,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 1.sp,
-                color = deco.decoInkOnGround.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-if (!isSelectionMode && onCleanMonth != null) {
-                Surface(
-                    onClick = onCleanMonth,
-                    shape = JumpChipShape,
-                    color = if (cluster.isCleaned) deco.decoGold else Color.Transparent,
-                    border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("timeline_clean_month_${cluster.yearMonthKey}")
-                ) {
-                    Text(
-                        text = if (cluster.isCleaned) "重温" else "整理",
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = if (cluster.isCleaned) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            } else if (cluster.isCleaned) {
-                DecoIcon(
-                    kind = DecoIconKind.CHECK_CIRCLE,
-                    color = deco.decoGold,
-                    iconSize = 13.dp,
-                    contentDescription = stringResource(R.string.timeline_month_cleaned_tag)
+    val actionContent: @Composable () -> Unit = {
+        if (!isSelectionMode && onCleanMonth != null) {
+            Surface(
+                onClick = onCleanMonth,
+                shape = JumpChipShape,
+                color = if (cluster.isCleaned) deco.decoGold else Color.Transparent,
+                border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
+                modifier = Modifier.testTag("timeline_clean_month_${cluster.yearMonthKey}")
+            ) {
+                Text(
+                    text = stringResource(if (cluster.isCleaned) R.string.month_revisit_short else R.string.similarity_organize),
+                    style = DecoType.ActionCompact,
+                    color = if (cluster.isCleaned) deco.decoMat else deco.decoGold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    maxLines = 1
                 )
             }
+        } else if (cluster.isCleaned) {
+            DecoIcon(
+                kind = DecoIconKind.CHECK_CIRCLE,
+                color = deco.decoGold,
+                iconSize = 13.dp,
+                contentDescription = stringResource(R.string.timeline_month_cleaned_tag)
+            )
+        }
+    }
+
+    if (stackMetaForLargeText) {
+        Column(
+            modifier = headerModifier,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                monthTitle()
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(1.dp)
+                        .background(deco.decoGold.copy(alpha = 0.45f))
+                )
+                actionContent()
+            }
+            metadata(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            modifier = headerModifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            monthTitle()
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(deco.decoGold.copy(alpha = 0.45f))
+                )
+                metadata(
+                    Modifier.background(deco.decoGround)
+                )
+            }
+            actionContent()
         }
     }
 }

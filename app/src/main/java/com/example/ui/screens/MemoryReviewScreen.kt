@@ -1002,7 +1002,7 @@ private fun MemoryActionButton(
             .testTag(testTag)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-            Text(label, fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold, color = DecoInkOnGround, textAlign = TextAlign.Center)
+            Text(label, style = DecoType.Action, color = DecoInkOnGround, textAlign = TextAlign.Center)
         }
     }
 }
@@ -1163,9 +1163,8 @@ private fun MemoryReviewToggle(
         Box(contentAlignment = Alignment.Center) {
             Text(
                 label,
-                fontFamily = DecoDisplayFontFamily,
+                style = DecoType.ActionCompact,
                 fontWeight = if (enabled) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 12.sp,
                 color = DecoInkOnGround,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

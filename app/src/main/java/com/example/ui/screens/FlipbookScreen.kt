@@ -2118,6 +2118,11 @@ private fun CalendarDaySlot(
 ) {
     val hasPhoto = coverPhoto != null
     val dayDesc = if (hasPhoto) stringResource(R.string.calendar_day_with_media_cd, month, day, itemsCount) else stringResource(R.string.calendar_day_empty_cd, month, day)
+    // Calendar numerals live inside fixed-density cells; keep their rendered size stable so
+    // large system fonts do not make adjacent date/count badges collide.
+    val calendarFontScale = LocalDensity.current.fontScale
+    val denseLabelCompensation = if (calendarFontScale > 1f) 1f / calendarFontScale else 1f
+    val denseLabelSize = 12.sp * denseLabelCompensation
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
@@ -2168,7 +2173,7 @@ private fun CalendarDaySlot(
             Text(
                 text = day.toString(),
                 fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
+                fontSize = denseLabelSize,
                 fontWeight = if (hasPhoto) FontWeight.Bold else FontWeight.Normal,
                 color = if (hasPhoto) DecoPaperCream else DecoInkOnGround.copy(alpha = 0.62f)
             )
@@ -2218,7 +2223,7 @@ private fun CalendarDaySlot(
                 Text(
                     text = "$itemsCount",
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 12.sp,
+                    fontSize = denseLabelSize,
                     fontWeight = FontWeight.Bold,
                     color = DecoPaperCream,
                     maxLines = 1,

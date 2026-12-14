@@ -108,6 +108,10 @@ class RefactoringVerificationTest {
 
         val curatedPhoto = photo(3L, caption = "清水寺石阶晚霞")
         assertEquals("清水寺石阶晚霞", formatEditorialPhotoTitle(curatedPhoto))
+
+        val captionLinkedPhoto = photo(4L, caption = "20261109_091925", locationName = null)
+        val captionLinkedTitle = formatEditorialPhotoTitle(captionLinkedPhoto, includeDateFallback = false)
+        assertFalse("Caption-linked reader title should not repeat the day link: $captionLinkedTitle", captionLinkedTitle.contains("10月18日"))
     }
 
     @Test

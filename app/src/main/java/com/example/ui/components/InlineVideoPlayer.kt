@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -79,12 +80,12 @@ import com.example.data.PhotoItemEntity
 import com.example.data.privatevault.PrivateVaultDataSource
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
-import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGroundDeep
-import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.SurfaceMuted
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 
@@ -348,6 +349,7 @@ fun InlineVideoPlayer(
                 contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.HERO_CARD,
+                containerColor = if (showFullControls) Color.Transparent else SurfaceMuted,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -398,9 +400,9 @@ fun InlineVideoPlayer(
             }
         }
 
-        // Center Play/Pause Seal Orb (shown when paused, or when chrome is visible in full-control mode)
+        // Center play cue appears only when the bottom transport is hidden; this avoids duplicate controls.
         AnimatedVisibility(
-            visible = !cardPlayback && playbackError == null && (!isPlaying || (showFullControls && showChrome)),
+            visible = !cardPlayback && playbackError == null && !isPlaying && (!showFullControls || !showChrome),
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -408,8 +410,8 @@ fun InlineVideoPlayer(
                 iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
                 contentDescription = stringResource(if (isPlaying) R.string.video_pause else R.string.cd_play_video),
                 onClick = togglePlayPause,
-                size = if (showFullControls) 64.dp else 54.dp,
-                iconSize = if (showFullControls) 34.dp else 28.dp,
+                size = if (showFullControls) 58.dp else 54.dp,
+                iconSize = if (showFullControls) 30.dp else 28.dp,
                 modifier = Modifier.testTag("inline_video_play_pause")
             )
         }
@@ -453,7 +455,7 @@ fun InlineVideoPlayer(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = DecoInkOnGround
+                            color = DecoPaperCream
                         )
 
                         Slider(
@@ -470,8 +472,8 @@ fun InlineVideoPlayer(
                             },
                             colors = SliderDefaults.colors(
                                 thumbColor = DecoPaperCream,
-                                activeTrackColor = DecoGold,
-                                inactiveTrackColor = DecoGold.copy(alpha = 0.30f)
+                                activeTrackColor = DecoGoldOnPhoto,
+                                inactiveTrackColor = DecoPaperCream.copy(alpha = 0.24f)
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -483,7 +485,7 @@ fun InlineVideoPlayer(
                             text = formatVideoDuration(safeDuration),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
-                            color = DecoInkOnGround.copy(alpha = 0.62f)
+                            color = DecoPaperCream.copy(alpha = 0.66f)
                         )
 
                         DecoSealChipButton(
@@ -511,15 +513,8 @@ fun InlineVideoPlayer(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    // 摩登画报控制托盘：画报纸面版面（金发丝描边 + 3dp 小圆角，平涂无玻璃高光）
-                    DecoPosterPanel(
-                        radius = 3.dp,
-                        borderAlpha = 0.5f,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            scrubberContent()
-                        }
+                    DecoDarkTransportPanel(modifier = Modifier.fillMaxWidth()) {
+                        scrubberContent()
                     }
                 }
             }
@@ -657,6 +652,7 @@ private fun SampleVideoInlinePreview(
             contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
             showVideoBadge = false,
             downsampleTier = ImageDownsampleTier.HERO_CARD,
+            containerColor = if (showFullControls) Color.Transparent else SurfaceMuted,
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (cardPlayback) Modifier else Modifier.clickable(
@@ -677,7 +673,7 @@ private fun SampleVideoInlinePreview(
         )
 
         AnimatedVisibility(
-            visible = !cardPlayback && (!isPlaying || (showFullControls && showChrome)),
+            visible = !cardPlayback && !isPlaying && (!showFullControls || !showChrome),
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -685,8 +681,8 @@ private fun SampleVideoInlinePreview(
                 iconKind = if (isPlaying) DecoIconKind.PAUSE else DecoIconKind.PLAY,
                 contentDescription = stringResource(if (isPlaying) R.string.video_pause_preview else R.string.video_play_preview),
                 onClick = { isPlaying = !isPlaying },
-                size = if (showFullControls) 64.dp else 54.dp,
-                iconSize = if (showFullControls) 34.dp else 28.dp
+                size = if (showFullControls) 58.dp else 54.dp,
+                iconSize = if (showFullControls) 30.dp else 28.dp
             )
         }
 
@@ -711,13 +707,13 @@ private fun SampleVideoInlinePreview(
                     ) {
                         DecoIcon(
                             kind = DecoIconKind.VIDEOCAM,
-                            color = DecoGold,
+                            color = DecoGoldOnPhoto,
                             iconSize = 13.dp
                         )
                         Text(
                             text = stringResource(R.string.sample_video_preview_notice),
                             style = MaterialTheme.typography.labelSmall,
-                            color = DecoInkOnGround.copy(alpha = 0.62f)
+                            color = DecoPaperCream.copy(alpha = 0.66f)
                         )
                     }
                     Row(
@@ -735,15 +731,15 @@ private fun SampleVideoInlinePreview(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = DecoInkOnGround
+                            color = DecoPaperCream
                         )
                         Slider(
                             value = progress,
                             onValueChange = { elapsedMs = (it * totalMs).toLong() },
                             colors = SliderDefaults.colors(
                                 thumbColor = DecoPaperCream,
-                                activeTrackColor = DecoGold,
-                                inactiveTrackColor = DecoGold.copy(alpha = 0.30f)
+                                activeTrackColor = DecoGoldOnPhoto,
+                                inactiveTrackColor = DecoPaperCream.copy(alpha = 0.24f)
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -753,7 +749,7 @@ private fun SampleVideoInlinePreview(
                             text = formatVideoDuration(totalMs),
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 12.sp,
-                            color = DecoInkOnGround.copy(alpha = 0.62f)
+                            color = DecoPaperCream.copy(alpha = 0.66f)
                         )
                     }
                 }
@@ -774,15 +770,8 @@ private fun SampleVideoInlinePreview(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    // 摩登画报控制托盘：画报纸面版面（金发丝描边 + 3dp 小圆角，平涂无玻璃高光）
-                    DecoPosterPanel(
-                        radius = 3.dp,
-                        borderAlpha = 0.5f,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            sampleScrubberContent()
-                        }
+                    DecoDarkTransportPanel(modifier = Modifier.fillMaxWidth()) {
+                        sampleScrubberContent()
                     }
                 }
             }
@@ -906,23 +895,40 @@ private fun DecoVideoInkOrb(
         Surface(
             onClick = onClick,
             shape = CircleShape,
-            color = DecoScrimInk.copy(alpha = 0.72f),
-            border = BorderStroke(1.2.dp, DecoGold.copy(alpha = 0.85f)),
+            color = DecoScrimInk.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
             modifier = orbModifier,
             content = orbContent
         )
     } else {
         Surface(
             shape = CircleShape,
-            color = DecoScrimInk.copy(alpha = 0.72f),
-            border = BorderStroke(1.2.dp, DecoGold.copy(alpha = 0.85f)),
+            color = DecoScrimInk.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
             modifier = orbModifier,
             content = orbContent
         )
     }
 }
 
-/** 方章控制钮：纸地底 + 1.2dp 金描边小方章（3dp 圆角），压画报纸面控制托盘。 */
+@Composable
+private fun DecoDarkTransportPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = DecoScrimInk.copy(alpha = 0.90f),
+        border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.42f)),
+        modifier = modifier
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            content()
+        }
+    }
+}
+
+/** 方章控制钮：暗房墨底 + 1dp 亮金描边小方章（3dp 圆角），压深色媒体控制托盘。 */
 @Composable
 private fun DecoSealChipButton(
     iconKind: DecoIconKind,
@@ -932,12 +938,12 @@ private fun DecoSealChipButton(
     size: Dp = 34.dp,
     iconSize: Dp = 18.dp
 ) {
-    val gold = DecoGold
+    val gold = DecoGoldOnPhoto
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(3.dp),
-        color = DecoGround.copy(alpha = 0.55f),
-        border = BorderStroke(1.2.dp, gold),
+        color = DecoScrimInk.copy(alpha = 0.58f),
+        border = BorderStroke(1.dp, gold.copy(alpha = 0.72f)),
         modifier = modifier.size(size)
     ) {
         Box(contentAlignment = Alignment.Center) {

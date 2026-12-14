@@ -78,6 +78,7 @@ import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -580,9 +581,7 @@ internal fun ModernArcSwipeCard(
                                 )
                                 Text(
                                     text = stringResource(R.string.cleaner_release_trash, formatStorageSize(item.totalBytes)),
-                                    fontSize = 14.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = DecoType.Control.copy(fontWeight = FontWeight.SemiBold),
                                     color = DecoInkDeep
                                 )
                             }
@@ -622,9 +621,7 @@ internal fun ModernArcSwipeCard(
                                     } else {
                                         stringResource(R.string.cleaner_release_keep)
                                     },
-                                    fontSize = 14.sp,
-                                    fontFamily = DecoDisplayFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = DecoType.Control.copy(fontWeight = FontWeight.SemiBold),
                                     color = DecoInkDeep
                                 )
                             }
@@ -657,18 +654,14 @@ internal fun ModernArcSwipeCard(
                     if (item is CleanupCardItem.BurstStack) {
                         Text(
                             text = stringResource(R.string.cleaner_expand_burst),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            color = decoGold,
-                            fontWeight = FontWeight.Bold
+                            style = DecoType.ActionCompact,
+                            color = decoGold
                         )
                     } else if (item.primaryPhoto.isVideo) {
                         Text(
                             text = stringResource(R.string.cleaner_playing_tap_fullscreen),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            color = decoGold,
-                            fontWeight = FontWeight.Bold
+                            style = DecoType.ActionCompact,
+                            color = decoGold
                         )
                     }
                 }

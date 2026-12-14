@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +71,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -77,7 +81,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -94,6 +100,7 @@ import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.monoNumericDataAnnotatedString
 
 // Hoisted static shapes & invariant overlay colors to guarantee zero per-tile allocations during high-FPS scrolling
 // 摩登画报造型语法：画片圆角 2~4dp（弃 10~22dp 大圆角）
@@ -114,9 +121,9 @@ private val DecoBadgeBorder = Color(0x40EFE3C8)
 private val SequencePillBg = Color(0x8C000000)
 private val UnselectedCheckBg = Color(0x47000000)
 private val UnselectedCheckBorder = Color(0xEBEFE3C8)
-// 最优签边框：主题金 40%（与相邻 decoGold 派生编码一致，弃 0x66C9A24A 固定暗金写法）
+// 最优签边框：主题金高置信描边，避免选中态在深绿纸面上发灰
 private val BestActiveBorder: Color
-    @Composable get() = DecoGold.copy(alpha = 0.40f)
+    @Composable get() = DecoGold.copy(alpha = 0.78f)
 
 // 干支纪年（2026 丙午 / 2025 乙巳 / 2024 甲辰 / 2023 癸卯 / 2022 壬寅 —— 通式推算）
 private val DecoStems = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
@@ -1246,7 +1253,7 @@ internal fun ExpandedBurstStackTray(
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                         Text(
-                            text = headerSubtitle,
+                            text = monoNumericDataAnnotatedString(headerSubtitle),
                             style = DecoType.Meta,
                             color = LocalFlipYearPalette.current.decoInkOnGround.copy(alpha = 0.65f),
                             maxLines = 1,
@@ -1276,7 +1283,7 @@ internal fun ExpandedBurstStackTray(
                         )
                         Text(
                             text = stringResource(R.string.action_collapse_text),
-                            style = DecoType.Action,
+                            style = DecoType.ActionCompact,
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                     }
@@ -1292,34 +1299,102 @@ internal fun ExpandedBurstStackTray(
                     strip.scrollToItem(index)
                 }
             }
-            LazyRow(
-                state = strip,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                itemsIndexed(
-                    items = burst.photos,
-                    key = { _, p -> p.id },
-                    contentType = { _, _ -> "burst_frame" }
-                ) { idx, photo ->
-                    val isBest = photo.id == burst.bestPhoto.id
-                    val isSelected = isSelectionMode && (photo.id in selectedPhotoIds)
-                    val deltaSeconds = ((photo.takenAtMillis - firstTimestamp) / 1000L).coerceAtLeast(0L)
+            // Swallow only the horizontal overscroll left after the strip reaches an edge.
+            // Otherwise that remainder continues into the outer month pager during the same gesture.
+            val stripOverscrollGuard = remember {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        return if (source == NestedScrollSource.UserInput && available.x != 0f) {
+                            Offset(available.x, 0f)
+                        } else {
+                            Offset.Zero
+                        }
+                    }
 
-                    BurstFrameCard(
-                        index = idx,
-                        photo = photo,
-                        isBest = isBest,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = isSelected,
-                        deltaSeconds = deltaSeconds,
-                        onSelectBest = { onSelectBest(photo) },
-                        onTrash = { onTrashPhoto(photo) },
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        return if (available.x != 0f) Velocity(available.x, 0f) else Velocity.Zero
+                    }
+                }
+            }
+            val stripCanScroll = strip.canScrollForward || strip.canScrollBackward
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (stripCanScroll) Modifier.nestedScroll(stripOverscrollGuard) else Modifier)
+            ) {
+                LazyRow(
+                    state = strip,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(
+                        items = burst.photos,
+                        key = { _, p -> p.id },
+                        contentType = { _, _ -> "burst_frame" }
+                    ) { idx, photo ->
+                        val isBest = photo.id == burst.bestPhoto.id
+                        val isSelected = isSelectionMode && (photo.id in selectedPhotoIds)
+                        val deltaSeconds = ((photo.takenAtMillis - firstTimestamp) / 1000L).coerceAtLeast(0L)
+
+                        BurstFrameCard(
+                            index = idx,
+                            photo = photo,
+                            isBest = isBest,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            deltaSeconds = deltaSeconds,
+                            onSelectBest = { onSelectBest(photo) },
+                            onTrash = { onTrashPhoto(photo) },
+                            onClick = {
+                                if (isSelectionMode) onToggleSelectPhoto(photo) else onPhotoClick(photo)
+                            },
+                            onLongClick = { onLongPressSelectPhoto(photo) }
+                        )
+                    }
+                }
+
+                val stripDensity = LocalDensity.current
+                val viewportEnd = strip.layoutInfo.viewportEndOffset
+                val peekingNextWidth = strip.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.offset + it.size > viewportEnd }
+                    ?.let { (viewportEnd - it.offset).coerceAtLeast(0) }
+                    ?: 0
+                val enoughNextPeek = peekingNextWidth >= with(stripDensity) { 12.dp.toPx() }
+                if (strip.canScrollForward && !enoughNextPeek) {
+                    val trayScope = rememberCoroutineScope()
+                    val deco = LocalFlipYearPalette.current
+                    Surface(
                         onClick = {
-                            if (isSelectionMode) onToggleSelectPhoto(photo) else onPhotoClick(photo)
+                            val viewportEnd = strip.layoutInfo.viewportEndOffset
+                            val peekingIndex = strip.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.offset + it.size > viewportEnd }
+                                ?.index
+                            val nextIndex = (peekingIndex ?: (strip.firstVisibleItemIndex + 1))
+                                .coerceAtMost(burst.photos.lastIndex)
+                            trayScope.launch { strip.animateScrollToItem(nextIndex) }
                         },
-                        onLongClick = { onLongPressSelectPhoto(photo) }
-                    )
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.52f),
+                        border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.72f)),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 5.dp)
+                            .size(32.dp)
+                            .testTag("burst_scroll_next_button_${burst.groupId}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            DecoIcon(
+                                kind = DecoIconKind.CHEVRON_RIGHT,
+                                color = DecoPaperCream,
+                                iconSize = 16.dp,
+                                contentDescription = stringResource(R.string.burst_scroll_next_cd)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1332,7 +1407,7 @@ internal fun ExpandedBurstStackTray(
                 GalleryActionButton(
                     text = keepBestLabel,
                     leadingIconKind = DecoIconKind.SPARKLE,
-                    tone = GalleryButtonTone.IMMERSIVE,
+                    tone = GalleryButtonTone.DECO_VERMILION,
                     height = 44.dp,
                     shape = TileShape,
                     onClick = { onKeepBest(burst.bestPhoto) },
@@ -1361,6 +1436,7 @@ private fun BurstFrameCard(
 ) {
     val highlight = isSelected || isBest
     val deco = LocalFlipYearPalette.current
+    val frameWidth = if (LocalDensity.current.fontScale >= 1.25f) 176.dp else 146.dp
     val containerColor = when {
         isSelected -> deco.decoVerm.copy(alpha = 0.16f)
         isBest -> deco.decoGold.copy(alpha = 0.16f)
@@ -1370,7 +1446,7 @@ private fun BurstFrameCard(
 
     Column(
         modifier = Modifier
-            .width(146.dp)
+            .width(frameWidth)
             .clip(FrameCardShape)
             .background(containerColor)
             .border(
@@ -1455,7 +1531,7 @@ private fun BurstFrameCard(
                     )
                     Text(
                         text = stringResource(R.string.burst_best_label),
-                        style = DecoType.Meta,
+                        style = DecoType.Stamp,
                         color = DecoPaperCream
                     )
                 }
@@ -1469,26 +1545,41 @@ private fun BurstFrameCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.comparison_quality_label, photo.qualityScore),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.95f else 0.78f)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.comparison_quality_word),
+                    style = DecoType.Meta,
+                    color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.88f else 0.72f)
+                )
+                Text(
+                    text = photo.qualityScore.toString(),
+                    style = DecoType.Data.copy(fontWeight = FontWeight.Bold),
+                    color = deco.decoInkOnGround.copy(alpha = if (isBest) 0.95f else 0.78f),
+                    maxLines = 1
+                )
+            }
             Text(
                 text = formatStorageSize(photo.fileSizeBytes),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 12.sp,
-                letterSpacing = 0.8.sp,
-                color = deco.decoInkOnGround.copy(alpha = 0.55f)
+                style = DecoType.Data,
+                color = deco.decoInkOnGround.copy(alpha = 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        val bestActiveBrush = activeChromeSatinBrush()
+        val bestActiveBrush = remember(deco) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    deco.decoGold.copy(alpha = 0.30f),
+                    deco.decoGold.copy(alpha = 0.16f)
+                )
+            )
+        }
         val bestIdleBrush = remember(deco) {
             Brush.verticalGradient(
                 colors = listOf(
@@ -1507,7 +1598,7 @@ private fun BurstFrameCard(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .clip(SmallButtonShape)
                     .background(if (isBest) bestActiveBrush else bestIdleBrush)
                     .border(
@@ -1520,7 +1611,7 @@ private fun BurstFrameCard(
                 Text(
                     text = stringResource(if (isBest) R.string.burst_best_selected else R.string.burst_set_best),
                     style = DecoType.Action,
-                    color = if (isBest) deco.decoMat else deco.decoInkOnGround
+                    color = deco.decoInkOnGround
                 )
             }
 
@@ -1571,15 +1662,13 @@ private fun DecoMonthClusterHeader(
         )
         return
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp)
-            .testTag("timeline_cluster_header_${cluster.yearMonthKey}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // 画报月名 + 干支纪年副标
+    val stackMetaForLargeText = LocalDensity.current.fontScale >= 1.25f
+    val headerModifier = modifier
+        .fillMaxWidth()
+        .padding(top = 10.dp, bottom = 4.dp)
+        .testTag("timeline_cluster_header_${cluster.yearMonthKey}")
+
+    val monthTitle: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1600,59 +1689,92 @@ private fun DecoMonthClusterHeader(
                 color = deco.decoGold
             )
         }
+    }
 
-        // 栏目细线
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(deco.decoGold.copy(alpha = 0.45f))
+    val metadata: @Composable (Modifier) -> Unit = { textModifier ->
+        Text(
+            text = monoNumericDataAnnotatedString(cluster.compactSummaryText),
+            style = DecoType.Meta,
+            color = deco.decoInkOnGround.copy(alpha = 0.62f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = textModifier
         )
+    }
 
-        // 计数 + 动作跳签（选本月 / 整理·重温 / 已整理）
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = cluster.compactSummaryText,
-                fontSize = 12.sp,
-                fontFamily = DecoDisplayFontFamily,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 1.sp,
-                color = deco.decoInkOnGround.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-if (!isSelectionMode && onCleanMonth != null) {
-                Surface(
-                    onClick = onCleanMonth,
-                    shape = PillShape,
-                    color = if (cluster.isCleaned) deco.decoGold else Color.Transparent,
-                    border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .widthIn(min = 44.dp)
-                        .testTag("timeline_clean_month_${cluster.yearMonthKey}")
-                ) {
-                    Text(
-                        text = stringResource(if (cluster.isCleaned) R.string.month_revisit_short else R.string.similarity_organize),
-                        fontSize = 12.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = if (cluster.isCleaned) deco.decoMat else deco.decoGold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        maxLines = 1
-                    )
-                }
-            } else if (cluster.isCleaned) {
-                DecoIcon(
-                    kind = DecoIconKind.CHECK_CIRCLE,
-                    color = deco.decoGold,
-                    iconSize = 13.dp,
-                    contentDescription = stringResource(R.string.timeline_month_cleaned_tag)
+    val actionContent: @Composable () -> Unit = {
+        if (!isSelectionMode && onCleanMonth != null) {
+            Surface(
+                onClick = onCleanMonth,
+                shape = PillShape,
+                color = if (cluster.isCleaned) deco.decoGold else Color.Transparent,
+                border = BorderStroke(1.dp, deco.decoGold.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .widthIn(min = 44.dp)
+                    .testTag("timeline_clean_month_${cluster.yearMonthKey}")
+            ) {
+                Text(
+                    text = stringResource(if (cluster.isCleaned) R.string.month_revisit_short else R.string.similarity_organize),
+                    style = DecoType.ActionCompact,
+                    color = if (cluster.isCleaned) deco.decoMat else deco.decoGold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    maxLines = 1
                 )
             }
+        } else if (cluster.isCleaned) {
+            DecoIcon(
+                kind = DecoIconKind.CHECK_CIRCLE,
+                color = deco.decoGold,
+                iconSize = 13.dp,
+                contentDescription = stringResource(R.string.timeline_month_cleaned_tag)
+            )
+        }
+    }
+
+    if (stackMetaForLargeText) {
+        Column(
+            modifier = headerModifier,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                monthTitle()
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(1.dp)
+                        .background(deco.decoGold.copy(alpha = 0.45f))
+                )
+                actionContent()
+            }
+            metadata(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            modifier = headerModifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            monthTitle()
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(deco.decoGold.copy(alpha = 0.45f))
+                )
+                metadata(
+                    Modifier.background(deco.decoGround)
+                )
+            }
+            actionContent()
         }
     }
 }

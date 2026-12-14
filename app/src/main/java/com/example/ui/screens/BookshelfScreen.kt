@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -383,36 +384,76 @@ fun BookshelfScreen(
                         .padding(top = 4.dp, bottom = 2.dp)
                         .testTag("bookshelf_sample_only_permission_hint")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.bookshelf_sample_only_permission),
-                            style = DecoType.Meta,
-                            color = groundInk.copy(alpha = 0.88f),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = stringResource(R.string.action_remove_sample),
-                            style = DecoType.Meta,
-                            color = groundInk.copy(alpha = 0.62f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(color = verm)
-                                ) { onRemoveDemoArchive() }
-                                .testTag("bookshelf_remove_demo_button")
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.action_grant_media),
-                            style = DecoType.Action,
-                            color = gold,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
+                    val stackPermissionHint = LocalDensity.current.fontScale >= 1.25f
+                    if (stackPermissionHint) {
+                        Column(
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bookshelf_sample_only_permission),
+                                style = DecoType.Meta,
+                                color = groundInk.copy(alpha = 0.88f),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_remove_sample),
+                                    style = DecoType.Control,
+                                    color = groundInk.copy(alpha = 0.62f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(color = verm)
+                                        ) { onRemoveDemoArchive() }
+                                        .testTag("bookshelf_remove_demo_button")
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.action_grant_media),
+                                    style = DecoType.Action,
+                                    color = gold,
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bookshelf_sample_only_permission),
+                                style = DecoType.Meta,
+                                color = groundInk.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_remove_sample),
+                                style = DecoType.Control,
+                                color = groundInk.copy(alpha = 0.62f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = ripple(color = verm)
+                                    ) { onRemoveDemoArchive() }
+                                    .testTag("bookshelf_remove_demo_button")
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_grant_media),
+                                style = DecoType.Action,
+                                color = gold,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
                     }
                 }
             } else if (uiState.hasSamplePhotos) {
@@ -520,10 +561,7 @@ fun BookshelfScreen(
                         )
                         Text(
                             text = stringResource(R.string.action_grant_access_short),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.14.sp,
+                            style = DecoType.ActionCompact,
                             color = gold
                         )
                     }
@@ -1004,7 +1042,7 @@ private fun DecoYearCell(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .heightIn(min = 58.dp)
                 .clip(shape)
                 .background(if (isSelected) gold.copy(alpha = 0.16f) else mat.copy(alpha = 0.50f))
                 .border(1.dp, if (isSelected) gold else gold.copy(alpha = 0.45f), shape)

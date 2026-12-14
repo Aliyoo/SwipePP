@@ -63,7 +63,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -237,7 +236,7 @@ fun TimelineGlobalSearchBar(
                     if (rawKeyword.isEmpty()) {
                         Text(
                             text = stringResource(R.string.timeline_search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = DecoType.Control,
                             color = DecoInkOnGround.copy(alpha = 0.55f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -247,9 +246,8 @@ fun TimelineGlobalSearchBar(
                         value = rawKeyword,
                         onValueChange = onKeywordChange,
                         singleLine = true,
-                        textStyle = TextStyle(
+                        textStyle = DecoType.Control.copy(
                             color = DecoInkOnGround,
-                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium
                         ),
                         cursorBrush = SolidColor(DecoGold),
@@ -622,9 +620,8 @@ fun TimelineSearchFilterSheet(
                     ) {
                         Text(
                             text = stringResource(R.string.timeline_reset_filters),
-                            fontFamily = DecoDisplayFontFamily,
-                            color = DecoVerm,
-                            fontWeight = FontWeight.SemiBold
+                            style = DecoType.Action,
+                            color = DecoVerm
                         )
                     }
                 }
@@ -1013,8 +1010,7 @@ fun TimelineDateRangePickerDialog(
             ) {
                 Text(
                     text = stringResource(R.string.action_confirm),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
+                    style = DecoType.Action,
                     color = DecoGold
                 )
             }
@@ -1028,7 +1024,7 @@ fun TimelineDateRangePickerDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.action_clear),
-                            fontFamily = DecoDisplayFontFamily,
+                            style = DecoType.Action,
                             color = DecoVerm
                         )
                     }
@@ -1036,7 +1032,7 @@ fun TimelineDateRangePickerDialog(
                 TextButton(onClick = onDismiss) {
                     Text(
                         text = stringResource(R.string.action_cancel),
-                        fontFamily = DecoDisplayFontFamily,
+                        style = DecoType.Action,
                         color = DecoInkOnGround.copy(alpha = 0.66f)
                     )
                 }
