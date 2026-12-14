@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -81,7 +83,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
 import kotlin.math.absoluteValue
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -125,14 +129,15 @@ import com.example.ui.theme.EmeraldKeep
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.SolarAmber
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
  * Editorial full-screen darkroom photo & video inspection lightbox.
- * Supports left/right paging across the current photo collection, button/back dismissal,
- * pinch/double-tap zoom, favorite toggle, and auto-advancing after triage actions.
+ * Supports left/right paging across the current photo collection, button/back or cancellable
+ * pull-down dismissal, pinch/double-tap zoom, favorite toggle, and auto-advancing after triage actions.
  */
 @Composable
 fun PhotoDetailLightbox(
@@ -282,7 +287,7 @@ private fun PhotoDetailLightboxContent(
     LaunchedEffect(Unit) {
         if (isReducedMotionEnabled(context)) revealAnim.snapTo(1f) else revealAnim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
         )
     }
 
@@ -293,7 +298,7 @@ private fun PhotoDetailLightboxContent(
             try {
                 if (isReducedMotionEnabled(context)) revealAnim.snapTo(0f) else revealAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 145, easing = FastOutLinearInEasing)
+                    animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing)
                 )
             } finally {
                 onDismiss()
@@ -406,6 +411,8 @@ private fun PhotoDetailLightboxContent(
     var offset by remember(currentPhoto.id) { mutableStateOf(Offset.Zero) }
     var showChrome by remember { mutableStateOf(true) }
     val scaleAnim = remember(currentPhoto.id) { Animatable(1f) }
+    val dismissDragY = remember { mutableFloatStateOf(0f) }
+    var dismissSettleJob by remember { mutableStateOf<Job?>(null) }
 
     fun removeCurrentOrDismiss() {
         val idx = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
@@ -502,6 +509,41 @@ private fun PhotoDetailLightboxContent(
             ?.let(action)
     }
 
+    fun cancelPullDismissSettle() {
+        dismissSettleJob?.cancel()
+        dismissSettleJob = null
+    }
+
+    fun settlePullDismiss(containerHeightPx: Float, velocityY: Float) {
+        val startY = dismissDragY.floatValue
+        if (startY <= 0f || containerHeightPx <= 1f) return
+        cancelPullDismissSettle()
+        val shouldDismiss = startY > containerHeightPx * 0.22f ||
+            (startY > containerHeightPx * 0.08f && velocityY > 900f)
+        dismissSettleJob = scope.launch {
+            if (shouldDismiss) {
+                if (reducedMotion) {
+                    dismissDragY.floatValue = containerHeightPx * 0.55f
+                } else {
+                    animate(
+                        initialValue = startY,
+                        targetValue = containerHeightPx * 0.92f,
+                        initialVelocity = velocityY,
+                        animationSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing)
+                    ) { value, _ -> dismissDragY.floatValue = value }
+                }
+                requestAnimatedDismiss()
+            } else {
+                animate(
+                    initialValue = startY,
+                    targetValue = 0f,
+                    initialVelocity = velocityY,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                ) { value, _ -> dismissDragY.floatValue = value }
+            }
+        }
+    }
+
     val renderUnifiedBottomHud: @Composable (targetPhoto: PhotoItemEntity, videoScrubber: (@Composable () -> Unit)?) -> Unit =
         { targetPhoto, videoScrubber ->
             LightboxBottomHud(
@@ -546,8 +588,9 @@ private fun PhotoDetailLightboxContent(
             }
             .drawBehind {
                 val reveal = revealAnim.value.coerceIn(0f, 1f)
-                val scrimAlpha = reveal
-                drawRect(DecoScrimInk.copy(alpha = scrimAlpha))
+                val viewportHeight = pagerWindowRect?.height?.coerceAtLeast(1f) ?: 1f
+                val pullProgress = (dismissDragY.floatValue / viewportHeight).coerceIn(0f, 1f)
+                drawRect(DecoScrimInk.copy(alpha = reveal * (1f - pullProgress * 0.55f)))
             }
             .focusable()
             .semantics(mergeDescendants = false) {
@@ -598,13 +641,14 @@ private fun PhotoDetailLightboxContent(
                 .fillMaxSize()
                 .drawBehind {
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
-                    val veilAlpha = 0.70f * reveal
-                    drawRect(DecoScrimInk.copy(alpha = veilAlpha))
+                    val viewportHeight = pagerWindowRect?.height?.coerceAtLeast(1f) ?: 1f
+                    val pullProgress = (dismissDragY.floatValue / viewportHeight).coerceIn(0f, 1f)
+                    drawRect(DecoScrimInk.copy(alpha = 0.70f * reveal * (1f - pullProgress * 0.55f)))
                 }
         )
 
-        // HorizontalPager for prev/next photo browsing. Closing is intentionally button/back-only
-        // so a downward drag never conflicts with the cleaner screen's keep gesture contract.
+        // HorizontalPager for prev/next photo browsing. At original scale a deliberate downward
+        // pull follows the finger; releasing below the threshold springs back instead of closing.
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = scale <= 1.05f && actionPhotoId == null,
@@ -628,18 +672,23 @@ private fun PhotoDetailLightboxContent(
                         val bottom = lerp(source.bottom, destination.bottom, reveal)
                         val width = (right - left).coerceAtLeast(1f)
                         val height = (bottom - top).coerceAtLeast(1f)
-                        scaleX = width / destination.width
-                        scaleY = height / destination.height
+                        val pullProgress = (dismissDragY.floatValue / destination.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        val pullScale = lerp(1f, 0.92f, pullProgress)
+                        scaleX = (width / destination.width) * pullScale
+                        scaleY = (height / destination.height) * pullScale
                         translationX = (left + width / 2f) - (destination.left + destination.width / 2f)
-                        translationY = (top + height / 2f) - (destination.top + destination.height / 2f)
-                        alpha = lerp(0.35f, 1f, reveal)
+                        translationY = ((top + height / 2f) - (destination.top + destination.height / 2f)) + dismissDragY.floatValue
+                        alpha = lerp(0.35f, 1f, reveal) * (1f - pullProgress * 0.28f)
                     } else {
+                        val viewportHeight = destination?.height?.coerceAtLeast(1f) ?: 1f
+                        val pullProgress = (dismissDragY.floatValue / viewportHeight).coerceIn(0f, 1f)
+                        val pullScale = lerp(1f, 0.92f, pullProgress)
                         val combinedScale = if (reducedMotion || source == null) 1f else lerp(0.93f, 1f, reveal)
-                        scaleX = combinedScale
-                        scaleY = combinedScale
+                        scaleX = combinedScale * pullScale
+                        scaleY = combinedScale * pullScale
                         translationX = 0f
-                        translationY = 0f
-                        alpha = reveal
+                        translationY = dismissDragY.floatValue
+                        alpha = reveal * (1f - pullProgress * 0.28f)
                     }
                 }
                 .testTag("lightbox_pager")
@@ -687,27 +736,40 @@ private fun PhotoDetailLightboxContent(
                     }
                 }
                 val playableVideoPhoto = if (pagePhoto.isVideo) pagePhoto else liveVideoPhoto
+                val pullDismissModifier = Modifier.lightboxPullDownDismiss(
+                    enabled = { pagerState.currentPage == pageIndex && scale <= 1.02f && actionPhotoId == null },
+                    dragY = dismissDragY,
+                    cancelSettle = ::cancelPullDismissSettle,
+                    settle = ::settlePullDismiss
+                )
 
                 if (playableVideoPhoto != null) {
-                    InlineVideoPlayer(
-                        photo = playableVideoPhoto,
-                        playWhenReady = isCurrentPage,
-                        initialMuted = false,
-                        fillCrop = false,
-                        showFullControls = true,
-                        showChrome = showChrome,
-                        onToggleChrome = { showChrome = !showChrome },
-                        pauseAfterCompletion = pagePhoto.isLivePhoto,
-                        bottomDockOverlay = { scrubberContent ->
-                            renderUnifiedBottomHud(pagePhoto, scrubberContent)
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(pullDismissModifier)
+                    ) {
+                        InlineVideoPlayer(
+                            photo = playableVideoPhoto,
+                            playWhenReady = isCurrentPage,
+                            initialMuted = false,
+                            fillCrop = false,
+                            showFullControls = true,
+                            showChrome = showChrome,
+                            onToggleChrome = { showChrome = !showChrome },
+                            pauseAfterCompletion = pagePhoto.isLivePhoto,
+                            bottomDockOverlay = { scrubberContent ->
+                                renderUnifiedBottomHud(pagePhoto, scrubberContent)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 } else {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(pullDismissModifier)
                             // Single-finger drags stay unconsumed at 1x so HorizontalPager can page.
                             .pointerInput(pagePhoto.id) {
                                 awaitEachGesture {
@@ -734,8 +796,8 @@ private fun PhotoDetailLightboxContent(
                                             } else {
                                                 offset = Offset.Zero
                                             }
-                                            event.changes.forEach { change ->
-                                                if (change.positionChanged()) change.consume()
+                                            event.changes.forEach { pointerChange ->
+                                                if (pointerChange.positionChanged()) pointerChange.consume()
                                             }
                                         }
                                     }
@@ -928,8 +990,8 @@ private fun PhotoDetailLightboxContent(
                     // Reader chrome leaves the quality score in the existing Details drawer.
                     if (!editorialReading) Surface(
                         shape = RoundedCornerShape(3.dp),
-                        color = DecoVerm,
-                        border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.28f))
+                        color = DecoScrimInk.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -938,7 +1000,7 @@ private fun PhotoDetailLightboxContent(
                         ) {
                             DecoIcon(
                                 kind = DecoIconKind.STAR,
-                                color = DecoPaperCream,
+                                color = DecoGoldOnPhoto,
                                 iconSize = 13.dp
                             )
                             Text(
@@ -947,7 +1009,7 @@ private fun PhotoDetailLightboxContent(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
-                                color = DecoPaperCream
+                                color = DecoGoldOnPhoto
                             )
                         }
                     }
@@ -1026,6 +1088,66 @@ private fun PhotoDetailLightboxContent(
             photo = currentPhoto,
             onDismiss = { showExifDrawer = false }
         )
+    }
+}
+
+/**
+ * Original-scale pull-to-dismiss shared by still photos and video playback. Horizontal movement
+ * remains unconsumed so the pager keeps ownership; once the vertical axis wins, the drag is
+ * directly coupled to [dragY] and can still be cancelled by pulling back before release.
+ */
+private fun Modifier.lightboxPullDownDismiss(
+    enabled: () -> Boolean,
+    dragY: MutableFloatState,
+    cancelSettle: () -> Unit,
+    settle: (containerHeightPx: Float, velocityY: Float) -> Unit
+): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val velocityTracker = VelocityTracker()
+        velocityTracker.addPosition(down.uptimeMillis, down.position)
+        var axisLock = 0
+        var totalDx = 0f
+        var totalDy = 0f
+        while (true) {
+            val event = awaitPointerEvent()
+            val pressedCount = event.changes.count { it.pressed }
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (pressedCount == 0 || change == null) {
+                if (axisLock == 2 && dragY.floatValue > 0f) {
+                    settle(size.height.toFloat(), velocityTracker.calculateVelocity().y)
+                }
+                break
+            }
+            if (pressedCount >= 2) {
+                axisLock = 1
+                if (dragY.floatValue > 0f) dragY.floatValue = 0f
+                continue
+            }
+
+            velocityTracker.addPosition(change.uptimeMillis, change.position)
+            if (!enabled()) {
+                axisLock = 1
+                continue
+            }
+            val delta = change.positionChange()
+            if (axisLock == 0) {
+                totalDx += delta.x
+                totalDy += delta.y
+                if (totalDx.absoluteValue > viewConfiguration.touchSlop ||
+                    totalDy.absoluteValue > viewConfiguration.touchSlop
+                ) {
+                    axisLock = if (
+                        totalDy > 0f && totalDy.absoluteValue > totalDx.absoluteValue * 1.35f
+                    ) 2 else 1
+                }
+            }
+            if (axisLock == 2) {
+                cancelSettle()
+                change.consume()
+                dragY.floatValue = (dragY.floatValue + delta.y).coerceIn(0f, size.height * 0.72f)
+            }
+        }
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.FlipYearDatabase
@@ -50,7 +51,9 @@ class CalendarMonthCleanupDeviceTest {
         node("photo_detail_lightbox")
         assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
         shot("30-date-first-photo-viewer")
-        node("lightbox_close_button").performClick()
+        node("lightbox_pager").performTouchInput {
+            swipe(center, center + Offset(0f, height * 0.34f), durationMillis = 620L)
+        }
         ui.waitUntil(15_000) { ui.onAllNodesWithTag("photo_detail_lightbox").fetchSemanticsNodes().isEmpty() }
         node("calendar_day_10_12")
     }
