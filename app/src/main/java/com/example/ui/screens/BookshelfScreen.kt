@@ -47,7 +47,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -275,29 +274,36 @@ fun BookshelfScreen(
                             .testTag("bookshelf_storage_summary"),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = mat.copy(alpha = 0.62f),
+                            border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
+                            shadowElevation = 0.dp
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(dotAccent)
-                            )
-                            Text(
-                                text = summaryText,
-                                style = DecoType.Meta,
-                                color = groundInk.copy(alpha = 0.68f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            DecoIcon(
-                                kind = DecoIconKind.CHEVRON_RIGHT,
-                                color = gold.copy(alpha = 0.82f),
-                                iconSize = 12.dp
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(dotAccent)
+                                )
+                                Text(
+                                    text = summaryText,
+                                    style = DecoType.Meta,
+                                    color = groundInk.copy(alpha = 0.82f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                DecoIcon(
+                                    kind = DecoIconKind.CHEVRON_RIGHT,
+                                    color = gold,
+                                    iconSize = 13.dp
+                                )
+                            }
                         }
                     }
                 }
@@ -451,44 +457,48 @@ fun BookshelfScreen(
                     }
                 }
             } else if (uiState.hasSamplePhotos) {
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = mat.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, verm.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(top = 4.dp, bottom = 2.dp)
-                        .heightIn(min = 44.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(gold.copy(alpha = 0.72f))
-                    )
-                    Text(
-                        text = stringResource(R.string.bookshelf_sample_notice),
-                        style = DecoType.Meta,
-                        color = groundInk.copy(alpha = 0.70f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = verm)
-                            ) { onRemoveDemoArchive() }
-                            .testTag("bookshelf_remove_demo_button")
-                            .padding(horizontal = 8.dp)
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = stringResource(R.string.action_remove_sample),
-                            style = DecoType.ActionCompact,
-                            color = verm.copy(alpha = 0.78f)
+                            text = stringResource(R.string.bookshelf_sample_notice),
+                            style = DecoType.Meta,
+                            color = groundInk,
+                            modifier = Modifier.weight(1f)
                         )
+                        // 朱红实底方章：纸黄字压朱红底（可读性红线允许组合；此前漏画底色导致浅底隐形）
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(verm)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = DecoPaperCream)
+                                ) { onRemoveDemoArchive() }
+                                .testTag("bookshelf_remove_demo_button")
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_remove_sample),
+                                style = DecoType.Action,
+                                color = DecoPaperCream
+                            )
+                        }
                     }
                 }
             } else if (showSamplePermissionHint) {
@@ -1022,40 +1032,50 @@ private fun DecoYearCell(
     modifier: Modifier = Modifier
 ) {
     val gold = DecoGold
+    val verm = DecoVerm
+    val mat = DecoMat
     val groundInk = DecoInkOnGround
-    val inkAlpha = if (isSelected) 1f else 0.56f
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(shape)
-            .clickable { onSelect() }
-            .testTag("year_wheel_$year")
-            .padding(vertical = 3.dp)
-    ) {
-        Text(
-            text = year.toString(),
-            fontFamily = EditorialSerifFontFamily,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            fontSize = 16.sp,
-            letterSpacing = 0.4.sp,
-            color = groundInk.copy(alpha = inkAlpha)
-        )
-        Text(
-            text = decoGanzhiOfYear(year),
-            style = DecoType.EditorialMeta,
-            color = groundInk.copy(alpha = if (isSelected) 0.78f else 0.46f)
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Box(
+    Box(modifier = modifier) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .width(if (isSelected) 26.dp else 0.dp)
-                .height(1.5.dp)
-                .background(if (isSelected) gold.copy(alpha = 0.82f) else Color.Transparent)
-        )
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .clip(shape)
+                .background(if (isSelected) gold.copy(alpha = 0.16f) else mat.copy(alpha = 0.50f))
+                .border(1.dp, if (isSelected) gold else gold.copy(alpha = 0.45f), shape)
+                .clickable { onSelect() }
+                .testTag("year_wheel_$year")
+        ) {
+            Text(
+                text = year.toString(),
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                letterSpacing = 0.4.sp,
+                color = if (isSelected) groundInk else groundInk.copy(alpha = 0.62f)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = decoGanzhiOfYear(year),
+                fontSize = 12.sp,
+                fontFamily = DecoDisplayFontFamily,
+                letterSpacing = 0.2.sp,
+                color = if (isSelected) groundInk.copy(alpha = 0.88f) else groundInk.copy(alpha = 0.55f)
+            )
+        }
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(verm)
+            )
+        }
     }
 }
 
@@ -1081,7 +1101,16 @@ private fun DecoHeaderSquareSeal(
                 onClick = onClick
             )
     ) {
-        content()
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(sealShape)
+                .background(mat.copy(alpha = 0.72f))
+                .border(1.dp, gold.copy(alpha = 0.75f), sealShape)
+        ) {
+            content()
+        }
     }
 }
 
@@ -1098,49 +1127,15 @@ private fun DecoVermilionActionStrip(
     modifier: Modifier = Modifier
 ) {
     val isCleanupMode = unreviewedCount > 0
-    val ink = DecoInkOnGround
-    Row(
-        modifier = modifier.heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .clickable(onClick = onBrowseMonths)
-                .padding(horizontal = 6.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.action_browse_calendar),
-                style = DecoType.Action,
-                color = ink.copy(alpha = 0.72f)
-            )
-            DecoIcon(
-                kind = DecoIconKind.CHEVRON_RIGHT,
-                color = DecoGold,
-                iconSize = 14.dp
-            )
-        }
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(DecoVerm)
-                .clickable(onClick = onStartCleanup)
-                .testTag("open_yearbook_button")
-                .padding(horizontal = 18.dp)
-        ) {
-            Text(
-                text = stringResource(if (isCleanupMode) R.string.action_enter_cleanup else R.string.action_revisit_memories),
-                style = DecoType.Action,
-                color = DecoPaperCream,
-                maxLines = 1
-            )
-        }
-    }
+    // 统一走共享朱红通栏（顶缘纸黄受光边 + 朱红深影 + 金中缝），首页仅放大高度与主动作占比
+    DecoVermStrip(
+        leftLabel = stringResource(R.string.action_browse_calendar),
+        rightLabel = stringResource(if (isCleanupMode) R.string.action_enter_cleanup else R.string.action_revisit_memories),
+        onLeft = onBrowseMonths,
+        onRight = onStartCleanup,
+        modifier = modifier,
+        height = 58.dp,
+        leftFlex = 1.35f,
+        rightTestTag = "open_yearbook_button"
+    )
 }
