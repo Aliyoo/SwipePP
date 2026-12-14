@@ -101,7 +101,7 @@ object DecoType {
     /** Place names need the same editorial voice on a map, in its index and in a photo. */
     val Place = xiaowei(16, 22)
     val Stamp = xiaowei(12, 16, 0.2f)
-    val Navigation = xiaowei(13, 17, 0.25f)
+    val Navigation = xiaowei(14, 18, 0.2f)
     val Action = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
@@ -126,7 +126,7 @@ object DecoType {
         lineHeight = 20.sp
     )
     val RowTitle get() = FlipYearTypography.titleSmall
-    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
+    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, lineHeight = 16.sp)
 }
 
 val FlipYearTypography = Typography(

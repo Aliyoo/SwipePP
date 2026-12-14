@@ -451,8 +451,8 @@
     <string name="cleaner_ganzhi_year">%1$s年</string>
     <string name="cleaner_video_duration">视频 %1$s</string>
     <string name="cleaner_open_best_preview_cd">点击查看大图预览最佳帧</string>
-    <string name="cleaner_keep_best_only">仅保留最佳帧</string>
-    <string name="cleaner_keep_best_detail">画质 %1$d · 其余 %2$d 张进回收站</string>
+    <string name="cleaner_keep_best_only">保留第 %1$d 张</string>
+    <string name="cleaner_keep_best_detail">画质 %1$d · 其余 %2$d 张移入回收站</string>
     <string name="cleaner_save_size">省 %1$s</string>
     <string name="cleaner_keep_all">全部保留</string>
     <string name="cleaner_compare_count">对比（%1$d）</string>

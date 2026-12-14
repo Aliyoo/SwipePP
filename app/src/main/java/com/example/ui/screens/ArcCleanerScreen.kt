@@ -1043,8 +1043,10 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
-                    // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
-                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only)
+                    // 主 CTA 明确说出将保留哪一帧；朱红只因为它会同步移入其余帧。
+                    val bestFrameNumber = current.photos.indexOfFirst { it.id == current.bestPhoto.id }
+                        .takeIf { it >= 0 }?.plus(1) ?: 1
+                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only, bestFrameNumber)
                     val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
                     Row(
                         modifier = Modifier
@@ -1091,7 +1093,7 @@ fun ArcCleanerScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.cleaner_keep_best_only),
+                                    text = keepBestTitle,
                                     style = DecoType.Action.copy(
                                         fontSize = if (largeActionText) 15.sp else 18.sp,
                                         lineHeight = if (largeActionText) 20.sp else 24.sp,

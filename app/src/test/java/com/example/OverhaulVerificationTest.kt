@@ -313,9 +313,11 @@ class OverhaulVerificationTest {
         }
 
         composeRule.waitForIdle()
-        // Explicit "全部保留" and "仅保留最佳" buttons exist for burst stacks
+        // Explicit "全部保留" and dynamic frame-specific keep-best buttons exist for burst stacks
         composeRule.onNodeWithTag("keep_all_burst_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("keep_best_burst_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("keep_best_burst_button")
+            .assertIsDisplayed()
+            .assertTextContains("保留第 1 张", substring = true)
         composeRule.onNodeWithTag("keep_best_burst_button").performClick()
         composeRule.waitForIdle()
         assertTrue(keptBestOnly)
