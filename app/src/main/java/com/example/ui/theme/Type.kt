@@ -101,7 +101,7 @@ object DecoType {
     /** Place names need the same editorial voice on a map, in its index and in a photo. */
     val Place = xiaowei(16, 22)
     val Stamp = xiaowei(12, 16, 0.2f)
-    val Navigation = xiaowei(13, 17, 0.25f)
+    val Navigation = xiaowei(14, 18, 0.2f)
     val Action = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
@@ -118,9 +118,15 @@ object DecoType {
         letterSpacing = 0.1.sp
     )
     val Meta get() = FlipYearTypography.labelMedium
-    val Reading get() = FlipYearTypography.bodyMedium
+    // 私人影集的短题记/图注走系统宋体感；密集操作说明仍使用 Control/Meta 的黑体。
+    val Reading = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 20.sp
+    )
     val RowTitle get() = FlipYearTypography.titleSmall
-    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
+    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, lineHeight = 16.sp)
 }
 
 val FlipYearTypography = Typography(

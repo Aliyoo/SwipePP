@@ -141,6 +141,7 @@ fun AppSettingsSheet(
     onDismiss: () -> Unit,
     onOpenSystemAppSettings: () -> Unit = {},
     onOpenRecovery: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
     recoveryCount: Int = 0,
     deviceImageCount: Int = totalImageCount,
     deviceVideoCount: Int = totalVideoCount
@@ -878,6 +879,25 @@ fun AppSettingsSheet(
 
             // Section 4: Library & Maintenance
             SettingsSectionGroup(title = stringResource(R.string.settings_section_library)) {
+                SettingsActionRow(
+                    iconKind = DecoIconKind.VAULT,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.nav_vault),
+                    subtitle = stringResource(R.string.settings_open_vault_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                        onOpenVault()
+                    },
+                    modifier = Modifier.testTag("settings_open_vault")
+                )
+
+                HorizontalDivider(
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
+
                 val scanSubtitle = when {
                     isScanningDevice -> stringResource(R.string.settings_scanning_media)
                     deviceImageCount + deviceVideoCount > 0 ->

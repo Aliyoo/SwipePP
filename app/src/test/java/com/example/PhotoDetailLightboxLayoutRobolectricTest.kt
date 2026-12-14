@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import com.example.data.PhotoItemEntity
@@ -213,6 +215,128 @@ class PhotoDetailLightboxLayoutRobolectricTest {
 
         assertTrue(labels.contains("下一张"))
         assertTrue(labels.contains("关闭预览"))
+    }
+
+    @Test
+    fun photoLightbox_pullDownPastThreshold_dismisses() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (visible) {
+                            PhotoDetailLightbox(
+                                photo = sampleMedia(isVideo = false),
+                                onDismiss = { visible = false }
+                            )
+                        }
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput {
+            swipe(center, center + Offset(0f, height * 0.34f), durationMillis = 620L)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+    }
+
+    @Test
+    fun photoLightbox_fastShortPullDown_dismisses() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (visible) {
+                            PhotoDetailLightbox(
+                                photo = sampleMedia(isVideo = false),
+                                onDismiss = { visible = false }
+                            )
+                        }
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput {
+            swipe(center, center + Offset(0f, height * 0.11f), durationMillis = 130L)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+    }
+
+    @Test
+    fun photoLightbox_fastPullDownHeldBeforeRelease_cancelsDismissal() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (visible) {
+                            PhotoDetailLightbox(
+                                photo = sampleMedia(isVideo = false),
+                                onDismiss = { visible = false }
+                            )
+                        }
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, height * 0.11f), delayMillis = 110L)
+            advanceEventTime(220L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertIsDisplayed()
+    }
+
+    @Test
+    fun photoLightbox_pullDownThenBack_cancelsDismissal() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (visible) {
+                            PhotoDetailLightbox(
+                                photo = sampleMedia(isVideo = false),
+                                onDismiss = { visible = false }
+                            )
+                        }
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, height * 0.30f), delayMillis = 260L)
+            moveTo(center + Offset(0f, height * 0.04f), delayMillis = 260L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertIsDisplayed()
     }
 
     @Test

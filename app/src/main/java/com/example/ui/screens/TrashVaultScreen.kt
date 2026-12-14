@@ -165,6 +165,7 @@ fun TrashVaultScreen(
     canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onClearSessionFilter: () -> Unit = {},
     onBrowseToOrganize: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     pendingSelectionIds: Set<Long> = emptySet(),
     recoveryCount: Int = 0,
@@ -222,6 +223,24 @@ fun TrashVaultScreen(
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(VaultDecoShape)
+                                .clickable(role = Role.Button, onClick = onBack)
+                                .testTag("vault_back_button"),
+                        ) {
+                            DecoIcon(
+                                kind = DecoIconKind.ARROW_BACK,
+                                color = DecoInkOnGround,
+                                iconSize = 21.dp,
+                                contentDescription = stringResource(R.string.cd_back)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
                     VaultArtText(
                         text = stringResource(R.string.vault_title),
                         fontSize = 28.sp,

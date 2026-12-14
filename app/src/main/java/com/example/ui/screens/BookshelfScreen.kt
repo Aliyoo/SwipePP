@@ -76,7 +76,7 @@ import com.example.ui.components.Adaptive3DBookshelfCarousel
 import com.example.ui.components.AppSettingsSheet
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
-import com.example.ui.components.DecoVermStrip
+import com.example.ui.components.DecoEditorialStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.ContinueCleanupCard
@@ -719,7 +719,7 @@ fun BookshelfScreen(
                             }
                         )
 
-                        DecoVermilionActionStrip(
+                        DecoEditorialActionStrip(
                             unreviewedCount = activeBook.unreviewedCount,
                             onBrowseMonths = {
                                 haptics.pageFlipLift()
@@ -834,6 +834,7 @@ fun BookshelfScreen(
             onRemoveDemoArchive = onRemoveDemoArchive,
             onOpenSystemAppSettings = onOpenSystemAppSettings,
             onOpenRecovery = onOpenRecovery,
+            onOpenVault = onOpenVault,
             recoveryCount = recoveryCount,
             deviceImageCount = uiState.allAccessiblePhotos.count { !it.isSample && !it.isVideo },
             deviceVideoCount = uiState.allAccessiblePhotos.count { !it.isSample && it.isVideo },
@@ -1115,20 +1116,20 @@ private fun DecoHeaderSquareSeal(
 }
 
 /**
- * 摩登画报朱红通栏双动作条：主动作「翻阅月历」（20sp 纸黄，进 Flipbook）+
+ * 摩登画报纸面通栏双动作条：主动作「翻阅月历」（20sp 纸黄，进 Flipbook）+
  * 中缝 1dp 金渐变 + 次动作（17sp，未清「进入整理」/已清「重温回忆」，启动年度清理）。
  * testTag open_yearbook_button 落在次动作上，与基线 CTA 的清理语义一致。
  */
 @Composable
-private fun DecoVermilionActionStrip(
+private fun DecoEditorialActionStrip(
     unreviewedCount: Int,
     onBrowseMonths: () -> Unit,
     onStartCleanup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isCleanupMode = unreviewedCount > 0
-    // 统一走共享朱红通栏（顶缘纸黄受光边 + 朱红深影 + 金中缝），首页仅放大高度与主动作占比
-    DecoVermStrip(
+    // 统一走纸面通栏（金中缝 + 墨色文字），首页仅放大高度与主动作占比；朱红只留给真正移走/删除动作
+    DecoEditorialStrip(
         leftLabel = stringResource(R.string.action_browse_calendar),
         rightLabel = stringResource(if (isCleanupMode) R.string.action_enter_cleanup else R.string.action_revisit_memories),
         onLeft = onBrowseMonths,

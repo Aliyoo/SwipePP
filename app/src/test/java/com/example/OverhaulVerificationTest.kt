@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -153,6 +154,54 @@ class OverhaulVerificationTest {
         assertEquals(setOf(2L), openedVaultIds)
     }
 
+
+    @Test
+    fun completionStateSurvivesSaveableRecreation() {
+        val p1 = samplePhoto(21L, 1_000L, status = PhotoStatus.UNREVIEWED)
+        val p2 = samplePhoto(22L, 2_000L, status = PhotoStatus.UNREVIEWED)
+        val queue = listOf(
+            CleanupCardItem.SinglePhoto(p1),
+            CleanupCardItem.SinglePhoto(p2)
+        )
+        var openedVaultIds by mutableStateOf<Set<Long>?>(null)
+        val restorationTester = StateRestorationTester(composeRule)
+
+        restorationTester.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年八月",
+                    monthNumber = 8,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null },
+                    onOpenVaultForSession = { openedVaultIds = it },
+                    includeReviewed = false
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("arc_keep_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_trash_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithTag("completion_session_stats")
+            .assertTextContains("1 项待清", substring = true)
+        composeRule.onNodeWithTag("completion_open_vault_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(22L), openedVaultIds)
+    }
+
     @Test
     fun stage3_completionTreasureEntryOpensRequestedMonth() {
         val treasured = samplePhoto(3L, 3_000L, status = PhotoStatus.UNREVIEWED).copy(isFavorite = true)
@@ -264,13 +313,117 @@ class OverhaulVerificationTest {
         }
 
         composeRule.waitForIdle()
-        // Explicit "全部保留" and "仅保留最佳" buttons exist for burst stacks
+        // Explicit "全部保留" and dynamic frame-specific keep-best buttons exist for burst stacks
         composeRule.onNodeWithTag("keep_all_burst_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("keep_best_burst_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("keep_best_burst_button")
+            .assertIsDisplayed()
+            .assertTextContains("保留第 1 张", substring = true)
         composeRule.onNodeWithTag("keep_best_burst_button").performClick()
         composeRule.waitForIdle()
         assertTrue(keptBestOnly)
         assertFalse(keptEntireStack)
+    }
+
+    @Test
+    fun burstComparison_keepsManualFrameAfterInspectRoundTrip() {
+        val b1 = samplePhoto(11L, 1_000L, burstGroupId = "g1")
+        val b2 = samplePhoto(12L, 1_200L, burstGroupId = "g1")
+        val burst = CleanupCardItem.BurstStack("g1", listOf(b1, b2), b1)
+        var confirmedSelection by mutableStateOf<Pair<Long, Set<Long>>?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年8月",
+                    monthNumber = 8,
+                    queue = listOf(burst),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onKeepBestInStackSelection = { _, chosen, targetIds, done ->
+                        confirmedSelection = chosen.id to targetIds
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compare_burst_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("burst_choice_1").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("保留第 1 张", substring = true)
+        composeRule.onNodeWithTag("burst_choose_1").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("保留第 2 张", substring = true)
+        composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 0 张移入回收站", substring = true)
+
+        composeRule.onNodeWithTag("burst_inspect_detail_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertIsDisplayed()
+        composeRule.onNodeWithTag("lightbox_close_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("保留第 2 张", substring = true)
+            .assertTextContains("其余 0 张移入回收站", substring = true)
+        composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 1 张移入回收站", substring = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(12L to setOf(11L), confirmedSelection)
+    }
+
+    @Test
+    fun burstComparison_keepsTreasuredFramesOutOfDefaultTrashTargets() {
+        val best = samplePhoto(21L, 1_000L, burstGroupId = "g2")
+        val ordinary = samplePhoto(22L, 1_100L, burstGroupId = "g2")
+        val treasured = samplePhoto(23L, 1_200L, burstGroupId = "g2").copy(isFavorite = true)
+        val burst = CleanupCardItem.BurstStack("g2", listOf(best, ordinary, treasured), best)
+        var confirmedTargetIds by mutableStateOf<Set<Long>?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年8月",
+                    monthNumber = 8,
+                    queue = listOf(burst),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onKeepBestInStackSelection = { _, _, targetIds, done ->
+                        confirmedTargetIds = targetIds
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compare_burst_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("已珍藏 · 默认保留原处", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 1 张移入回收站", substring = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(22L), confirmedTargetIds)
     }
 
     @Test

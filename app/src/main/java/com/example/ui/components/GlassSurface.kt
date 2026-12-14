@@ -616,8 +616,7 @@ fun DecoSunburst(
 }
 
 /**
- * 朱红通栏双动作条：左主动作 20sp 纸黄 + 1dp 金渐变中缝 + 右次动作 17sp 纸黄(0.88)。
- * 纸黄只压朱红底（可读性红线允许的组合），文字用站酷小薇画报美术字（DecoDisplayFontFamily）+ 0.14em 字距。
+ * 通栏双动作条：左主动作 + 1dp 金渐变中缝 + 右次动作。朱红仅由默认配色保留给真正移走/删除入口；普通入口使用纸面配色。
  */
 @Composable
 fun DecoVermStrip(
@@ -629,16 +628,18 @@ fun DecoVermStrip(
     height: Dp = 52.dp,
     leftFlex: Float = 1.15f,
     leftTestTag: String? = null,
-    rightTestTag: String? = null
+    rightTestTag: String? = null,
+    containerColor: Color = DecoVerm,
+    contentColor: Color = DecoPaperCream,
+    shadowColor: Color = DecoVermShadowInk
 ) {
-    val verm = DecoVerm
     val gold = DecoGold
-    val cream = DecoPaperCream
+    val cream = contentColor
 
     val leftStyle = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
-        fontSize = 20.sp, letterSpacing = 2.8.sp)
+        fontSize = 20.sp, letterSpacing = 0.5.sp)
     val rightStyle = TextStyle(fontFamily = DecoDisplayFontFamily, fontWeight = FontWeight.Bold,
-        fontSize = 17.sp, letterSpacing = 2.4.sp)
+        fontSize = 17.sp, letterSpacing = 0.4.sp)
     val measurement = rememberTextMeasurer()
     val density = LocalDensity.current
 
@@ -664,11 +665,11 @@ fun DecoVermStrip(
     BoxWithConstraints(modifier
         .shadow(
             elevation = 10.dp, shape = RoundedCornerShape(3.dp),
-            ambientColor = DecoVermShadowInk.copy(alpha = 0.38f),
-            spotColor = DecoVermShadowInk.copy(alpha = 0.45f)
+            ambientColor = shadowColor.copy(alpha = 0.24f),
+            spotColor = shadowColor.copy(alpha = 0.30f)
         )
         .clip(RoundedCornerShape(3.dp))
-        .background(verm)
+        .background(containerColor)
         .drawBehind {
             drawLine(cream.copy(alpha = 0.22f), Offset(0f, 0.75.dp.toPx()),
                 Offset(size.width, 0.75.dp.toPx()), strokeWidth = 1.dp.toPx())
@@ -707,6 +708,35 @@ fun DecoVermStrip(
             }
         }
     }
+}
+
+/** 非危险入口的纸面双动作条：保留画报结构与金中缝，但不动用朱红警示色。 */
+@Composable
+fun DecoEditorialStrip(
+    leftLabel: String,
+    rightLabel: String,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 52.dp,
+    leftFlex: Float = 1.15f,
+    leftTestTag: String? = null,
+    rightTestTag: String? = null
+) {
+    DecoVermStrip(
+        leftLabel = leftLabel,
+        rightLabel = rightLabel,
+        onLeft = onLeft,
+        onRight = onRight,
+        modifier = modifier,
+        height = height,
+        leftFlex = leftFlex,
+        leftTestTag = leftTestTag,
+        rightTestTag = rightTestTag,
+        containerColor = DecoMat,
+        contentColor = DecoInkOnGround,
+        shadowColor = DecoInkDeep
+    )
 }
 
 /**

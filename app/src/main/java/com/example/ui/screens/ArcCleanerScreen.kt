@@ -171,7 +171,11 @@ private data class CleanerSessionRestoredSnapshot(
     val trashedCount: Int,
     val trashedBytes: Long,
     val trashedPhotoIds: Set<Long>
-)
+) : java.io.Serializable {
+    companion object {
+        private const val serialVersionUID = 1L
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 摩登画报 · 屏内一次性构件（design-demos/deco-app.html：PaperGround / SealBtn / 印钮）
@@ -204,6 +208,9 @@ fun ArcCleanerScreen(
     onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
     onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean, (Boolean) -> Unit) -> Unit,
     onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, (Boolean) -> Unit) -> Unit,
+    onKeepBestInStackSelection: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>, (Boolean) -> Unit) -> Unit = { stack, chosen, _, done ->
+        onKeepBestInStack(stack, chosen, done)
+    },
     onTrashEntireStack: (CleanupCardItem.BurstStack, (Boolean) -> Unit) -> Unit,
     onAssignPhotosToAlbum: (List<PhotoItemEntity>, String, String?, Int?, Int?, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, done -> done(false) },
     existingAlbums: List<String> = emptyList(),
@@ -249,9 +256,9 @@ fun ArcCleanerScreen(
 
     BackHandler { onBack() }
 
-    var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
-    var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
+    var processedCardKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var sessionHistory by rememberSaveable { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
+    var restoredSnapshot by rememberSaveable { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
     LaunchedEffect(restoredSession) {
         val session = restoredSession
         if (session != null) {
@@ -353,6 +360,8 @@ fun ArcCleanerScreen(
     }
 
     var inspectingStack by remember { mutableStateOf<CleanupCardItem.BurstStack?>(null) }
+    var burstSelectionOverrides by remember { mutableStateOf(emptyMap<String, Long>()) }
+    var burstTargetOverrides by remember { mutableStateOf(emptyMap<String, Map<Long, Boolean>>()) }
     var assignmentTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var lightboxContextPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
@@ -425,26 +434,35 @@ fun ArcCleanerScreen(
             )
         ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
-    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = keepBest@{ stack, chosen ->
+    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>?) -> Unit = keepBest@{ stack, chosen, explicitTargetIds ->
         if (!canActOnMedia(stack.photos)) return@keepBest
-        val others = stack.photos.filter { it.id != chosen.id }
+        val others = if (explicitTargetIds != null) {
+            stack.photos.filter { it.id in explicitTargetIds && it.id != chosen.id }
+        } else {
+            stack.photos.filter { it.id != chosen.id && !it.isFavorite }
+        }
+        val trashedIdSet = others.mapTo(HashSet()) { it.id }
         commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
-                keptDelta = 1,
-                treasuredKeptDelta = if (chosen.isFavorite) 1 else 0,
-                trashedIds = others.mapTo(HashSet()) { it.id },
+                keptDelta = stack.photos.size - others.size,
+                treasuredKeptDelta = stack.photos.count { it.id !in trashedIdSet && it.isFavorite },
+                trashedIds = trashedIdSet,
                 trashedBytes = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             )
-        ) { done -> onKeepBestInStack(stack, chosen, done) }
+        ) { done -> onKeepBestInStackSelection(stack, chosen, trashedIdSet, done) }
     }
     val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
         if (!canActOnMedia(stack.photos)) return@trashStack
+        // 整组快速舍弃仍是批量动作：已珍藏帧默认留在原处，避免在未见逐帧列表时被连带移走。
+        val targets = stack.photos.filter { !it.isFavorite }
         commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
-                trashedIds = stack.photos.mapTo(HashSet()) { it.id },
-                trashedBytes = stack.photos.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
+                keptDelta = stack.photos.size - targets.size,
+                treasuredKeptDelta = stack.photos.count { it.isFavorite },
+                trashedIds = targets.mapTo(HashSet()) { it.id },
+                trashedBytes = targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             )
         ) { done -> onTrashEntireStack(stack, done) }
     }
@@ -1025,8 +1043,10 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
-                    // 朱红通栏主 CTA：最佳帧缩图 + 画质/省空间徽章
-                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only)
+                    // 主 CTA 明确说出将保留哪一帧；朱红只因为它会同步移入其余帧。
+                    val bestFrameNumber = current.photos.indexOfFirst { it.id == current.bestPhoto.id }
+                        .takeIf { it >= 0 }?.plus(1) ?: 1
+                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only, bestFrameNumber)
                     val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
                     Row(
                         modifier = Modifier
@@ -1040,7 +1060,7 @@ fun ArcCleanerScreen(
                             }
                             .clickable(role = Role.Button) {
                                 haptics.swipeDeleteConfirm()
-                                handleKeepBestInStack(current, current.bestPhoto)
+                                handleKeepBestInStack(current, current.bestPhoto, null)
                             }
                             .padding(horizontal = 10.dp)
                             .testTag("keep_best_burst_button")
@@ -1073,7 +1093,7 @@ fun ArcCleanerScreen(
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = stringResource(R.string.cleaner_keep_best_only),
+                                    text = keepBestTitle,
                                     style = DecoType.Action.copy(
                                         fontSize = if (largeActionText) 15.sp else 18.sp,
                                         lineHeight = if (largeActionText) 20.sp else 24.sp,
@@ -1427,7 +1447,7 @@ fun ArcCleanerScreen(
                                         },
                                         destructive = { slot ->
                                             DecoVermStripButton(
-                                                title = stringResource(R.string.cleaner_trash_stack),
+                                                title = stringResource(if (current.photos.any { it.isFavorite }) R.string.cleaner_trash_untreasured_stack else R.string.cleaner_trash_stack),
                                                 // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
                                                 // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
                                                 height = burstActionHeight,
@@ -1651,9 +1671,18 @@ fun ArcCleanerScreen(
         ) {
             BurstComparisonSheet(
                 stack = stack,
-                onConfirmKeepBest = { chosen ->
+                selectedPhotoId = burstSelectionOverrides[stack.groupId],
+                initialTargetOverrides = burstTargetOverrides[stack.groupId].orEmpty(),
+                onTargetOverrideChanged = { photoId, targeted ->
+                    val current = burstTargetOverrides[stack.groupId].orEmpty()
+                    burstTargetOverrides = burstTargetOverrides + (stack.groupId to (current + (photoId to targeted)))
+                },
+                onConfirmKeepSelection = { chosen, targetIds ->
                     inspectingStack = null
-                    handleKeepBestInStack(stack, chosen)
+                    handleKeepBestInStack(stack, chosen, targetIds)
+                },
+                onPhotoSelected = { chosen ->
+                    burstSelectionOverrides = burstSelectionOverrides + (stack.groupId to chosen.id)
                 },
                 onInspectPhoto = { targetPhoto ->
                     // Dismiss sheet window temporarily so FullScreenOverlayHost Lightbox renders cleanly on top,

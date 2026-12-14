@@ -7,6 +7,7 @@ import com.example.data.DeviceMediaCatalog
 import com.example.data.MediaAccessLevel
 import com.example.data.MediaAccessSnapshot
 import com.example.data.SystemMediaState
+import com.example.data.CleanupSessionEntity
 import com.example.data.CleanupStatsEntity
 import com.example.data.FlipYearDatabase
 import com.example.data.LocalMediaScanner
@@ -76,6 +77,100 @@ class MediaVisibilityRobolectricTest {
 
     private fun indexedVector(): ByteArray =
         encodeEmbeddingFp16(FloatArray(ClipEmbedder.EMBEDDING_DIM).apply { this[0] = 1f })
+
+
+    @Test
+    fun cleanerBurstDecisionMarksProtectedFrameKeptAndTargetFrameTrashed() = runTest {
+        val dao = db.flipYearDao()
+        val best = photo(11L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = false)
+        val target = photo(12L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = false)
+        val treasured = photo(13L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = true)
+        dao.insertPhotos(listOf(best, target, treasured))
+        dao.createCleanupSession(
+            CleanupSessionEntity(
+                sessionId = "session-burst",
+                title = "整理测试",
+                source = "flipbook",
+                year = 2026,
+                month = 11,
+                day = null,
+                locationKey = null,
+                includeReviewed = false,
+                isCustom = false,
+                customPhotoIdsCsv = "",
+                createdAtMillis = 1L,
+                updatedAtMillis = 1L
+            ),
+            listOf("burst_test")
+        )
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+
+        repository.keepBestAndTrashOthersWithCleanerDecision(
+            bestPhoto = best,
+            others = listOf(target),
+            sessionId = "session-burst",
+            cardKey = "burst_test",
+            action = null,
+            additionalKeptCount = 1,
+            additionalTreasuredKeptCount = 1,
+            additionalKeptPhotoIds = listOf(treasured.id)
+        )
+
+        val rows = dao.getPhotosByIds(listOf(best.id, target.id, treasured.id)).associateBy { it.id }
+        assertEquals(PhotoStatus.KEPT.name, rows[best.id]?.status)
+        assertEquals(PhotoStatus.TRASHED.name, rows[target.id]?.status)
+        assertEquals(PhotoStatus.KEPT.name, rows[treasured.id]?.status)
+    }
+
+
+    @Test
+    fun cleanerTrashDecisionMarksProtectedFrameKeptInSameDecision() = runTest {
+        val dao = db.flipYearDao()
+        val first = photo(21L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = false)
+        val second = photo(22L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = false)
+        val treasured = photo(23L).copy(status = PhotoStatus.UNREVIEWED.name, isFavorite = true)
+        dao.insertPhotos(listOf(first, second, treasured))
+        dao.createCleanupSession(
+            CleanupSessionEntity(
+                sessionId = "session-trash-stack",
+                title = "整理测试",
+                source = "flipbook",
+                year = 2026,
+                month = 11,
+                day = null,
+                locationKey = null,
+                includeReviewed = false,
+                isCustom = false,
+                customPhotoIdsCsv = "",
+                createdAtMillis = 1L,
+                updatedAtMillis = 1L
+            ),
+            listOf("burst_quick_trash")
+        )
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val repository = PhotoRepository(dao, LocalMediaScanner(context), BatchMediaEditor(context))
+
+        repository.markPhotosStatusWithCleanerDecision(
+            ids = listOf(first.id, second.id),
+            status = PhotoStatus.TRASHED,
+            affectedMonths = setOf(2026 to 11),
+            sessionId = "session-trash-stack",
+            cardKey = "burst_quick_trash",
+            keptDelta = 1,
+            favoritedDelta = 1,
+            trashedDelta = 2,
+            trashedBytesDelta = 2_000L,
+            trashedPhotoIds = setOf(first.id, second.id),
+            action = null,
+            keptPhotoIds = listOf(treasured.id)
+        )
+
+        val rows = dao.getPhotosByIds(listOf(first.id, second.id, treasured.id)).associateBy { it.id }
+        assertEquals(PhotoStatus.TRASHED.name, rows[first.id]?.status)
+        assertEquals(PhotoStatus.TRASHED.name, rows[second.id]?.status)
+        assertEquals(PhotoStatus.KEPT.name, rows[treasured.id]?.status)
+    }
 
     @Test
     fun partialAccessMarksMissingRowInaccessibleWithoutLosingDecisions() = runTest {

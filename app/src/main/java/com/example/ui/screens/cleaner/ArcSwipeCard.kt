@@ -481,11 +481,11 @@ internal fun ModernArcSwipeCard(
                             }
                         }
 
-                        // 朱红实印：最佳帧徽章
+                        // 安静金色质量标记：最佳是状态，不是危险动作。
                         Surface(
                             shape = RoundedCornerShape(2.dp),
-                            color = decoVerm,
-                            border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.25f))
+                            color = Color(0xD91E2B24),
+                            border = BorderStroke(1.dp, decoGold.copy(alpha = 0.68f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -493,8 +493,8 @@ internal fun ModernArcSwipeCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 DecoIcon(
-                                    kind = DecoIconKind.STAR,
-                                    color = DecoPaperCream,
+                                    kind = DecoIconKind.CHECK_CIRCLE,
+                                    color = decoGold,
                                     selected = true,
                                     iconSize = 12.dp
                                 )

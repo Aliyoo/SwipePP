@@ -84,7 +84,18 @@ android {
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
-      all { it.maxHeapSize = "2g" }
+      all {
+        it.maxHeapSize = "2g"
+        if (System.getenv("CI") == "true") {
+          // Robolectric downloads android-all outside Gradle repositories; use the same
+          // Maven Central mirror as CI dependency resolution to avoid shared-runner 429s.
+          it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+          it.systemProperty(
+            "robolectric.dependency.repo.url",
+            "https://maven-central.storage-download.googleapis.com/maven2/"
+          )
+        }
+      }
     }
   }
   dependenciesInfo {

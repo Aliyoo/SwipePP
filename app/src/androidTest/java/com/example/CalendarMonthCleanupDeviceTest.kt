@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.FlipYearDatabase
@@ -43,60 +44,43 @@ class CalendarMonthCleanupDeviceTest {
     private val context get() = instrumentation.targetContext
     private val dao get() = FlipYearDatabase.getInstance(context).flipYearDao()
 
-    @Test fun tappingADatePositionsAnUnfilteredMonthAndNoScopeDrawer() {
+    @Test fun tappingADateOpensThatDayViewerWithoutStartingCleanup() {
         seedOctober(allReviewed = false)
         openOctober()
         node("calendar_day_10_12").performTouchInput { click() }
-        checkDate(12, 1, 4)
+        node("photo_detail_lightbox")
+        assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
+        shot("30-date-first-photo-viewer")
+        node("lightbox_pager").performTouchInput {
+            swipe(center, center + Offset(0f, height * 0.34f), durationMillis = 620L)
+        }
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("photo_detail_lightbox").fetchSemanticsNodes().isEmpty() }
+        node("calendar_day_10_12")
+    }
+
+    @Test fun explicitMonthButtonStartsUnfilteredMonthCleanup() {
+        seedOctober(allReviewed = false)
+        openOctober()
+        node("clean_month_button_10").performTouchInput { click() }
+        checkDate(25, 1, 4)
         val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
         assertEquals(2026, session.year)
         assertEquals(10, session.month)
         assertEquals(null, session.day)
         assertEquals(false, session.includeReviewed)
-        val originalOrder = runBlocking { dao.getCleanupSessionCards(session.sessionId) }.map { it.cardKey }
-        assertEquals(4, originalOrder.size)
-        val expectedIds = runBlocking { dao.getPhotosForMonth(2026, 10) }
-            .filter { it.isSample && it.photoStatus == PhotoStatus.UNREVIEWED }
-            .sortedByDescending { it.day }
-        val start = expectedIds.indexOfFirst { it.day == 12 }
-        assertEquals(
-            (expectedIds.drop(start) + expectedIds.take(start)).map { "single_${it.id}" },
-            originalOrder
-        )
-        shot("30-day-anchor-full-month")
-
-        node("arc_keep_button").performClick()
-        ui.waitUntil(15_000) { runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.processed } } == 1 }
-        checkDate(3, 1, 3)
-        node("cleaner_back_button").performClick()
-
-        // The explicit month button and the calendar day share the same saved round.
-        val monthButton = node("clean_month_button_10")
-        ui.onNodeWithTag("cleanup_resume_hint").assertDoesNotExist()
-        monthButton.performTouchInput { click() }
-        checkDate(3, 1, 3)
-        assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession()?.sessionId })
-        node("cleaner_back_button").performClick()
-
-        // The 18th has already been reviewed. Keep the same pending scope and
-        // start at the closest pending day, the 21st, rather than opening a new round.
-        node("calendar_day_10_18").performTouchInput { click() }
-        checkDate(21, 1, 3)
-        assertEquals(session.sessionId, runBlocking { dao.getActiveCleanupSession()?.sessionId })
-        assertEquals(originalOrder, runBlocking { dao.getCleanupSessionCards(session.sessionId) }.map { it.cardKey })
-        assertEquals(1, runBlocking { dao.getCleanupSessionCards(session.sessionId).count { it.processed } })
-        shot("31-same-month-closest-pending")
+        assertEquals(4, runBlocking { dao.getCleanupSessionCards(session.sessionId) }.size)
+        shot("31-explicit-month-cleanup")
     }
 
-    @Test fun reviewedMonthDayShowsInlineNoticeWithoutRestarting() {
+    @Test fun reviewedMonthDayOpensPhotosWithoutStartingCleanup() {
         seedOctober(allReviewed = true)
         openOctober()
         node("calendar_day_10_18").performClick()
-        node("flipbook_month_cleanup_notice")
+        node("photo_detail_lightbox")
         ui.onNodeWithTag("cleanup_scope_review_drawer").assertDoesNotExist()
         ui.onNodeWithTag("cleaner_header_title").assertDoesNotExist()
         assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
-        shot("32-month-already-finished")
+        shot("32-reviewed-date-photo-viewer")
     }
 
     /** Real MainActivity entry, bundled samples only. The out-of-month representative is deliberate. */
