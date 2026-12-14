@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -151,6 +152,54 @@ class OverhaulVerificationTest {
         composeRule.waitForIdle()
 
         assertEquals(setOf(2L), openedVaultIds)
+    }
+
+
+    @Test
+    fun completionStateSurvivesSaveableRecreation() {
+        val p1 = samplePhoto(21L, 1_000L, status = PhotoStatus.UNREVIEWED)
+        val p2 = samplePhoto(22L, 2_000L, status = PhotoStatus.UNREVIEWED)
+        val queue = listOf(
+            CleanupCardItem.SinglePhoto(p1),
+            CleanupCardItem.SinglePhoto(p2)
+        )
+        var openedVaultIds by mutableStateOf<Set<Long>?>(null)
+        val restorationTester = StateRestorationTester(composeRule)
+
+        restorationTester.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年八月",
+                    monthNumber = 8,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null },
+                    onOpenVaultForSession = { openedVaultIds = it },
+                    includeReviewed = false
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("arc_keep_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_trash_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithTag("completion_session_stats")
+            .assertTextContains("1 项待清", substring = true)
+        composeRule.onNodeWithTag("completion_open_vault_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(22L), openedVaultIds)
     }
 
     @Test
