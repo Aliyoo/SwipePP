@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +88,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
@@ -736,9 +738,11 @@ private fun PhotoDetailLightboxContent(
                     }
                 }
                 val playableVideoPhoto = if (pagePhoto.isVideo) pagePhoto else liveVideoPhoto
+                val pullDismissCoordinates = remember(pagePhoto.id) { mutableStateOf<LayoutCoordinates?>(null) }
                 val pullDismissModifier = Modifier.lightboxPullDownDismiss(
                     enabled = { pagerState.currentPage == pageIndex && scale <= 1.02f && actionPhotoId == null },
                     dragY = dismissDragY,
+                    coordinates = pullDismissCoordinates,
                     cancelSettle = ::cancelPullDismissSettle,
                     settle = ::settlePullDismiss
                 )
@@ -1099,13 +1103,19 @@ private fun PhotoDetailLightboxContent(
 private fun Modifier.lightboxPullDownDismiss(
     enabled: () -> Boolean,
     dragY: MutableFloatState,
+    coordinates: MutableState<LayoutCoordinates?>,
     cancelSettle: () -> Unit,
     settle: (containerHeightPx: Float, velocityY: Float) -> Unit
-): Modifier = pointerInput(Unit) {
+): Modifier = this
+    .onGloballyPositioned { coordinates.value = it }
+    .pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val velocityTracker = VelocityTracker()
-        velocityTracker.addPosition(down.uptimeMillis, down.position)
+        velocityTracker.addPosition(
+            down.uptimeMillis,
+            coordinates.value?.localToRoot(down.position) ?: down.position
+        )
         var axisLock = 0
         var totalDx = 0f
         var totalDy = 0f
@@ -1125,7 +1135,10 @@ private fun Modifier.lightboxPullDownDismiss(
                 continue
             }
 
-            velocityTracker.addPosition(change.uptimeMillis, change.position)
+            velocityTracker.addPosition(
+                change.uptimeMillis,
+                coordinates.value?.localToRoot(change.position) ?: change.position
+            )
             if (!enabled()) {
                 axisLock = 1
                 continue

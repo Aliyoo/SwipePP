@@ -247,6 +247,35 @@ class PhotoDetailLightboxLayoutRobolectricTest {
     }
 
     @Test
+    fun photoLightbox_fastShortPullDown_dismisses() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            val host = remember { FullScreenOverlayHost() }
+            FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides host) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (visible) {
+                            PhotoDetailLightbox(
+                                photo = sampleMedia(isVideo = false),
+                                onDismiss = { visible = false }
+                            )
+                        }
+                        FullScreenOverlayLayer(host = host)
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lightbox_pager").performTouchInput {
+            swipe(center, center + Offset(0f, height * 0.11f), durationMillis = 130L)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
+    }
+
+    @Test
     fun photoLightbox_pullDownThenBack_cancelsDismissal() {
         var visible by mutableStateOf(true)
         composeRule.setContent {
