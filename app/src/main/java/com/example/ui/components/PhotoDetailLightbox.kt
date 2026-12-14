@@ -1112,10 +1112,10 @@ private fun Modifier.lightboxPullDownDismiss(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val velocityTracker = VelocityTracker()
-        velocityTracker.addPosition(
-            down.uptimeMillis,
-            coordinates.value?.localToRoot(down.position) ?: down.position
-        )
+        val downRootPosition = coordinates.value?.localToRoot(down.position) ?: down.position
+        velocityTracker.addPosition(down.uptimeMillis, downRootPosition)
+        var lastMoveUptimeMillis = down.uptimeMillis
+        var lastRootPosition = downRootPosition
         var axisLock = 0
         var totalDx = 0f
         var totalDy = 0f
@@ -1125,7 +1125,13 @@ private fun Modifier.lightboxPullDownDismiss(
             val change = event.changes.firstOrNull { it.id == down.id }
             if (pressedCount == 0 || change == null) {
                 if (axisLock == 2 && dragY.floatValue > 0f) {
-                    settle(size.height.toFloat(), velocityTracker.calculateVelocity().y)
+                    val releaseUptimeMillis = change?.uptimeMillis ?: lastMoveUptimeMillis
+                    val velocityY = if (releaseUptimeMillis - lastMoveUptimeMillis > 100L) {
+                        0f
+                    } else {
+                        velocityTracker.calculateVelocity().y
+                    }
+                    settle(size.height.toFloat(), velocityY)
                 }
                 break
             }
@@ -1135,10 +1141,12 @@ private fun Modifier.lightboxPullDownDismiss(
                 continue
             }
 
-            velocityTracker.addPosition(
-                change.uptimeMillis,
-                coordinates.value?.localToRoot(change.position) ?: change.position
-            )
+            val rootPosition = coordinates.value?.localToRoot(change.position) ?: change.position
+            if (rootPosition != lastRootPosition) {
+                lastMoveUptimeMillis = change.uptimeMillis
+                lastRootPosition = rootPosition
+            }
+            velocityTracker.addPosition(change.uptimeMillis, rootPosition)
             if (!enabled()) {
                 axisLock = 1
                 continue
