@@ -791,6 +791,7 @@ private fun PhotoDetailLightboxContent(
                             containerColor = Color.Transparent,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .padding(horizontal = 10.dp)
                                 .graphicsLayer {
                                     if (isCurrentPage) {
                                         scaleX = scale
@@ -828,22 +829,13 @@ private fun PhotoDetailLightboxContent(
             val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f ||
                 currentPhoto.isFavorite || currentPhoto.isLivePhoto
             @Composable fun closeControl() {
-                if (nestedNavigation) {
-                    ObsidianIconOrb(
-                        iconKind = DecoIconKind.ARROW_BACK,
-                        contentDescription = closePreviewLabel,
-                        onClick = { requestAnimatedDismiss() },
-                        color = DecoScrimInk.copy(alpha = 0.78f),
-                        borderColor = DecoGoldOnPhoto.copy(alpha = 0.60f),
-                        shape = RoundedCornerShape(3.dp),
-                        iconSize = 20.dp,
-                        modifier = Modifier.testTag("lightbox_close_button")
-                    )
-                } else ObsidianIconOrb(
-                    iconKind = DecoIconKind.CLOSE,
+                ObsidianIconOrb(
+                    iconKind = if (nestedNavigation) DecoIconKind.ARROW_BACK else DecoIconKind.CLOSE,
                     contentDescription = closePreviewLabel,
                     onClick = { requestAnimatedDismiss() },
-                    color = DecoScrimInk.copy(alpha = 0.78f),
+                    color = Color.Transparent,
+                    borderColor = null,
+                    iconSize = 21.dp,
                     modifier = Modifier.testTag("lightbox_close_button")
                 )
             }
@@ -861,10 +853,15 @@ private fun PhotoDetailLightboxContent(
                                 append(" · ${currentIndex + 1}/${sessionPhotos.size}")
                             }
                         },
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.45.sp,
+                        style = if (editorialReading) {
+                            DecoType.EditorialCaption.copy(fontWeight = FontWeight.Medium)
+                        } else {
+                            DecoType.Data.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.45.sp
+                            )
+                        },
                         color = DecoPaperCream,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -991,7 +988,8 @@ private fun PhotoDetailLightboxContent(
                                     actionPhotoId = currentPhoto.id
                                 }
                             },
-                            color = DecoScrimInk.copy(alpha = 0.78f),
+                            color = Color.Transparent,
+                            borderColor = null,
                             iconSize = 20.dp,
                             modifier = Modifier.testTag("lightbox_reader_actions_button")
                         )
@@ -1165,7 +1163,7 @@ private fun LightboxBottomHud(
                                 if (photo.caption.isNotBlank() && (!readerChrome || !isMachineGeneratedFilename(photo.caption))) {
                                     Text(
                                         text = photo.caption,
-                                        style = if (isMachineGeneratedFilename(photo.caption)) DecoType.Data else DecoType.Reading,
+                                        style = if (isMachineGeneratedFilename(photo.caption)) DecoType.EditorialMeta else DecoType.EditorialCaption,
                                         color = Color.White.copy(alpha = 0.84f),
                                         maxLines = if (readerChrome) 2 else 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1194,7 +1192,7 @@ private fun LightboxBottomHud(
                         if (photo.isFavorite) {
                             Text(
                                 text = formatTreasurePickupStatus(photo.favoritedAtMillis),
-                                style = DecoType.Meta,
+                                style = DecoType.EditorialMeta,
                                 color = Color.White.copy(alpha = 0.64f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

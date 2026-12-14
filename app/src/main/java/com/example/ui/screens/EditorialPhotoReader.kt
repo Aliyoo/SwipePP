@@ -143,7 +143,7 @@ private fun CaptionLinks(
             Text(
                 label,
                 color = DecoGoldOnPhoto,
-                style = DecoType.Control,
+                style = DecoType.EditorialCaption,
                 textDecoration = TextDecoration.Underline
             )
             DecoIcon(

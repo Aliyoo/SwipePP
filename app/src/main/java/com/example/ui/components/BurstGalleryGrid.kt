@@ -100,7 +100,6 @@ import com.example.ui.theme.DecoType
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.monoNumericDataAnnotatedString
 
 // Hoisted static shapes & invariant overlay colors to guarantee zero per-tile allocations during high-FPS scrolling
 // 摩登画报造型语法：画片圆角 2~4dp（弃 10~22dp 大圆角）
@@ -1253,7 +1252,7 @@ internal fun ExpandedBurstStackTray(
                             color = LocalFlipYearPalette.current.decoInkOnGround
                         )
                         Text(
-                            text = monoNumericDataAnnotatedString(headerSubtitle),
+                            text = headerSubtitle,
                             style = DecoType.Meta,
                             color = LocalFlipYearPalette.current.decoInkOnGround.copy(alpha = 0.65f),
                             maxLines = 1,
@@ -1693,7 +1692,7 @@ private fun DecoMonthClusterHeader(
 
     val metadata: @Composable (Modifier) -> Unit = { textModifier ->
         Text(
-            text = monoNumericDataAnnotatedString(cluster.compactSummaryText),
+            text = cluster.compactSummaryText,
             style = DecoType.Meta,
             color = deco.decoInkOnGround.copy(alpha = 0.62f),
             maxLines = 1,

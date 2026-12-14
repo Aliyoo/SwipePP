@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,8 +34,7 @@ fun ContinueCleanupCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(3.dp),
-        color = DecoMat.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.52f)),
+        color = DecoMat.copy(alpha = 0.34f),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
