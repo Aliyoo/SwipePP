@@ -2122,117 +2122,226 @@ private fun SparseMonthEditorialLayout(
         ?: visiblePhotos.firstOrNull()
         ?: return
     val companions = visiblePhotos.filter { it.id != hero.id }.take(2)
-    val frameShape = RoundedCornerShape(2.dp)
 
-    Column(
-        modifier = modifier.padding(top = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(frameShape)
-                .border(1.dp, DecoGold.copy(alpha = 0.48f), frameShape)
-                .clickable(role = Role.Button) { onPhotoClick(hero) }
-                .testTag("sparse_month_hero_${page.month}")
-        ) {
-            PhotoArtwork(
-                photo = hero,
-                contentDescription = hero.caption,
-                showVideoBadge = true,
-                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.58f to Color.Transparent,
-                            1f to DecoScrimInk.copy(alpha = 0.78f)
-                        )
-                    )
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = hero.caption.ifBlank { hero.locationName ?: stringResource(R.string.caption_day, page.month, hero.day) },
-                    style = DecoType.Reading,
-                    color = DecoPaperCream,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stringResource(R.string.caption_day, page.month, hero.day),
-                    style = DecoType.Data,
-                    color = DecoGold,
-                    maxLines = 1
-                )
-            }
-        }
-
-        if (companions.isNotEmpty()) {
+    BoxWithConstraints(modifier = modifier) {
+        val landscape = maxWidth > maxHeight
+        if (landscape) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                companions.forEach { photo ->
+                SparseMonthHeroFrame(
+                    page = page,
+                    photo = hero,
+                    onPhotoClick = onPhotoClick,
+                    modifier = Modifier
+                        .weight(if (companions.isEmpty()) 1f else 1.38f)
+                        .fillMaxHeight()
+                )
+                if (companions.isNotEmpty()) {
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clip(frameShape)
-                                .border(0.8.dp, DecoGold.copy(alpha = 0.34f), frameShape)
-                                .clickable(role = Role.Button) { onPhotoClick(photo) }
-                                .testTag("sparse_month_companion_${photo.id}")
-                        ) {
-                            PhotoArtwork(
+                        companions.forEach { photo ->
+                            SparseMonthCompanionItem(
+                                page = page,
                                 photo = photo,
-                                contentDescription = photo.caption,
-                                showVideoBadge = true,
-                                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.caption_day, page.month, photo.day),
-                                style = DecoType.Data,
-                                color = DecoGold,
-                                maxLines = 1,
+                                onPhotoClick = onPhotoClick,
+                                onDayClick = onDayClick,
+                                landscape = true,
                                 modifier = Modifier
-                                    .heightIn(min = 32.dp)
-                                    .clickable(role = Role.Button) { onDayClick(photo.day) }
-                                    .padding(vertical = 6.dp)
-                                    .testTag("sparse_month_day_${page.month}_${photo.day}")
-                            )
-                            Text(
-                                text = photo.locationName ?: photo.caption,
-                                style = DecoType.Meta,
-                                color = DecoInkOnGround.copy(alpha = 0.62f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                    .weight(1f)
+                                    .fillMaxWidth()
                             )
                         }
                     }
                 }
-                repeat((2 - companions.size).coerceAtLeast(0)) {
-                    Spacer(modifier = Modifier.weight(1f))
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SparseMonthHeroFrame(
+                    page = page,
+                    photo = hero,
+                    onPhotoClick = onPhotoClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+                if (companions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        companions.forEach { photo ->
+                            SparseMonthCompanionItem(
+                                page = page,
+                                photo = photo,
+                                onPhotoClick = onPhotoClick,
+                                onDayClick = onDayClick,
+                                landscape = false,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat((2 - companions.size).coerceAtLeast(0)) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SparseMonthHeroFrame(
+    page: MonthPageModel,
+    photo: PhotoItemEntity,
+    onPhotoClick: (PhotoItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val frameShape = RoundedCornerShape(2.dp)
+    Box(
+        modifier = modifier
+            .clip(frameShape)
+            .border(1.dp, DecoGold.copy(alpha = 0.48f), frameShape)
+            .clickable(role = Role.Button) { onPhotoClick(photo) }
+            .testTag("sparse_month_hero_${page.month}")
+    ) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = photo.caption,
+            showVideoBadge = true,
+            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.58f to Color.Transparent,
+                        1f to DecoScrimInk.copy(alpha = 0.78f)
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = photo.caption.ifBlank { photo.locationName ?: stringResource(R.string.caption_day, page.month, photo.day) },
+                style = DecoType.Reading,
+                color = DecoPaperCream,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.caption_day, page.month, photo.day),
+                style = DecoType.Data,
+                color = DecoGold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SparseMonthCompanionItem(
+    page: MonthPageModel,
+    photo: PhotoItemEntity,
+    onPhotoClick: (PhotoItemEntity) -> Unit,
+    onDayClick: (Int) -> Unit,
+    landscape: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val frameShape = RoundedCornerShape(2.dp)
+    val photoFrame: @Composable (Modifier) -> Unit = { frameModifier ->
+        Box(
+            modifier = frameModifier
+                .clip(frameShape)
+                .border(0.8.dp, DecoGold.copy(alpha = 0.34f), frameShape)
+                .clickable(role = Role.Button) { onPhotoClick(photo) }
+                .testTag("sparse_month_companion_${photo.id}")
+        ) {
+            PhotoArtwork(
+                photo = photo,
+                contentDescription = photo.caption,
+                showVideoBadge = true,
+                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+    val dateText: @Composable (Modifier) -> Unit = { textModifier ->
+        Text(
+            text = stringResource(R.string.caption_day, page.month, photo.day),
+            style = DecoType.Data,
+            color = DecoGold,
+            maxLines = 1,
+            modifier = textModifier
+                .heightIn(min = 32.dp)
+                .clickable(role = Role.Button) { onDayClick(photo.day) }
+                .padding(vertical = 6.dp)
+                .testTag("sparse_month_day_${page.month}_${photo.day}")
+        )
+    }
+    val locationText: @Composable (Modifier) -> Unit = { textModifier ->
+        Text(
+            text = photo.locationName ?: photo.caption,
+            style = DecoType.Meta,
+            color = DecoInkOnGround.copy(alpha = 0.62f),
+            maxLines = if (landscape) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = textModifier
+        )
+    }
+
+    if (landscape) {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            photoFrame(
+                Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                dateText(Modifier)
+                locationText(Modifier)
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            photoFrame(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                dateText(Modifier)
+                locationText(Modifier.weight(1f))
             }
         }
     }
