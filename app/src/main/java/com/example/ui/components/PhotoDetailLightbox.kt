@@ -876,9 +876,9 @@ private fun PhotoDetailLightboxContent(
             visible = showChrome,
             enter = if (editorialReading && reducedMotion) EnterTransition.None else
                 fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(190, easing = FastOutSlowInEasing)) { -it / 3 },
+                    slideInVertically(tween(170, easing = FastOutSlowInEasing)) { -it / 3 },
             exit = if (editorialReading && reducedMotion) ExitTransition.None else
-                fadeOut(tween(130)) + slideOutVertically(tween(140)) { -it / 3 },
+                fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
