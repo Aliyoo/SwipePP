@@ -2315,7 +2315,7 @@ private fun SparseMonthCompanionItem(
         ) {
             photoFrame(
                 Modifier
-                    .fillMaxHeight()
+                    .fillMaxWidth(0.44f)
                     .aspectRatio(1f)
             )
             Column(
