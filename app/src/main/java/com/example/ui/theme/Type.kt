@@ -118,7 +118,13 @@ object DecoType {
         letterSpacing = 0.1.sp
     )
     val Meta get() = FlipYearTypography.labelMedium
-    val Reading get() = FlipYearTypography.bodyMedium
+    // 私人影集的短题记/图注走系统宋体感；密集操作说明仍使用 Control/Meta 的黑体。
+    val Reading = TextStyle(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 20.sp
+    )
     val RowTitle get() = FlipYearTypography.titleSmall
     val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, lineHeight = 16.sp)
 }

@@ -304,6 +304,7 @@
     <string name="settings_gallery_density">画廊网格密度</string>
     <string name="settings_section_appearance">外观与主题</string>
     <string name="settings_section_library">相册与维护</string>
+    <string name="settings_open_vault_subtitle">核对已移入回收站的项目，或继续永久清理</string>
     <string name="settings_scanning_media">正在增量扫描本地媒体…</string>
     <string name="settings_media_counts">已收录 %1$d 张照片 · %2$d 个视频</string>
     <string name="settings_scan_empty_subtitle">扫描设备相册以构建年度影集</string>
@@ -456,6 +457,13 @@
     <string name="cleaner_keep_all">全部保留</string>
     <string name="cleaner_compare_count">对比（%1$d）</string>
     <string name="cleaner_trash_stack">整组舍弃</string>
+    <string name="cleaner_trash_untreasured_stack">舍弃未珍藏帧</string>
+    <string name="cleaner_stack_all_treasured">整组连拍均已珍藏，默认保留原处</string>
+    <string name="cleaner_keep_best_result">已仅留最佳照片，%1$d 张相似连拍移入回收站</string>
+    <string name="undo_restore_burst_count">已还原整组连拍 (%1$d 张)</string>
+    <string name="undo_move_vault_count">撤销：移入回收站 %1$d 张</string>
+    <string name="cleaner_trash_untreasured_result">已将 %1$d 张未珍藏连拍移入回收站（%2$d MB）</string>
+    <string name="cleaner_trash_untreasured_partial">请求移入 %1$d 张未珍藏连拍，实际移入 %2$d 张（%3$d MB）</string>
     <string name="cleaner_hint_swipe_up_trash">上滑舍弃</string>
     <string name="cleaner_hint_swipe_down_keep">下滑保留</string>
     <string name="cleaner_gesture_pad_cd">手势决断区，向上拖动舍弃，向下拖动保留</string>
@@ -517,7 +525,7 @@
     <string name="flipbook_meta_bursts"> · %1$d 组连拍</string>
     <string name="flipbook_empty_month">%1$s暂无照片或视频</string>
     <string name="flipbook_empty_month_hint">这一页留白给未来的回忆，左右滑动可浏览其他月份</string>
-    <string name="calendar_day_with_media_cd">%1$d月%2$d日，%3$d项媒体，点击进入整理</string>
+    <string name="calendar_day_with_media_cd">%1$d月%2$d日，%3$d项媒体，点击查看当天照片</string>
     <string name="calendar_day_empty_cd">%1$d月%2$d日，无照片</string>
     <string name="calendar_day_media_cd">%1$d日媒体</string>
     <string name="cleaned_star_cd">已整理星标</string>
@@ -588,8 +596,8 @@
     <string name="gallery_view_all_media">查看全部媒体</string>
     <string name="gallery_show_all_media_types">显示全部照片与视频</string>
     <string name="burst_compare_title">连拍精选对比 · 共 %1$d 张</string>
-    <string name="burst_compare_subtitle">轻触切换保留帧，再次点击或点放大钮查看原图细节，确认后仅保留选中项。</string>
-    <string name="burst_confirm_badge">移走 %1$d 张 · %2$s</string>
+    <string name="burst_compare_subtitle">轻触只切换正在查看的帧；明确点「选这张」才会改变最终保留对象。</string>
+    <string name="burst_confirm_badge">其余 %1$d 张移入回收站 · %2$s</string>
     <string name="burst_frame_caption">连拍帧 #%1$d</string>
     <string name="burst_inspect_cd">查看原图详情</string>
     <string name="burst_inspect_label">看大图</string>
@@ -598,9 +606,13 @@
     <string name="comparison_quality_label">画质 %1$d</string>
     <string name="comparison_quality_word">画质</string>
     <string name="comparison_protected_label">受保护 · 保留原处</string>
+    <string name="comparison_favorite_protected_label">已珍藏 · 默认保留原处</string>
     <string name="comparison_targeted_label">将移入回收站 · 点按保留</string>
     <string name="comparison_untargeted_label">保留原处 · 点按移入</string>
-    <string name="comparison_confirm_title">确认仅保留此张</string>
+    <string name="comparison_choose_label">选这张</string>
+    <string name="comparison_viewing_label">正在查看</string>
+    <string name="comparison_confirm_title">保留第 %1$d 张</string>
+    <string name="cleaner_keep_selection_no_trash">已保留所选连拍帧，其余珍藏照片保留原处</string>
     <string name="timeline_filter_label">筛选</string>
     <string name="timeline_filter_count">筛选 %1$d</string>
     <string name="timeline_match_count">匹配 %1$d 项</string>

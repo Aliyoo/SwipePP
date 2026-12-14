@@ -58,7 +58,7 @@ class VaultReviewRemediationDeviceTest {
 
     @Test fun vaultDockFitsAndUndoDoesNotCoverActions() {
         openDemo()
-        node("nav_tab_vault").performClick()
+        openVaultFromSettings()
         node("vault_empty_organize_button")
         val dao = FlipYearDatabase.getInstance(context).flipYearDao()
         val ids = runBlocking {
@@ -451,7 +451,7 @@ class VaultReviewRemediationDeviceTest {
             if (stageInVault) {
                 check(runBlocking { dao.observeTrashedPhotos().first() }.isEmpty())
                 runBlocking { dao.updatePhotosStatus(listOf(photo.id), PhotoStatus.TRASHED.name, System.currentTimeMillis()) }
-                node("nav_tab_vault").performClick()
+                openVaultFromSettings()
             }
             checkFixture(dao, uri, photo)
             if (keepForRevoke) {
@@ -561,6 +561,13 @@ class VaultReviewRemediationDeviceTest {
         verifyAppearance()
         node("onboarding_demo_button").performClick()
         node("yearbook_card_2026")
+    }
+
+    private fun openVaultFromSettings() {
+        node("bookshelf_settings_button").performClick()
+        node("app_settings_sheet")
+        ui.onNodeWithTag("settings_open_vault").performScrollTo().performClick()
+        node("vault_back_button")
     }
 
     private fun enabledNode(tag: String): SemanticsNodeInteraction {

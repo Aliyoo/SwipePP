@@ -51,8 +51,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -210,8 +208,7 @@ object FlipYearRoutes {
 private val TOP_LEVEL_ROUTE_ORDER = listOf(
     FlipYearRoutes.BOOKSHELF,
     FlipYearRoutes.GALLERY,
-    FlipYearRoutes.MAP,
-    FlipYearRoutes.VAULT
+    FlipYearRoutes.MAP
 )
 
 private val TOP_LEVEL_ROUTES = TOP_LEVEL_ROUTE_ORDER.toSet()
@@ -459,12 +456,6 @@ fun FlipYearApp(
                 labelRes = R.string.nav_map,
                 iconKind = DecoIconKind.FOOTPRINT,
                 testTag = "nav_tab_map"
-            ),
-            TopLevelTab(
-                route = FlipYearRoutes.VAULT,
-                labelRes = R.string.nav_vault,
-                iconKind = DecoIconKind.VAULT,
-                testTag = "nav_tab_vault"
             )
         )
     }
@@ -500,6 +491,12 @@ fun FlipYearApp(
             launchSingleTop = true
             restoreState = false
         }
+    }
+
+    // 回收站是资料管理页，不再占据底部主导航；沿当前路径进入，返回时回到原入口。
+    val openVault: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        navController.navigate(FlipYearRoutes.VAULT) { launchSingleTop = true }
     }
 
     val cleanerLaunchScope = rememberCoroutineScope()
@@ -868,11 +865,7 @@ fun FlipYearApp(
                             val selected = currentRoute == tab.route
                             val railGold = DecoGold
                             val tabLabel = stringResource(tab.labelRes)
-                            val railDesc = if (tab.route == FlipYearRoutes.VAULT && uiState.trashedPhotos.isNotEmpty()) {
-                                "$tabLabel，${uiState.trashedPhotos.size} 项待清理"
-                            } else {
-                                tabLabel
-                            }
+                            val railDesc = tabLabel
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { navigateToTab(tab.route) },
@@ -880,7 +873,6 @@ fun FlipYearApp(
                                     TabIconWithBadge(
                                         tab = tab,
                                         selected = selected,
-                                        trashedCount = uiState.trashedPhotos.size,
                                         tint = if (selected) DecoGold else DecoInkOnGround.copy(alpha = 0.72f),
                                         decorative = true
                                     )
@@ -1078,7 +1070,7 @@ fun FlipYearApp(
                                 expandContinueCleanup = expandContinueCleanup,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
-                                    navigateToTab(FlipYearRoutes.VAULT)
+                                    openVault()
                                 },
                                 onReviewYear = { year -> navController.navigate(FlipYearRoutes.memoryReview(year)) },
                                 onRequestMediaPermission = requestMediaAccess,
@@ -1216,7 +1208,7 @@ fun FlipYearApp(
                                 undoableRoundIds = memoryReviewUndoRounds,
                                 onOpenVault = {
                                     viewModel.setVaultSessionFilter(null)
-                                    navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)
+                                    openVault()
                                 },
                                 onBack = { navController.popBackStack() }
                             )
@@ -1269,6 +1261,7 @@ fun FlipYearApp(
                                 onConfirmPurgeTargets = confirmVaultPurgeTargets,
                                 onClearSessionFilter = { viewModel.setVaultSessionFilter(null) },
                                 onBrowseToOrganize = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                onBack = { navController.popBackStack() },
                                 recoveryCount = recoveryOperations.size,
                                 onOpenRecovery = { showRecoveryDialog = true },
                                 onActionDockHeightChanged = { vaultActionDockHeight = it }
@@ -1577,7 +1570,7 @@ fun FlipYearApp(
                                 onOpenVaultForSession = { sessionTrashedIds ->
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
                                     viewModel.setVaultSessionFilter(sessionTrashedIds)
-                                    navigateToTabDiscardingIntermediates(FlipYearRoutes.VAULT)
+                                    openVault()
                                 },
                                 onOpenTreasureGallery = { year, month ->
                                     if (isCustomSession) viewModel.clearCustomCleanerSession()
@@ -1654,6 +1647,15 @@ fun FlipYearApp(
                                 },
                                 onKeepBestInStack = { stack, chosen, done ->
                                     viewModel.keepBestAndTrashStackOthers(stack, chosen, fromCleanerSession = true, onCompleted = done)
+                                },
+                                onKeepBestInStackSelection = { stack, chosen, targetIds, done ->
+                                    viewModel.keepBestAndTrashStackOthers(
+                                        stack = stack,
+                                        chosenBest = chosen,
+                                        explicitTrashIds = targetIds,
+                                        fromCleanerSession = true,
+                                        onCompleted = done
+                                    )
                                 },
                                 onTrashEntireStack = { stack, done ->
                                     viewModel.trashEntireStack(stack, fromCleanerSession = true, onCompleted = done)
@@ -1976,7 +1978,6 @@ fun FlipYearApp(
                     FloatingGalleryDock(
                         tabs = tabs,
                         currentRoute = currentRoute,
-                        trashedCount = uiState.trashedPhotos.size,
                         stackLabel = compactDock,
                         slotHeight = dockSlotHeight,
                         onSelectTab = navigateToTab,
@@ -2112,7 +2113,6 @@ fun FlipYearApp(
 private fun FloatingGalleryDock(
     tabs: List<TopLevelTab>,
     currentRoute: String?,
-    trashedCount: Int,
     stackLabel: Boolean,
     slotHeight: Dp,
     onSelectTab: (String) -> Unit,
@@ -2210,11 +2210,7 @@ private fun FloatingGalleryDock(
                     tabs.forEachIndexed { index, tab ->
                         val isSelected = index == selectedIndex
                         val tabLabel = stringResource(tab.labelRes)
-                        val tabAccessibilityDesc = if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
-                            "$tabLabel，${trashedCount} 项待清理"
-                        } else {
-                            tabLabel
-                        }
+                        val tabAccessibilityDesc = tabLabel
 
                         val interactionSource = remember { MutableInteractionSource() }
                         val pressed by interactionSource.collectIsPressedAsState()
@@ -2260,13 +2256,6 @@ private fun FloatingGalleryDock(
                                         selected = isSelected,
                                         iconSize = DecoIconSize.Navigation
                                     )
-                                    if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
-                                        Box(
-                                            modifier = Modifier.align(Alignment.TopEnd)
-                                                .size(8.dp)
-                                                .background(DecoVerm, RoundedCornerShape(50))
-                                        )
-                                    }
                                 }
                             }
                             @Composable fun tabTitle() {
@@ -2342,7 +2331,6 @@ private fun FloatingGalleryDock(
 private fun TabIconWithBadge(
     tab: TopLevelTab,
     selected: Boolean,
-    trashedCount: Int,
     tint: Color,
     decorative: Boolean = false
 ) {
@@ -2352,29 +2340,11 @@ private fun TabIconWithBadge(
     } else {
         Modifier
     }
-    val decoIcon: @Composable () -> Unit = {
-        DecoIcon(
-            kind = tab.iconKind,
-            color = tint,
-            selected = selected,
-            iconSize = DecoIconSize.Navigation,
-            modifier = iconModifier
-        )
-    }
-    if (tab.route == FlipYearRoutes.VAULT && trashedCount > 0) {
-        BadgedBox(
-            badge = {
-                Badge(
-                    containerColor = DecoVerm,
-                    contentColor = DecoPaperCream
-                ) {
-                    Text(trashedCount.toString())
-                }
-            }
-        ) {
-            decoIcon()
-        }
-    } else {
-        decoIcon()
-    }
+    DecoIcon(
+        kind = tab.iconKind,
+        color = tint,
+        selected = selected,
+        iconSize = DecoIconSize.Navigation,
+        modifier = iconModifier
+    )
 }

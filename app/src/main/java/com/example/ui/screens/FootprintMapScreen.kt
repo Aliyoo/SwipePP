@@ -1123,7 +1123,11 @@ fun FootprintMapScreen(
                             onDragStart = { totalDrag = 0f; beganExpanded = expanded },
                             onVerticalDrag = { _, dragAmount -> totalDrag += dragAmount },
                             onDragEnd = {
-                                if (totalDrag < -expandThresholdPx) {
+                                // 三段连续手势：短拉停在展开卡，一次长拉直接进照片网格；下拉回到紧凑态。
+                                val gridThresholdPx = expandThresholdPx * 2.1f
+                                if (totalDrag < -gridThresholdPx) {
+                                    goToPlaceMedia(activeKey)
+                                } else if (totalDrag < -expandThresholdPx) {
                                     if (beganExpanded) goToPlaceMedia(activeKey)
                                     else isCardExpanded = true
                                 } else if (totalDrag > expandThresholdPx) isCardExpanded = false

@@ -134,7 +134,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.DecoSealButton
-import com.example.ui.components.DecoVermStrip
+import com.example.ui.components.DecoEditorialStrip
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
 import com.example.ui.components.PhotoArtwork
@@ -737,7 +737,19 @@ fun FlipbookScreen(
                                     lightboxPhoto = photo
                                 },
                                 onDayClick = { dayNum ->
-                                    onStartMonthCleanup(pageModel.year, pageModel.month, false, dayNum)
+                                    val dayPhotos = pageModel.photosByDay[dayNum].orEmpty()
+                                        .filter { it.photoStatus != PhotoStatus.TRASHED }
+                                        .let { photos ->
+                                            if (timelineSortOrder == TimelineSortOrder.NEWEST_FIRST) {
+                                                photos.sortedByDescending { it.takenAtMillis }
+                                            } else {
+                                                photos.sortedBy { it.takenAtMillis }
+                                            }
+                                        }
+                                    if (dayPhotos.isNotEmpty()) {
+                                        lightboxContextPhotos = dayPhotos
+                                        lightboxPhoto = dayPhotos.first()
+                                    }
                                 }
                             )
                         }
@@ -897,7 +909,7 @@ fun FlipbookScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                DecoVermStrip(
+                                DecoEditorialStrip(
                                     leftLabel = if (isCleanup) stringResource(R.string.flipbook_clean_month, monthName) else stringResource(R.string.flipbook_revisit_month, monthName),
                                     rightLabel = viewSwitchLabel,
                                     onLeft = {
@@ -1689,6 +1701,7 @@ private fun DecoMonthPosterPage(
     onDayClick: (Int) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val useSparseEditorial = !showGalleryMode && page.totalPhotos in 1..3
 
     Box(
         modifier = Modifier
@@ -1738,7 +1751,10 @@ private fun DecoMonthPosterPage(
         ) {
             // 月份牌：金双框月照片画片（外 1.5dp 金 + 3dp 内衬 + 1dp 弱金 + 9dp mat 呼吸边，原型 GoldFrame inset:9）
             // 画廊视图省略头部大图：网格直接从元信息行下开始（月历态保留画片）
-            if (!showGalleryMode) DecoGoldFrame(
+            if (!showGalleryMode) {
+                if (useSparseEditorial) {
+                    SparseMonthEditorialHeader(page = page)
+                } else DecoGoldFrame(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(188.dp)
@@ -1856,6 +1872,7 @@ private fun DecoMonthPosterPage(
                         )
                     }
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -1995,12 +2012,22 @@ private fun DecoMonthPosterPage(
                                 .testTag("flipbook_month_gallery_${page.month}")
                         )
                     } else {
-                        // 月历格：周一开头，有媒体嵌封面缩略、已清盖朱红星章
-                        MonthCalendarGrid(
-                            page = page,
-                            onDayClick = onDayClick,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        // 稀疏月份不再让两三张照片缩进月历角落：主照片承担版面重心，其余照片与日期在下方呼应。
+                        if (useSparseEditorial) {
+                            SparseMonthEditorialLayout(
+                                page = page,
+                                onPhotoClick = onPhotoClick,
+                                onDayClick = onDayClick,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            // 月历格：周一开头，有媒体嵌封面缩略、已清盖朱红星章
+                            MonthCalendarGrid(
+                                page = page,
+                                onDayClick = onDayClick,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -2023,6 +2050,191 @@ private fun DecoMonthPosterPage(
                 }
                 .background(turnShadeColor)
         )
+    }
+}
+
+/* ============================================================
+ * 稀疏月份内页 —— 主照片承担版面重心，伴生照片与日期在下方呼应
+ * ============================================================ */
+
+@Composable
+private fun SparseMonthEditorialHeader(page: MonthPageModel) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp)
+            .testTag("sparse_month_header_${page.month}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            DecoArtText(
+                text = monthEnglishName(page.month),
+                fontSize = 34.sp,
+                color = DecoInkOnGround
+            )
+            Spacer(modifier = Modifier.width(9.dp))
+            Text(
+                text = monthChineseName(page.month),
+                fontFamily = DecoDisplayFontFamily,
+                fontSize = 18.sp,
+                color = DecoGold,
+                modifier = Modifier.padding(bottom = 4.dp),
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = stringResource(R.string.flipbook_ganzhi_year, ganzhiOfYear(page.year)),
+                style = DecoType.Data,
+                color = DecoInkOnGround.copy(alpha = 0.58f),
+                modifier = Modifier.padding(bottom = 5.dp),
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(DecoGold.copy(alpha = 0.62f), DecoGold.copy(alpha = 0.08f))
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+private fun SparseMonthEditorialLayout(
+    page: MonthPageModel,
+    onPhotoClick: (PhotoItemEntity) -> Unit,
+    onDayClick: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val visiblePhotos = remember(page.photos) {
+        page.photos
+            .filter { it.photoStatus != PhotoStatus.TRASHED }
+            .sortedBy { it.takenAtMillis }
+    }
+    val hero = page.coverPhoto?.takeIf { cover -> visiblePhotos.any { it.id == cover.id } }
+        ?: visiblePhotos.firstOrNull()
+        ?: return
+    val companions = visiblePhotos.filter { it.id != hero.id }.take(2)
+    val frameShape = RoundedCornerShape(2.dp)
+
+    Column(
+        modifier = modifier.padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(frameShape)
+                .border(1.dp, DecoGold.copy(alpha = 0.48f), frameShape)
+                .clickable(role = Role.Button) { onPhotoClick(hero) }
+                .testTag("sparse_month_hero_${page.month}")
+        ) {
+            PhotoArtwork(
+                photo = hero,
+                contentDescription = hero.caption,
+                showVideoBadge = true,
+                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.58f to Color.Transparent,
+                            1f to DecoScrimInk.copy(alpha = 0.78f)
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = hero.caption.ifBlank { hero.locationName ?: stringResource(R.string.caption_day, page.month, hero.day) },
+                    style = DecoType.Reading,
+                    color = DecoPaperCream,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(R.string.caption_day, page.month, hero.day),
+                    style = DecoType.Data,
+                    color = DecoGold,
+                    maxLines = 1
+                )
+            }
+        }
+
+        if (companions.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                companions.forEach { photo ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(frameShape)
+                                .border(0.8.dp, DecoGold.copy(alpha = 0.34f), frameShape)
+                                .clickable(role = Role.Button) { onPhotoClick(photo) }
+                                .testTag("sparse_month_companion_${photo.id}")
+                        ) {
+                            PhotoArtwork(
+                                photo = photo,
+                                contentDescription = photo.caption,
+                                showVideoBadge = true,
+                                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.caption_day, page.month, photo.day),
+                                style = DecoType.Data,
+                                color = DecoGold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .heightIn(min = 32.dp)
+                                    .clickable(role = Role.Button) { onDayClick(photo.day) }
+                                    .padding(vertical = 6.dp)
+                                    .testTag("sparse_month_day_${page.month}_${photo.day}")
+                            )
+                            Text(
+                                text = photo.locationName ?: photo.caption,
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                repeat((2 - companions.size).coerceAtLeast(0)) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
     }
 }
 

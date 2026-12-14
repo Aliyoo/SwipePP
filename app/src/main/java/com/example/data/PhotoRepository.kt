@@ -778,7 +778,9 @@ class PhotoRepository(
         others: List<PhotoItemEntity>,
         sessionId: String,
         cardKey: String,
-        action: com.example.data.CleanupSessionActionEntity?
+        action: com.example.data.CleanupSessionActionEntity?,
+        additionalKeptCount: Int = 0,
+        additionalTreasuredKeptCount: Int = 0
     ): Boolean {
         val cleanupUpdate = cleanupActivityUpdateFor(PhotoStatus.TRASHED)
         dao.commitCleanupKeepBestDecision(
@@ -788,8 +790,8 @@ class PhotoRepository(
             cleanupStreakDays = cleanupUpdate?.first,
             sessionId = sessionId,
             cardKey = cardKey,
-            keptDelta = 1,
-            favoritedDelta = if (bestPhoto.isFavorite) 1 else 0,
+            keptDelta = 1 + additionalKeptCount,
+            favoritedDelta = (if (bestPhoto.isFavorite) 1 else 0) + additionalTreasuredKeptCount,
             trashedDelta = others.size,
             trashedBytesDelta = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes },
             trashedPhotoIds = others.mapTo(HashSet()) { it.id },

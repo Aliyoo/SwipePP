@@ -701,7 +701,7 @@ private fun SingleGalleryTile(
             .background(LocalFlipYearPalette.current.decoMat)
             .border(
                 width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) LocalFlipYearPalette.current.decoVerm else LocalFlipYearPalette.current.decoGold.copy(alpha = 0.45f),
+                color = if (isSelected) LocalFlipYearPalette.current.decoGold else LocalFlipYearPalette.current.decoGold.copy(alpha = 0.45f),
                 shape = TileShape
             )
             .photoTransitionSource(photo.id)
@@ -753,7 +753,7 @@ private fun SingleGalleryTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(LocalFlipYearPalette.current.decoVerm.copy(alpha = 0.16f))
+                    .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.16f))
             )
         }
 
@@ -785,19 +785,19 @@ private fun SingleGalleryTile(
         }
 
         if (photo.isFavorite) {
-            // 收藏 = 朱红小签章（朱底 + 纸黄星，压照片暗部）
+            // 珍藏 = 安静的金色印记；朱红只保留给移走/删除。
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(LocalFlipYearPalette.current.decoVerm),
+                    .background(LocalFlipYearPalette.current.decoGold),
                 contentAlignment = Alignment.Center
             ) {
                 DecoIcon(
                     kind = DecoIconKind.STAR,
-                    color = DecoPaperCream,
+                    color = LocalFlipYearPalette.current.decoMat,
                     selected = true,
                     iconSize = 12.dp,
                     contentDescription = stringResource(R.string.action_favorite)
@@ -819,13 +819,13 @@ internal fun SelectionCheckIndicator(
                 modifier = modifier
                     .size(23.dp)
                     .clip(CircleShape)
-                    .background(LocalFlipYearPalette.current.decoVerm)
+                    .background(LocalFlipYearPalette.current.decoGold)
                     .border(1.8.dp, UnselectedCheckBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 DecoIcon(
                     kind = DecoIconKind.CHECK,
-                    color = DecoPaperCream,
+                    color = LocalFlipYearPalette.current.decoMat,
                     iconSize = 14.dp,
                     contentDescription = stringResource(R.string.gallery_selected_cd)
                 )
@@ -836,7 +836,7 @@ internal fun SelectionCheckIndicator(
             Box(
                 modifier = modifier
                     .clip(PillShape)
-                    .background(LocalFlipYearPalette.current.decoVerm)
+                    .background(LocalFlipYearPalette.current.decoGold)
                     .border(1.5.dp, UnselectedCheckBorder, PillShape)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
@@ -847,7 +847,7 @@ internal fun SelectionCheckIndicator(
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     letterSpacing = 0.8.sp,
-                    color = DecoPaperCream
+                    color = LocalFlipYearPalette.current.decoMat
                 )
             }
         }
@@ -1061,7 +1061,7 @@ private fun CollapsedBurstStackTile(
                 .background(deco.decoMat)
                 .border(
                     width = if (anySelected) 2.5.dp else 1.8.dp,
-                    color = if (anySelected) deco.decoVerm else frontIdleBorder,
+                    color = if (anySelected) deco.decoGold else frontIdleBorder,
                     shape = TileShape
                 )
         ) {
@@ -1079,7 +1079,7 @@ private fun CollapsedBurstStackTile(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(deco.decoVerm.copy(alpha = 0.16f))
+                        .background(deco.decoGold.copy(alpha = 0.16f))
                 )
             }
 
@@ -1108,12 +1108,12 @@ private fun CollapsedBurstStackTile(
                         .padding(6.dp)
                         .size(19.dp)
                         .clip(CircleShape)
-                        .background(if (representativePhoto.isFavorite) deco.decoVerm else deco.decoGold),
+                        .background(deco.decoGold),
                     contentAlignment = Alignment.Center
                 ) {
                     DecoIcon(
                         kind = DecoIconKind.STAR,
-                        color = if (representativePhoto.isFavorite) DecoPaperCream else deco.decoMat,
+                        color = deco.decoMat,
                         selected = true,
                         iconSize = 12.dp,
                         contentDescription = stringResource(if (representativePhoto.isFavorite) R.string.burst_favorite_representative else R.string.burst_best_stack)
@@ -1121,7 +1121,7 @@ private fun CollapsedBurstStackTile(
                 }
             }
 
-            // Bottom cue: 朱红小签（连拍 N，压照片暗部）+ 展开/选组提示
+            // Bottom cue: 深墨连拍小签（金线金文，压照片暗部）+ 展开/选组提示
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1133,15 +1133,15 @@ private fun CollapsedBurstStackTile(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(2.dp))
-                        .background(deco.decoVerm)
-                        .border(0.75.dp, DecoBadgeBorder, RoundedCornerShape(2.dp))
+                        .background(SequencePillBg)
+                        .border(0.75.dp, deco.decoGold.copy(alpha = 0.68f), RoundedCornerShape(2.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     DecoIcon(
                         kind = DecoIconKind.BURST,
-                        color = DecoPaperCream,
+                        color = deco.decoGold,
                         iconSize = 11.dp
                     )
                     Text(
@@ -1150,7 +1150,7 @@ private fun CollapsedBurstStackTile(
                         fontFamily = DecoDisplayFontFamily,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
-                        color = DecoPaperCream
+                        color = deco.decoGold
                     )
                 }
                 if (isSelectionMode) {
@@ -1438,11 +1438,11 @@ private fun BurstFrameCard(
     val deco = LocalFlipYearPalette.current
     val frameWidth = if (LocalDensity.current.fontScale >= 1.25f) 176.dp else 146.dp
     val containerColor = when {
-        isSelected -> deco.decoVerm.copy(alpha = 0.16f)
+        isSelected -> deco.decoGold.copy(alpha = 0.16f)
         isBest -> deco.decoGold.copy(alpha = 0.16f)
         else -> deco.decoGold.copy(alpha = 0.06f)
     }
-    val highlightColor = if (isSelected) deco.decoVerm else deco.decoGold
+    val highlightColor = deco.decoGold
 
     Column(
         modifier = Modifier
@@ -1481,7 +1481,7 @@ private fun BurstFrameCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(deco.decoVerm.copy(alpha = 0.16f))
+                        .background(deco.decoGold.copy(alpha = 0.16f))
                 )
             }
 
@@ -1503,7 +1503,7 @@ private fun BurstFrameCard(
                 )
             }
 
-            // Selection Indicator (Top-Right) in selection mode, else Best vermilion tag
+            // Selection Indicator (Top-Right) in selection mode, else quiet best check tag
             if (isSelectionMode) {
                 SelectionCheckIndicator(
                     isSelected = isSelected,
@@ -1517,22 +1517,22 @@ private fun BurstFrameCard(
                         .align(Alignment.TopEnd)
                         .padding(5.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(deco.decoVerm)
-                        .border(0.75.dp, DecoBadgeBorder, RoundedCornerShape(2.dp))
+                        .background(Color(0xD91E2B24))
+                        .border(0.75.dp, deco.decoGold.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     DecoIcon(
-                        kind = DecoIconKind.STAR,
-                        color = DecoPaperCream,
+                        kind = DecoIconKind.CHECK,
+                        color = deco.decoGold,
                         selected = true,
                         iconSize = 11.dp
                     )
                     Text(
                         text = stringResource(R.string.burst_best_label),
                         style = DecoType.Stamp,
-                        color = DecoPaperCream
+                        color = deco.decoGold
                     )
                 }
             }

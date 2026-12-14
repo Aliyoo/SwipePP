@@ -75,14 +75,19 @@ private val DecoInspectOrbBorder = Color(0x40EFE3C8)
 @Composable
 internal fun BurstComparisonSheet(
     stack: CleanupCardItem.BurstStack,
-    onConfirmKeepBest: (PhotoItemEntity) -> Unit,
+    selectedPhotoId: Long? = null,
+    onConfirmKeepSelection: (PhotoItemEntity, Set<Long>) -> Unit,
+    onPhotoSelected: (PhotoItemEntity) -> Unit = {},
+    initialTargetOverrides: Map<Long, Boolean> = emptyMap(),
+    onTargetOverrideChanged: (Long, Boolean) -> Unit = { _, _ -> },
     onInspectPhoto: (PhotoItemEntity) -> Unit = {}
 ) {
     val confirmBadgeTemplate = stringResource(R.string.burst_confirm_badge)
     val frameCaptionTemplate = stringResource(R.string.burst_frame_caption)
+    val selectedPhoto = stack.photos.firstOrNull { it.id == selectedPhotoId } ?: stack.bestPhoto
     PhotoComparisonSheet(
         photos = stack.photos,
-        initialSelectedPhoto = stack.bestPhoto,
+        initialSelectedPhoto = selectedPhoto,
         title = stringResource(R.string.burst_compare_title, stack.photos.size),
         subtitle = stringResource(R.string.burst_compare_subtitle),
         confirmBadgeText = { movedCount, freedBytes ->
@@ -90,8 +95,15 @@ internal fun BurstComparisonSheet(
         },
         captionFallback = { _, index -> frameCaptionTemplate.replace("%1\$d", (index + 1).toString()) },
         testTagPrefix = "burst",
-        onConfirmKeepPhoto = onConfirmKeepBest,
-        onInspectPhoto = onInspectPhoto
+        onConfirmKeepPhoto = {},
+        onInspectPhoto = onInspectPhoto,
+        onPhotoSelected = onPhotoSelected,
+        initialTargetOverrides = initialTargetOverrides,
+        onTargetOverrideChanged = onTargetOverrideChanged,
+        initiallyUntargetedPhotoIds = stack.photos
+            .filter { it.isFavorite }
+            .mapTo(HashSet()) { it.id },
+        onConfirmSelection = onConfirmKeepSelection
     )
 }
 
@@ -107,6 +119,8 @@ internal fun PhotoComparisonSheet(
     onConfirmKeepPhoto: (PhotoItemEntity) -> Unit,
     onInspectPhoto: (PhotoItemEntity) -> Unit = {},
     onPhotoSelected: (PhotoItemEntity) -> Unit = {},
+    initialTargetOverrides: Map<Long, Boolean> = emptyMap(),
+    onTargetOverrideChanged: (Long, Boolean) -> Unit = { _, _ -> },
     protectedPhotoIds: Set<Long> = emptySet(),
     initiallyUntargetedPhotoIds: Set<Long> = emptySet(),
     isDefaultTarget: (photo: PhotoItemEntity, selected: PhotoItemEntity) -> Boolean = { photo, selected ->
@@ -122,7 +136,8 @@ internal fun PhotoComparisonSheet(
     val decoVerm = palette.decoVerm
     val inkOnGround = palette.decoInkOnGround
     var selectedPhoto by remember(photos, initialSelectedPhoto) { mutableStateOf(initialSelectedPhoto) }
-    var targetOverrides by remember(photos) { mutableStateOf(emptyMap<Long, Boolean>()) }
+    var viewingPhoto by remember(photos, initialSelectedPhoto) { mutableStateOf(initialSelectedPhoto) }
+    var targetOverrides by remember(photos) { mutableStateOf(initialTargetOverrides) }
     fun isTargeted(photo: PhotoItemEntity): Boolean =
         photo.id != selectedPhoto.id && photo.id !in protectedPhotoIds &&
             (targetOverrides[photo.id] ?: isDefaultTarget(photo, selectedPhoto))
@@ -165,7 +180,7 @@ internal fun PhotoComparisonSheet(
             Spacer(modifier = Modifier.width(8.dp))
             // 金边跳签放大钮（未选中金描边透明底，同画廊跳签语法）
             Surface(
-                onClick = { onInspectPhoto(selectedPhoto) },
+                onClick = { onInspectPhoto(viewingPhoto) },
                 shape = RoundedCornerShape(3.dp),
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, decoGold.copy(alpha = 0.55f)),
@@ -197,23 +212,19 @@ internal fun PhotoComparisonSheet(
         ) {
             itemsIndexed(photos, key = { _, p -> p.id }) { idx, photo ->
                 val isSelected = photo.id == selectedPhoto.id
-                // 金框画片：选中 2.5dp 金描边 + 金晕；未选 1dp 弱金
+                val isViewing = photo.id == viewingPhoto.id
+                // 金框只表达最终保留；正在查看用墨色细框，避免把浏览误读为选择。
                 Surface(
                     shape = RoundedCornerShape(3.dp),
                     color = decoMat,
                     border = BorderStroke(
-                        if (isSelected) 2.5.dp else 1.dp,
-                        if (isSelected) decoGold else decoGold.copy(alpha = 0.45f)
+                        if (isSelected) 2.5.dp else if (isViewing) 1.5.dp else 1.dp,
+                        if (isSelected) decoGold else if (isViewing) inkOnGround.copy(alpha = 0.72f) else decoGold.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier
                         .width(166.dp)
                         .clickable {
-                            if (isSelected) {
-                                onInspectPhoto(photo)
-                            } else {
-                                selectedPhoto = photo
-                                onPhotoSelected(photo)
-                            }
+                            viewingPhoto = photo
                         }
                         .testTag("${testTagPrefix}_choice_${idx}")
                 ) {
@@ -250,8 +261,7 @@ internal fun PhotoComparisonSheet(
                                     .align(Alignment.TopStart)
                                     .size(36.dp)
                                     .clickable {
-                                        selectedPhoto = photo
-                                        onPhotoSelected(photo)
+                                        viewingPhoto = photo
                                         onInspectPhoto(photo)
                                     }
                                     .padding(6.dp)
@@ -275,11 +285,11 @@ internal fun PhotoComparisonSheet(
                             }
 
                             if (isSelected) {
-                                // 朱红实印：选中帧徽记
+                                // 安静的金色勾选：保留是确认状态，不使用危险朱红。
                                 Surface(
                                     shape = RoundedCornerShape(2.dp),
-                                    color = decoVerm,
-                                    border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.3f)),
+                                    color = Color(0xD91E2B24),
+                                    border = BorderStroke(1.dp, decoGold.copy(alpha = 0.68f)),
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(6.dp)
@@ -337,7 +347,11 @@ internal fun PhotoComparisonSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val protectionText = if (photo.id in protectedPhotoIds) stringResource(R.string.comparison_protected_label) else null
+                        val protectionText = when {
+                            photo.id in protectedPhotoIds -> stringResource(R.string.comparison_protected_label)
+                            photo.id in initiallyUntargetedPhotoIds && !isSelected -> stringResource(R.string.comparison_favorite_protected_label)
+                            else -> null
+                        }
                         val relationText = if (!isSelected && protectionText == null) relationLabel(photo, selectedPhoto) else null
                         if (protectionText != null || relationText != null) {
                             Text(
@@ -346,6 +360,30 @@ internal fun PhotoComparisonSheet(
                                 color = inkOnGround.copy(alpha = 0.62f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!isSelected && isViewing) {
+                            Text(
+                                text = stringResource(R.string.comparison_choose_label),
+                                style = DecoType.ActionCompact,
+                                color = decoGold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 36.dp)
+                                    .clickable {
+                                        selectedPhoto = photo
+                                        viewingPhoto = photo
+                                        onPhotoSelected(photo)
+                                    }
+                                    .padding(vertical = 8.dp)
+                                    .testTag("${testTagPrefix}_choose_${idx}")
+                            )
+                        } else if (isViewing) {
+                            Text(
+                                text = stringResource(R.string.comparison_viewing_label),
+                                fontSize = 11.sp,
+                                color = inkOnGround.copy(alpha = 0.56f),
+                                modifier = Modifier.padding(vertical = 8.dp)
                             )
                         }
                         if (!isSelected && photo.id !in protectedPhotoIds &&
@@ -360,7 +398,9 @@ internal fun PhotoComparisonSheet(
                                     .fillMaxWidth()
                                     .heightIn(min = 36.dp)
                                     .clickable {
-                                        targetOverrides = targetOverrides + (photo.id to !targeted)
+                                        val nextTargeted = !targeted
+                                        targetOverrides = targetOverrides + (photo.id to nextTargeted)
+                                        onTargetOverrideChanged(photo.id, nextTargeted)
                                     }
                                     .padding(vertical = 8.dp)
                                     .testTag("${testTagPrefix}_toggle_target_${idx}")
@@ -378,9 +418,10 @@ internal fun PhotoComparisonSheet(
         }
         val remainingPhotos = photos.filter { it.id in targetIds }
         val freedIfConfirmed = remainingPhotos.sumOf { it.fileSizeBytes }
-        // 朱红通栏确认条（主 20sp 纸黄字，画片圆角 3dp）
+        val selectedFrameNumber = photos.indexOfFirst { it.id == selectedPhoto.id }.takeIf { it >= 0 }?.plus(1) ?: 1
+        // 朱红只留给会发生移入回收站动作的确认条。
         DecoVermStripButton(
-            title = stringResource(R.string.comparison_confirm_title),
+            title = stringResource(R.string.comparison_confirm_title, selectedFrameNumber),
             badgeText = confirmBadgeText(remainingPhotos.size, freedIfConfirmed),
             leadingIconKind = DecoIconKind.CHECK_CIRCLE,
             onClick = {
