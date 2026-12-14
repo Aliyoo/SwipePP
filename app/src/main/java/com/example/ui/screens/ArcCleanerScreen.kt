@@ -171,7 +171,11 @@ private data class CleanerSessionRestoredSnapshot(
     val trashedCount: Int,
     val trashedBytes: Long,
     val trashedPhotoIds: Set<Long>
-)
+) : java.io.Serializable {
+    companion object {
+        private const val serialVersionUID = 1L
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 摩登画报 · 屏内一次性构件（design-demos/deco-app.html：PaperGround / SealBtn / 印钮）
@@ -252,9 +256,9 @@ fun ArcCleanerScreen(
 
     BackHandler { onBack() }
 
-    var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
-    var restoredSnapshot by remember { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
+    var processedCardKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var sessionHistory by rememberSaveable { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
+    var restoredSnapshot by rememberSaveable { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
     LaunchedEffect(restoredSession) {
         val session = restoredSession
         if (session != null) {
