@@ -442,19 +442,25 @@ fun StatusBarPaper(visible: Boolean, color: Color, modifier: Modifier = Modifier
  * 「回滚即现」的报头：滚过页头之后，手指往回推一点，一条纸色细报头就从顶上落下，
  * 带返回钮和栏目名；继续往下读它就收起。回到顶部时把位置还给原页头。
  */
+private const val QUICK_RETURN_TRAVEL_PX = 24
+
 @Composable
 fun rememberQuickReturnVisible(listState: androidx.compose.foundation.lazy.LazyListState, headItems: Int = 1): Boolean {
     var visible by remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(listState, headItems) {
         var lastIndex = listState.firstVisibleItemIndex
         var lastOffset = listState.firstVisibleItemScrollOffset
+        // 按同一方向累计的距离判断，慢慢往回推也能唤出；换方向就重新累计。
+        var travel = 0
         androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (index, offset) ->
                 val delta = if (index == lastIndex) offset - lastOffset else (index - lastIndex) * 4096
+                if (delta != 0 && (delta < 0) != (travel < 0)) travel = 0
+                travel += delta
                 when {
                     index < headItems -> visible = false
-                    delta < -8 -> visible = true
-                    delta > 8 -> visible = false
+                    travel < -QUICK_RETURN_TRAVEL_PX -> visible = true
+                    travel > QUICK_RETURN_TRAVEL_PX -> visible = false
                 }
                 lastIndex = index
                 lastOffset = offset
