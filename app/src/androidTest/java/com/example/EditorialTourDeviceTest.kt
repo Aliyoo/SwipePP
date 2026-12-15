@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.espresso.Espresso
@@ -106,6 +107,7 @@ class EditorialTourDeviceTest {
             node("darkroom_similar")
         }
         step("08-review-desk", shotAfter = true) {
+            runCatching { ui.onNodeWithTag("contact_sheet").performScrollToIndex(0) }
             node("gallery_swipe_clean_button").performClick()
             node("cleanup_scope_review_drawer")
             enabled("cleanup_scope_review_confirm").performScrollTo().performClick()
