@@ -282,7 +282,7 @@ private fun FeatureOpener(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 18.dp)
         ) {
-            MonoLine("FEATURE · P.${model.page} · ${pad2(model.total)} FRAMES", Color(0xFFE2C47A))
+            MonoLine("FEATURE · P.${model.page} · ${pad2(model.total)} FRAMES", DecoGold)
             ArtText(
                 model.places,
                 style = run {

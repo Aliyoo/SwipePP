@@ -51,7 +51,6 @@ import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.decoPaperGroundBackground
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.DecoGold
-import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
@@ -273,8 +272,8 @@ private fun IssueContentsCover(
         }
         Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color(0x990A1411), Color.Transparent))))
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(240.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to ground.copy(alpha = 0.55f), 1f to ground))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to ground.copy(alpha = 0.62f), 1f to ground))
         )
         DecoSunburst(
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = 170.dp, y = 170.dp).size(360.dp),
@@ -293,15 +292,16 @@ private fun IssueContentsCover(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 22.dp)
         ) {
-            MonoLine("NO.${model.year} · 年刊 · ${pad2(model.total)} FRAMES", Color(0xFFE2C47A))
+            // 刊头下半截已经渐变成纸面，字色跟随主题：浅色用墨和暗金，深色用纸黄和金。
+            MonoLine("NO.${model.year} · 年刊 · ${pad2(model.total)} FRAMES", DecoGold)
             ArtText(
                 model.year.toString(),
                 style = EditorialText.serif(92.sp).copy(lineHeight = 84.sp),
-                color = DecoPaperCream
+                color = DecoInkOnGround
             )
             Text(
                 "${ganzhiOf(model.year)}年 · ${model.total} 张 · ${model.months.size} 个月",
-                style = EditorialText.disp(18.sp, DecoGoldOnPhoto).copy(lineHeight = 24.sp)
+                style = EditorialText.disp(18.sp, DecoGold).copy(lineHeight = 24.sp)
             )
         }
     }
