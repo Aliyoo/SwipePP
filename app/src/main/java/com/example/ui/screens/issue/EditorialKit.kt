@@ -66,7 +66,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.EditorialSerifFontFamily
-import java.time.LocalDate
+import java.util.Calendar
 import kotlin.math.abs
 
 /*
@@ -123,7 +123,11 @@ fun ganzhiOf(year: Int): String {
 fun monthCn(month: Int): String = MONTHS_CN.getOrElse(month) { "${month}月" }
 
 fun weekdayCn(year: Int, month: Int, day: Int): String =
-    runCatching { WEEKDAYS_CN[LocalDate.of(year, month, day).dayOfWeek.value - 1] }.getOrDefault("")
+    runCatching {
+        val c = Calendar.getInstance().apply { clear(); set(year, month - 1, day) }
+        // Calendar: 周日 = 1 … 周六 = 7；换成 周一 = 0 … 周日 = 6
+        WEEKDAYS_CN[(c.get(Calendar.DAY_OF_WEEK) + 5) % 7]
+    }.getOrDefault("")
 
 fun pad2(n: Int): String = n.toString().padStart(2, '0')
 
