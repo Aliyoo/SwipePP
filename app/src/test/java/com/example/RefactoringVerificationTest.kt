@@ -342,13 +342,13 @@ class RefactoringVerificationTest {
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_flipbook_button").assertDoesNotExist()
+        // 画报版年鉴：点中间那期封面直接进本期目录；整理入口移到目录页的「整理」章。
         composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("open_yearbook_button").assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
 
         assertEquals(2026, openedFlipbookYear)
-        assertEquals(2026, startedCleanupYear)
+        assertEquals(-1, startedCleanupYear)
     }
 
     @Test

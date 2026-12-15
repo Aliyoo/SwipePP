@@ -130,7 +130,11 @@ import com.example.ui.components.LocalPhotoTransitionRegistry
 import com.example.ui.components.monthChineseName
 import com.example.ui.screens.ArcCleanerScreen
 import com.example.ui.screens.BookshelfScreen
-import com.example.ui.screens.FlipbookScreen
+import com.example.ui.screens.EditorialPhotoReader
+import com.example.ui.screens.issue.IssueContentsScreen
+import com.example.ui.screens.issue.MonthFeatureScreen
+import com.example.ui.screens.issue.buildIssueContents
+import com.example.ui.screens.issue.buildMonthFeature
 import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.MemoryReviewScreen
@@ -1234,93 +1238,85 @@ fun FlipYearApp(
                             )
                         ) { entry ->
                             val year = entry.arguments?.getInt("year") ?: 2026
-                            val pages = remember(
-                                year,
-                                uiState.allPhotos,
-                                uiState.monthStamps,
-                                uiState.timelineSortOrder,
-                                userPreferences.showEmptyMonths
-                            ) {
-                                viewModel.getMonthPagesForYear(
-                                    year = year,
-                                    state = uiState,
-                                    showEmptyMonths = userPreferences.showEmptyMonths
-                                )
+                            val chapterArg = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 }
+                            val yearPhotos = remember(year, uiState.allPhotos) { uiState.allPhotos.filter { it.year == year } }
+                            var reading by remember { mutableStateOf<Pair<PhotoItemEntity, List<PhotoItemEntity>>?>(null) }
+                            Box(Modifier.fillMaxSize()) {
+                                if (chapterArg == null) {
+                                    val summary = uiState.yearbooks.firstOrNull { it.year == year }
+                                    val contents = remember(year, yearPhotos, summary?.coverPhoto?.id) {
+                                        buildIssueContents(year, yearPhotos, summary?.coverPhoto)
+                                    }
+                                    IssueContentsScreen(
+                                        model = contents,
+                                        onBack = { navController.popBackStack() },
+                                        onOpenMonth = { m -> navController.navigate(FlipYearRoutes.chapter(year, m)) },
+                                        onOpenPhoto = { photo, list -> reading = photo to list },
+                                        onStartYearCleanup = {
+                                            if (summary != null && summary.unreviewedCount == 0) {
+                                                navController.navigate(FlipYearRoutes.memoryReview(year))
+                                            } else {
+                                                launchCleanerSession(
+                                                    CleanerSessionSpec(
+                                                        title = "整理 ${year}年影集",
+                                                        source = CleanerEntrySource.BOOKSHELF,
+                                                        year = year,
+                                                        includeReviewed = false
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    val feature = remember(year, chapterArg, yearPhotos) {
+                                        buildMonthFeature(year, chapterArg, yearPhotos)
+                                    }
+                                    val noticeRes = monthCleanupNotice
+                                        ?.takeIf { it.entryId == entry.id && it.month == chapterArg }?.message
+                                    MonthFeatureScreen(
+                                        model = feature,
+                                        onBack = {
+                                            val prev = navController.previousBackStackEntry
+                                            val prevIsContents = prev?.destination?.route == FlipYearRoutes.FLIPBOOK &&
+                                                prev.arguments?.getInt("year") == year &&
+                                                (prev.arguments?.getInt("chapter") ?: -1) !in 1..12
+                                            navController.popBackStack()
+                                            if (!prevIsContents) navController.navigate(FlipYearRoutes.flipbook(year))
+                                        },
+                                        onOpenPhoto = { photo, list -> reading = photo to list },
+                                        onStartMonthCleanup = {
+                                            openCalendarMonthCleanup(
+                                                CleanerSessionSpec(
+                                                    title = "整理 ${year}年${monthChineseName(chapterArg)}",
+                                                    source = CleanerEntrySource.FLIPBOOK,
+                                                    year = year,
+                                                    month = chapterArg,
+                                                    includeReviewed = false
+                                                ),
+                                                null
+                                            )
+                                        },
+                                        onTrashSelection = { photos ->
+                                            if (viewModel.canActOnSelection(photos, photos.size)) viewModel.bulkTrashPhotos(photos)
+                                        },
+                                        notice = noticeRes?.let { stringResource(it) }
+                                    )
+                                }
+                                reading?.let { (photo, list) ->
+                                    EditorialPhotoReader(
+                                        photo = photo,
+                                        photos = list,
+                                        state = uiState,
+                                        groups = uiState.similarityGroups,
+                                        navigation = editorial(CleanerEntrySource.FLIPBOOK_COMPARE),
+                                        onSettled = {},
+                                        onDismiss = { reading = null },
+                                        onKeep = { p, fav -> viewModel.keepPhoto(p, fav, fromCleanerSession = false) },
+                                        onTrash = { p -> viewModel.swipeTrashPhoto(p, fromCleanerSession = false) },
+                                        onToggleFavorite = viewModel::toggleFavoritePhoto
+                                    )
+                                }
                             }
-                            val flipbookAvailableYears = remember(uiState.yearbooks, year) {
-                                uiState.yearbooks.map { it.year }
-                                    .distinct()
-                                    .sortedDescending()
-                                    .ifEmpty { listOf(year) }
-                            }
-                            FlipbookScreen(
-                                editorial = editorial(CleanerEntrySource.FLIPBOOK_COMPARE),
-                                readerState = uiState,
-                                initialMonth = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 },
-                                year = year,
-                                monthPages = pages,
-                                recentlyStampedMonthKey = uiState.recentlyStampedMonthKey,
-                                timelineSortOrder = uiState.timelineSortOrder,
-                                showEmptyMonths = userPreferences.showEmptyMonths,
-                                defaultShowGalleryMode = (entry.arguments?.getInt("chapter") ?: -1) !in 1..12 &&
-                                    userPreferences.flipbookDefaultView == FlipbookDefaultView.GALLERY,
-                                galleryColumns = userPreferences.galleryGridDensity.columns,
-                                existingAlbums = uiState.galleryIndex.existingAlbums,
-                                availableYears = flipbookAvailableYears,
-                                locationClusters = uiState.locationClusters,
-                                allPhotos = uiState.allPhotos,
-                                recommendationFeedback = uiState.recommendationFeedback,
-                                recommendationsGenerating = uiState.isIndexingSmartTags &&
-                                    (uiState.smartTagRunTotalCount == 0 || uiState.smartTagAttemptedCount < uiState.smartTagRunTotalCount),
-                                onBack = { navController.popBackStack() },
-                                monthCleanupNotice = monthCleanupNotice?.takeIf { it.entryId == entry.id }
-                                    ?.let { it.month to it.message },
-                                onStartMonthCleanup = { y, m, includeReviewed, focusDay ->
-                                    openCalendarMonthCleanup(
-                                        CleanerSessionSpec(
-                                            title = "整理 ${y}年${monthChineseName(m)}",
-                                            source = CleanerEntrySource.FLIPBOOK,
-                                            year = y,
-                                            month = m,
-                                            includeReviewed = includeReviewed
-                                        ),
-                                        focusDay
-                                    )
-                                },
-                                onSelectBestInBurst = viewModel::selectBestInStack,
-                                onKeepBestInBurst = viewModel::keepBestInGalleryBurst,
-                                onKeepPhoto = { photo, fav -> viewModel.keepPhoto(photo, fav, fromCleanerSession = false) },
-                                onToggleFavorite = viewModel::toggleFavoritePhoto,
-                                onAcceptTreasureRecommendation = viewModel::acceptTreasureRecommendation,
-                                onRecommendationNotInterested = viewModel::markRecommendationNotInterested,
-                                onUndoRecommendationNotInterested = viewModel::undoRecommendationNotInterested,
-                                onTrashPhoto = { photo -> viewModel.swipeTrashPhoto(photo, fromCleanerSession = false) },
-                                onBulkTrashPhotos = viewModel::bulkTrashPhotos,
-                                canActOnSelection = viewModel::canActOnSelection,
-                                inaccessibleMediaIds = uiState.inaccessibleMediaIds,
-                                onBulkKeepPhotos = viewModel::bulkKeepPhotos,
-                                onBulkMovePhotos = viewModel::bulkMovePhotos,
-                                onBatchCompress = { photos, preset ->
-                                    launchWriteIfNeeded(viewModel.requestBatchCompress(photos, preset))
-                                },
-                                onBatchManualLocation = { photos, name, lat, lon, writeExif ->
-                                    launchWriteIfNeeded(
-                                        viewModel.requestBatchManualLocation(photos, name, lat, lon, writeExif)
-                                    )
-                                },
-                                onBatchSameDayLocation = { matches, writeExif ->
-                                    launchWriteIfNeeded(
-                                        viewModel.requestBatchSameDayLocation(matches, writeExif)
-                                    )
-                                },
-                                onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                onStartMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
-                                // 足迹是标签根路由，不能像详情页一样压栈——否则标签切换的
-                                // saveState/restoreState 会把弹出的章节与足迹原样恢复，点影集标签
-                                // 看似无效。改用标准标签导航（saveState=true）：章节状态随书架标签
-                                // 保存，回到影集时直接恢复原章节，不需要重新翻找月份。
-                                onOpenMemoryInMap = { navigateToTab(FlipYearRoutes.MAP) }
-                            )
                         }
 
                         composable(

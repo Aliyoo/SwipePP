@@ -92,6 +92,15 @@ import com.example.ui.screens.bookshelf.BookshelfStorageLedgerSheet
 import com.example.ui.screens.bookshelf.EmptyLibraryPermissionCard
 import com.example.ui.screens.bookshelf.ModernYearbook3DCard
 import com.example.ui.screens.bookshelf.decoGanzhiOfYear
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.IssueCoverCarousel
+import com.example.ui.screens.issue.IssuePageDots
+import com.example.ui.screens.issue.IssueShelfHeader
+import com.example.ui.screens.issue.buildIssueCover
+import com.example.ui.screens.issue.distinctPlaceCount
+import com.example.ui.screens.issue.isLive
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.wrapContentHeight
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
@@ -225,149 +234,64 @@ fun BookshelfScreen(
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 编辑式顶部：品牌字标 + 可点存储账本 pill + 主题/设置玻璃圆钮（基线保留，画报重绘）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // 刊头：翻年画报 + VOL / 张数地数（点开存储账本）+ 双金线；右上一排小方章保留续整理、主题与设置
+            val shelfPhotoCount = remember(uiState.allPhotos) { uiState.allPhotos.count { it.isLive() } }
+            val shelfPlaceCount = remember(uiState.allPhotos) { distinctPlaceCount(uiState.allPhotos.filter { it.isLive() }) }
+            IssueShelfHeader(
+                issueCount = books.size,
+                meta = "$shelfPhotoCount 张 · $shelfPlaceCount 地",
+                onMetaClick = { showStorageLedger = true },
+                modifier = Modifier.padding(top = 4.dp)
             ) {
-                val summaryText = when {
-                    uiState.pendingTrashBytes > 0L ->
-                        stringResource(R.string.bookshelf_pending_release, formatStorageSize(uiState.pendingTrashBytes))
-                    totalFreedBytes > 0L ->
-                        stringResource(R.string.bookshelf_total_freed, formatStorageSize(totalFreedBytes))
-                    totalMediaCount > 0 ->
-                        stringResource(R.string.bookshelf_media_count_ledger, totalMediaCount)
-                    else ->
-                        stringResource(R.string.bookshelf_space_ledger)
-                }
-                val dotAccent = when {
-                    uiState.pendingTrashBytes > 0L -> verm
-                    totalFreedBytes > 0L -> gold
-                    else -> gold.copy(alpha = 0.62f)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        modifier = Modifier.testTag("bookshelf_brand_title"),
-                        fontFamily = EditorialSerifFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 23.sp,
-                        letterSpacing = 0.6.sp,
-                        color = groundInk
+                if (uiState.isScanningDevice) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = gold,
+                        modifier = Modifier.padding(end = 10.dp).size(16.dp)
                     )
-
-                    // 画报金线账本 pill：内衬纸底 + 金描边 + 主题墨字（入口与 testTag 基线不变）
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .clickable { showStorageLedger = true }
-                            .testTag("bookshelf_storage_summary"),
-                        contentAlignment = Alignment.CenterStart
+                }
+                if (resumableCleanup != null && !expandContinueCleanup) {
+                    DecoHeaderSquareSeal(
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.testTag("continue_cleanup_icon"),
+                        targetSize = 44.dp
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = mat.copy(alpha = 0.62f),
-                            border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
-                            shadowElevation = 0.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(dotAccent)
-                                )
-                                Text(
-                                    text = summaryText,
-                                    style = DecoType.Meta,
-                                    color = groundInk.copy(alpha = 0.82f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                DecoIcon(
-                                    kind = DecoIconKind.CHEVRON_RIGHT,
-                                    color = gold,
-                                    iconSize = 13.dp
-                                )
-                            }
-                        }
+                        DecoIcon(
+                            kind = DecoIconKind.SWIPE_CLEANUP,
+                            color = groundInk,
+                            iconSize = 18.dp,
+                            contentDescription = stringResource(R.string.cleanup_resume_action)
+                        )
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                DecoHeaderSquareSeal(
+                    onClick = { showThemeSheet = true },
+                    modifier = Modifier.testTag("bookshelf_theme_button")
                 ) {
-                    if (uiState.isScanningDevice) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = gold,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(18.dp)
-                        )
-                    }
-
-                    if (resumableCleanup != null && !expandContinueCleanup) {
-                        DecoHeaderSquareSeal(
-                            onClick = onContinueCleanup,
-                            modifier = Modifier.testTag("continue_cleanup_icon"),
-                            targetSize = 48.dp
-                        ) {
-                            DecoIcon(
-                                kind = DecoIconKind.SWIPE_CLEANUP,
-                                color = groundInk,
-                                iconSize = 20.dp,
-                                contentDescription = stringResource(R.string.cleanup_resume_action)
-                            )
-                        }
-                    }
-
-                    // 画报方形双章：纸底墨字 + 1dp 金发线 + 3dp 方角（与封面 seal/sheet 圆角同语法），
-                    // 替换旧磨砂玻璃圆钮，36dp 视觉 + 44dp 命中区
-                    DecoHeaderSquareSeal(
-                        onClick = { showThemeSheet = true },
-                        modifier = Modifier.testTag("bookshelf_theme_button")
-                    ) {
-                        DecoIcon(
-                            kind = when (themeMode) {
-                                AppThemeMode.SYSTEM -> DecoIconKind.CONTRAST
-                                AppThemeMode.LIGHT -> DecoIconKind.SUN
-                                AppThemeMode.DARK -> DecoIconKind.MOON
-                            },
-                            color = groundInk,
-                            iconSize = 18.dp,
-                            contentDescription = stringResource(R.string.cd_theme_switcher)
-                        )
-                    }
-
-                    DecoHeaderSquareSeal(
-                        onClick = { showSettingsSheet = true },
-                        modifier = Modifier.testTag("bookshelf_settings_button")
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.SETTINGS,
-                            color = groundInk,
-                            iconSize = 18.dp,
-                            contentDescription = stringResource(R.string.cd_open_settings)
-                        )
-                    }
+                    DecoIcon(
+                        kind = when (themeMode) {
+                            AppThemeMode.SYSTEM -> DecoIconKind.CONTRAST
+                            AppThemeMode.LIGHT -> DecoIconKind.SUN
+                            AppThemeMode.DARK -> DecoIconKind.MOON
+                        },
+                        color = groundInk,
+                        iconSize = 16.dp,
+                        contentDescription = stringResource(R.string.cd_theme_switcher)
+                    )
+                }
+                DecoHeaderSquareSeal(
+                    onClick = { showSettingsSheet = true },
+                    modifier = Modifier.testTag("bookshelf_settings_button")
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.SETTINGS,
+                        color = groundInk,
+                        iconSize = 16.dp,
+                        contentDescription = stringResource(R.string.cd_open_settings)
+                    )
                 }
             }
+
 
             // 示例影集提示的信息层级：当「仅有示例 + 未授权」两条提示同时成立时合并为单条横条，
             // 授权为主线动作（金），移除示例降级为文字链，封面不再被两条连续卡片压缩。
@@ -602,31 +526,36 @@ fun BookshelfScreen(
                 )
             }
 
-            if (totalMediaCount > 0) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().selectableGroup(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        MediaFilter.entries.forEach { filter ->
-                            val count = when (filter) {
-                                MediaFilter.ALL -> totalMediaCount
-                                MediaFilter.PHOTOS -> uiState.totalImageCount
-                                MediaFilter.VIDEOS -> uiState.totalVideoCount
-                            }
-                            DecoEditorialTab(
-                                label = filter.label,
-                                selected = uiState.mediaFilter == filter,
-                                onClick = { onSelectFilter(filter) },
-                                modifier = Modifier.weight(1f).testTag("filter_${filter.name.lowercase()}"),
-                                count = count.toString()
-                            )
+            // 有视频时才给一行等宽小字筛选：全部 · 照片 · 视频（画报里不再占一整排页签）
+            if (uiState.totalVideoCount > 0 || uiState.mediaFilter != MediaFilter.ALL) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MediaFilter.entries.forEach { filter ->
+                        val count = when (filter) {
+                            MediaFilter.ALL -> totalMediaCount
+                            MediaFilter.PHOTOS -> uiState.totalImageCount
+                            MediaFilter.VIDEOS -> uiState.totalVideoCount
                         }
+                        val selected = uiState.mediaFilter == filter
+                        Text(
+                            text = "${filter.label} $count",
+                            style = EditorialText.mono(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
+                            textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .selectable(selected = selected, onClick = { onSelectFilter(filter) }, role = androidx.compose.ui.semantics.Role.Tab)
+                                .testTag("filter_${filter.name.lowercase()}")
+                                .wrapContentHeight()
+                                .padding(horizontal = 6.dp)
+                        )
                     }
-                    DecoEditorialTabDivider()
                 }
             }
+
 
             resumableCleanup?.let { session ->
                 AnimatedVisibility(visible = expandContinueCleanup, exit = shrinkVertically() + fadeOut()) {
@@ -665,75 +594,30 @@ fun BookshelfScreen(
                             }
                     }
 
-                    val safeSettledIndex = pagerState.settledPage.coerceIn(0, books.lastIndex)
-                    val settledBook = books[safeSettledIndex]
-                    val bookYears = remember(books) { books.map { it.year } }
-
-                    Adaptive3DBookshelfCarousel(
-                        items = books,
+                    val covers = remember(books, uiState.allPhotos) {
+                        val byYear = uiState.allPhotos.groupBy { it.year }
+                        books.map { buildIssueCover(it, byYear[it.year].orEmpty()) }
+                    }
+                    IssueCoverCarousel(
+                        covers = covers,
                         pagerState = pagerState,
-                        settledCoverPhoto = settledBook.coverPhoto,
-                        itemKey = { it.year },
-                        pagerTestTag = "bookshelf_3d_pager",
-                        modifier = Modifier.weight(1f)
-                    ) { book, page, kinematics, cardModifier ->
-                        val isBookSettledCenter = kinematics.isCentered && safeSettledIndex == page
-                        ModernYearbook3DCard(
-                            summary = book,
-                            isFocused = isBookSettledCenter,
-                            isCarouselPaused = pagerState.isScrollInProgress || customizingYear != null || reducedMotion,
-                            onCustomizeCover = {
-                                haptics.pageFlipLift()
-                                customizingYear = book.year
-                            },
-                            onActiveSlideChanged = {},
-                            onClick = {
-                                if (pagerState.currentPage == page) {
-                                    haptics.pageFlipLift()
-                                    onOpenYearbook(book.year)
-                                } else if (page in books.indices) {
-                                    scope.launch { pagerState.animateScrollToPage(page) }
-                                }
-                            },
-                            modifier = cardModifier.testTag("yearbook_card_${book.year}")
-                        )
-                    }
-
-                    // 底部年历格年份选择 + 朱红通栏双动作条
-                    val safeCurrentIndex = pagerState.currentPage.coerceIn(0, books.lastIndex)
-                    val activeBook = books[safeCurrentIndex]
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 2.dp, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DecoYearGrid(
-                            years = bookYears,
-                            selectedIndex = safeCurrentIndex,
-                            onSelectIndex = { idx ->
-                                if (idx in books.indices) {
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
-                                }
-                            }
-                        )
-
-                        DecoEditorialActionStrip(
-                            unreviewedCount = activeBook.unreviewedCount,
-                            onBrowseMonths = {
-                                haptics.pageFlipLift()
-                                onOpenYearbook(activeBook.year)
-                            },
-                            onStartCleanup = {
-                                haptics.pageFlipLift()
-                                val review = onReviewYear
-                                if (activeBook.unreviewedCount == 0 && review != null) review(activeBook.year)
-                                else onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                        onOpen = { year ->
+                            haptics.pageFlipLift()
+                            onOpenYearbook(year)
+                        },
+                        onLongPress = { year ->
+                            haptics.pageFlipLift()
+                            customizingYear = year
+                        },
+                        onFocusPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+                        modifier = Modifier.weight(1f).padding(top = 10.dp)
+                    )
+                    IssuePageDots(
+                        years = covers.map { it.year },
+                        current = pagerState.currentPage.coerceIn(0, books.lastIndex),
+                        onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                        modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+                    )
                 }
             }
         }

@@ -82,7 +82,8 @@ class CleanupResumeTest {
         val brand = compose.onNodeWithTag("bookshelf_brand_title").fetchSemanticsNode().boundsInRoot
         val theme = compose.onNodeWithTag("bookshelf_theme_button").fetchSemanticsNode().boundsInRoot
         val bounds = icon.fetchSemanticsNode().boundsInRoot
-        assertTrue(brand.right < bounds.left)
+        // 刊头上方一排小方章：续整理在主题钮左边，整排压在「翻年画报」字标之上。
+        assertTrue(bounds.bottom <= brand.top + 1f)
         assertTrue(bounds.right < theme.left)
         assertEquals(theme.center.y, bounds.center.y, 1f)
         icon.performClick()
