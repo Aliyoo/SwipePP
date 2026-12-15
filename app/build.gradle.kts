@@ -86,6 +86,12 @@ android {
       isIncludeAndroidResources = true
       all {
         it.maxHeapSize = "2g"
+        // CI 只能看日志：失败时把断言信息和完整栈打出来。
+        it.testLogging {
+          events("failed")
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+          showStackTraces = true
+        }
         if (System.getenv("CI") == "true") {
           // Robolectric downloads android-all outside Gradle repositories; use the same
           // Maven Central mirror as CI dependency resolution to avoid shared-runner 429s.

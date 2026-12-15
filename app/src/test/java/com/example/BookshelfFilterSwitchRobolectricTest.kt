@@ -391,9 +391,9 @@ class BookshelfFilterSwitchRobolectricTest {
         pumpFrames()
         assert(openedFlipbookYear == 2026)
 
-        composeRule.onNodeWithTag("open_yearbook_button").assertIsDisplayed().performClick()
-        pumpFrames()
-        assert(startedCleanupYear == 2026)
+        // 整年整理移到了本期目录的「整理」印章，书架上不再有整理入口
+        composeRule.onNodeWithTag("open_yearbook_button").assertDoesNotExist()
+        assert(startedCleanupYear == null)
 
         // Tapping header storage summary opens on-demand ledger sheet
         composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed().performClick()

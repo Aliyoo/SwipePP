@@ -73,6 +73,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.example.ui.screens.issue.ArtText
+import com.example.ui.components.DarkroomTools
+import com.example.ui.screens.issue.CleanupSeal
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -991,27 +997,33 @@ fun GalleryScreen(
                             val canCleanCurrentScope = !similarityMode && cleanupPhotoIds.isNotEmpty() &&
                                 rawSearchKeyword == searchQuery.keyword &&
                                 semanticSearchResult.status != SemanticSearchStatus.SEARCHING
+                            MonoLine(
+                                "CONTACT SHEET · 印样",
+                                DecoGold,
+                                Modifier.padding(start = 24.dp, top = 6.dp).testTag("contact_sheet_kicker"),
+                                size = 10.sp
+                            )
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp)
+                                modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp)
                                     .testTag("gallery_header_actions"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                DecoArtTitle(
-                                    text = stringResource(R.string.nav_gallery),
-                                    fontSize = 28.sp,
-                                    modifier = Modifier.weight(1f).testTag("gallery_header_identity")
-                                )
+                                Box(Modifier.weight(1f).testTag("gallery_header_identity")) {
+                                    ArtText(
+                                        text = stringResource(R.string.nav_gallery),
+                                        style = EditorialText.disp(42.sp, DecoInkOnGround, spacing = 8.sp),
+                                        color = DecoInkOnGround
+                                    )
+                                }
                                 if (canCleanCurrentScope) {
-                                    DecoIconControl(
-                                        DecoIconKind.SWIPE_CLEANUP,
-                                        cleanupLabel,
-                                        DecoGold,
-                                        {
+                                    CleanupSeal(
+                                        onClick = {
                                             hapticEngine.pageFlipLift()
                                             onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
                                         },
-                                        Modifier.testTag("gallery_swipe_clean_button")
+                                        contentDescription = cleanupLabel,
+                                        modifier = Modifier.padding(end = 6.dp).testTag("gallery_swipe_clean_button")
                                     )
                                 }
                                 if (allEntries.isNotEmpty()) DecoIconControl(
@@ -1129,6 +1141,27 @@ fun GalleryScreen(
                                 }
                             }
 
+                            val sheetCounts = remember(displayedEntries) {
+                                var n = 0
+                                val rolls = HashSet<Int>()
+                                for (e in displayedEntries) {
+                                    n += when (e) {
+                                        is GalleryEntry.Single -> 1
+                                        is GalleryEntry.Burst -> e.photos.size
+                                    }
+                                    rolls += e.primaryPhoto.year * 100 + e.primaryPhoto.month
+                                }
+                                n to rolls.size
+                            }
+                            DoubleRule(Modifier.padding(horizontal = 24.dp).padding(top = 6.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)
+                                    .testTag("contact_sheet_meta"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MonoLine("${sheetCounts.first} 张 · ${sheetCounts.second} 卷", DecoInkOnGround.copy(alpha = 0.72f), Modifier.weight(1f))
+                                MonoLine("新卷在前", DecoGold)
+                            }
                             if (memoryScope != null) {
                                 Surface(
                                     shape = GalleryTileOutline,
@@ -1659,6 +1692,20 @@ fun GalleryScreen(
                             },
                             zoomTier = galleryZoomTier,
                             onZoomTierChanged = { galleryZoomTier = it },
+                            contactSheet = true,
+                            trailingContent = if (isSelectionMode || similarityMode || searchQuery.isActive) null else {
+                                {
+                                    val vaultCount = uiState.trashedPhotos.count { !it.isSample }
+                                    val similarCount = uiState.similarityGroups.size
+                                    DarkroomTools(
+                                        trashSub = if (vaultCount > 0) "$vaultCount 张 · 30 天内可以恢复" else "这里是空的",
+                                        similarSub = if (similarCount > 0) "$similarCount 组连拍，挑出最好的那张" else "还没有找到相似的照片",
+                                        onOpenTrash = onOpenVault,
+                                        onOpenSimilar = { smartFilter = GallerySmartFilter.SIMILAR_PHOTOS },
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }

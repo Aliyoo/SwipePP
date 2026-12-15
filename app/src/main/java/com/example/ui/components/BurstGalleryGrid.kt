@@ -182,6 +182,8 @@ fun BurstGalleryGrid(
     enablePinchZoom: Boolean = true,
     leadingContent: (@Composable () -> Unit)? = null,
     readingAnchor: Long? = null,
+    contactSheet: Boolean = false,
+    trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
@@ -218,6 +220,14 @@ fun BurstGalleryGrid(
         null
     }
 
+    val sheetItems = if (contactSheet && clusterLayout != null && !activeZoomTier.isWaterfall) {
+        remember(clusterLayout, effectiveGridColumns, expandedBurstIds) {
+            buildContactSheet(clusterLayout.gridItems, effectiveGridColumns, expandedBurstIds)
+        }
+    } else {
+        null
+    }
+
     val waterfallLayout = remember(
         entries,
         expandedBurstIds,
@@ -248,6 +258,13 @@ fun BurstGalleryGrid(
                     is WaterfallRowItem.ExpandedBurst -> return r.burst.stableKey
                     else -> Unit
                 }
+            }
+            null
+        } else if (sheetItems != null) {
+            val startIdx = (gridState.firstVisibleItemIndex - leadingCount).coerceIn(0, (sheetItems.lastIndex).coerceAtLeast(0))
+            for (i in startIdx until sheetItems.size) {
+                val it = sheetItems[i]
+                if (it is SheetItem.Frame) return it.item.entry.stableKey
             }
             null
         } else if (clusterLayout != null) {
@@ -308,7 +325,9 @@ fun BurstGalleryGrid(
                 runCatching { waterfallListState.scrollToItem(targetRowIdx + leadingCount) }
             }
         } else {
-            val targetGridIdx = if (clusterLayout != null) {
+            val targetGridIdx = if (sheetItems != null) {
+                sheetItems.indexOfFirst { it is SheetItem.Frame && it.item.entry.stableKey == anchorKey }
+            } else if (clusterLayout != null) {
                 clusterLayout.gridItems.indexOfFirst { it is TimelineGridItem.MediaEntry && it.entry.stableKey == anchorKey }
             } else {
                 entries.indexOfFirst { it.stableKey == anchorKey }
@@ -404,6 +423,103 @@ fun BurstGalleryGrid(
                             leadingItemCount = leadingCount,
                             modifier = Modifier.fillMaxSize()
                         )
+                    }
+                }
+            } else if (sheetItems != null) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(effectiveGridColumns),
+                    contentPadding = PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding()
+                    ),
+                    modifier = Modifier.fillMaxSize().testTag("contact_sheet")
+                ) {
+                    if (leadingContent != null) {
+                        item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                            leadingContent()
+                        }
+                    }
+                    items(
+                        items = sheetItems,
+                        key = { it.key },
+                        contentType = { item ->
+                            when (item) {
+                                is SheetItem.Roll -> "roll"
+                                is SheetItem.Frame -> if (item.fullSpan) "frame_full" else "frame"
+                                is SheetItem.Blank -> "blank"
+                                is SheetItem.Tail -> "tail"
+                            }
+                        },
+                        span = { item ->
+                            val full = when (item) {
+                                is SheetItem.Roll, is SheetItem.Tail -> true
+                                is SheetItem.Frame -> item.fullSpan
+                                is SheetItem.Blank -> false
+                            }
+                            GridItemSpan(if (full) maxLineSpan else 1)
+                        }
+                    ) { item ->
+                        when (item) {
+                            is SheetItem.Roll -> {
+                                val cluster = item.divider.cluster
+                                val monthPhotos = monthPhotosMap[cluster.yearMonthKey].orEmpty()
+                                ContactRollHeader(
+                                    roll = item,
+                                    trailing = when {
+                                        isSelectionMode && monthPhotos.isNotEmpty() -> {
+                                            {
+                                                val all = monthPhotos.all { it.id in selectedPhotoIds }
+                                                ContactRollAction(
+                                                    label = if (all) "取消全选" else "全选",
+                                                    filled = all,
+                                                    tag = "gallery_select_month_${cluster.yearMonthKey}",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onToggleSelectPhotos(monthPhotos)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        !isSelectionMode && onCleanMonth != null -> {
+                                            {
+                                                ContactRollAction(
+                                                    label = if (cluster.isCleaned) "再看" else "整理",
+                                                    filled = cluster.isCleaned,
+                                                    tag = "timeline_clean_month_${cluster.yearMonthKey}",
+                                                    onClick = { onCleanMonth(cluster.year, cluster.month, cluster.isCleaned) }
+                                                )
+                                            }
+                                        }
+                                        else -> null
+                                    }
+                                )
+                            }
+                            is SheetItem.Frame -> FilmFrame(label = item.label) {
+                                GalleryEntryGridCell(
+                                    entry = item.item.entry,
+                                    thumbSizePx = gridThumbPx,
+                                    expandedBurstIds = expandedBurstIds,
+                                    isSelectionMode = isSelectionMode,
+                                    selectedPhotoIds = selectedPhotoIds,
+                                    haptic = haptic,
+                                    onToggleBurst = onToggleBurst,
+                                    onSelectBestInBurst = onSelectBestInBurst,
+                                    onKeepBestInBurst = onKeepBestInBurst,
+                                    onTrashSinglePhoto = onTrashSinglePhoto,
+                                    onPhotoClick = onPhotoClick,
+                                    onToggleSelectPhotos = onToggleSelectPhotos,
+                                    onLongPressSelectPhotos = onLongPressSelectPhotos
+                                )
+                            }
+                            is SheetItem.Blank -> FilmBlank()
+                            is SheetItem.Tail -> FilmSprockets(top = false)
+                        }
+                    }
+                    if (trailingContent != null) {
+                        item(key = "gallery_trailing_content", span = { GridItemSpan(maxLineSpan) }) {
+                            trailingContent()
+                        }
                     }
                 }
             } else if (showMonthStampOverlay && clusterLayout != null) {

@@ -95,7 +95,7 @@ fun IssueShelfHeader(
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
             content = actions
         )
@@ -155,13 +155,14 @@ fun IssueCoverCarousel(
             pageSpacing = 16.dp,
             contentPadding = PaddingValues(horizontal = side),
             beyondViewportPageCount = 1,
-            key = { covers[it].year },
+            // 扫描中封面数会变：页数和 key 可能先后到达，越界时退回页号，避免 Pager 读空。
+            key = { covers.getOrNull(it)?.year ?: -it - 1 },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(coverHeight + 12.dp)
                 .testTag("bookshelf_3d_pager")
         ) { page ->
-            val model = covers[page]
+            val model = covers.getOrNull(page) ?: return@HorizontalPager
             val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
             val scale = coverScaleFor(offset)
             IssueCover(
