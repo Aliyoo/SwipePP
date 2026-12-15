@@ -1467,7 +1467,7 @@ private fun CleanerUndoChipBar(
             color = DecoPaperCream,
             shadowElevation = 6.dp,
             modifier = Modifier
-                .semantics { liveRegion = LiveRegionMode.Polite }
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                 .testTag("cleaner_undo_chip")
         ) {
             Row(

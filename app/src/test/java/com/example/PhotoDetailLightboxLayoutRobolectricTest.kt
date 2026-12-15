@@ -390,7 +390,8 @@ class PhotoDetailLightboxLayoutRobolectricTest {
         assertTrue(keepBounds.bottom <= dockBounds.bottom)
 
         composeRule.onNodeWithTag("lightbox_close_button").performClick()
-        composeRule.mainClock.advanceTimeBy(250L)
+        // 收起动效 220ms，再加首帧与回调的两帧余量。
+        composeRule.mainClock.advanceTimeBy(400L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("photo_detail_lightbox").assertDoesNotExist()
     }
