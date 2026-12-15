@@ -3507,6 +3507,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
      * ArcCleaner session stack (never rolling back unrelated actions from Gallery/Vault).
      * Returns the restored cardKey if any, so ArcCleanerScreen can unmark it in Revisit mode.
      */
+    private val quietUndoSnapshotIds: MutableSet<Long> = java.util.Collections.synchronizedSet(mutableSetOf())
+
     fun undoCleanerSessionAction(triggeredByShake: Boolean = false): String? {
         if (cleanerSessionUndoRestoreInProgress.value != 0) return null
         val sessionId = currentCleanerSessionId.value ?: return null
@@ -3515,6 +3517,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         if (!canUndoMediaAction(snapshot)) return null
         cleanerSessionUndoStack.value = current.dropLast(1)
         undoStack.value = undoStack.value.filterNot { it.id == snapshot.id }
+        // 整理台自己的撤销小条已经交代了结果，点按撤销不再另弹系统提示；摇一摇没有点在小条上，照旧提示。
+        if (!triggeredByShake) quietUndoSnapshotIds += snapshot.id
         launchUndoSnapshot(snapshot, triggeredByShake = triggeredByShake)
         return snapshot.cardKey
     }
@@ -3668,7 +3672,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         } else {
             snapshot.description
         }
-        showSnackbar(msg)
+        if (!quietUndoSnapshotIds.remove(snapshot.id)) showSnackbar(msg)
         onCompleted(true)
     }
 

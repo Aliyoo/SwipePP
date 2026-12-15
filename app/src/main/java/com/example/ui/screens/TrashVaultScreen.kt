@@ -104,6 +104,7 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.domain.VaultPurgeOutcome
 import com.example.ui.domain.vaultPurgeOutcome
 import com.example.ui.LocalFloatingDockInset
+import com.example.ui.components.DecoBackLink
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
@@ -167,6 +168,7 @@ fun TrashVaultScreen(
     onClearSessionFilter: () -> Unit = {},
     onBrowseToOrganize: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    backLabel: String? = null,
     modifier: Modifier = Modifier,
     pendingSelectionIds: Set<Long> = emptySet(),
     recoveryCount: Int = 0,
@@ -223,25 +225,18 @@ fun TrashVaultScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
+                if (onBack != null) {
+                    // 和年鉴、整理台一样，用「‹ 上一层」文字返回，说清楚回到哪里。
+                    val parent = backLabel ?: stringResource(R.string.cd_back)
+                    DecoBackLink(
+                        parentLabel = parent,
+                        onClick = onBack,
+                        testTag = "vault_back_button",
+                        contentDescriptionText = stringResource(R.string.back_to_cd, parent),
+                        modifier = Modifier.offset(x = (-6).dp)
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(VaultDecoShape)
-                                .clickable(role = Role.Button, onClick = onBack)
-                                .testTag("vault_back_button"),
-                        ) {
-                            DecoIcon(
-                                kind = DecoIconKind.ARROW_BACK,
-                                color = DecoInkOnGround,
-                                iconSize = 21.dp,
-                                contentDescription = stringResource(R.string.cd_back)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(2.dp))
-                    }
                     VaultArtText(
                         text = stringResource(R.string.vault_title),
                         fontSize = 28.sp,

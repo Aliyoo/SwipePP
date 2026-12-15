@@ -1199,7 +1199,18 @@ fun FlipYearApp(
                         }
 
                         composable(FlipYearRoutes.VAULT) {
+                            val vaultParentRoute = remember { navController.previousBackStackEntry?.destination?.route }
+                            val vaultBackLabel = when {
+                                vaultParentRoute == FlipYearRoutes.BOOKSHELF -> stringResource(R.string.back_parent_yearbook)
+                                vaultParentRoute == FlipYearRoutes.GALLERY -> stringResource(R.string.back_parent_gallery)
+                                vaultParentRoute == FlipYearRoutes.MAP || vaultParentRoute == FlipYearRoutes.PHOTO_MAP ->
+                                    stringResource(R.string.back_parent_footprint)
+                                vaultParentRoute?.startsWith("flipbook") == true -> stringResource(R.string.back_parent_calendar)
+                                vaultParentRoute?.startsWith("arc_cleaner") == true -> stringResource(R.string.back_parent_cleaner)
+                                else -> null
+                            }
                             TrashVaultScreen(
+                                backLabel = vaultBackLabel,
                                 pendingSelectionIds = vaultSelection.mapTo(mutableSetOf()) { it.photoId },
                                 uiState = uiState,
                                 onRestorePhoto = viewModel::restoreFromVault,

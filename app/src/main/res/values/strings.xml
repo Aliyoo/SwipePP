@@ -437,8 +437,6 @@
     <string name="memory_review_set_blocked_dates">设置屏蔽日期区间</string>
     <string name="cleaner_seal_back_top">返</string>
     <string name="cleaner_seal_back_bottom">回</string>
-    <string name="cleaner_seal_undo_top">撤</string>
-    <string name="cleaner_seal_undo_bottom">销</string>
     <string name="cleaner_finished">本次整理完毕</string>
     <string name="cleaner_remaining_day">%1$d日 · 剩余 %2$d 项</string>
     <string name="cleaner_restored_remaining">已恢复上次进度 · 剩余 %1$d 项</string>
@@ -492,6 +490,7 @@
     <string name="back_parent_gallery">全部</string>
     <string name="back_parent_footprint">足迹</string>
     <string name="back_parent_calendar">月历</string>
+    <string name="back_parent_cleaner">整理</string>
     <string name="back_parent_year">%1$d 年</string>
     <string name="back_to_cd">返回%1$s</string>
     <string name="flipbook_action_multiselect">多选</string>

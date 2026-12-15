@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -100,7 +101,6 @@ import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoOrbTone
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.DecoBackLink
-import com.example.ui.components.DecoSealButton
 import com.example.ui.components.DecoSealOrb
 import com.example.ui.components.DecoSheetDragHandle
 import com.example.ui.components.PhotoArtwork
@@ -607,20 +607,6 @@ fun ArcCleanerScreen(
                     }
                 }
             }
-            @Composable fun undoSeal() {
-                DecoSealButton(
-                    labelTop = stringResource(R.string.cleaner_seal_undo_top),
-                    labelBottom = stringResource(R.string.cleaner_seal_undo_bottom),
-                    onClick = {
-                        if (performSessionUndo(triggeredByShake = false)) {
-                            haptics.undoPulse()
-                            undoChip = null
-                        }
-                    },
-                    enabled = undoStackDepth > 0,
-                    modifier = Modifier.testTag("cleaner_undo_button")
-                )
-            }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -637,7 +623,6 @@ fun ArcCleanerScreen(
                         headerTitle(Modifier.weight(1f))
                     }
                     storageCounter()
-                    undoSeal()
                 }
                 if (stackedHeader) {
                     headerTitle(Modifier.fillMaxWidth().padding(horizontal = 4.dp))
@@ -995,6 +980,7 @@ fun ArcCleanerScreen(
 
                     CleanerUndoChipBar(
                         chip = undoChip,
+                        canUndo = undoStackDepth > 0,
                         onUndo = {
                             if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
                             undoChip = null
@@ -1075,7 +1061,8 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
-                    // 主 CTA 明确说出将保留哪一帧；朱红只因为它会同步移入其余帧。
+                    // 主 CTA 明确说出将保留哪一帧。朱红只给「移出」，这一条是保留，用纸面加金线；
+                    // 会一并移出的其余帧，只在说明里用朱红点出数量。
                     val bestFrameNumber = current.photos.indexOfFirst { it.id == current.bestPhoto.id }
                         .takeIf { it >= 0 }?.plus(1) ?: 1
                     val keepBestTitle = stringResource(R.string.cleaner_keep_best_only, bestFrameNumber)
@@ -1085,8 +1072,8 @@ fun ArcCleanerScreen(
                             .fillMaxWidth()
                             .height(burstBestHeight)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(DecoVerm)
-                            .border(1.dp, DecoPaperCream.copy(alpha = 0.22f), RoundedCornerShape(3.dp))
+                            .background(DecoMat.copy(alpha = 0.94f))
+                            .border(1.dp, DecoGold.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
                             .semantics(mergeDescendants = true) {
                                 contentDescription = "$keepBestTitle。$keepBestDetail"
                             }
@@ -1130,27 +1117,27 @@ fun ArcCleanerScreen(
                                         lineHeight = if (largeActionText) 20.sp else 24.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = DecoPaperCream,
+                                    color = DecoInkOnGround,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1),
+                                    text = keepBestDetail,
                                     style = DecoType.Meta,
-                                    color = DecoPaperCream.copy(alpha = 0.78f),
+                                    color = DecoVermInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (!largeActionText) Surface(
                                 shape = RoundedCornerShape(2.dp),
-                                color = DecoPaperCream.copy(alpha = 0.14f),
+                                color = Color.Transparent,
                                 border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
                             ) {
                                 Text(
                                     text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
                                     style = DecoType.Meta,
-                                    color = DecoPaperCream,
+                                    color = DecoGold,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
@@ -1442,39 +1429,44 @@ internal data class CleanerUndoChip(
 @Composable
 private fun CleanerUndoChipBar(
     chip: CleanerUndoChip?,
+    canUndo: Boolean,
     onUndo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val motion = com.example.ui.theme.LocalMotion.current
-    // 退场时保留最后一条的文字，避免淡出过程中文字先消失。
+    // 撤销只有这一处：刚做完决定时是一条带说明的小条，过了撤销窗口收成一枚安静的「撤销」，
+    // 栈空了才离场。退场时保留最后一条的文字，避免淡出过程中文字先消失。
     var lastChip by remember { mutableStateOf(chip) }
     if (chip != null) lastChip = chip
     AnimatedVisibility(
-        visible = chip != null,
+        visible = chip != null || canUndo,
         enter = motion.chipEnter(),
         exit = motion.chipExit(),
         modifier = modifier
     ) {
-        val shown = lastChip ?: return@AnimatedVisibility
-        val message = when (shown.kind) {
+        val shown = chip ?: lastChip.takeIf { !canUndo }
+        val message = when (shown?.kind) {
             CleanerUndoChipKind.TRASH -> stringResource(R.string.cleaner_undo_chip_trash, shown.count)
             CleanerUndoChipKind.KEEP -> stringResource(R.string.cleaner_undo_chip_keep, shown.count)
             CleanerUndoChipKind.TREASURE -> stringResource(R.string.cleaner_undo_chip_treasure)
             CleanerUndoChipKind.GENERIC -> stringResource(R.string.cleaner_undo_chip_generic)
+            null -> null
         }
         Surface(
             shape = RoundedCornerShape(50),
-            color = DecoPaperCream,
-            shadowElevation = 6.dp,
+            color = if (message != null) DecoPaperCream else DecoMat.copy(alpha = 0.88f),
+            border = if (message != null) null else BorderStroke(1.dp, DecoGold.copy(alpha = 0.4f)),
+            shadowElevation = if (message != null) 6.dp else 0.dp,
             modifier = Modifier
+                .animateContentSize(motion.settleSpec())
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                .testTag("cleaner_undo_chip")
+                .testTag(if (message != null) "cleaner_undo_chip" else "cleaner_undo_quiet")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+                modifier = Modifier.padding(start = if (message != null) 16.dp else 4.dp, end = 4.dp)
             ) {
-                Text(
+                if (message != null) Text(
                     text = message,
                     style = DecoType.Control,
                     color = com.example.ui.theme.DecoInkDeep
@@ -1483,12 +1475,12 @@ private fun CleanerUndoChipBar(
                     onClick = onUndo,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .testTag("cleaner_undo_chip_action")
+                        .testTag("cleaner_undo_button")
                 ) {
                     Text(
                         text = stringResource(R.string.cleaner_undo_chip_action),
                         style = DecoType.Control.copy(fontWeight = FontWeight.SemiBold),
-                        color = DecoVermInk
+                        color = if (message != null) DecoVermInk else DecoInkOnGround.copy(alpha = 0.82f)
                     )
                 }
             }

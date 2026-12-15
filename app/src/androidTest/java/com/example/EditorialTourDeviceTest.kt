@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -103,11 +104,16 @@ class EditorialTourDeviceTest {
             settle()
             focusedCard().performTouchInput { doubleClick() }
             node("cleaner_undo_chip")
-            node("cleaner_undo_chip_action")
+            node("cleaner_undo_button")
         }
         step("09-undo-from-chip") {
-            node("cleaner_undo_chip_action").performClick()
+            node("cleaner_undo_button").performClick()
             ui.waitUntil(10_000) { !exists("cleaner_undo_chip") }
+            // 小条已经交代了撤销，系统提示不应再弹一条。
+            Thread.sleep(1_500)
+            ui.waitForIdle()
+            check(ui.onAllNodes(hasText("已撤回", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()) { "撤销后又弹出了一条系统提示" }
             settle()
             focusedCard()
         }
@@ -127,6 +133,8 @@ class EditorialTourDeviceTest {
         }
         step("12-seal-orbs") {
             ui.waitUntil(8_000) { !exists("cleaner_undo_chip") }
+            // 过了撤销窗口，小条收成一枚安静的「撤销」，整理台页头不再有撤销印章。
+            node("cleaner_undo_quiet")
             settle()
             check(exists("arc_trash_button") || exists("trash_burst_button")) { "缺少移出印钮" }
             check(exists("arc_favorite_button") || exists("favorite_burst_button")) { "缺少珍藏印钮" }
