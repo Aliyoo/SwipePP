@@ -14,8 +14,6 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -145,7 +143,6 @@ import com.example.ui.screens.PrivateAlbumScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.channels.awaitClose
@@ -182,7 +179,7 @@ import com.example.ui.theme.YearbookCoverStyle
  * 摩登画报底部导航（deco-app.html:126 DecoNav）：纸地渐变底 + 1dp 金细线，无玻璃胶囊、无缎面药丸。
  * 原型同款纯文字：无图标、等宽槽位，站酷小薇 13sp 字距 1.7sp，选中金下划线 + DecoGold 字标，
  * 未选中 DecoInkOnGround(0.72)。回收站待清理数以朱红计费小签随行。
- * 交互基线不变：乐观路由 visualRoute、临界阻尼 spring、tab.testTag / Role.Tab / selected 语义 / onSelectTab。
+ * 交互基线不变：乐观路由 visualRoute、LocalMotion 档位、tab.testTag / Role.Tab / selected 语义 / onSelectTab。
  */
 @Composable
 internal fun FloatingGalleryDock(
@@ -204,13 +201,8 @@ internal fun FloatingGalleryDock(
         visualRoute = currentRoute
     }
 
-    // Crisp, critically-damped spring shared by gliding gold underline, slot expansion, icon morph, and label reveal
-    val dockSpringSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.88f,
-            stiffness = 500f
-        )
-    }
+    val motion = LocalMotion.current
+    val dockSpringSpec = motion.settleSpec<Float>()
 
     val selectedIndex = remember(tabs, visualRoute) {
         tabs.indexOfFirst { it.route == visualRoute }.coerceAtLeast(0)
@@ -291,7 +283,7 @@ internal fun FloatingGalleryDock(
                         val pressed by interactionSource.collectIsPressedAsState()
                         val pressScaleState = animateFloatAsState(
                             targetValue = if (pressed) 0.92f else 1f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = motion.tapSpec(),
                             label = "dock_press_scale_${tab.route}"
                         )
 

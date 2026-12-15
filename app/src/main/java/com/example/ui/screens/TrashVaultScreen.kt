@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import com.example.ui.theme.MotionTokens
 import com.example.ui.screens.issue.ArtText
 import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.screens.issue.EditorialText
@@ -14,10 +13,6 @@ import com.example.ui.screens.issue.pad2
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -138,6 +133,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalMotion
 
 // ------------------------------------------------------------------
 // 回收站 · 摩登画报 屏内一次性色彩与常数
@@ -193,6 +189,7 @@ fun TrashVaultScreen(
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val haptics = rememberHapticEngine()
+    val motion = LocalMotion.current
 
     val sessionFilterIds = uiState.vaultSessionFilterIds
     val displayedTrashed = remember(uiState.trashedPhotos, sessionFilterIds) {
@@ -323,9 +320,9 @@ fun TrashVaultScreen(
             AnimatedContent(
                 targetState = displayedTrashed.isEmpty(),
                 transitionSpec = {
-                    (fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
-                        scaleIn(initialScale = 0.98f, animationSpec = tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing))) togetherWith
-                        fadeOut(tween(MotionTokens.FADE_OUT_MS))
+                    (fadeIn(animationSpec = motion.fadeInSpec()) +
+                        scaleIn(initialScale = 0.98f, animationSpec = motion.settleSpec())) togetherWith
+                        fadeOut(animationSpec = motion.fadeOutSpec())
                 },
                 label = "vault_empty_content_switch",
                 modifier = Modifier
@@ -477,12 +474,7 @@ fun TrashVaultScreen(
                                 selectedIds = selectedIds - photo.id
                                 onRestorePhoto(photo)
                             },
-                            modifier = Modifier.animateItem(
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
+                            modifier = Modifier.animateItem(placementSpec = motion.settleSpec())
                         )
                     }
                     }
@@ -493,10 +485,10 @@ fun TrashVaultScreen(
         // Thumb-friendly Floating Bottom Action Dock (画报金线坞：还原金边 + 确认清理朱红)
         AnimatedVisibility(
             visible = displayedTrashed.isNotEmpty(),
-            enter = fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) +
-                slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 },
+            enter = fadeIn(animationSpec = motion.fadeInSpec()) +
+                slideInVertically(animationSpec = motion.settleSpec()) { it / 2 },
+            exit = fadeOut(animationSpec = motion.fadeOutSpec()) +
+                slideOutVertically(animationSpec = motion.fadeOutSpec()) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -541,7 +533,7 @@ fun TrashVaultScreen(
                 }
                 val reviewAction: @Composable (Modifier) -> Unit = { actionModifier ->
                     VaultDecoVermilionButton(
-                        title = if (isPartialSelection) "删除选中的 ${targets.size} 张" else "清空最近移出",
+                        title = if (isPartialSelection) stringResource(R.string.vault_review_purge_selected, targets.size) else stringResource(R.string.vault_review_purge_all),
                         badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
                         leadingIconKind = DecoIconKind.VAULT,
                         danger = false,

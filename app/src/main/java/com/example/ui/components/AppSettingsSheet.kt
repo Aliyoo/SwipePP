@@ -83,7 +83,6 @@ import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
@@ -122,7 +121,6 @@ fun AppSettingsSheet(
     isScanningDevice: Boolean,
     hasSamplePhotos: Boolean,
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit,
-    onToggleShowEmptyMonths: (Boolean) -> Unit,
     onToggleShakeUndo: (Boolean) -> Unit = {},
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onToggleSmartTagIndexing: (Boolean) -> Unit = {},
@@ -131,7 +129,6 @@ fun AppSettingsSheet(
     onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
     onOpenPrivateAlbum: () -> Unit = {},
-    onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
@@ -372,60 +369,6 @@ fun AppSettingsSheet(
                 }
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = DecoGold.copy(alpha = 0.34f),
-                    modifier = Modifier.padding(horizontal = 14.dp)
-                )
-
-                // Show Empty Months toggle
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 58.dp)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShowEmptyMonths(!preferences.showEmptyMonths)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("settings_show_empty_months_row"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_show_empty_months),
-                            style = DecoType.Section,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_show_empty_months_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.sp,
-                            color = InkSecondary
-                        )
-                    }
-                    Switch(
-                        checked = preferences.showEmptyMonths,
-                        onCheckedChange = { enabled ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShowEmptyMonths(enabled)
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = LocalFlipYearPalette.current.decoMat,
-                            checkedTrackColor = DecoGold,
-                            uncheckedThumbColor = DecoGold,
-                            uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
-                            uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier.testTag("settings_show_empty_months_switch")
-                    )
-                }
-
-                HorizontalDivider(
                     thickness = 0.8.dp,
                     color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
@@ -532,37 +475,6 @@ fun AppSettingsSheet(
                     )
                 }
 
-                // Flipbook default view
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_flipbook_default_view),
-                        style = DecoType.Section,
-                        color = InkPrimary
-                    )
-                    SettingsSegmentedCapsule(
-                        items = listOf(
-                            SegmentedOption(
-                                value = FlipbookDefaultView.CALENDAR,
-                                label = FlipbookDefaultView.CALENDAR.label,
-                                testTag = "settings_flipbook_calendar"
-                            ),
-                            SegmentedOption(
-                                value = FlipbookDefaultView.GALLERY,
-                                label = FlipbookDefaultView.GALLERY.label,
-                                testTag = "settings_flipbook_gallery"
-                            )
-                        ),
-                        selectedValue = preferences.flipbookDefaultView,
-                        onSelect = { view ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectFlipbookDefaultView(view)
-                        },
-                        modifier = Modifier.testTag("settings_flipbook_default_view")
-                    )
-                }
 
                 HorizontalDivider(
                     thickness = 0.8.dp,
@@ -610,17 +522,17 @@ fun AppSettingsSheet(
                         items = listOf(
                             SegmentedOption(
                                 value = DefaultStartTab.BOOKSHELF,
-                                label = DefaultStartTab.BOOKSHELF.label,
+                                label = stringResource(R.string.nav_bookshelf),
                                 testTag = "settings_start_tab_bookshelf"
                             ),
                             SegmentedOption(
                                 value = DefaultStartTab.GALLERY,
-                                label = DefaultStartTab.GALLERY.label,
+                                label = stringResource(R.string.nav_gallery),
                                 testTag = "settings_start_tab_gallery"
                             ),
                             SegmentedOption(
                                 value = DefaultStartTab.MAP,
-                                label = DefaultStartTab.MAP.label,
+                                label = stringResource(R.string.nav_map),
                                 testTag = "settings_start_tab_map"
                             )
                         ),

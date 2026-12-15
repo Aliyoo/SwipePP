@@ -3,12 +3,11 @@ package com.example.ui.screens.issue
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import com.example.ui.theme.MotionTokens
+import com.example.ui.theme.LocalMotion
 
 /*
  * 画报的「同一张照片」转场：年刊封面 → 本期目录的大封面，目录里的月小样 → 月特写的开篇大图。
@@ -38,11 +37,12 @@ fun monthOpenerKey(year: Int, month: Int, photoId: Long): String = "month-opener
 fun Modifier.editorialShared(key: String): Modifier {
     val shared = LocalEditorialSharedScope.current ?: return this
     val route = LocalEditorialRouteScope.current ?: return this
+    val motion = LocalMotion.current
     return with(shared) {
         this@editorialShared.sharedElement(
             state = rememberSharedContentState(key),
             animatedVisibilityScope = route,
-            boundsTransform = { _, _ -> tween(MotionTokens.HERO_MS, easing = MotionTokens.EmphasizedDecelerate) }
+            boundsTransform = { _, _ -> motion.heroSpec() }
         )
     }
 }

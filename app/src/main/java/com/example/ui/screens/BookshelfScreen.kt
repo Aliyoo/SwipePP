@@ -112,7 +112,6 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.EditorialSerifFontFamily
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
@@ -140,8 +139,6 @@ fun BookshelfScreen(
     userPreferences: UserPreferences = UserPreferences(themeMode = themeMode),
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit = {},
-    onToggleShowEmptyMonths: (Boolean) -> Unit = {},
-    onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
@@ -241,6 +238,7 @@ fun BookshelfScreen(
                 issueCount = books.size,
                 meta = "$shelfPhotoCount 张 · $shelfPlaceCount 地",
                 onMetaClick = { showStorageLedger = true },
+                showBrowsingHints = books.isNotEmpty(),
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 if (uiState.isScanningDevice) {
@@ -542,7 +540,7 @@ fun BookshelfScreen(
                         val selected = uiState.mediaFilter == filter
                         Text(
                             text = "${filter.label} $count",
-                            style = EditorialText.mono(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
+                            style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
                             textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
@@ -699,7 +697,6 @@ fun BookshelfScreen(
             isScanningDevice = uiState.isScanningDevice,
             hasSamplePhotos = uiState.hasSamplePhotos,
             onSelectTimelineSortOrder = onSelectTimelineSortOrder,
-            onToggleShowEmptyMonths = onToggleShowEmptyMonths,
             onToggleShakeUndo = onToggleShakeUndo,
             onToggleCleanupStreak = onToggleCleanupStreak,
             onToggleSmartTagIndexing = onToggleSmartTagIndexing,
@@ -708,7 +705,6 @@ fun BookshelfScreen(
             onClearSmartTagIndex = onClearSmartTagIndex,
             onClearOcrTextIndex = onClearOcrTextIndex,
             onOpenPrivateAlbum = onOpenPrivateAlbum,
-            onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
             onSelectDefaultStartTab = onSelectDefaultStartTab,
             onSelectGalleryGridDensity = onSelectGalleryGridDensity,
             onSelectYearbookCoverStyle = onSelectYearbookCoverStyle,

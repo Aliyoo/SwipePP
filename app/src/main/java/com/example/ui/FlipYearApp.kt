@@ -146,7 +146,6 @@ import com.example.ui.screens.PrivateAlbumScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.channels.awaitClose
@@ -261,8 +260,6 @@ fun FlipYearApp(
     userPreferences: UserPreferences = UserPreferences(themeMode = themeMode),
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit = {},
-    onToggleShowEmptyMonths: (Boolean) -> Unit = {},
-    onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
@@ -984,7 +981,6 @@ fun FlipYearApp(
                                     onSelectTimelineSortOrder(order)
                                     viewModel.setTimelineSortOrder(order)
                                 },
-                                onToggleShowEmptyMonths = onToggleShowEmptyMonths,
                                 onToggleShakeUndo = onToggleShakeUndo,
                                 onToggleCleanupStreak = onToggleCleanupStreak,
                                 onToggleSmartTagIndexing = { enabled ->
@@ -999,7 +995,6 @@ fun FlipYearApp(
                                 onClearSmartTagIndex = viewModel::requestClearSmartTagIndexData,
                                 onClearOcrTextIndex = viewModel::requestClearPhotoTextIndexData,
                                 onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
-                                onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
                                 onSelectDefaultStartTab = onSelectDefaultStartTab,
                                 onSelectGalleryGridDensity = onSelectGalleryGridDensity,
                                 onSelectYearbookCoverStyle = { style ->
@@ -1310,6 +1305,12 @@ fun FlipYearApp(
                                         },
                                         onTrashSelection = { photos ->
                                             if (viewModel.canActOnSelection(photos, photos.size)) viewModel.bulkTrashPhotos(photos)
+                                        },
+                                        onKeepSelection = { photos ->
+                                            if (viewModel.canActOnSelection(photos, photos.size)) viewModel.bulkKeepPhotos(photos)
+                                        },
+                                        onFavoriteSelection = { photos ->
+                                            if (viewModel.canActOnSelection(photos, photos.size)) viewModel.bulkKeepPhotos(photos, markFavorite = true)
                                         },
                                         notice = noticeRes?.let { stringResource(it) }
                                     )

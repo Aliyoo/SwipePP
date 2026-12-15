@@ -39,7 +39,6 @@ import kotlin.math.hypot
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.FlipYearTheme
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
@@ -196,15 +195,11 @@ class RefactoringVerificationTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val prefs = ThemePreferences(context)
         prefs.setTimelineSortOrder(TimelineSortOrder.OLDEST_FIRST)
-        prefs.setShowEmptyMonths(true)
-        prefs.setFlipbookDefaultView(FlipbookDefaultView.GALLERY)
         prefs.setDefaultStartTab(DefaultStartTab.GALLERY)
         prefs.setGalleryGridDensity(GalleryGridDensity.COMPACT)
 
         val reloaded = ThemePreferences(context).userPreferences.value
         assertEquals(TimelineSortOrder.OLDEST_FIRST, reloaded.timelineSortOrder)
-        assertTrue(reloaded.showEmptyMonths)
-        assertEquals(FlipbookDefaultView.GALLERY, reloaded.flipbookDefaultView)
         assertEquals(DefaultStartTab.GALLERY, reloaded.defaultStartTab)
         assertEquals(GalleryGridDensity.COMPACT, reloaded.galleryGridDensity)
     }

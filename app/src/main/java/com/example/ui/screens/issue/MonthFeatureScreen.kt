@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -8,8 +9,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -72,9 +72,10 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.LocalMotion
 
 @Immutable
-data class FeatureDay(val day: Int, val weekdayPlace: String, val count: String, val photos: List<PhotoItemEntity>)
+data class FeatureDay(val day: Int, val weekdayPlace: String, val count: Int, val photos: List<PhotoItemEntity>)
 
 @Immutable
 data class MonthFeatureModel(
@@ -107,12 +108,11 @@ fun buildMonthFeature(
     val featureDays = days.mapNotNull { d ->
         val items = rest.filter { it.day == d }
         if (items.isEmpty()) return@mapNotNull null
-        val all = inMonth.filter { it.day == d }
-        val place = all.placesLine(limit = 1)
+        val place = items.placesLine(limit = 1)
         FeatureDay(
             day = d,
             weekdayPlace = listOf("周${weekdayCn(year, month, d)}", place).filter { it.isNotBlank() && it != "周" }.joinToString(" · "),
-            count = "${pad2(all.size)} 张",
+            count = items.size,
             photos = items
         )
     }
@@ -120,7 +120,7 @@ fun buildMonthFeature(
     return MonthFeatureModel(
         year = year,
         month = month,
-        page = if (idx >= 0) issuePageOf(idx) else "06",
+        page = if (idx >= 0) issuePageOf(idx) else "01",
         opener = opener,
         // 每个地点各占一行，断行落在地点之间，不会出现以「·」开头的一行。
         places = inMonth.placesLine(separator = "\n", limit = 2).ifBlank { monthCn(month) },
@@ -143,12 +143,14 @@ fun MonthFeatureScreen(
     onOpenPhoto: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
     onStartMonthCleanup: () -> Unit,
     onTrashSelection: (List<PhotoItemEntity>) -> Unit,
+    onKeepSelection: (List<PhotoItemEntity>) -> Unit,
+    onFavoriteSelection: (List<PhotoItemEntity>) -> Unit,
     modifier: Modifier = Modifier,
     notice: String? = null
 ) {
     val palette = LocalFlipYearPalette.current
     val dockInset = LocalFloatingDockInset.current
-    var selected by remember(model.year, model.month) { mutableStateOf(emptyList<Long>()) }
+    var selected by rememberSaveable(model.year, model.month) { mutableStateOf(emptyList<Long>()) }
     var selecting by rememberSaveable(model.year, model.month) { mutableStateOf(false) }
     val byId = remember(model.ordered) { model.ordered.associateBy { it.id } }
     BackHandler(enabled = selecting) { selecting = false; selected = emptyList() }
@@ -207,7 +209,7 @@ fun MonthFeatureScreen(
                         Text("${day.day} 日", style = EditorialText.disp(22.sp, DecoInkOnGround).copy(lineHeight = 28.sp))
                         Text(day.weekdayPlace, style = EditorialText.disp(13.sp, DecoGold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         HairRule(Modifier.weight(1f))
-                        MonoLine(day.count, DecoGold)
+                        MonoLine(stringResource(R.string.feature_day_count, day.count), DecoGold)
                     }
                 }
                 item(key = "g${day.day}") {
@@ -216,7 +218,7 @@ fun MonthFeatureScreen(
             }
             item(key = "folio") {
                 FolioNote(
-                    "— P.${model.page} —\n长按照片可多选 · 双指捏合翻回目录",
+                    stringResource(R.string.feature_folio_hint, model.page),
                     Modifier.padding(start = 24.dp, end = 24.dp, top = 34.dp)
                 )
             }
@@ -231,20 +233,36 @@ fun MonthFeatureScreen(
             ground = palette.decoGround
         )
 
+        val motion = LocalMotion.current
         AnimatedVisibility(
             visible = selecting,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+            // 操作条不做大位移：按钮在进入过程中也保持稳定命中区域。
+            enter = fadeIn(animationSpec = motion.fadeInSpec()),
+            exit = fadeOut(animationSpec = motion.fadeOutSpec()),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
+            fun selectionPhotos() = selected.mapNotNull(byId::get)
+            fun finish() {
+                selecting = false
+                selected = emptyList()
+            }
             SelectionBar(
                 count = selected.size,
-                onCancel = { selecting = false; selected = emptyList() },
+                onCancel = { finish() },
+                onKeep = {
+                    val photos = selectionPhotos()
+                    if (photos.isNotEmpty()) onKeepSelection(photos)
+                    finish()
+                },
+                onFavorite = {
+                    val photos = selectionPhotos()
+                    if (photos.isNotEmpty()) onFavoriteSelection(photos)
+                    finish()
+                },
                 onTrash = {
-                    val photos = selected.mapNotNull(byId::get)
+                    val photos = selectionPhotos()
                     if (photos.isNotEmpty()) onTrashSelection(photos)
-                    selecting = false
-                    selected = emptyList()
+                    finish()
                 },
                 modifier = Modifier.padding(bottom = dockInset + 12.dp)
             )
@@ -282,7 +300,7 @@ private fun FeatureOpener(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 18.dp)
         ) {
-            MonoLine("FEATURE · P.${model.page} · ${pad2(model.total)} FRAMES", DecoGold)
+            MonoLine("FEATURE · NO.${model.page} · ${pad2(model.total)} FRAMES", DecoGold)
             ArtText(
                 model.places,
                 style = run {
@@ -291,6 +309,7 @@ private fun FeatureOpener(
                     EditorialText.disp(size, spacing = 4.sp).copy(lineHeight = size * 1.18f)
                 },
                 color = DecoInkOnGround,
+                depth = 2,
                 maxLines = 2
             )
             Text(model.deck, style = EditorialText.disp(17.sp, DecoInkOnGround.copy(alpha = 0.86f)).copy(lineHeight = 24.sp))
@@ -363,7 +382,8 @@ private fun PlateCell(
     tier: ImageDownsampleTier,
     modifier: Modifier = Modifier
 ) {
-    val inset by animateFloatAsState(if (isSelected) 0.84f else 1f, label = "plateSelect")
+    val motion = LocalMotion.current
+    val inset by animateFloatAsState(if (isSelected) 0.84f else 1f, animationSpec = motion.settleSpec(), label = "plateSelect")
     Box(
         modifier
             .background(Color(0xFF0B1714))
@@ -407,9 +427,10 @@ private fun PlateCell(
 fun SelectionBar(
     count: Int,
     onCancel: () -> Unit,
+    onKeep: () -> Unit,
+    onFavorite: () -> Unit,
     onTrash: () -> Unit,
-    modifier: Modifier = Modifier,
-    actionLabel: String = "移出"
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(3.dp),
@@ -418,37 +439,69 @@ fun SelectionBar(
         shadowElevation = 10.dp,
         modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("feature_selection_bar")
     ) {
-        Row(
-            Modifier.padding(horizontal = 6.dp, vertical = 6.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "取消",
-                style = EditorialText.disp(15.sp, DecoInkOnGround),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(2.dp))
-                    .clickable(role = Role.Button, onClick = onCancel)
-                    .testTag("feature_selection_cancel")
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            )
-            Text(
-                "已选 $count 张",
-                style = EditorialText.disp(15.sp, DecoInkOnGround),
-                modifier = Modifier.weight(1f).testTag("feature_selection_count"),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (count > 0) DecoVerm else DecoVerm.copy(alpha = 0.4f))
-                    .clickable(enabled = count > 0, role = Role.Button, onClick = onTrash)
-                    .testTag("feature_selection_trash")
-                    .padding(horizontal = 18.dp)
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(actionLabel, style = EditorialText.disp(15.sp, DecoPaperCream))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .testTag("feature_selection_cancel")
+                        .clip(RoundedCornerShape(2.dp))
+                        .clickable(role = Role.Button, onClick = onCancel)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(stringResource(R.string.action_cancel), style = EditorialText.disp(15.sp, DecoInkOnGround))
+                }
+                Text(
+                    stringResource(R.string.feature_selection_count, count),
+                    style = EditorialText.disp(15.sp, DecoInkOnGround),
+                    modifier = Modifier.weight(1f).testTag("feature_selection_count"),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SelectionAction(stringResource(R.string.action_keep), count > 0, onKeep, Modifier.weight(1f).testTag("feature_selection_keep"), filled = false)
+                SelectionAction(stringResource(R.string.action_favorite), count > 0, onFavorite, Modifier.weight(1f).testTag("feature_selection_favorite"), filled = false)
+                SelectionAction(stringResource(R.string.action_trash), count > 0, onTrash, Modifier.weight(1f).testTag("feature_selection_trash"), filled = true)
             }
         }
+    }
+}
+
+@Composable
+private fun SelectionAction(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    filled: Boolean
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(
+                when {
+                    filled && enabled -> DecoVerm
+                    filled -> DecoVerm.copy(alpha = 0.4f)
+                    else -> Color.Transparent
+                }
+            )
+            .then(if (filled) Modifier else Modifier.border(1.dp, DecoGold.copy(alpha = if (enabled) 0.8f else 0.35f), RoundedCornerShape(2.dp)))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp)
+    ) {
+        Text(
+            label,
+            style = EditorialText.disp(14.sp, if (filled) DecoPaperCream else DecoGold.copy(alpha = if (enabled) 1f else 0.45f)),
+            maxLines = 1
+        )
     }
 }

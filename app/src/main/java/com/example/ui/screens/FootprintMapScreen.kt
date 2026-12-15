@@ -693,6 +693,9 @@ fun FootprintMapScreen(
                             Text(it, style = DecoType.Meta, color = ink)
                         }
                         uiState.scanError?.let { error ->
+                            val redundantPermissionState = error.kind == com.example.ui.ScanErrorKind.PERMISSION_NONE &&
+                                uiState.mediaAccessLevel != MediaAccessLevel.FULL
+                            if (!redundantPermissionState) {
                             val errorText = when (error.kind) {
                                 com.example.ui.ScanErrorKind.PERMISSION_NONE -> R.string.scan_error_permission_none
                                 com.example.ui.ScanErrorKind.PERMISSION_PARTIAL -> R.string.scan_error_permission_partial
@@ -705,6 +708,7 @@ fun FootprintMapScreen(
                                 com.example.ui.ScanErrorKind.UNKNOWN -> R.string.scan_error_unknown
                             }
                             Text(stringResource(errorText), style = DecoType.Meta, color = verm)
+                            }
                         }
                         if (uiState.hasDeviceMedia && !uiState.hasMediaLocationPermission &&
                             uiState.mediaAccessLevel == MediaAccessLevel.FULL
@@ -745,7 +749,7 @@ fun FootprintMapScreen(
                                 Text(stringResource(R.string.action_reparse_location), style = DecoType.Action, color = verm)
                             }
                         }
-                        if (uiState.scanError != null) {
+                        if (uiState.scanError != null && uiState.scanError?.kind != com.example.ui.ScanErrorKind.PERMISSION_NONE) {
                             TextButton(onClick = onRetryScanDeviceMedia, modifier = Modifier.testTag("map_retry_media_scan")) {
                                 Text(stringResource(R.string.action_retry_scan), style = DecoType.Action, color = verm)
                             }

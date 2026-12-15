@@ -1053,6 +1053,22 @@ private fun PhotoDetailLightboxContent(
                     metadata(Modifier.weight(1f))
                     if (!stackBadges) badges(Modifier)
                     if (editorialReading && !currentPhoto.isPrivate && currentPhoto.photoStatus != PhotoStatus.TRASHED) {
+                        if (canFavorite(currentPhoto)) {
+                            ObsidianIconOrb(
+                                iconKind = DecoIconKind.FAVORITE,
+                                contentDescription = stringResource(if (currentPhoto.isFavorite) R.string.lightbox_reader_remove_treasure else R.string.action_favorite),
+                                onClick = {
+                                    if (!isDismissing && !pagerState.isScrollInProgress && currentPhoto.id == settledId) {
+                                        favorite(currentPhoto)
+                                    }
+                                },
+                                tint = if (currentPhoto.isFavorite) DecoGoldOnPhoto else Color.White,
+                                color = DecoScrimInk.copy(alpha = 0.78f),
+                                borderColor = if (currentPhoto.isFavorite) DecoGoldOnPhoto else DecoGoldOnPhoto.copy(alpha = 0.35f),
+                                iconSize = 19.dp,
+                                modifier = Modifier.testTag("lightbox_reader_favorite_button")
+                            )
+                        }
                         ObsidianIconOrb(
                             iconKind = DecoIconKind.MORE_HORIZ,
                             contentDescription = stringResource(R.string.lightbox_reader_actions_title),

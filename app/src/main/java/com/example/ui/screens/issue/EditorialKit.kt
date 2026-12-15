@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.BorderStroke
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +49,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,15 +62,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.EditorialSerifFontFamily
+import com.example.ui.theme.LocalMotion
+import com.example.ui.theme.TabularNumerals
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -76,25 +82,26 @@ import kotlin.math.abs
  * 捏合退回手势。年鉴、目录、特写、印样、山河图、撤稿、审毕都从这里取，保证一处语法。
  */
 
-val EditorialMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium)
-)
-
 object EditorialText {
-    fun mono(size: TextUnit = 10.sp, color: Color = Color.Unspecified) = TextStyle(
-        fontFamily = EditorialMonoFontFamily,
-        fontSize = size,
-        lineHeight = size * 1.4f,
-        letterSpacing = 0.04.em(size),
-        color = color
-    )
+    /** 保留旧命名；实际与 data 同族，只为纯数字/编号打开等宽数字特性。 */
+    fun mono(size: TextUnit = 10.sp, color: Color = Color.Unspecified) =
+        data(size, color).copy(letterSpacing = 0.04.em(size))
 
     fun disp(size: TextUnit, color: Color = Color.Unspecified, spacing: TextUnit = 0.sp) = TextStyle(
         fontFamily = DecoDisplayFontFamily,
         fontSize = size,
         lineHeight = size * 1.25f,
         letterSpacing = spacing,
+        color = color
+    )
+
+    /** 中英混排的功能性小字：系统等宽数字，不借西文等宽体制造假怀旧感。 */
+    fun data(size: TextUnit, color: Color = Color.Unspecified) = TextStyle(
+        fontFamily = DecoDataFontFamily,
+        fontSize = size,
+        lineHeight = size * 1.4f,
+        letterSpacing = size * 0.02f,
+        fontFeatureSettings = TabularNumerals,
         color = color
     )
 
@@ -174,20 +181,20 @@ fun ArtText(
     Box(modifier = modifier) {
         if (depth >= 3) {
             Text(
-                text, style = style.copy(color = Color.Black.copy(alpha = 0.32f)), maxLines = maxLines,
-                modifier = Modifier.offset((3 * unit).dp, (3 * unit).dp)
+                text, style = style.copy(color = Color.Black.copy(alpha = 0.22f)), maxLines = maxLines,
+                modifier = Modifier.offset((3 * unit).dp, (3 * unit).dp).clearAndSetSemantics {}
             )
         }
         if (depth >= 2) {
             Text(
-                text, style = style.copy(color = DecoVerm.copy(alpha = 0.78f)), maxLines = maxLines,
-                modifier = Modifier.offset((2 * unit).dp, (2 * unit).dp)
+                text, style = style.copy(color = DecoVerm.copy(alpha = 0.58f)), maxLines = maxLines,
+                modifier = Modifier.offset((2 * unit).dp, (2 * unit).dp).clearAndSetSemantics {}
             )
         }
         if (depth >= 3) {
             Text(
-                text, style = style.copy(color = Color(0xEB060C0A)), maxLines = maxLines,
-                modifier = Modifier.offset((1 * unit).dp, (1 * unit).dp)
+                text, style = style.copy(color = Color(0xC7060C0A)), maxLines = maxLines,
+                modifier = Modifier.offset((1 * unit).dp, (1 * unit).dp).clearAndSetSemantics {}
             )
         }
         Text(text, style = style.copy(color = color), maxLines = maxLines, overflow = TextOverflow.Clip)
@@ -334,7 +341,7 @@ fun BarcodeTag(code: String, modifier: Modifier = Modifier) {
                 x += w * unit
             }
         }
-        Text(code, style = EditorialText.mono(7.sp, Color(0xFF1A1D1B)).copy(lineHeight = 8.sp, letterSpacing = 0.8.sp))
+        Text(code, style = EditorialText.data(7.sp, Color(0xFF1A1D1B)).copy(lineHeight = 8.sp, letterSpacing = 0.8.sp))
     }
 }
 
@@ -356,7 +363,7 @@ fun BoxedGlyph(glyph: String, modifier: Modifier = Modifier, color: Color = Deco
 fun FolioNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = EditorialText.mono(10.sp, DecoInkOnGround.copy(alpha = 0.6f)).copy(
+        style = EditorialText.data(10.sp, DecoInkOnGround.copy(alpha = 0.6f)).copy(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             lineHeight = 16.sp
         ),
@@ -371,6 +378,9 @@ fun FolioNote(text: String, modifier: Modifier = Modifier) {
 fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modifier = composed {
     val latest by rememberUpdatedState(onPinched)
     val active by rememberUpdatedState(enabled)
+    val motion = LocalMotion.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var scale by remember { mutableFloatStateOf(1f) }
     this
         // 只建一次手势协程：enabled 变化不重启，避免手势中途被取消、页面停在缩小状态。
@@ -379,6 +389,7 @@ fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modi
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var zoom = 1f
                 var pinching = false
+                var crossed = false
                 try {
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -386,13 +397,22 @@ fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modi
                         if (active && pressed >= 2) {
                             pinching = true
                             zoom *= event.calculateZoom()
-                            scale = zoom.coerceIn(0.82f, 1f)
+                            // 0.72 是真实触发阈值；视觉只缩到 0.86，让进度在整个手势行程里持续可读。
+                            val visualZoom = 1f - ((1f - zoom.coerceIn(0.72f, 1f)) / 0.28f) * 0.14f
+                            scale = visualZoom
+                            if (!crossed && zoom < 0.72f) {
+                                crossed = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                         }
                         // 两指一旦落下就由捏合接管：子项不再把按住当成长按、也不滚动。
                         if (pinching) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                 } finally {
-                    scale = 1f
+                    val startScale = scale
+                    scope.launch {
+                        animate(startScale, 1f, animationSpec = motion.settleSpec()) { value, _ -> scale = value }
+                    }
                 }
                 if (active && pinching && zoom < 0.72f) latest()
             }
@@ -412,7 +432,14 @@ fun Modifier.tagged(tag: String?): Modifier = if (tag == null) this else this.te
 
 @Composable
 fun MonoLine(text: String, color: Color, modifier: Modifier = Modifier, size: TextUnit = 10.sp) {
-    Text(text, style = EditorialText.mono(size, color), modifier = modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val hasCjk = text.any { it.code in 0x3400..0x9FFF }
+    Text(
+        text,
+        style = if (hasCjk) EditorialText.data(size, color) else EditorialText.mono(size, color),
+        modifier = modifier,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -429,7 +456,12 @@ fun RowCenter(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 /** 列表滚过刊头后在状态栏下垫一条纸色，避免正文压在时间和电量上。 */
 @Composable
 fun StatusBarPaper(visible: Boolean, color: Color, modifier: Modifier = Modifier) {
-    val shown by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, label = "status-paper")
+    val motion = LocalMotion.current
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (visible) 1f else 0f,
+        animationSpec = motion.fadeInSpec(),
+        label = "status-paper"
+    )
     Box(
         modifier.fillMaxWidth()
             .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
@@ -479,12 +511,15 @@ fun QuickReturnMasthead(
     ground: Color,
     modifier: Modifier = Modifier
 ) {
+    val motion = LocalMotion.current
     Column(modifier.fillMaxWidth()) {
         StatusBarPaper(visible = pastHead, color = ground)
         androidx.compose.animation.AnimatedVisibility(
             visible = visible && pastHead,
-            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
+            enter = androidx.compose.animation.slideInVertically(animationSpec = motion.settleSpec()) { -it } +
+                androidx.compose.animation.fadeIn(animationSpec = motion.fadeInSpec()),
+            exit = androidx.compose.animation.slideOutVertically(animationSpec = motion.fadeOutSpec()) { -it } +
+                androidx.compose.animation.fadeOut(animationSpec = motion.fadeOutSpec())
         ) {
             Column(Modifier.fillMaxWidth().background(ground).testTag("quick_return_masthead")) {
                 Row(

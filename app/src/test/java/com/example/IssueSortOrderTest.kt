@@ -27,10 +27,10 @@ class IssueSortOrderTest {
     @Test fun contentsFollowTheSortSetting() {
         val newest = buildIssueContents(2026, photos, null, TimelineSortOrder.NEWEST_FIRST)
         assertEquals(listOf(10, 7, 5), newest.months.map { it.month })
-        assertEquals("06", newest.months.first().page)
+        assertEquals("01", newest.months.first().page)
         val oldest = buildIssueContents(2026, photos, null, TimelineSortOrder.OLDEST_FIRST)
         assertEquals(listOf(5, 7, 10), oldest.months.map { it.month })
-        assertEquals("06", oldest.months.first().page)
+        assertEquals("01", oldest.months.first().page)
         // 开篇图不随排序变
         assertEquals(newest.cover?.id, oldest.cover?.id)
         assertEquals(5L, newest.cover?.id)
@@ -42,5 +42,7 @@ class IssueSortOrderTest {
         assertEquals(newest.opener?.id, oldest.opener?.id)
         assertEquals(listOf(21, 18), newest.days.map { it.day })
         assertEquals(listOf(18, 21), oldest.days.map { it.day })
+        assertEquals(listOf(1, 1), newest.days.map { it.count })
+        assertEquals(listOf(1, 1), newest.days.map { it.photos.size })
     }
 }

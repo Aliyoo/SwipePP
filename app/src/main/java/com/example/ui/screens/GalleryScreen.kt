@@ -1160,7 +1160,7 @@ fun GalleryScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 MonoLine("${sheetCounts.first} 张 · ${sheetCounts.second} 卷", DecoInkOnGround.copy(alpha = 0.72f), Modifier.weight(1f))
-                                MonoLine("新卷在前", DecoGold)
+                                MonoLine(stringResource(if (uiState.timelineSortOrder == com.example.ui.theme.TimelineSortOrder.NEWEST_FIRST) R.string.contact_sheet_order_newest else R.string.contact_sheet_order_oldest), DecoGold)
                             }
                             if (memoryScope != null) {
                                 Surface(

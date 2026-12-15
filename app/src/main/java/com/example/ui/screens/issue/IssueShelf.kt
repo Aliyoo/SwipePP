@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -37,7 +38,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,7 +82,7 @@ fun buildIssueCover(
         place to "${monthCn(m)} · ${inMonth.size} 张"
     }
     val total = if (live.isNotEmpty()) live.size else summary.totalPhotos
-    val code = "${summary.year}·${pad2(months.firstOrNull() ?: 1)}·${pad2(total % 100)}"
+    val code = "${summary.year} · ${pad2(total)}"
     return IssueCoverModel(
         year = summary.year,
         cover = summary.coverPhoto ?: live.firstOrNull(),
@@ -96,6 +99,7 @@ fun IssueShelfHeader(
     meta: String,
     onMetaClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showBrowsingHints: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
@@ -130,12 +134,14 @@ fun IssueShelfHeader(
             }
         }
         DoubleRule(Modifier.padding(top = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("左右翻阅各期", style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
-            Text("点封面看本期目录", style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
+        if (showBrowsingHints) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(stringResource(R.string.issue_shelf_swipe_hint), style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
+                Text(stringResource(R.string.issue_shelf_open_hint), style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
+            }
         }
     }
 }
@@ -200,6 +206,10 @@ fun IssueCover(
 ) {
     val gz = ganzhiOf(model.year)
     val label = "${model.year} 年刊，${model.total} 张照片"
+    val fontScale = LocalConfiguration.current.fontScale
+    // 年份是封面美术字而不是正文：系统大字体下仍允许适度放大，但封面上限约 1.15x，
+    // 避免装饰字挤压地点、计数和条形码这些真实信息。
+    val displayFontScale = fontScale.coerceAtMost(1.15f) / fontScale
     Box(
         modifier = modifier
             .shadow(18.dp, RoundedCornerShape(3.dp), clip = false)
@@ -231,12 +241,12 @@ fun IssueCover(
                 )
             }
             Box(
-                Modifier.fillMaxWidth().height(150.dp)
-                    .background(Brush.verticalGradient(listOf(Color(0x9E0A1411), Color.Transparent)))
+                Modifier.fillMaxWidth().height(180.dp)
+                    .background(Brush.verticalGradient(listOf(Color(0xC40A1411), Color.Transparent)))
             )
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(230.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD10A1411))))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE00A1411))))
             )
             DecoSunburst(
                 modifier = Modifier
@@ -248,7 +258,7 @@ fun IssueCover(
             )
             Text(
                 "NO.${model.year} · ${gz}年刊",
-                style = EditorialText.mono(10.sp, DecoPaperCream),
+                style = EditorialText.data(10.sp, DecoPaperCream),
                 modifier = Modifier.padding(start = 14.dp, top = 14.dp)
             )
             VerticalSeal(
@@ -259,18 +269,18 @@ fun IssueCover(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(start = 14.dp, top = 46.dp, end = 52.dp)
             ) {
-                model.lines.forEach { (place, whenText) ->
+                model.lines.take(if (fontScale >= 1.2f) 2 else 3).forEach { (place, whenText) ->
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             place,
-                            style = EditorialText.disp(19.sp, DecoPaperCream).copy(
-                                lineHeight = 22.sp,
+                            style = EditorialText.disp(19.sp * displayFontScale, DecoPaperCream).copy(
+                                lineHeight = 22.sp * displayFontScale,
                                 shadow = androidx.compose.ui.graphics.Shadow(Color(0x80000000), blurRadius = 12f)
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(whenText, style = EditorialText.mono(10.sp, Color(0xFFE2C47A)))
+                        Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE2C47A)))
                     }
                 }
             }
@@ -285,15 +295,15 @@ fun IssueCover(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                     ArtText(
                         text = model.year.toString(),
-                        style = EditorialText.serif(84.sp).copy(lineHeight = 78.sp),
+                        style = EditorialText.serif(84.sp * displayFontScale).copy(lineHeight = 78.sp * displayFontScale),
                         color = DecoPaperCream
                     )
                     Text(
                         "$gz · ${model.total} 张",
-                        style = EditorialText.disp(15.sp, Color(0xFFE2C47A)).copy(lineHeight = 20.sp)
+                        style = EditorialText.data(14.sp, Color(0xFFE2C47A)).copy(lineHeight = 20.sp)
                     )
                 }
-                BarcodeTag(model.code)
+                if (fontScale < 1.25f) BarcodeTag(model.code)
             }
         }
     }

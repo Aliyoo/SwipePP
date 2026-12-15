@@ -54,8 +54,6 @@ class MainActivity : FragmentActivity() {
                     userPreferences = userPreferences,
                     onSelectThemeMode = themePreferences::setThemeMode,
                     onSelectTimelineSortOrder = themePreferences::setTimelineSortOrder,
-                    onToggleShowEmptyMonths = themePreferences::setShowEmptyMonths,
-                    onSelectFlipbookDefaultView = themePreferences::setFlipbookDefaultView,
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
                     onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,

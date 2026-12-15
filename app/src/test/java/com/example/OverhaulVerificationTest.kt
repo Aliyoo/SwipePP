@@ -316,11 +316,11 @@ class OverhaulVerificationTest {
         }
 
         composeRule.waitForIdle()
-        // Explicit "全部保留" and dynamic frame-specific keep-best buttons exist for burst stacks
+        // Explicit "全部留下" and dynamic frame-specific keep-best buttons exist for burst stacks
         composeRule.onNodeWithTag("keep_all_burst_button").assertIsDisplayed()
         composeRule.onNodeWithTag("keep_best_burst_button")
             .assertIsDisplayed()
-            .assertTextContains("保留第 1 张", substring = true)
+            .assertTextContains("留下第 1 张", substring = true)
         composeRule.onNodeWithTag("keep_best_burst_button").performClick()
         composeRule.waitForIdle()
         assertTrue(keptBestOnly)
@@ -362,10 +362,10 @@ class OverhaulVerificationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("burst_choice_1").performClick()
         composeRule.onNodeWithTag("confirm_burst_selection_button")
-            .assertTextContains("保留第 1 张", substring = true)
+            .assertTextContains("留下第 1 张", substring = true)
         composeRule.onNodeWithTag("burst_choose_1").performClick()
         composeRule.onNodeWithTag("confirm_burst_selection_button")
-            .assertTextContains("保留第 2 张", substring = true)
+            .assertTextContains("留下第 2 张", substring = true)
         composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
         composeRule.onNodeWithTag("confirm_burst_selection_button")
             .assertTextContains("其余 0 张移出", substring = true)
@@ -379,7 +379,7 @@ class OverhaulVerificationTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("confirm_burst_selection_button")
-            .assertTextContains("保留第 2 张", substring = true)
+            .assertTextContains("留下第 2 张", substring = true)
             .assertTextContains("其余 0 张移出", substring = true)
         composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
         composeRule.onNodeWithTag("confirm_burst_selection_button")
@@ -423,7 +423,7 @@ class OverhaulVerificationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("compare_burst_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("已珍藏 · 默认保留原处", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("已珍藏 · 默认留在原处", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("confirm_burst_selection_button")
             .assertTextContains("其余 1 张移出", substring = true)
             .performClick()

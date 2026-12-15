@@ -156,7 +156,7 @@ internal fun ContactRollHeader(
             Box(Modifier.weight(1f).height(1.dp).background(DecoGold.copy(alpha = 0.38f)))
             Text(
                 "ROLL ${roll.roll} · ${c.totalMediaCount} 张",
-                style = EditorialText.mono(10.sp, DecoGold),
+                style = EditorialText.data(10.sp, DecoGold),
                 maxLines = 1,
                 modifier = Modifier.testTag("contact_roll_${c.yearMonthKey}")
             )

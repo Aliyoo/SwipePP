@@ -321,6 +321,33 @@ private fun CompactMetricSlot(
     }
 }
 
+
+@Composable
+private fun EditorialOutlineAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 50.dp)
+            .clip(DecoPanelShape)
+            .border(1.dp, DecoGold.copy(alpha = 0.62f), DecoPanelShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp)
+    ) {
+        Text(
+            text = text,
+            style = DecoType.Action,
+            color = DecoGold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 /**
  * 摩登画报空态卡：金线内衬画框面板 + 墨金字排版。
  * 授权 / 重扫 / 加载示例 / 筛选复位 四条入口与全部 testTag 保持基线不变。
@@ -434,9 +461,8 @@ internal fun EmptyLibraryPermissionCard(
                                 .fillMaxWidth()
                                 .testTag("grant_media_permission_button")
                         )
-                        GalleryActionButton(
+                        EditorialOutlineAction(
                             text = stringResource(R.string.action_load_demo_first),
-                            tone = GalleryButtonTone.GLASS,
                             onClick = onLoadDemo,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -457,9 +483,8 @@ internal fun EmptyLibraryPermissionCard(
                             onClick = onRescan,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        GalleryActionButton(
+                        EditorialOutlineAction(
                             text = stringResource(R.string.action_load_demo),
-                            tone = GalleryButtonTone.GLASS,
                             onClick = onLoadDemo,
                             modifier = Modifier
                                 .fillMaxWidth()

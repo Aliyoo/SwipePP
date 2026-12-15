@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,8 +74,8 @@ data class IssueContentsModel(
     val months: List<ContentsMonth>
 )
 
-/** 月份页码：P.06 起，每月 14 页（原型 pageOf）。 */
-fun issuePageOf(index: Int): String = pad2(6 + index * 14)
+/** 月份序号：不虚构页数，只标记该月在本期目录中的真实次序。 */
+fun issuePageOf(index: Int): String = pad2(index + 1)
 
 fun buildIssueContents(
     year: Int,
@@ -160,7 +162,7 @@ fun IssueContentsScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
                 ) {
                     BoxedGlyph("珍")
-                    Text("本期特辑 · 年度珍藏", style = EditorialText.disp(19.sp, DecoInkOnGround), modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.issue_annual_treasures), style = EditorialText.disp(19.sp, DecoInkOnGround), modifier = Modifier.weight(1f))
                     if (model.favorites.isNotEmpty()) MonoLine("${model.favorites.size} 张", DecoGold, size = 11.sp)
                 }
             }
@@ -219,7 +221,7 @@ fun IssueContentsScreen(
                         .padding(horizontal = 24.dp, vertical = 8.dp)
                 ) {
                     BoxedGlyph("回")
-                    Text("本期特辑 · 回看这一年", style = EditorialText.disp(19.sp, DecoInkOnGround), modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.issue_year_review), style = EditorialText.disp(19.sp, DecoInkOnGround), modifier = Modifier.weight(1f))
                     MonoLine("›", DecoGold, size = 16.sp)
                 }
             }
@@ -333,7 +335,7 @@ private fun ContentsMonthRow(year: Int, month: ContentsMonth, onClick: () -> Uni
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(monthCn(month.month), style = EditorialText.disp(23.sp, DecoInkOnGround).copy(lineHeight = 28.sp))
                     DottedLeader(Modifier.weight(1f))
-                    MonoLine("P.${month.page}", DecoGold, size = 12.sp)
+                    MonoLine("NO.${month.page}", DecoGold, size = 12.sp)
                 }
                 Text(
                     month.sub,

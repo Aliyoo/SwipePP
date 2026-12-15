@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -88,6 +90,19 @@ class EditorialTourDeviceTest {
             node("feature_opener")
             node("feature_cleanup_seal")
             node("feature_running_head")
+            val plate = SemanticsMatcher("feature plate") {
+                it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("feature_photo_") == true
+            }
+            node("month_feature").performScrollToNode(plate)
+            ui.waitUntil(10_000) { ui.onAllNodes(plate).fetchSemanticsNodes().isNotEmpty() }
+            ui.onAllNodes(plate)[0].performTouchInput { longClick() }
+            node("feature_selection_bar")
+            node("feature_selection_keep")
+            node("feature_selection_favorite")
+            node("feature_selection_trash")
+            settle()
+            node("feature_selection_cancel").performSemanticsAction(SemanticsActions.OnClick)
+            ui.waitUntil(5_000) { !exists("feature_selection_bar") }
             ui.waitUntil(10_000) { !exists("issue_contents") }
             settle()
         }
@@ -260,6 +275,7 @@ class EditorialTourDeviceTest {
         }
         return ui.onNodeWithTag(requireNotNull(tag))
     }
+
 
     private fun shot(stem: String) {
         repeat(5) {
