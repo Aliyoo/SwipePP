@@ -104,7 +104,7 @@ internal fun GalleryMoreBatchActionsSheet(
                 } else {
                     "批量压缩（当前所选无照片）"
                 },
-                subtitle = "另存压缩新图，原图安全暂存回收站",
+                subtitle = "另存压缩新图，原图安全暂存到最近移出",
                 enabled = compressibleCount > 0,
                 onClick = onCompress,
                 modifier = Modifier.testTag("bulk_compress_button")

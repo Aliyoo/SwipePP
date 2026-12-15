@@ -871,6 +871,55 @@ fun DecoSealButton(
     }
 }
 
+/**
+ * 统一返回：「‹ 上一层名称」（交互重构方案 · 视觉语言）。
+ *
+ * 返回不再是一枚两字方章：用户要知道自己会回到哪里，所以直接写出上一层的名字，
+ * 用墨色导航字，不占金色（金色只留给选中、分隔线与珍藏）。命中区至少 48dp。
+ */
+@Composable
+fun DecoBackLink(
+    parentLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    contentDescriptionText: String? = null,
+    focusRequester: FocusRequester? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val description = contentDescriptionText ?: parentLabel
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+            .clickable(
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = ripple(color = DecoInkOnGround),
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .then(testTag?.let { Modifier.testTag(it) } ?: Modifier)
+            .padding(end = 8.dp)
+    ) {
+        Text(
+            text = "\u2039",
+            fontSize = 24.sp,
+            lineHeight = 24.sp,
+            color = DecoInkOnGround
+        )
+        Text(
+            text = parentLabel,
+            style = com.example.ui.theme.DecoType.Navigation,
+            color = DecoInkOnGround,
+            maxLines = 1
+        )
+    }
+}
+
 /** 印钮状态：金环 / 金环余辉 / 珍藏金实印 / 朱红实印（原型 decOrb 语法，弧形清理与灯箱共用）。 */
 enum class DecoOrbTone { GOLD_RING, GOLD_RING_HALO, GOLD_SOLID, VERM_SOLID }
 

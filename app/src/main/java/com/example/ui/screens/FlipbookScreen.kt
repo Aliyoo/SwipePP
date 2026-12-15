@@ -134,7 +134,7 @@ import com.example.ui.components.BurstGalleryGrid
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
-import com.example.ui.components.DecoSealButton
+import com.example.ui.components.DecoBackLink
 import com.example.ui.components.DecoEditorialStrip
 import com.example.ui.components.GalleryZoomTier
 import com.example.ui.components.GalleryZoomTierIconButton
@@ -521,14 +521,14 @@ fun FlipbookScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DecoSealButton(
-                            labelTop = stringResource(R.string.cleaner_seal_back_top),
-                            labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
+                        DecoBackLink(
+                            parentLabel = stringResource(R.string.back_parent_yearbook),
                             onClick = onBack,
                             testTag = "flipbook_back_button",
-                            contentDescriptionText = stringResource(R.string.cd_back),
-                            size = 40.dp,
-                            fontSize = 14.sp
+                            contentDescriptionText = stringResource(
+                                R.string.back_to_cd,
+                                stringResource(R.string.back_parent_yearbook)
+                            )
                         )
                         Column(modifier = Modifier.weight(1f).testTag("flipbook_header_identity")) {
                             Text(
@@ -553,37 +553,30 @@ fun FlipbookScreen(
                             enter = fadeIn(tween(MotionTokens.FADE_IN_MS)),
                             exit = fadeOut(tween(MotionTokens.FADE_OUT_MS))
                         ) {
-                            DecoSealButton(
-                                labelTop = stringResource(R.string.flipbook_multiselect_top),
-                                labelBottom = stringResource(R.string.flipbook_multiselect_bottom),
+                            FlipbookHeaderAction(
+                                label = stringResource(R.string.flipbook_action_multiselect),
                                 onClick = {
                                     haptics.bookshelfDetent()
                                     explicitSelectionMode = true
                                 },
                                 testTag = "flipbook_enter_multiselect_button",
-                                contentDescriptionText = stringResource(R.string.action_enter_multiselect),
-                                size = 40.dp,
-                                fontSize = 14.sp
+                                contentDescriptionText = stringResource(R.string.action_enter_multiselect)
                             )
                         }
 
-                        DecoSealButton(
-                            labelTop = stringResource(R.string.flipbook_review_top),
-                            labelBottom = stringResource(R.string.flipbook_review_bottom),
+                        FlipbookHeaderAction(
+                            label = stringResource(R.string.flipbook_action_review),
                             onClick = {
                                 haptics.pageFlipLift()
                                 focusManager.clearFocus(force = true)
                                 onStartMemoryReview()
                             },
                             testTag = "annual_memory_review_button",
-                            contentDescriptionText = stringResource(R.string.flipbook_start_memory_review),
-                            size = 40.dp,
-                            fontSize = 14.sp
+                            contentDescriptionText = stringResource(R.string.flipbook_start_memory_review)
                         )
 
-                        DecoSealButton(
-                            labelTop = stringResource(R.string.flipbook_treasure_top),
-                            labelBottom = stringResource(R.string.flipbook_treasure_bottom),
+                        FlipbookHeaderAction(
+                            label = stringResource(R.string.flipbook_action_treasure),
                             onClick = {
                                 haptics.pageFlipLift()
                                 focusManager.clearFocus(force = true)
@@ -591,8 +584,7 @@ fun FlipbookScreen(
                             },
                             testTag = "annual_treasure_button",
                             contentDescriptionText = stringResource(R.string.flipbook_open_treasures),
-                            size = 40.dp,
-                            fontSize = 14.sp
+                            accent = true
                         )
                     }
                 }
@@ -1278,14 +1270,14 @@ private fun AnnualTreasureOverview(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                DecoSealButton(
-                    labelTop = stringResource(R.string.cleaner_seal_back_top),
-                    labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
+                DecoBackLink(
+                    parentLabel = stringResource(R.string.back_parent_year, year),
                     onClick = onBack,
                     testTag = "annual_treasure_back_button",
-                    contentDescriptionText = stringResource(R.string.cd_back),
-                    size = 40.dp,
-                    fontSize = 14.sp,
+                    contentDescriptionText = stringResource(
+                        R.string.back_to_cd,
+                        stringResource(R.string.back_parent_year, year)
+                    ),
                     focusRequester = focusRequester
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -2681,6 +2673,35 @@ private fun DecoMonthArchiveSeal(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp,
             color = cream
+        )
+    }
+}
+
+/**
+ * 年鉴顶栏的文字动作：多选 / 回顾 / 珍藏。原来是三枚两字方章，和返回章挤成一排印章，
+ * 读不出哪个是导航、哪个是工具。方章只留作状态标记，这里改成墨色导航字；
+ * 只有「珍藏」用金色，因为金色在全应用只代表珍藏与选中。
+ */
+@Composable
+private fun FlipbookHeaderAction(
+    label: String,
+    onClick: () -> Unit,
+    testTag: String,
+    contentDescriptionText: String,
+    accent: Boolean = false
+) {
+    androidx.compose.material3.TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .semantics { contentDescription = contentDescriptionText }
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            style = DecoType.Navigation,
+            color = if (accent) DecoGold else DecoInkOnGround
         )
     }
 }

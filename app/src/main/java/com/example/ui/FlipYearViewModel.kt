@@ -2270,8 +2270,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     previousBucketName = photo.bucketName
                 )
             ),
-            description = "已撤回${mediaNoun}移入回收站",
-            actionLabel = "撤销：移入回收站 1 项",
+            description = "已撤回${mediaNoun}移出",
+            actionLabel = "撤销：移出 1 项",
             cardKey = "single_${photo.id}"
         )
         val scopedSnapshot = if (fromMemoryReview) {
@@ -2307,7 +2307,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     val changedPhoto = result.changedPhotos.singleOrNull()
                     if (changedPhoto == null) {
                         if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
-                        if (showFeedback) showSnackbar("该媒体已变化，本次未重复移入回收站。")
+                        if (showFeedback) showSnackbar("该媒体已变化，本次未重复移出。")
                         onCompleted(false)
                         return@launch
                     }
@@ -2328,7 +2328,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 pushUndo(sessionSnapshot, inCleanerSession = fromCleanerSession)
                 if (!fromCleanerSession && showFeedback) {
-                    showSnackbar(text = "已将 1 项${mediaNoun}移入回收站", undoSnapshot = sessionSnapshot)
+                    showSnackbar(text = "已将 1 项${mediaNoun}移出", undoSnapshot = sessionSnapshot)
                 }
                 newlyStampedMonths.forEach { (year, month) -> triggerMonthStamped(year, month) }
                 onCompleted(true)
@@ -2338,7 +2338,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 throw cancelled
             } catch (error: Exception) {
                 if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
-                showSnackbar("移入回收站失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
+                showSnackbar("移出失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
                 onCompleted(false)
             }
         }
@@ -2676,7 +2676,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             },
             description = "已还原 ${stack.photos.size} 张连拍照片",
-            actionLabel = "撤销：仅留最佳（移入回收站 ${others.size} 张）",
+            actionLabel = "撤销：仅留最佳（移出 ${others.size} 张）",
             cardKey = stack.stableKey
         )
         viewModelScope.launch {
@@ -2748,14 +2748,14 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
             },
             description = "已还原相似照片组 (${distinctPhotos.size} 张)",
-            actionLabel = "撤销：仅留所选（移入回收站 ${others.size} 张）"
+            actionLabel = "撤销：仅留所选（移出 ${others.size} 张）"
         )
         viewModelScope.launch {
             if (!validateSelection(distinctPhotos)) return@launch
             val newlyStamped = repository.keepBestAndTrashOthers(chosenPhoto, others)
             pushUndo(snapshot)
             showSnackbar(
-                text = "已保留所选照片，其余 ${others.size} 张移入回收站",
+                text = "已保留所选照片，其余 ${others.size} 张移出",
                 undoSnapshot = snapshot
             )
             if (newlyStamped) triggerMonthStamped(chosenPhoto.year, chosenPhoto.month)
@@ -2856,7 +2856,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                     val result = repository.trashPhotosIfActionable(trashTargets.map { it.id })
                     val changedPhotos = result.changedPhotos
                     if (changedPhotos.isEmpty()) {
-                        showSnackbar("连拍成员已变化，本次没有重复移入回收站。")
+                        showSnackbar("连拍成员已变化，本次没有重复移出。")
                         onCompleted(false)
                         return@launch
                     }
@@ -2874,7 +2874,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             )
                         },
                         description = "已还原整组连拍 (${changedPhotos.size} 张)",
-                        actionLabel = "撤销：移入回收站 ${changedPhotos.size} 张"
+                        actionLabel = "撤销：移出 ${changedPhotos.size} 张"
                     )
                     newlyStampedMonths = result.newlyStampedMonths
                     pushUndo(sessionSnapshot)
@@ -2906,7 +2906,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 throw cancelled
             } catch (error: Exception) {
                 if (fromCleanerSession) rejectCleanerDecision(sessionSnapshot.cardKey)
-                showSnackbar("移入回收站失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
+                showSnackbar("移出失败，本次未确认成功：${error.localizedMessage ?: "未知错误"}")
                 onCompleted(false)
             }
         }
@@ -2923,7 +2923,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 val result = repository.trashPhotosIfActionable(photos.map { it.id })
                 val changedPhotos = result.changedPhotos
                 if (changedPhotos.isEmpty()) {
-                    showSnackbar("没有媒体被移入回收站；列表已保持不变。")
+                    showSnackbar("没有媒体被移出；列表已保持不变。")
                     return@launch
                 }
                 val snapshot = UndoSnapshot(
@@ -2938,22 +2938,22 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             previousBucketName = it.bucketName
                         )
                     },
-                    description = "已撤回移入回收站 (${changedPhotos.size} 项)",
-                    actionLabel = "撤销：移入回收站 ${changedPhotos.size} 项"
+                    description = "已撤回移出 (${changedPhotos.size} 项)",
+                    actionLabel = "撤销：移出 ${changedPhotos.size} 项"
                 )
                 pushUndo(snapshot)
                 val mb = changedPhotos.filterNot { it.isSample }.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0)
                 val resultText = if (changedPhotos.size == photos.size) {
-                    String.format("已将 %d 项移入回收站 (%.1f MB)", changedPhotos.size, mb)
+                    String.format("已将 %d 项移出 (%.1f MB)", changedPhotos.size, mb)
                 } else {
-                    String.format("已请求 %d 项，实际移入回收站 %d 项 (%.1f MB)", photos.size, changedPhotos.size, mb)
+                    String.format("已请求 %d 项，实际移出 %d 项 (%.1f MB)", photos.size, changedPhotos.size, mb)
                 }
                 showSnackbar(text = resultText, undoSnapshot = snapshot)
                 result.newlyStampedMonths.forEach { (year, month) -> triggerMonthStamped(year, month) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                showSnackbar("移入回收站失败，未确认任何媒体状态变化：${error.localizedMessage ?: "未知错误"}")
+                showSnackbar("移出失败，未确认任何媒体状态变化：${error.localizedMessage ?: "未知错误"}")
             }
         }
     }
@@ -3690,7 +3690,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                         previousBucketName = photo.bucketName
                     )
                 ),
-                description = "已撤回还原，放回回收站",
+                description = "已撤回还原，放回最近移出",
                 actionLabel = "撤销：还原 1 项"
             )
             pushUndo(snapshot)

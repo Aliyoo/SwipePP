@@ -256,8 +256,8 @@ class CleanupSessionPersistenceTest {
             cardKey = "single_1",
             operationId = "operation-1",
             photoStatesJson = "[]",
-            description = "已撤回移入回收站",
-            actionLabel = "撤销：移入回收站 1 项",
+            description = "已撤回移出",
+            actionLabel = "撤销：移出 1 项",
             createdAtMillis = 2_000L
         )
         dao.upsertCleanupSessionAction(action)

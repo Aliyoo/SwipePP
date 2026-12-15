@@ -99,6 +99,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoOrbTone
 import com.example.ui.components.DecoPaperGround
+import com.example.ui.components.DecoBackLink
 import com.example.ui.components.DecoSealButton
 import com.example.ui.components.DecoSealOrb
 import com.example.ui.components.DecoSheetDragHandle
@@ -128,6 +129,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** 「‹ 上一层名称」里的上一层：整理从哪里进来，就写哪里。 */
+private fun CleanerEntrySource.parentLabelRes(): Int = when (this) {
+    CleanerEntrySource.FLIPBOOK, CleanerEntrySource.FLIPBOOK_COMPARE -> R.string.back_parent_calendar
+    CleanerEntrySource.BOOKSHELF -> R.string.back_parent_yearbook
+    CleanerEntrySource.MAP -> R.string.back_parent_footprint
+    CleanerEntrySource.GALLERY, CleanerEntrySource.GALLERY_COMPARE -> R.string.back_parent_gallery
+}
 
 private fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
     is CleanupCardItem.SinglePhoto -> photo.day == day
@@ -556,11 +565,12 @@ fun ArcCleanerScreen(
                 }
             }
             @Composable fun backSeal() {
-                DecoSealButton(
-                    labelTop = stringResource(R.string.cleaner_seal_back_top),
-                    labelBottom = stringResource(R.string.cleaner_seal_back_bottom),
+                val parent = stringResource(entrySource.parentLabelRes())
+                DecoBackLink(
+                    parentLabel = parent,
                     onClick = onBack,
-                    modifier = Modifier.testTag("cleaner_back_button")
+                    testTag = "cleaner_back_button",
+                    contentDescriptionText = stringResource(R.string.back_to_cd, parent)
                 )
             }
             @Composable fun storageCounter() {
@@ -838,14 +848,14 @@ fun ArcCleanerScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(3.dp))
                             .background(DecoGround.copy(alpha = 0.42f))
-                            .border(1.dp, DecoGold.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
+                            .border(1.dp, DecoInkOnGround.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                             .semantics(mergeDescendants = true) {}
                             .testTag("cleaner_active_date_pill")
                     ) {
                         DecoIcon(
                             kind = DecoIconKind.CALENDAR,
-                            color = DecoGold,
+                            color = DecoInkOnGround.copy(alpha = 0.72f),
                             iconSize = 12.dp
                         )
                         Text(
@@ -861,7 +871,7 @@ fun ArcCleanerScreen(
                             onClick = { onlyFocusedDay = !onlyFocusedDay },
                             shape = RoundedCornerShape(3.dp),
                             color = if (onlyFocusedDay) DecoGold else Color.Transparent,
-                            border = BorderStroke(1.dp, if (onlyFocusedDay) DecoGold else DecoGold.copy(alpha = 0.5f)),
+                            border = BorderStroke(1.dp, if (onlyFocusedDay) DecoGold else DecoInkOnGround.copy(alpha = 0.12f)),
                             modifier = Modifier.testTag("cleaner_day_filter_toggle")
                         ) {
                             Row(

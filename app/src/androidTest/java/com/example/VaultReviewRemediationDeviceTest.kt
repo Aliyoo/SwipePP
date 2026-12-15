@@ -497,7 +497,7 @@ class VaultReviewRemediationDeviceTest {
         ui.waitForIdle()
         shot("12-gallery-full-batch-descriptions")
         for (text in listOf(
-            "另存压缩新图，原图安全暂存回收站",
+            "另存压缩新图，原图安全暂存到最近移出",
             "按同日足迹推断或手动搜索地点补全定位",
             "归类到自定义相册或重新指定年度月份"
         )) {

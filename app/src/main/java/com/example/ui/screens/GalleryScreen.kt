@@ -390,6 +390,8 @@ fun GalleryScreen(
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onResetGlobalMediaFilter: () -> Unit = {},
     onConsumeTreasureGalleryRequest: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    onOpenPrivateAlbum: () -> Unit = {},
     galleryColumns: Int = 3,
     editorial: EditorialNavigation? = null,
     modifier: Modifier = Modifier
@@ -1072,6 +1074,40 @@ fun GalleryScreen(
                                                 showTools = false
                                                 hapticEngine.pageFlipLift()
                                                 onResumeGalleryCleanup(resumableGalleryCleanup)
+                                            }
+                                        )
+                                        val vaultPendingCount = uiState.trashedPhotos.count { !it.isSample }
+                                        GalleryDrawerAction(
+                                            text = {
+                                                Column {
+                                                    Text(stringResource(R.string.gallery_tools_vault),
+                                                        style = DecoType.Action, color = DecoInkOnGround)
+                                                    Text(
+                                                        if (vaultPendingCount > 0)
+                                                            stringResource(R.string.gallery_tools_vault_pending, vaultPendingCount)
+                                                        else stringResource(R.string.gallery_tools_vault_empty),
+                                                        style = DecoType.Meta,
+                                                        color = DecoInkOnGround.copy(alpha = 0.74f)
+                                                    )
+                                                }
+                                            },
+                                            leadingIcon = { DecoIcon(DecoIconKind.VAULT, DecoInkOnGround) },
+                                            modifier = Modifier.testTag("gallery_tools_vault"),
+                                            onClick = {
+                                                showTools = false
+                                                onOpenVault()
+                                            }
+                                        )
+                                        GalleryDrawerAction(
+                                            text = {
+                                                Text(stringResource(R.string.gallery_tools_private),
+                                                    style = DecoType.Action, color = DecoInkOnGround)
+                                            },
+                                            leadingIcon = { DecoIcon(DecoIconKind.LOCK, DecoInkOnGround) },
+                                            modifier = Modifier.testTag("gallery_tools_private"),
+                                            onClick = {
+                                                showTools = false
+                                                onOpenPrivateAlbum()
                                             }
                                         )
                                         if (!similarityMode && burstEntries.isNotEmpty()) {

@@ -1075,6 +1075,11 @@ fun FlipYearApp(
                                     session.spec.source == CleanerEntrySource.GALLERY &&
                                         session.cards.any { it.processed && it.decisionRecorded }
                                 },
+                                onOpenVault = {
+                                    viewModel.setVaultSessionFilter(null)
+                                    openVault()
+                                },
+                                onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
                                 onResumeGalleryCleanup = { session ->
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerAfterDrawer(session)
                                 },
