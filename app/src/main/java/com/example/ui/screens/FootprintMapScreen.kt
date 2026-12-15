@@ -460,8 +460,11 @@ fun FootprintMapScreen(
         showMediaFilterMenu = false
     }
 
+    // 从照片说明里的地点跳进来时，地点卡是自动打开的；返回应直接回到那张照片，而不是先收起卡片。
+    val selectionIsArrivalFocus = focusCluster != null && selectedLocationName == focusCluster.locationName
     BackHandler(
-        enabled = selectedLocationName != null && browseLocationKey == null && lightboxPhoto == null &&
+        enabled = selectedLocationName != null && !selectionIsArrivalFocus &&
+            browseLocationKey == null && lightboxPhoto == null &&
             !showLocationOverview && groupedPlaceKeys.isEmpty() && !showBatchLocationSheet
     ) {
         if (isCardExpanded) isCardExpanded = false else clearLocationSelection()

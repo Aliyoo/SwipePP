@@ -352,31 +352,36 @@ fun FolioNote(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * 双指捏合退回：只观察、不消费指针事件，滚动与点按照常工作。两指距离缩到起点的 72% 以下松手即退回；
+ * 双指捏合退回：单指不碰，滚动与点按照常工作；两指落下后由捏合接管。两指距离缩到起点的 72% 以下松手即退回；
  * 过程中整页随捏合缩小一点、透出底下的纸色，松手未达阈值则弹回。
  */
 fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modifier = composed {
     val latest by rememberUpdatedState(onPinched)
+    val active by rememberUpdatedState(enabled)
     var scale by remember { mutableFloatStateOf(1f) }
     this
-        .pointerInput(enabled) {
-            if (!enabled) return@pointerInput
+        // 只建一次手势协程：enabled 变化不重启，避免手势中途被取消、页面停在缩小状态。
+        .pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var zoom = 1f
                 var pinching = false
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val pressed = event.changes.count { it.pressed }
-                    if (pressed >= 2) {
-                        pinching = true
-                        zoom *= event.calculateZoom()
-                        scale = zoom.coerceIn(0.82f, 1f)
-                    }
-                } while (event.changes.any { it.pressed })
-                val fire = pinching && zoom < 0.72f
-                scale = 1f
-                if (fire) latest()
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (active && pressed >= 2) {
+                            pinching = true
+                            zoom *= event.calculateZoom()
+                            scale = zoom.coerceIn(0.82f, 1f)
+                        }
+                        // 两指一旦落下就由捏合接管：子项不再把按住当成长按、也不滚动。
+                        if (pinching) event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                } finally {
+                    scale = 1f
+                }
+                if (active && pinching && zoom < 0.72f) latest()
             }
         }
         .graphicsLayer {
