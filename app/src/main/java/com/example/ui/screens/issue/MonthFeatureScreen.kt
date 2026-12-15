@@ -1,5 +1,7 @@
 package com.example.ui.screens.issue
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -154,7 +156,9 @@ fun MonthFeatureScreen(
     }
 
     Box(modifier.fillMaxSize().decoPaperGroundBackground(palette.decoGround, palette.decoGroundDeep, DecoInkOnGround)) {
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = dockInset + 96.dp),
             modifier = Modifier
                 .fillMaxSize()
@@ -209,6 +213,8 @@ fun MonthFeatureScreen(
                 )
             }
         }
+        val pastHead by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+        StatusBarPaper(visible = pastHead, color = palette.decoGround)
 
         AnimatedVisibility(
             visible = selecting,

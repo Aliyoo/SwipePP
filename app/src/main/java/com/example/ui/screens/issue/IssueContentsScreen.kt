@@ -1,6 +1,9 @@
 package com.example.ui.screens.issue
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -113,7 +116,10 @@ fun IssueContentsScreen(
     val palette = LocalFlipYearPalette.current
     val dockInset = LocalFloatingDockInset.current
     val ground = DecoGround
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(bottom = dockInset + 40.dp),
         modifier = modifier
             .fillMaxSize()
@@ -218,6 +224,9 @@ fun IssueContentsScreen(
         item(key = "folio") {
             FolioNote("— 本期完 · 双指捏合回到年鉴 —", Modifier.padding(top = 26.dp, start = 24.dp, end = 24.dp))
         }
+    }
+    val pastCover by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    StatusBarPaper(visible = pastCover, color = palette.decoGround)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.example.ui.screens.issue
 
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -411,4 +413,16 @@ fun SpacerH(h: Dp) = Spacer(Modifier.height(h))
 @Composable
 fun RowCenter(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
+}
+
+/** 列表滚过刊头后在状态栏下垫一条纸色，避免正文压在时间和电量上。 */
+@Composable
+fun StatusBarPaper(visible: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, label = "status-paper")
+    Box(
+        modifier.fillMaxWidth()
+            .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
+            .graphicsLayer { alpha = shown }
+            .background(color)
+    )
 }
