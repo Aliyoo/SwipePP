@@ -81,10 +81,8 @@ import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoPaperCream
-import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
-import com.example.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -121,32 +119,27 @@ const val CHINA_DEFAULT_ZOOM = 3.45f
 private const val CHINA_MIN_FIT_ZOOM = 3.45f
 private const val CHINA_MAX_FIT_ZOOM = 7.2f
 
-// Hue-preserving luminance inversion matrix (Invert * HueRotate180 scaled to 0.85 over #141822 obsidian base)
-// Turns daylight map tiles (AMap, ArcGIS, OSM) into sleek low-glare nocturnal darkroom cartography while keeping water blue and labels crisp.
-private val NocturnalMapTileColorFilter = ColorFilter.colorMatrix(
+
+// 画报版「山河图」：亮度映射成墨绿—旧金双色调。白陆地 → #122C27 墨绿底，深色道路与字 → 旧金，
+// 不论日夜主题，地图始终是一张深底金线的山河图。
+private val AtlasMapTileColorFilter = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
-            0.488f, -1.215f, -0.122f, 0f, 237f,
-            -0.362f, -0.366f, -0.122f, 0f, 241f,
-            -0.362f, -1.215f, 0.728f, 0f, 251f,
+            -0.135f, -0.454f, -0.046f, 0f, 180f,
+            -0.084f, -0.283f, -0.029f, 0f, 145f,
+            -0.026f, -0.087f, -0.009f, 0f, 70f,
             0f, 0f, 0f, 1f, 0f
         )
     )
 )
 
-// 亮色系「山河图」复古制图矩阵：Rec.709 去饱和 55%（s=0.45）后按行缩放 R×0.965 / G×0.94 / B×0.875，
-// 纸白瓦片底 → #F6F0DF 暖羊皮纸。现代冷蓝高饱瓦片直接放在暖纸金框里会造成跨页风格割裂；
-// 经此矩阵后水系呈钢青、绿地呈橄榄灰绿、道路呈琥珀，整体落入摩登画报色谱
-private val ParchmentMapTileColorFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            0.547f, 0.380f, 0.038f, 0f, 0f,
-            0.110f, 0.793f, 0.037f, 0f, 0f,
-            0.102f, 0.344f, 0.429f, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-)
+/** 山河图底色（原型 #122C27 / #0F231F / 陆块 #1E443B），与主题无关。 */
+internal val AtlasGround = Color(0xFF122C27)
+internal val AtlasGroundDeep = Color(0xFF0F231F)
+internal val AtlasLand = Color(0xFF1E443B)
+internal val AtlasGold = Color(0xFFC9A24A)
+internal val AtlasVerm = Color(0xFF9E2A1D)
+
 
 fun lonToNormX(lon: Double): Double {
     val safeLon = if (lon.isFinite()) lon.coerceIn(-180.0, 180.0) else 0.0
@@ -616,19 +609,19 @@ internal fun InteractiveSlippyMap(
     val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
     val handleBlankMapTap by rememberUpdatedState(onBlankMapTap)
 
-    val isDark = LocalIsDarkTheme.current
-    val palette = LocalFlipYearPalette.current
+    // 山河图始终按深底绘制，不随日夜主题翻转。
+    val isDark = true
     // 摩登画报 · 山河图配色：地面为画报 ground 渐变，经纬网/陆块/航线全部从主题金派生
-    val goldAccent = palette.decoGold
+    val goldAccent = AtlasGold
     val reusableContinentPath = remember { Path() }
     val reusableArcPath = remember { Path() }
-    val oceanGradient = remember(palette) {
-        Brush.verticalGradient(colors = listOf(palette.decoGround, palette.decoGroundDeep))
+    val oceanGradient = remember {
+        Brush.verticalGradient(colors = listOf(AtlasGround, AtlasGroundDeep))
     }
-    // 陆块：暗房用弱金晕染（山河图墨绿底上的淡金大陆），画廊用 mat 纸面
-    val landFillColor = if (isDark) palette.decoGold.copy(alpha = 0.10f) else palette.decoMat
-    val landStrokeColor = palette.decoGold.copy(alpha = if (isDark) 0.42f else 0.58f)
-    val tileColorFilter = if (isDark) NocturnalMapTileColorFilter else ParchmentMapTileColorFilter
+    // 陆块：墨绿陆地 + 旧金描边（原型山河图），日夜一致
+    val landFillColor = AtlasLand
+    val landStrokeColor = AtlasGold.copy(alpha = 0.55f)
+    val tileColorFilter = AtlasMapTileColorFilter
 
     BoxWithConstraints(
         modifier = modifier
@@ -646,7 +639,7 @@ internal fun InteractiveSlippyMap(
             footprintPinSpacing(zoom, fontScale).dp.toPx()
         }
         val selectedSeparationPx = with(density) { 48.dp.toPx() }
-        val singlePrintHeightPx = with(density) { 45.dp.toPx() }
+        val singlePrintHeightPx = with(density) { 52.dp.toPx() }
         val stackPrintWidthPx = with(density) { PIN_GROUP_WIDTH_DP.dp.toPx() }
         val stackPrintHeightPx = with(density) { (pinGroupHeightDp(fontScale) - 4).dp.toPx() }
         val maxVisiblePins = footprintPinBudget(zoom)
@@ -1085,7 +1078,7 @@ private fun FootprintPinMarker(
     val isGroup = members.size > 1
 
     val thumbSize by animateDpAsState(
-        targetValue = if (isSelected && !isGroup) 42.dp else 32.dp,
+        targetValue = if (isSelected && !isGroup) 46.dp else 38.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -1126,23 +1119,25 @@ private fun FootprintPinMarker(
                         .border(1.dp, gold.copy(alpha = 0.65f), backPrint)
                 )
             }
+            // 山河图印记：朱红底片框 + 纸黄细边照片（原型 52px 朱红画片）。
             Box(
                 modifier = Modifier
                     .size(thumbSize)
                     .shadow(
-                        elevation = if (isSelected) 9.dp else 3.5.dp,
+                        elevation = if (isSelected) 9.dp else 4.dp,
                         shape = RoundedCornerShape(cornerRadius),
-                        ambientColor = Color.Black.copy(alpha = 0.30f),
-                        spotColor = Color.Black.copy(alpha = 0.42f)
+                        ambientColor = Color.Black.copy(alpha = 0.40f),
+                        spotColor = Color.Black.copy(alpha = 0.55f)
                     )
                     .clip(RoundedCornerShape(cornerRadius))
-                    .background(mat)
-                    .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) gold else inkOnGround.copy(alpha = 0.52f),
-                        shape = RoundedCornerShape(cornerRadius)
+                    .background(AtlasVerm)
+                    .then(
+                        if (isSelected) Modifier.border(1.5.dp, AtlasGold, RoundedCornerShape(cornerRadius))
+                        else Modifier
                     )
-                    .padding(2.dp)
+                    .padding(3.dp)
+                    .border(1.5.dp, cream, RoundedCornerShape(1.dp))
+                    .padding(1.5.dp)
             ) {
                 PhotoArtwork(
                     photo = cluster.coverPhoto,
@@ -1164,8 +1159,7 @@ private fun FootprintPinMarker(
                     .align(Alignment.TopEnd)
                     .offset(x = (-2).dp, y = 1.dp)
                     .clip(countShape)
-                    .background(DecoScrimInk.copy(alpha = 0.94f))
-                    .border(1.dp, (if (isGroup) cream else gold).copy(alpha = 0.66f), countShape)
+                    .background(cream)
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             ) {
                 Text(
@@ -1176,7 +1170,7 @@ private fun FootprintPinMarker(
                         .copy(fontSize = 9.5.sp, lineHeight = 11.sp),
                     maxLines = 1,
                     softWrap = false,
-                    color = cream,
+                    color = Color(0xFF1A1D1B),
                     modifier = Modifier.clearAndSetSemantics { }
                 )
             }
@@ -1204,8 +1198,8 @@ private fun FootprintPinMarker(
             modifier = Modifier
                 .size(if (isSelected) 7.dp else 5.5.dp)
                 .clip(CircleShape)
-                .background(if (isSelected) gold else inkOnGround)
-                .border(1.dp, cream.copy(alpha = 0.80f), CircleShape)
+                .background(if (isSelected) AtlasGold else cream)
+                .border(1.dp, AtlasVerm, CircleShape)
         )
     }
 }

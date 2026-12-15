@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import com.example.ui.components.AtlasGold
+import com.example.ui.components.AtlasGround
+import com.example.ui.components.AtlasGroundDeep
+import com.example.ui.screens.issue.ArtText
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.theme.MotionTokens
 import com.example.ui.components.DecoIconSize
 import android.net.ConnectivityManager
@@ -79,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -468,7 +476,7 @@ fun FootprintMapScreen(
             }
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    colors = listOf(palette.decoGround, palette.decoGroundDeep)
+                    colors = listOf(AtlasGround, AtlasGroundDeep)
                 )
             )
     ) {
@@ -484,7 +492,7 @@ fun FootprintMapScreen(
                     bottom = with(density) { frame.bottomPx.toDp() }
                 )
                 .clip(frameShape)
-                .border(1.dp, gold, frameShape)
+                .border(1.dp, AtlasGold.copy(alpha = 0.6f), frameShape)
                 .testTag("footprint_map_frame")
         ) {
             InteractiveSlippyMap(
@@ -506,23 +514,6 @@ fun FootprintMapScreen(
             )
         }
 
-        // 足迹山河图 水印（deco-app.html MapScreen 左下题签）
-        Text(
-            text = stringResource(R.string.footprint_map_watermark),
-            color = ink.copy(alpha = 0.62f),
-            style = DecoType.Navigation.copy(
-                letterSpacing = 2.1.sp,
-                shadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(1f, 1f), blurRadius = 4f)
-            ),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                // 题签上抬：避开导航条 + 停靠栏 + 底部地点卡（与画框底线同源 clearance）
-                .padding(
-                    start = 24.dp,
-                    bottom = 14.dp + floatingDockInset + with(density) { sheetReservePx.toDp() }
-                )
-        )
-
         // Editorial map title and directly actionable media scope.
         Column(
             modifier = Modifier
@@ -534,28 +525,35 @@ fun FootprintMapScreen(
                 .padding(top = 11.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            DecoPosterPanel(
-                radius = 3.dp, borderAlpha = 0.26f, shadowElevation = 2.dp,
-                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().testTag("footprint_compact_toolbar")
+            Box(
+                modifier = Modifier.padding(start = 12.dp, end = 16.dp).fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(AtlasGround.copy(alpha = 0.72f), Color.Transparent)
+                        )
+                    )
+                    .testTag("footprint_compact_toolbar")
             ) {
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
                     val showSegments = maxWidth >= 316.dp && density.fontScale < 1.30f
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 58.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
                         Column(
-                            Modifier.weight(1f).padding(vertical = 6.dp).padding(start = 2.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Modifier.weight(1f).padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
-                            Text(
-                                stringResource(R.string.footprint_atlas_title), color = ink,
-                                style = DecoType.Page
+                            MonoLine("山河图 · ATLAS", AtlasGold)
+                            ArtText(
+                                text = "足迹",
+                                style = EditorialText.disp(42.sp, cream, spacing = 8.sp).copy(lineHeight = 50.sp),
+                                color = cream
                             )
-                            Text(
-                                stringResource(R.string.footprint_atlas_place_count, clusters.size),
-                                color = ink.copy(alpha = 0.82f), style = DecoType.Meta
+                            MonoLine(
+                                "${clusters.size} 处 · $locatedCount 张",
+                                cream.copy(alpha = 0.7f)
                             )
                         }
                         if (showSegments) {
@@ -577,10 +575,10 @@ fun FootprintMapScreen(
                                         Box(
                                             Modifier.matchParentSize().padding(vertical = 7.dp)
                                                 .clip(segmentShape)
-                                                .background(if (active) gold.copy(alpha = 0.22f) else Color.Transparent)
-                                                .border(1.dp, gold.copy(alpha = if (active) 0.70f else 0.32f), segmentShape)
+                                                .background(if (active) AtlasGold.copy(alpha = 0.22f) else Color.Transparent)
+                                                .border(1.dp, AtlasGold.copy(alpha = if (active) 0.70f else 0.32f), segmentShape)
                                         )
-                                        Text(stringResource(label), color = ink, style = DecoType.Action,
+                                        Text(stringResource(label), color = cream, style = DecoType.Action,
                                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
                                     }
                                 }
@@ -595,22 +593,22 @@ fun FootprintMapScreen(
                                 Row(
                                     Modifier.heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(3.dp))
-                                        .background(gold.copy(alpha = 0.16f))
-                                        .border(1.dp, gold.copy(alpha = 0.56f), RoundedCornerShape(3.dp))
+                                        .background(AtlasGold.copy(alpha = 0.16f))
+                                        .border(1.dp, AtlasGold.copy(alpha = 0.56f), RoundedCornerShape(3.dp))
                                         .clickable(role = Role.Button) { showMediaFilterMenu = true }
                                         .padding(horizontal = 9.dp).testTag("footprint_filter_menu"),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(filterLabel, style = DecoType.Action, color = ink)
-                                    DecoIcon(DecoIconKind.CHEVRON_DOWN, ink, iconSize = 16.dp)
+                                    Text(filterLabel, style = DecoType.Action, color = cream)
+                                    DecoIcon(DecoIconKind.CHEVRON_DOWN, cream, iconSize = 16.dp)
                                 }
                                 DropdownMenu(expanded = showMediaFilterMenu, onDismissRequest = { showMediaFilterMenu = false }) {
                                     filterOptions.forEach { (filter, label) ->
                                         val active = filter == uiState.mediaFilter
                                         DropdownMenuItem(
                                             text = { Text(stringResource(label), style = DecoType.Action) },
-                                            trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
+                                            trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, AtlasGold, iconSize = 16.dp) }} else null,
                                             onClick = { changeFilter(filter) },
                                             modifier = Modifier.semantics { selected = active }
                                                 .testTag("map_filter_${filter.name.lowercase(Locale.ROOT)}")
@@ -1007,43 +1005,61 @@ fun FootprintMapScreen(
         val expandThresholdPx = with(density) { 36.dp.toPx() }
 
         if (!hasBottomCard) {
-            DecoPosterPanel(
-                radius = 3.dp, borderAlpha = 0.28f, shadowElevation = 3.dp,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+            // 山河图底单（收起态）：纸黄底单露出把手和「所有地方」，点开是全部地点。
+            Column(
+                modifier = Modifier.align(Alignment.BottomCenter)
                     .widthIn(max = 600.dp).fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp + floatingDockInset)
+                    .padding(bottom = floatingDockInset)
                     .onSizeChanged { entryHeightPx = it.height }
+                    .shadow(16.dp, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                    .background(DecoPaperCream)
+                    .navigationBarsPadding()
                     .testTag("footprint_place_dock")
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp)
+                        .size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
+                        .background(AtlasPaperInk.copy(alpha = 0.25f))
+                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.weight(1f).heightIn(min = 52.dp)
+                        Modifier.weight(1f).heightIn(min = 56.dp)
                             .clickable(role = Role.Button) {
                                 cameraState.cancelAnimation()
                                 showLocationOverview = true
                             }
-                            .padding(horizontal = 12.dp, vertical = 5.dp).testTag("map_stats_pill"),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 4.dp, vertical = 4.dp).testTag("map_stats_pill"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        DecoIcon(DecoIconKind.PLACE_BOOK, ink, iconSize = DecoIconSize.Field)
-                        Text(stringResource(R.string.footprint_atlas_browse), color = ink, style = DecoType.Place)
+                        Text(
+                            stringResource(R.string.footprint_atlas_browse),
+                            color = AtlasPaperInk,
+                            style = EditorialText.disp(24.sp, AtlasPaperInk).copy(lineHeight = 32.sp),
+                            maxLines = 1
+                        )
+                        MonoLine(
+                            "${clusters.size} 处 · $locatedCount 张",
+                            AtlasPaperGold,
+                            Modifier.padding(bottom = 6.dp)
+                        )
                     }
                     if (unlocatedPhotos.isNotEmpty()) {
-                        Box(Modifier.width(1.dp).height(22.dp).background(ink.copy(alpha = 0.14f)))
                         Row(
-                            Modifier.weight(1f).heightIn(min = 52.dp)
+                            Modifier.heightIn(min = 52.dp)
                                 .clickable(role = Role.Button, onClick = openUnlocated)
-                                .padding(horizontal = 10.dp, vertical = 5.dp).testTag("map_unlocated_direct"),
+                                .padding(horizontal = 6.dp, vertical = 5.dp).testTag("map_unlocated_direct"),
                             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(stringResource(R.string.footprint_atlas_unlocated, unlocatedPhotos.size),
-                                modifier = Modifier.weight(1f, fill = false), color = ink, style = DecoType.Action)
-                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, ink, iconSize = 16.dp)
+                                color = AtlasPaperInk, style = DecoType.Action)
+                            DecoIcon(DecoIconKind.CHEVRON_RIGHT, AtlasPaperInk, iconSize = 16.dp)
                         }
                     }
                 }
+                DoubleRule(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), color = AtlasPaperGold)
             }
         }
 
@@ -1538,18 +1554,20 @@ internal fun FootprintCardActions(
     @Composable fun organize(modifier: Modifier) {
         TextButton(onClick = onOrganize, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).clip(shape)
-                .background(gold.copy(alpha = 0.18f)).testTag(cleanerTag)) {
+                .background(AtlasVermilion)
+                .border(1.5.dp, DecoPaperCream.copy(alpha = 0.5f), shape)
+                .testTag(cleanerTag)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, ink, iconSize = 16.dp)
+                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoPaperCream, iconSize = 16.dp)
                     Text(stringResource(organizeLabelRes), style = DecoType.Action,
-                        color = ink, textAlign = TextAlign.Center,
+                        color = DecoPaperCream, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).testTag("footprint_organize_label"))
                 }
                 val amount = NumberFormat.getIntegerInstance().format(pending.toLong())
                 Text(stringResource(R.string.footprint_organize_quantity, amount, scopeLabel),
-                    color = ink.copy(alpha = 0.86f), style = DecoType.Meta,
+                    color = DecoPaperCream.copy(alpha = 0.86f), style = DecoType.Meta,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("footprint_organize_quantity"))
             }
         }

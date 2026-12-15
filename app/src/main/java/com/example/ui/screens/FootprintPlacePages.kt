@@ -76,9 +76,20 @@ import com.example.ui.components.modalSheetTopClearance
 import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalFlipYearPalette
 
 private val PhotoPrint = RoundedCornerShape(3.dp)
+
+/** 山河图纸面上的墨、暗金、朱红（原型固定色）。 */
+internal val AtlasPaperInk = Color(0xFF1A1D1B)
+internal val AtlasPaperGold = Color(0xFF6E5313)
+internal val AtlasVermilion = Color(0xFF9E2A1D)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -102,9 +113,9 @@ internal fun FootprintLocationOverview(
     onOrganizePlace: (FootprintScrubStop) -> Unit,
     onRescan: () -> Unit
 ) {
-    val palette = LocalFlipYearPalette.current
-    val ink = palette.decoInkOnGround
-    val gold = palette.decoGold
+    // 山河图的纸面底单：固定纸黄底、墨字、暗金，不随日夜主题翻转（原型 #EFE3C8 / #1A1D1B / #6E5313）。
+    val ink = AtlasPaperInk
+    val gold = AtlasPaperGold
     val keyboard = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val otherPlaces = stringResource(R.string.footprint_book_other_places)
@@ -122,10 +133,13 @@ internal fun FootprintLocationOverview(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = DecoMat,
+        containerColor = DecoPaperCream,
         contentColor = ink,
         shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
-        dragHandle = { DecoSheetDragHandle() },
+        dragHandle = {
+            Box(Modifier.padding(top = 9.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp)
+                .clip(RoundedCornerShape(2.dp)).background(ink.copy(alpha = 0.25f)))
+        },
         modifier = Modifier.modalSheetTopClearance().testTag("footprint_location_overview")
     ) {
         Column(
@@ -134,18 +148,25 @@ internal fun FootprintLocationOverview(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        stringResource(R.string.footprint_book_title), color = ink,
-                        style = DecoType.Sheet, modifier = Modifier.semantics { heading() }
+                        "所有地方", color = ink,
+                        style = EditorialText.disp(24.sp, ink),
+                        modifier = Modifier.semantics { heading() }
                     )
-                    Text(
-                        stringResource(R.string.footprint_book_summary, locations.size, locatedCount, scopeLabel),
-                        color = ink.copy(alpha = 0.82f), style = DecoType.Meta
+                    MonoLine(
+                        "${locations.size} 处 · $locatedCount 张 · $scopeLabel",
+                        gold,
+                        Modifier.padding(bottom = 4.dp)
                     )
                 }
                 DecoIconControl(DecoIconKind.CLOSE, stringResource(R.string.footprint_book_close), ink, onDismiss)
             }
+            DoubleRule(color = gold)
             if (locations.isNotEmpty()) {
                 OutlinedTextField(
                     value = query,
@@ -233,29 +254,36 @@ internal fun FootprintLocationOverview(
                                     if (cover != null) {
                                         PhotoArtwork(
                                             cover, null,
-                                            Modifier.size(38.dp).clip(PhotoPrint)
-                                                .border(1.dp, gold.copy(alpha = 0.35f), PhotoPrint),
+                                            Modifier.size(52.dp)
+                                                .border(3.5.dp, AtlasVermilion, RoundedCornerShape(2.dp))
+                                                .padding(1.5.dp)
+                                                .border(2.dp, DecoPaperCream, RoundedCornerShape(1.dp))
+                                                .clip(RoundedCornerShape(1.dp)),
                                             showVideoBadge = false, showFormatBadge = false,
                                             downsampleTier = ImageDownsampleTier.MICRO_THUMB, targetSizePx = 120
                                         )
                                     } else {
-                                        Box(Modifier.size(38.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
+                                        Box(Modifier.size(52.dp).clip(PhotoPrint).background(gold.copy(alpha = 0.10f)),
                                             contentAlignment = Alignment.Center) {
                                             DecoIcon(DecoIconKind.LOCATION, ink, iconSize = DecoIconSize.Field)
                                         }
                                     }
                                     Column(Modifier.weight(1f)) {
-                                        Text(place.displayName, color = ink, style = DecoType.Place,
+                                        Text(place.displayName, color = ink,
+                                            style = EditorialText.disp(19.sp, ink).copy(lineHeight = 24.sp),
                                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(stringResource(R.string.footprint_atlas_media_count, place.mediaCount),
-                                            color = ink.copy(alpha = 0.82f), style = DecoType.Meta)
+                                        MonoLine(
+                                            if (place.unreviewedCount > 0) "${place.mediaCount} 张 · 待整理 ${place.unreviewedCount}"
+                                            else "${place.mediaCount} 张",
+                                            Color(0xFF5A4A2A)
+                                        )
                                     }
-                                    DecoIcon(DecoIconKind.LOCATION, gold, iconSize = 16.dp)
+                                    DecoIcon(DecoIconKind.CHEVRON_RIGHT, gold, iconSize = 18.dp)
                                 }
                             }
                             FlowRow(
                                 maxItemsInEachRow = 2,
-                                modifier = Modifier.fillMaxWidth().padding(start = 44.dp),
+                                modifier = Modifier.fillMaxWidth().padding(start = 58.dp),
                                 horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.Start),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {

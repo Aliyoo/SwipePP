@@ -660,7 +660,7 @@
     <string name="footprint_atlas_title">足迹</string>
     <string name="footprint_atlas_place_count">%1$d 个地点</string>
     <string name="footprint_atlas_filter_all">筛选：全部</string>
-    <string name="footprint_atlas_browse">浏览地点</string>
+    <string name="footprint_atlas_browse">所有地方</string>
     <string name="footprint_atlas_unlocated">无定位 · %1$d</string>
     <string name="footprint_atlas_photo_count">%1$d 张照片</string>
     <string name="footprint_atlas_video_count">%1$d 段视频</string>
@@ -670,7 +670,7 @@
     <string name="footprint_toolbar_title">足迹 · %1$d 地</string>
     <string name="footprint_filter_photos_active">仅照片</string>
     <string name="footprint_filter_videos_active">仅视频</string>
-    <string name="footprint_book_title">地点册</string>
+    <string name="footprint_book_title">所有地方</string>
     <string name="footprint_book_close">关闭地点册</string>
     <string name="footprint_book_summary">%1$d 个地点 · %2$d 项已定位%3$s</string>
     <string name="footprint_book_search">搜索地点</string>
@@ -687,7 +687,7 @@
     <string name="footprint_unlocated_access">无定位 · %1$d 项</string>
     <string name="footprint_map_layer_label">底图 · %1$s</string>
     <string name="footprint_clean_title">整理 %1$s · %2$s</string>
-    <string name="footprint_organize_action">整理待处理</string>
+    <string name="footprint_organize_action">整理此地</string>
     <string name="footprint_organize_quantity">%1$s 项%2$s</string>
     <string name="footprint_book_organize_place">整理此地</string>
     <string name="footprint_book_organize_quantity">待整理 %1$d 项%2$s</string>
