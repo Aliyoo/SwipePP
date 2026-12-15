@@ -79,6 +79,11 @@ class BookshelfFilterSwitchRobolectricTest {
                     coverMode = resolved.mode,
                     coverIntervalSeconds = resolved.intervalSeconds,
                     customCoverPhotoIds = resolved.customPhotoIds,
+                    effectiveIsCollage = resolved.effectiveIsCollage,
+                    collageTemplateId = resolved.collageTemplateId,
+                    collageSpacingDp = resolved.collageSpacingDp,
+                    collageBackdrop = resolved.collageBackdrop,
+                    collageSlotTransforms = resolved.collageSlotTransforms,
                     totalPhotos = yearPhotos.size,
                     videoCount = yearPhotos.count { it.isVideo },
                     unreviewedCount = yearPhotos.size,
@@ -358,6 +363,34 @@ class BookshelfFilterSwitchRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun smartCollageCover_isRenderedOnEditorialShelf() {
+        composeRule.mainClock.autoAdvance = false
+
+        val allItems = listOf(
+            sampleItem(1, 2026, 5, isVideo = false),
+            sampleItem(2, 2026, 4, isVideo = false),
+            sampleItem(3, 2026, 3, isVideo = false)
+        )
+
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = buildState(allItems, MediaFilter.ALL),
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {}
+                )
+            }
+        }
+
+        pumpFrames()
+        composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("yearbook_collage_cover_2026", useUnmergedTree = true).assertExists()
     }
 
     @Test

@@ -47,14 +47,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import com.example.data.CollageBackdropStyle
+import com.example.data.CollageSlotTransform
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.ui.YearbookSummary
 import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.YearbookCollageCanvas
+import com.example.ui.components.YearbookCollageTemplates
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 
@@ -65,7 +70,13 @@ data class IssueCoverModel(
     val cover: PhotoItemEntity?,
     val total: Int,
     val lines: List<Pair<String, String>>,
-    val code: String
+    val code: String,
+    val slides: List<PhotoItemEntity> = listOfNotNull(cover),
+    val effectiveIsCollage: Boolean = false,
+    val collageTemplateId: String = "",
+    val collageSpacingDp: Float = 4f,
+    val collageBackdrop: CollageBackdropStyle = CollageBackdropStyle.EDITION,
+    val collageSlotTransforms: List<CollageSlotTransform> = emptyList()
 )
 
 fun buildIssueCover(
@@ -83,12 +94,20 @@ fun buildIssueCover(
     }
     val total = if (live.isNotEmpty()) live.size else summary.totalPhotos
     val code = "${summary.year} · ${pad2(total)}"
+    val cover = summary.coverPhoto ?: live.firstOrNull()
+    val slides = summary.coverSlides.ifEmpty { listOfNotNull(cover) }
     return IssueCoverModel(
         year = summary.year,
-        cover = summary.coverPhoto ?: live.firstOrNull(),
+        cover = cover,
         total = total,
         lines = lines,
-        code = code
+        code = code,
+        slides = slides,
+        effectiveIsCollage = summary.effectiveIsCollage && slides.size >= 2,
+        collageTemplateId = summary.collageTemplateId,
+        collageSpacingDp = summary.collageSpacingDp,
+        collageBackdrop = summary.collageBackdrop,
+        collageSlotTransforms = summary.collageSlotTransforms
     )
 }
 
@@ -210,6 +229,14 @@ fun IssueCover(
     // 年份是封面美术字而不是正文：系统大字体下仍允许适度放大，但封面上限约 1.15x，
     // 避免装饰字挤压地点、计数和条形码这些真实信息。
     val displayFontScale = fontScale.coerceAtMost(1.15f) / fontScale
+    val showCollage = model.effectiveIsCollage && model.slides.size >= 2
+    val collageTemplate = remember(model.collageTemplateId, model.year, model.slides.size) {
+        YearbookCollageTemplates.resolveTemplate(
+            templateId = model.collageTemplateId.ifBlank { null },
+            year = model.year,
+            availablePhotoCount = model.slides.size
+        )
+    }
     Box(
         modifier = modifier
             .shadow(18.dp, RoundedCornerShape(3.dp), clip = false)
@@ -228,17 +255,34 @@ fun IssueCover(
                 .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f))
                 .background(Color(0xFF0B1714))
         ) {
-            model.cover?.let { photo ->
-                PhotoArtwork(
-                    photo = photo,
-                    contentDescription = null,
-                    modifier = Modifier.editorialShared(issueCoverKey(model.year, photo.id)).fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                    showVideoBadge = false,
-                    showFormatBadge = false,
+            if (showCollage) {
+                YearbookCollageCanvas(
+                    photos = model.slides,
+                    template = collageTemplate,
+                    spacingDp = model.collageSpacingDp,
+                    backdrop = model.collageBackdrop,
+                    editionColor = DecoMat,
+                    slotTransforms = model.collageSlotTransforms,
+                    interactive = false,
                     downsampleTier = ImageDownsampleTier.HERO_CARD,
-                    containerColor = Color(0xFF0B1714)
+                    targetSizePx = 560,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("yearbook_collage_cover_${model.year}")
                 )
+            } else {
+                model.cover?.let { photo ->
+                    PhotoArtwork(
+                        photo = photo,
+                        contentDescription = null,
+                        modifier = Modifier.editorialShared(issueCoverKey(model.year, photo.id)).fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                        showVideoBadge = false,
+                        showFormatBadge = false,
+                        downsampleTier = ImageDownsampleTier.HERO_CARD,
+                        containerColor = Color(0xFF0B1714)
+                    )
+                }
             }
             Box(
                 Modifier.fillMaxWidth().height(180.dp)
@@ -254,7 +298,7 @@ fun IssueCover(
                     .offset(x = (-150).dp, y = 150.dp)
                     .size(340.dp),
                 color = Color(0xFFE2C47A),
-                opacity = 0.16f
+                opacity = if (showCollage) 0.08f else 0.16f
             )
             Text(
                 "NO.${model.year} · ${gz}年刊",
@@ -265,22 +309,26 @@ fun IssueCover(
                 "年鉴",
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)
             )
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(start = 14.dp, top = 46.dp, end = 52.dp)
-            ) {
-                model.lines.take(if (fontScale >= 1.2f) 2 else 3).forEach { (place, whenText) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            place,
-                            style = EditorialText.disp(19.sp * displayFontScale, DecoPaperCream).copy(
-                                lineHeight = 22.sp * displayFontScale,
-                                shadow = androidx.compose.ui.graphics.Shadow(Color(0x80000000), blurRadius = 12f)
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE2C47A)))
+            // 拼图封面本身已经承担多地点/多月份叙事；再叠三行地点题字会压住拼块并形成视觉噪声。
+            // 单图封面仍保留这组画报式索引，拼图封面只保留期号、年份、张数与条码。
+            if (!showCollage) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(start = 14.dp, top = 46.dp, end = 52.dp)
+                ) {
+                    model.lines.take(if (fontScale >= 1.2f) 2 else 3).forEach { (place, whenText) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                place,
+                                style = EditorialText.disp(19.sp * displayFontScale, DecoPaperCream).copy(
+                                    lineHeight = 22.sp * displayFontScale,
+                                    shadow = androidx.compose.ui.graphics.Shadow(Color(0x80000000), blurRadius = 12f)
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE2C47A)))
+                        }
                     }
                 }
             }
