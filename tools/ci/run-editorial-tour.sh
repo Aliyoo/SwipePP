@@ -56,8 +56,8 @@ for profile in light dark; do
 done
 
 # 2) Existing device tests for screens the redesign touched, one method per fresh app.
-for cls in CleanerActionRemediationDeviceTest CalendarMonthCleanupDeviceTest DesignRemediationDeviceTest \
-           VaultReviewRemediationDeviceTest VideoLightboxDeviceTest; do
+for cls in CleanerActionRemediationDeviceTest IssueMonthCleanupDeviceTest DesignRemediationDeviceTest \
+           VaultReviewRemediationDeviceTest VideoLightboxDeviceTest MapMetadataRemediationDeviceTest; do
   file="app/src/androidTest/java/com/example/$cls.kt"
   [ -f "$file" ] || continue
   # Method names that follow @Test; skip the two that need a permission revoke between processes.

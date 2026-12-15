@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.espresso.Espresso
 import com.example.data.SimilarityGroupEntity
 import android.content.res.Configuration
@@ -38,30 +40,32 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class CalendarMonthCleanupDeviceTest {
+class IssueMonthCleanupDeviceTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val dao get() = FlipYearDatabase.getInstance(context).flipYearDao()
 
-    @Test fun tappingADateOpensThatDayViewerWithoutStartingCleanup() {
+    /** 月特写里点照片只是阅读：打开查看器，不开整理会话；下拉关掉回到特写。 */
+    @Test fun tappingAFeaturePhotoOpensReaderWithoutStartingCleanup() {
         seedOctober(allReviewed = false)
         openOctober()
-        node("calendar_day_10_12").performTouchInput { click() }
+        node("feature_opener").performTouchInput { click() }
         node("photo_detail_lightbox")
         assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
-        shot("30-date-first-photo-viewer")
+        shot("30-feature-photo-reader")
         node("lightbox_pager").performTouchInput {
             swipe(center, center + Offset(0f, height * 0.34f), durationMillis = 620L)
         }
         ui.waitUntil(15_000) { ui.onAllNodesWithTag("photo_detail_lightbox").fetchSemanticsNodes().isEmpty() }
-        node("calendar_day_10_12")
+        node("month_feature")
     }
 
-    @Test fun explicitMonthButtonStartsUnfilteredMonthCleanup() {
+    /** 特写页眉的朱红「整理」章：整月待整理的照片全部进审稿台，不按日期筛。 */
+    @Test fun featureSealStartsUnfilteredMonthCleanup() {
         seedOctober(allReviewed = false)
         openOctober()
-        node("clean_month_button_10").performTouchInput { click() }
+        node("feature_cleanup_seal").performTouchInput { click() }
         checkDate(25, 1, 4)
         val session = requireNotNull(runBlocking { dao.getActiveCleanupSession() })
         assertEquals(2026, session.year)
@@ -69,18 +73,41 @@ class CalendarMonthCleanupDeviceTest {
         assertEquals(null, session.day)
         assertEquals(false, session.includeReviewed)
         assertEquals(4, runBlocking { dao.getCleanupSessionCards(session.sessionId) }.size)
-        shot("31-explicit-month-cleanup")
+        node("cleaner_desk_kicker")
+        node("cleaner_tick_ruler")
+        shot("31-feature-month-cleanup")
     }
 
-    @Test fun reviewedMonthDayOpensPhotosWithoutStartingCleanup() {
+    /** 已整理完的月份，点照片同样只是阅读，不弹整理范围。 */
+    @Test fun reviewedMonthPhotoOpensWithoutStartingCleanup() {
         seedOctober(allReviewed = true)
         openOctober()
-        node("calendar_day_10_18").performClick()
+        node("feature_opener").performClick()
         node("photo_detail_lightbox")
         ui.onNodeWithTag("cleanup_scope_review_drawer").assertDoesNotExist()
         ui.onNodeWithTag("cleaner_header_title").assertDoesNotExist()
         assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
-        shot("32-reviewed-date-photo-viewer")
+        shot("32-reviewed-month-reader")
+    }
+
+    /** 双指捏合：特写退回目录，目录再捏回年鉴。 */
+    @Test fun pinchClosesFeatureThenContents() {
+        seedOctober(allReviewed = false)
+        openOctober()
+        fun pinchIn(tag: String) = node(tag).performTouchInput {
+            val c = center
+            pinch(
+                start0 = c - Offset(width * 0.32f, 0f), end0 = c - Offset(width * 0.06f, 0f),
+                start1 = c + Offset(width * 0.32f, 0f), end1 = c + Offset(width * 0.06f, 0f),
+                durationMillis = 420L
+            )
+        }
+        pinchIn("month_feature")
+        node("issue_contents")
+        shot("33-pinch-back-to-contents")
+        pinchIn("issue_contents")
+        node("yearbook_card_2026")
+        assertEquals(null, runBlocking { dao.getActiveCleanupSession() })
     }
 
     /** Real MainActivity entry, bundled samples only. The out-of-month representative is deliberate. */
@@ -147,8 +174,8 @@ class CalendarMonthCleanupDeviceTest {
         ui.waitUntil(15_000) { !exists("photo_detail_lightbox") }
         node(b).performClick()
         node("caption_chapter").performClick()
-        node("calendar_day_10_12")
-        node("flipbook_back_button").performClick()
+        node("month_feature")
+        Espresso.pressBack()
         node(b).performClick()
         node("caption_place").performClick()
         node("footprint_location_expand").assertTextContains("京都 · 祇园")
@@ -230,9 +257,10 @@ class CalendarMonthCleanupDeviceTest {
 
     private fun openOctober() {
         node("yearbook_card_2026").performClick()
-        node("month_pill_10").performClick()
-        val readyDay = hasTestTag("calendar_day_10_12") and hasClickAction()
-        ui.waitUntil(20_000) { ui.onAllNodes(readyDay).fetchSemanticsNodes().isNotEmpty() }
+        node("issue_contents").performScrollToNode(hasTestTag("issue_month_10"))
+        node("issue_month_10").performClick()
+        node("month_feature")
+        node("feature_opener")
     }
 
     private fun checkDate(day: Int, index: Int, total: Int) {
@@ -246,7 +274,7 @@ class CalendarMonthCleanupDeviceTest {
                 ui.onAllNodesWithTag("cleaner_active_date_pill").fetchSemanticsNodes()
                     .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
             }.getOrNull()
-            Log.e("CalendarMonthAcceptance", "Expected $wanted; actual $actual", failure)
+            Log.e("IssueMonthAcceptance", "Expected $wanted; actual $actual", failure)
             runCatching { shot("diagnostic-day-$day") }
             throw failure
         }
@@ -261,7 +289,7 @@ class CalendarMonthCleanupDeviceTest {
     }
 
     private fun shot(stem: String) {
-        val dir = File(context.filesDir, "calendar-month-validation").apply { mkdirs() }
+        val dir = File(context.filesDir, "issue-month-validation").apply { mkdirs() }
         repeat(5) {
             ui.waitForIdle()
             SystemClock.sleep(350)

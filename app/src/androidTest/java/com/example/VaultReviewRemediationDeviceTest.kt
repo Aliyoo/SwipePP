@@ -22,6 +22,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.geometry.Offset
@@ -93,7 +96,7 @@ class VaultReviewRemediationDeviceTest {
     @Test fun reviewRulesSheetUsesCurrentTheme() {
         openDemo()
         node("yearbook_card_2026").performClick()
-        node("annual_memory_review_button").performClick()
+        openAnnualReviewFromContents()
         node("memory_review_settings_button").performClick()
         node("memory_review_exclusion_panel")
         node("memory_review_exclude_videos")
@@ -104,7 +107,7 @@ class VaultReviewRemediationDeviceTest {
 
     @Test fun coverSequenceHintHasItsOwnLine() {
         openDemo()
-        node("customize_cover_button_2026").performClick()
+        node("yearbook_card_2026").performTouchInput { longClick() }
         node("yearbook_cover_studio_sheet")
         ui.waitUntil(timeoutMillis = 25_000) {
             ui.onAllNodesWithTag("cover_smart_sequence_hint").fetchSemanticsNodes().isNotEmpty()
@@ -237,7 +240,7 @@ class VaultReviewRemediationDeviceTest {
             runBlocking { dao.getPhotosByIds(listOf(photo.id)).single().motionPhotoKind == MotionPhotoType.EMBEDDED }
         }
         node("yearbook_card_${photo.year}").performClick()
-        node("annual_memory_review_button").performClick()
+        openAnnualReviewFromContents()
         node("memory_review_random_button").performClick()
         node("memory_review_card_playback").performTouchInput { click() }
         node("memory_review_inline_pause")
@@ -331,7 +334,7 @@ class VaultReviewRemediationDeviceTest {
         }.orEmpty()
         val before = ownedExports()
         try {
-            node("customize_cover_button_2026").performClick()
+            node("yearbook_card_2026").performTouchInput { longClick() }
             node("cover_mode_collage").performClick()
             val export = ui.onNodeWithTag("collage_export_hd_button").performScrollTo().assertIsDisplayed()
             fun exportLabel() = export.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty()
@@ -555,6 +558,12 @@ class VaultReviewRemediationDeviceTest {
         verifyAppearance()
         node("onboarding_demo_button").performClick()
         node("yearbook_card_2026")
+    }
+
+    /** 本期目录里「回看这一年」在年度珍藏下面，先滚到它。 */
+    private fun openAnnualReviewFromContents() {
+        node("issue_contents").performScrollToNode(hasTestTag("annual_memory_review_button"))
+        node("annual_memory_review_button").performClick()
     }
 
     private fun openVaultFromSettings() {

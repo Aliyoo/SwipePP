@@ -19,6 +19,8 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -31,8 +33,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 画报版交互重构的真机走查：从首次启动的演示档案出发，走一遍年鉴、全部、整理台
- * （点开、长按、双击珍藏、撤销、上滑移出、下滑留下）、足迹和最近移出，每一站截一张图。
+ * 画报版交互重构的真机走查：从首次启动的演示档案出发，走一遍年鉴（刊期封面、目录、月特写、捏合退回）、
+ * 印样和暗房工具、审稿台（点开、长按、双击珍藏、撤销、上滑移出、下滑留下）、山河图和撤稿，每一站截一张图。
  *
  * 只用应用自带的演示样本，不读写系统相册。每一站单独记结果，一站失败不拦后面的站，
  * 最后一起报告；结果写在 files/editorial-tour/results.txt，截图在同一目录。
@@ -47,44 +49,75 @@ class EditorialTourDeviceTest {
 
     @Test fun walkThroughTheEditorialRedesign() {
         outDir
-        step("01-yearbook-shelf") {
+        step("01-issue-shelf") {
             node("onboarding_demo_button").performClick()
             node("yearbook_card_2026")
+            node("issue_number_label")
             ui.waitUntil(15_000) { !exists("bottom_feedback_snackbar") }
         }
-        step("02-yearbook-header") {
+        step("02-issue-contents") {
             node("yearbook_card_2026").performClick()
-            node("flipbook_yearbook_header")
+            node("issue_contents_cover")
             node("flipbook_back_button")
-            node("annual_treasure_button")
+            node("issue_cleanup_seal")
+            node("flipbook_yearbook_header")
+            settle()
         }
-        step("03-gallery") {
+        step("03-contents-list") {
+            node("issue_contents").performScrollToNode(hasTestTag("issue_month_10"))
+            node("issue_month_10")
+        }
+        step("04-month-feature") {
+            node("issue_month_10").performClick()
+            node("month_feature")
+            node("feature_opener")
+            node("feature_cleanup_seal")
+            node("feature_running_head")
+            settle()
+        }
+        step("05-pinch-back-to-contents") {
+            node("month_feature").performTouchInput {
+                pinch(
+                    start0 = center - Offset(width * 0.32f, 0f), end0 = center - Offset(width * 0.06f, 0f),
+                    start1 = center + Offset(width * 0.32f, 0f), end1 = center + Offset(width * 0.06f, 0f),
+                    durationMillis = 420L
+                )
+            }
+            node("issue_contents")
+            ui.waitUntil(8_000) { !exists("month_feature") }
+        }
+        step("06-contact-sheet") {
             node("flipbook_back_button").performClick()
+            node("yearbook_card_2026")
             node("nav_tab_gallery").performClick()
+            node("contact_sheet_kicker")
+            node("contact_sheet_meta")
+            node("contact_sheet")
             node("gallery_swipe_clean_button")
+            settle()
         }
-        step("04-gallery-tools") {
-            node("gallery_tools_button").performClick()
-            node("gallery_tools_drawer")
-            node("gallery_tools_vault")
-            node("gallery_tools_private")
+        step("07-darkroom-tools") {
+            ui.onNodeWithTag("contact_sheet").performScrollToNode(hasTestTag("darkroom_tools"))
+            node("darkroom_trash")
+            node("darkroom_similar")
         }
-        step("05-cleaner", shotAfter = true) {
-            Espresso.pressBack()
-            ui.waitUntil(10_000) { !exists("gallery_tools_drawer") }
+        step("08-review-desk", shotAfter = true) {
             node("gallery_swipe_clean_button").performClick()
             node("cleanup_scope_review_drawer")
             enabled("cleanup_scope_review_confirm").performScrollTo().performClick()
             node("cleaner_header_title")
+            node("cleaner_desk_kicker")
+            node("cleaner_tick_ruler")
             node("cleaner_gesture_hint")
             node("cleaner_back_button")
+            check(!exists("arc_time_scale_scrubber")) { "时间刻度尺还在" }
             settle()
         }
-        step("06-long-press-more") {
+        step("09-long-press-more") {
             focusedCard().performTouchInput { longClick() }
             node("cleaner_more_sheet")
         }
-        step("07-tap-expands-in-place") {
+        step("10-tap-expands-in-place") {
             Espresso.pressBack()
             ui.waitUntil(10_000) { !exists("cleaner_more_sheet") }
             settle()
@@ -98,7 +131,7 @@ class EditorialTourDeviceTest {
             }
             check(!exists("photo_detail_lightbox")) { "单击打开了全屏查看器" }
         }
-        step("08-double-tap-treasure") {
+        step("11-double-tap-treasure") {
             if (exists("cleaner_inplace_collapse")) node("cleaner_inplace_collapse").performClick() else Espresso.pressBack()
             ui.waitUntil(10_000) { !exists("cleaner_inplace_view") }
             settle()
@@ -106,7 +139,7 @@ class EditorialTourDeviceTest {
             node("cleaner_undo_chip")
             node("cleaner_undo_button")
         }
-        step("09-undo-from-chip") {
+        step("12-undo-from-chip") {
             node("cleaner_undo_button").performClick()
             ui.waitUntil(10_000) { !exists("cleaner_undo_chip") }
             // 小条已经交代了撤销，系统提示不应再弹一条。
@@ -117,13 +150,13 @@ class EditorialTourDeviceTest {
             settle()
             focusedCard()
         }
-        step("10-swipe-up-removes") {
+        step("13-swipe-up-removes") {
             focusedCard().performTouchInput {
                 swipe(center, center - Offset(0f, height * 0.75f), durationMillis = 320L)
             }
             node("cleaner_undo_chip")
         }
-        step("11-swipe-down-keeps") {
+        step("14-swipe-down-keeps") {
             ui.waitUntil(8_000) { !exists("cleaner_undo_chip") }
             settle()
             focusedCard().performTouchInput {
@@ -131,7 +164,7 @@ class EditorialTourDeviceTest {
             }
             node("cleaner_undo_chip")
         }
-        step("12-seal-orbs") {
+        step("15-seal-orbs") {
             ui.waitUntil(8_000) { !exists("cleaner_undo_chip") }
             // 过了撤销窗口，小条收成一枚安静的「撤销」，整理台页头不再有撤销印章。
             node("cleaner_undo_quiet")
@@ -139,16 +172,23 @@ class EditorialTourDeviceTest {
             check(exists("arc_trash_button") || exists("trash_burst_button")) { "缺少移出印钮" }
             check(exists("arc_favorite_button") || exists("favorite_burst_button")) { "缺少珍藏印钮" }
         }
-        step("13-footprint") {
+        step("16-atlas") {
             node("cleaner_back_button").performClick()
             node("nav_tab_map").performClick()
+            node("footprint_compact_toolbar")
             ui.waitUntil(15_000) { exists("map_stats_pill") }
+            settle()
         }
-        step("14-recent-removed") {
+        step("17-outtakes") {
             node("nav_tab_gallery").performClick()
-            node("gallery_tools_button").performClick()
-            node("gallery_tools_vault").performClick()
+            ui.onNodeWithTag("contact_sheet").performScrollToNode(hasTestTag("darkroom_tools"))
+            node("darkroom_trash").performClick()
+            node("vault_title")
             node("vault_back_button")
+            val row = SemanticsMatcher("outtake row") {
+                it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("vault_row_") == true
+            }
+            ui.waitUntil(10_000) { ui.onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
         }
 
         File(outDir, "results.txt").writeText(results.joinToString("\n") + "\n")
