@@ -112,7 +112,8 @@ fun buildMonthFeature(year: Int, month: Int, yearPhotos: List<PhotoItemEntity>):
         month = month,
         page = if (idx >= 0) issuePageOf(idx) else "06",
         opener = opener,
-        places = inMonth.placesLine(separator = "·").ifBlank { monthCn(month) },
+        // 每个地点各占一行，断行落在地点之间，不会出现以「·」开头的一行。
+        places = inMonth.placesLine(separator = "\n", limit = 2).ifBlank { monthCn(month) },
         deck = "$month 月 ${dayRange(days)} 日 · ${days.size} 天 · ${inMonth.size} 张",
         total = inMonth.size,
         days = featureDays,
@@ -253,8 +254,8 @@ private fun FeatureOpener(
             )
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to ground.copy(alpha = 0.6f), 1f to ground))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to ground.copy(alpha = 0.62f), 1f to ground))
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -263,7 +264,11 @@ private fun FeatureOpener(
             MonoLine("FEATURE · P.${model.page} · ${pad2(model.total)} FRAMES", Color(0xFFE2C47A))
             ArtText(
                 model.places,
-                style = EditorialText.disp(if (model.places.length > 6) 44.sp else 60.sp, spacing = 4.sp).copy(lineHeight = 66.sp),
+                style = run {
+                    val longest = model.places.lines().maxOfOrNull { it.length } ?: 0
+                    val size = when { longest > 6 -> 40.sp; longest > 4 -> 48.sp; else -> 60.sp }
+                    EditorialText.disp(size, spacing = 4.sp).copy(lineHeight = size * 1.18f)
+                },
                 color = DecoInkOnGround,
                 maxLines = 2
             )
