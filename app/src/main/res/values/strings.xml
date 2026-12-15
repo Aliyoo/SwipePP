@@ -858,7 +858,7 @@
     <string name="onboarding_gesture_skip_desc">跳过引导</string>
     <string name="onboarding_gesture_skip">跳过</string>
     <string name="onboarding_gesture_done">知道了</string>
-    <string name="gallery_tools">画廊工具</string>
+    <string name="gallery_tools">工具</string>
     <string name="gallery_similarity_sort_title">相似照片排序</string>
     <string name="gallery_clear_conditions">清除条件</string>
     <string name="gallery_empty_edit_conditions">编辑当前条件</string>
