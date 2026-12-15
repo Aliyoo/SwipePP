@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,10 +65,15 @@ data class IssueCoverModel(
     val code: String
 )
 
-fun buildIssueCover(summary: YearbookSummary, yearPhotos: List<PhotoItemEntity>): IssueCoverModel {
+fun buildIssueCover(
+    summary: YearbookSummary,
+    yearPhotos: List<PhotoItemEntity>,
+    order: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST
+): IssueCoverModel {
     val live = yearPhotos.filter { it.isLive() }
     val months = live.map { it.month }.distinct().sortedDescending()
-    val lines = months.take(3).map { m ->
+    val shown = if (order == TimelineSortOrder.NEWEST_FIRST) months.take(3) else months.sorted().take(3)
+    val lines = shown.map { m ->
         val inMonth = live.filter { it.month == m }
         val place = inMonth.placesLine(limit = 1).ifBlank { monthCn(m) }
         place to "${monthCn(m)} · ${inMonth.size} 张"

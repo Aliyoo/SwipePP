@@ -1255,8 +1255,8 @@ fun FlipYearApp(
                             Box(Modifier.fillMaxSize()) {
                                 if (chapterArg == null) {
                                     val summary = uiState.yearbooks.firstOrNull { it.year == year }
-                                    val contents = remember(year, yearPhotos, summary?.coverPhoto?.id) {
-                                        buildIssueContents(year, yearPhotos, summary?.coverPhoto)
+                                    val contents = remember(year, yearPhotos, summary?.coverPhoto?.id, uiState.timelineSortOrder) {
+                                        buildIssueContents(year, yearPhotos, summary?.coverPhoto, uiState.timelineSortOrder)
                                     }
                                     IssueContentsScreen(
                                         model = contents,
@@ -1280,8 +1280,8 @@ fun FlipYearApp(
                                         }
                                     )
                                 } else {
-                                    val feature = remember(year, chapterArg, yearPhotos) {
-                                        buildMonthFeature(year, chapterArg, yearPhotos)
+                                    val feature = remember(year, chapterArg, yearPhotos, uiState.timelineSortOrder) {
+                                        buildMonthFeature(year, chapterArg, yearPhotos, uiState.timelineSortOrder)
                                     }
                                     val noticeRes = monthCleanupNotice
                                         ?.takeIf { it.entryId == entry.id && it.month == chapterArg }?.message

@@ -594,9 +594,9 @@ fun BookshelfScreen(
                             }
                     }
 
-                    val covers = remember(books, uiState.allPhotos) {
+                    val covers = remember(books, uiState.allPhotos, uiState.timelineSortOrder) {
                         val byYear = uiState.allPhotos.groupBy { it.year }
-                        books.map { buildIssueCover(it, byYear[it.year].orEmpty()) }
+                        books.map { buildIssueCover(it, byYear[it.year].orEmpty(), uiState.timelineSortOrder) }
                     }
                     IssueCoverCarousel(
                         covers = covers,

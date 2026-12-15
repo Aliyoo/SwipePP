@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
@@ -89,13 +90,20 @@ data class MonthFeatureModel(
     val ordered: List<PhotoItemEntity>
 )
 
-fun buildMonthFeature(year: Int, month: Int, yearPhotos: List<PhotoItemEntity>): MonthFeatureModel {
+fun buildMonthFeature(
+    year: Int,
+    month: Int,
+    yearPhotos: List<PhotoItemEntity>,
+    order: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST
+): MonthFeatureModel {
+    val newestFirst = order == TimelineSortOrder.NEWEST_FIRST
     val live = yearPhotos.filter { it.isLive() && it.year == year }
-    val months = live.map { it.month }.distinct().sorted()
-    val inMonth = live.filter { it.month == month }.sortedBy { it.takenAtMillis }
+    // 页码和目录用同一个顺序；日与日内照片跟随设置。
+    val months = live.map { it.month }.distinct().let { if (newestFirst) it.sortedDescending() else it.sorted() }
+    val inMonth = live.filter { it.month == month }.inTimelineOrder(order)
     val opener = inMonth.firstOrNull { it.heightPx >= it.widthPx } ?: inMonth.firstOrNull()
     val rest = inMonth.filter { it.id != opener?.id }
-    val days = inMonth.map { it.day }.distinct().sorted()
+    val days = inMonth.map { it.day }.distinct()
     val featureDays = days.mapNotNull { d ->
         val items = rest.filter { it.day == d }
         if (items.isEmpty()) return@mapNotNull null

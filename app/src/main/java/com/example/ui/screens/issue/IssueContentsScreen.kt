@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
@@ -75,9 +76,15 @@ data class IssueContentsModel(
 /** 月份页码：P.06 起，每月 14 页（原型 pageOf）。 */
 fun issuePageOf(index: Int): String = pad2(6 + index * 14)
 
-fun buildIssueContents(year: Int, yearPhotos: List<PhotoItemEntity>, preferredCover: PhotoItemEntity?): IssueContentsModel {
-    val live = yearPhotos.filter { it.isLive() && it.year == year }.sortedBy { it.takenAtMillis }
-    val months = live.map { it.month }.distinct().sorted()
+fun buildIssueContents(
+    year: Int,
+    yearPhotos: List<PhotoItemEntity>,
+    preferredCover: PhotoItemEntity?,
+    order: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST
+): IssueContentsModel {
+    // 月份、月内照片都跟随设置里的「最新优先 / 最早优先」；页码按显示顺序编。
+    val live = yearPhotos.filter { it.isLive() && it.year == year }.inTimelineOrder(order)
+    val months = live.map { it.month }.distinct().let { if (order == TimelineSortOrder.NEWEST_FIRST) it.sortedDescending() else it.sorted() }
     return IssueContentsModel(
         year = year,
         cover = preferredCover?.takeIf { c -> live.any { it.id == c.id } } ?: live.firstOrNull { it.heightPx >= it.widthPx } ?: live.firstOrNull(),

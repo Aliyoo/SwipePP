@@ -131,6 +131,11 @@ fun weekdayCn(year: Int, month: Int, day: Int): String =
         WEEKDAYS_CN[(c.get(Calendar.DAY_OF_WEEK) + 5) % 7]
     }.getOrDefault("")
 
+/** 按设置里的时间顺序排：最新优先为倒序，最早优先为正序。 */
+fun List<PhotoItemEntity>.inTimelineOrder(order: com.example.ui.theme.TimelineSortOrder): List<PhotoItemEntity> =
+    if (order == com.example.ui.theme.TimelineSortOrder.NEWEST_FIRST) sortedByDescending { it.takenAtMillis }
+    else sortedBy { it.takenAtMillis }
+
 fun pad2(n: Int): String = n.toString().padStart(2, '0')
 
 /** 画报里能看到的照片：移出与已删除的不进版面。 */
