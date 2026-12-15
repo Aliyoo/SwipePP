@@ -1,6 +1,13 @@
 package com.example.ui.screens.cleaner
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import com.example.ui.screens.issue.ArtText
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.HairRule
+import com.example.ui.screens.issue.MonoLine
 import com.example.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -279,80 +286,63 @@ internal fun CleanupCompletedCelebration(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CleanedCompletionBadge(
-            month = monthNumber ?: 12,
-            freedBytes = sessionTrashedBytes,
-            animateEntry = true
+        // 审毕页：等宽题签 + 大号展示体结语 + 朱红「审毕」印，三栏大数字账（留下 / 珍藏 / 移出）。
+        MonoLine(
+            text = "${title.uppercase()} · 审毕",
+            color = decoGold,
+            modifier = Modifier.testTag("completion_kicker")
         )
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        Text(
-            text = when {
-                isSingleDayFinishedWithMoreInMonth && monthNumber != null ->
-                    stringResource(R.string.completion_single_day_finished, monthChineseName(monthNumber), completedDay)
-                monthNumber != null ->
-                    stringResource(R.string.completion_month_finished, monthChineseName(monthNumber))
-                else -> stringResource(R.string.completion_generic_finished, title)
-            },
-            fontSize = 22.sp,
-            fontFamily = DecoDisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            color = inkOnGround,
-            textAlign = TextAlign.Center
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // 金框账册：三栏互斥遥测（普通保留 / 珍藏 / 舍弃）
-        Surface(
-            shape = RoundedCornerShape(3.dp),
-            color = decoMat,
-            border = BorderStroke(1.dp, decoGold.copy(alpha = 0.5f)),
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ArtText(
+                text = when {
+                    completedDay != null && monthNumber != null -> "${monthChineseName(monthNumber)}${completedDay}日\n看完了"
+                    monthNumber != null -> "${monthChineseName(monthNumber)}\n看完了"
+                    else -> "这一组\n看完了"
+                },
+                style = EditorialText.disp(44.sp, spacing = 2.sp).copy(lineHeight = 50.sp),
+                color = inkOnGround,
+                maxLines = 2,
+                modifier = Modifier.testTag("completion_headline")
+            )
+            ReviewedSeal()
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        DoubleRule(color = decoGold)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {}
                 .testTag("completion_session_stats")
+                .padding(vertical = 14.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 15.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CompletionMetricSlot(
-                    label = stringResource(R.string.completion_metric_keep),
-                    value = "$ordinaryKeptCount",
-                    subLabel = stringResource(R.string.completion_metric_keep_sub),
-                    accent = decoGold,
-                    modifier = Modifier.weight(1f)
-                )
-                VerticalDivider(
-                    modifier = Modifier.height(34.dp),
-                    thickness = 1.dp,
-                    color = decoGold.copy(alpha = 0.4f)
-                )
-                CompletionMetricSlot(
-                    label = stringResource(R.string.completion_metric_treasure),
-                    value = "$sessionFavoritedCount",
-                    subLabel = stringResource(R.string.completion_metric_treasure_sub),
-                    accent = decoGold,
-                    modifier = Modifier.weight(1f)
-                )
-                VerticalDivider(
-                    modifier = Modifier.height(34.dp),
-                    thickness = 1.dp,
-                    color = decoGold.copy(alpha = 0.4f)
-                )
-                CompletionMetricSlot(
-                    label = stringResource(R.string.cleaner_app_staged),
-                    value = formatStorageSize(sessionTrashedBytes),
-                    subLabel = stringResource(R.string.completion_metric_staged_sub, sessionTrashedCount),
-                    accent = vermInk,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            CompletionCount(
+                label = stringResource(R.string.completion_metric_keep),
+                value = ordinaryKeptCount,
+                foot = null,
+                accent = inkOnGround,
+                modifier = Modifier.weight(1f)
+            )
+            CompletionCount(
+                label = stringResource(R.string.completion_metric_treasure),
+                value = sessionFavoritedCount,
+                foot = null,
+                accent = decoGold,
+                modifier = Modifier.weight(1f)
+            )
+            CompletionCount(
+                label = stringResource(R.string.cleaner_app_staged),
+                value = sessionTrashedCount,
+                foot = if (sessionTrashedBytes > 0L) formatStorageSize(sessionTrashedBytes) else null,
+                accent = vermInk,
+                modifier = Modifier.weight(1f)
+            )
         }
+        HairRule(modifier = Modifier.fillMaxWidth(), color = decoGold)
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -364,7 +354,7 @@ internal fun CleanupCompletedCelebration(
             } else {
                 stringResource(R.string.completion_all_kept)
             },
-            fontSize = 14.sp,
+            style = EditorialText.disp(14.sp),
             color = inkOnGround.copy(alpha = 0.72f),
             textAlign = TextAlign.Center
         )
@@ -594,5 +584,53 @@ private fun CompletionMetricSlot(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/** 审毕朱印：朱红方印内衬纸黄细框，「审毕」两字竖排，微倾。 */
+@Composable
+private fun ReviewedSeal(modifier: Modifier = Modifier) {
+    val verm = LocalFlipYearPalette.current.decoVerm
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .graphicsLayer { rotationZ = -6f }
+            .size(width = 46.dp, height = 58.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(verm)
+            .padding(3.dp)
+            .border(1.dp, DecoPaperCream.copy(alpha = 0.72f), RoundedCornerShape(2.dp))
+            .testTag("completion_reviewed_seal")
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            "审毕".forEach { c ->
+                Text(c.toString(), style = EditorialText.disp(17.sp, DecoPaperCream).copy(lineHeight = 19.sp))
+            }
+        }
+    }
+}
+
+/** 审毕账：等宽小标 + 衬线大数字 + 可选脚注。 */
+@Composable
+private fun CompletionCount(
+    label: String,
+    value: Int,
+    foot: String?,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val inkOnGround = DecoInkOnGround
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        MonoLine(text = label, color = inkOnGround.copy(alpha = 0.6f))
+        Text(
+            text = value.toString(),
+            style = EditorialText.serif(46.sp, accent),
+            maxLines = 1
+        )
+        MonoLine(text = foot ?: "\u00a0", color = accent.copy(alpha = 0.85f))
     }
 }

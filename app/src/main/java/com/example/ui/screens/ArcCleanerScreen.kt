@@ -95,7 +95,9 @@ import com.example.ui.CleanerMutationRejection
 import com.example.ui.CleanerSessionUndoNotice
 import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
-import com.example.ui.components.ArcTimeScaleScrubber
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import com.example.ui.screens.issue.pad2
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoOrbTone
@@ -539,10 +541,18 @@ fun ArcCleanerScreen(
                 (entrySource.perPhoto || configuration.screenWidthDp <= 360 || largeActionText)
             @Composable fun headerTitle(modifier: Modifier) {
                 Column(modifier = modifier) {
+                    // 审稿台刊头：等宽小字报「第几张 / 共几张」，题名用画报展示体。
+                    val total = initialQueueCount.coerceAtLeast(displayedQueue.size)
+                    val reviewed = (total - displayedQueue.size).coerceAtLeast(0)
+                    MonoLine(
+                        text = if (total > 0) "审稿台 · REVIEW DESK · ${pad2(reviewed)} / ${pad2(total)}" else "审稿台 · REVIEW DESK",
+                        color = DecoGold,
+                        modifier = Modifier.testTag("cleaner_desk_kicker")
+                    )
                     Text(
                         text = title,
                         modifier = Modifier.testTag("cleaner_header_title"),
-                        style = if (stackedHeader) DecoType.Heading else DecoType.Page,
+                        style = EditorialText.disp(if (stackedHeader) 28.sp else 22.sp, spacing = 1.sp),
                         color = DecoInkOnGround,
                         maxLines = if (stackedHeader) 2 else 1,
                         overflow = TextOverflow.Ellipsis
@@ -641,27 +651,40 @@ fun ArcCleanerScreen(
                 )
                 val rulerGold = DecoGold
                 val queueDrained = displayedQueue.isEmpty()
+                val rulerVerm = DecoVerm
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 4.dp)
-                        .height(4.dp)
+                        .padding(bottom = 6.dp)
+                        .height(10.dp)
+                        .testTag("cleaner_tick_ruler")
                 ) {
-                    val segmentCount = 24
-                    val gapPx = 3.dp.toPx()
-                    val segmentWidth = (size.width - gapPx * (segmentCount - 1)) / segmentCount
-                    val corner = CornerRadius(1.dp.toPx())
-                    val filledSegments = (animatedProgressState.value * segmentCount)
-                        .roundToInt()
-                        .coerceIn(0, segmentCount)
-                    val dimGold = rulerGold.copy(alpha = 0.22f)
-                    for (index in 0 until segmentCount) {
-                        drawRoundRect(
-                            color = if (index < filledSegments || queueDrained) rulerGold else dimGold,
-                            topLeft = Offset(index * (segmentWidth + gapPx), 0f),
-                            size = Size(segmentWidth, size.height),
-                            cornerRadius = corner
+                    // 审稿台刻度尺：48 根细刻度，每 6 根一长；已审为实金，未审弱金，朱红游标标出当前位置。
+                    val tickCount = 48
+                    val stroke = 1.5.dp.toPx()
+                    val step = (size.width - stroke) / (tickCount - 1)
+                    val progress = if (queueDrained) 1f else animatedProgressState.value
+                    val filled = (progress * tickCount).roundToInt().coerceIn(0, tickCount)
+                    val dimGold = rulerGold.copy(alpha = 0.26f)
+                    for (index in 0 until tickCount) {
+                        val long = index % 6 == 0
+                        val h = if (long) size.height else size.height * 0.55f
+                        val x = stroke / 2f + index * step
+                        drawLine(
+                            color = if (index < filled) rulerGold else dimGold,
+                            start = Offset(x, size.height),
+                            end = Offset(x, size.height - h),
+                            strokeWidth = stroke
+                        )
+                    }
+                    if (!queueDrained) {
+                        val cx = stroke / 2f + (progress * (tickCount - 1)).coerceIn(0f, (tickCount - 1).toFloat()) * step
+                        drawLine(
+                            color = rulerVerm,
+                            start = Offset(cx, size.height),
+                            end = Offset(cx, 0f),
+                            strokeWidth = 2.5.dp.toPx()
                         )
                     }
                 }
@@ -994,27 +1017,6 @@ fun ArcCleanerScreen(
                 }
 
                 @Composable
-                fun cleanerScrubber() {
-                // Interactive "Arc as Time Scale" scrubber with Burst markers
-                if (!compactLandscape) {
-                    ArcTimeScaleScrubber(
-                        queue = displayedQueue,
-                        currentIndex = safePage,
-                        sortOrder = timelineSortOrder,
-                        onJumpToIndex = { targetIdx ->
-                            if (targetIdx in displayedQueue.indices && targetIdx != pagerState.currentPage) {
-                                scope.launch {
-                                    runCatching { pagerState.scrollToPage(targetIdx) }
-                                }
-                            }
-                        },
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                    )
-                }
-
-                }
-
-                @Composable
                 fun cleanerMetadataRow() {
                     val photo = activeItem.primaryPhoto
                     val location = photo.locationName.orEmpty()
@@ -1290,7 +1292,6 @@ fun ArcCleanerScreen(
                 } else {
                     cleanerDateStrip()
                     cleanerMediaStage(Modifier.weight(1f))
-                    cleanerScrubber()
                     cleanerMetadataRow()
                     cleanerAdaptiveAccessory()
                     cleanerActionDeck()

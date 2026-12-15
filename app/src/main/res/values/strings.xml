@@ -27,7 +27,7 @@
     <string name="shake_hint">摇一摇手机即可撤销误删</string>
     <string name="shake_undo_toast">已摇动撤销 · 媒体回到时间轴</string>
     <string name="stamp_cleaned">已整理</string>
-    <string name="vault_retention_note">移出的项目仍可还原；只有单独确认系统永久删除后才会不可恢复。</string>
+    <string name="vault_retention_note">移出的照片在这里等你确认；确认永久删除之前，随时可以恢复。</string>
     <string name="cd_back">返回</string>
     <string name="cd_close_sheet">关闭面板</string>
     <string name="cd_scan_media">重新扫描设备全部照片和视频</string>
@@ -354,8 +354,8 @@
     <string name="vault_selected_staged_size">已选暂存体积</string>
     <string name="vault_staged">已移出</string>
     <string name="vault_released_and_estimate">历史累计已释放 %1$s · 压缩预计节省 %2$s</string>
-    <string name="cleaner_app_staged">应用内暂存</string>
-    <string name="cleaner_staged_explanation">已移出，示例不计入空间。确认后可查看系统回收站待释放和已释放金额。</string>
+    <string name="cleaner_app_staged">移出</string>
+    <string name="cleaner_staged_explanation">移出的照片都在「最近移出」里，确认删除之前随时可以恢复。</string>
     <string name="cleaner_open_vault">查看最近移出</string>
     <string name="action_add_treasure">收入珍藏</string>
     <string name="action_not_interested">不感兴趣</string>
@@ -387,7 +387,7 @@
     <string name="completion_single_day_finished">%1$s %2$d日已整理完成</string>
     <string name="completion_month_finished">%1$s整理完成</string>
     <string name="completion_generic_finished">%1$s 完成</string>
-    <string name="completion_metric_keep">普通保留</string>
+    <string name="completion_metric_keep">留下</string>
     <string name="completion_metric_keep_sub">已入册</string>
     <string name="completion_metric_treasure">珍藏</string>
     <string name="completion_metric_treasure_sub">精选资产</string>
@@ -736,7 +736,7 @@
     <string name="vault_session_filter_empty_title">本次舍弃项已全部处理</string>
     <string name="vault_empty_title">最近移出是空的</string>
     <string name="vault_session_filter_empty_body">最近移出中还有 %1$d 项历史暂存项目，可点击上方查看全部。</string>
-    <string name="vault_empty_body">整理时上滑舍弃的照片和视频会先暂存于此，你可随时还原或确认清理。</string>
+    <string name="vault_empty_body">这里是空的。整理时向上滑走的照片，会先放在这里。</string>
     <string name="vault_empty_organize_cta">去整理相册</string>
     <string name="vault_selection_count">已勾选 %1$d / %2$d 项</string>
     <string name="vault_selection_hint">长按或勾选卡片可批量还原或清理</string>

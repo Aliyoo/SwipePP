@@ -1698,7 +1698,7 @@ fun GalleryScreen(
                                     val vaultCount = uiState.trashedPhotos.count { !it.isSample }
                                     val similarCount = uiState.similarityGroups.size
                                     DarkroomTools(
-                                        trashSub = if (vaultCount > 0) "$vaultCount 张 · 30 天内可以恢复" else "这里是空的",
+                                        trashSub = if (vaultCount > 0) "$vaultCount 张 · 确认删除前都能恢复" else "这里是空的",
                                         similarSub = if (similarCount > 0) "$similarCount 组连拍，挑出最好的那张" else "还没有找到相似的照片",
                                         onOpenTrash = onOpenVault,
                                         onOpenSimilar = { smartFilter = GallerySmartFilter.SIMILAR_PHOTOS },

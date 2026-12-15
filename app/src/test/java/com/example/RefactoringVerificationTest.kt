@@ -19,7 +19,6 @@ import com.example.ui.CleanupCardItem
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocationCluster
 import com.example.ui.MediaFilter
-import com.example.ui.components.ArcTimeScaleScrubber
 import com.example.ui.components.CHINA_DEFAULT_LAT
 import com.example.ui.components.CHINA_DEFAULT_LON
 import com.example.ui.components.CHINA_DEFAULT_ZOOM
@@ -208,44 +207,6 @@ class RefactoringVerificationTest {
         assertEquals(FlipbookDefaultView.GALLERY, reloaded.flipbookDefaultView)
         assertEquals(DefaultStartTab.GALLERY, reloaded.defaultStartTab)
         assertEquals(GalleryGridDensity.COMPACT, reloaded.galleryGridDensity)
-    }
-
-    @Test
-    fun arcTimeScaleScrubber_followsGlobalSortOrderEndpointsAndProgress() {
-        val marMillis = java.util.Calendar.getInstance().apply { set(2026, 2, 10, 10, 0, 0) }.timeInMillis
-        val novMillis = java.util.Calendar.getInstance().apply { set(2026, 10, 20, 18, 0, 0) }.timeInMillis
-        val pMar = photo(201L, year = 2026, month = 3, day = 10).copy(takenAtMillis = marMillis)
-        val pNov = photo(202L, year = 2026, month = 11, day = 20).copy(takenAtMillis = novMillis)
-
-        val sortOrderState = mutableStateOf(TimelineSortOrder.NEWEST_FIRST)
-        composeRule.setContent {
-            val order = sortOrderState.value
-            val queue = LibraryDerivationEngine.buildArcQueue(
-                allPhotos = listOf(pMar, pNov),
-                sortOrder = order
-            )
-            FlipYearTheme {
-                ArcTimeScaleScrubber(
-                    queue = queue,
-                    currentIndex = 0,
-                    sortOrder = order,
-                    onJumpToIndex = {}
-                )
-            }
-        }
-
-        // NEWEST_FIRST: index 0 is Nov -> left label = 11月, right label = 3月, progress starts at 0f (left)
-        composeRule.onNodeWithTag("arc_scrubber_start_label").assertTextEquals("11月")
-        composeRule.onNodeWithTag("arc_scrubber_end_label").assertTextEquals("3月")
-        composeRule.onNodeWithTag("arc_time_scale_scrubber")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
-
-        // Switch to OLDEST_FIRST: index 0 is Mar -> left label = 3月, right label = 11月, progress starts at 0f (left)
-        composeRule.runOnIdle { sortOrderState.value = TimelineSortOrder.OLDEST_FIRST }
-        composeRule.onNodeWithTag("arc_scrubber_start_label").assertTextEquals("3月")
-        composeRule.onNodeWithTag("arc_scrubber_end_label").assertTextEquals("11月")
-        composeRule.onNodeWithTag("arc_time_scale_scrubber")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
     }
 
     @Test

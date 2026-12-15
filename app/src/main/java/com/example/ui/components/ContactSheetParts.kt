@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.PhotoItemEntity
+import com.example.ui.GalleryEntry
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.ganzhiOf
 import com.example.ui.screens.issue.monthCn

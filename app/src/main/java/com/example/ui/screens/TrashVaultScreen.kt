@@ -1,6 +1,16 @@
 package com.example.ui.screens
 
 import com.example.ui.theme.MotionTokens
+import com.example.ui.screens.issue.ArtText
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import com.example.ui.screens.issue.HairRule
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.screens.issue.pad2
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -52,6 +62,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -236,30 +247,18 @@ fun TrashVaultScreen(
                         modifier = Modifier.offset(x = (-6).dp)
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    VaultArtText(
-                        text = stringResource(R.string.vault_title),
-                        fontSize = 28.sp,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(1.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(DecoGold.copy(alpha = 0.66f), Color.Transparent)
-                                )
-                            )
-                    )
-                }
+                MonoLine("OUTTAKES · 撤稿", DecoGold, Modifier.padding(top = 4.dp))
+                ArtText(
+                    text = stringResource(R.string.vault_title),
+                    style = EditorialText.disp(40.sp, DecoInkOnGround, spacing = 4.sp).copy(lineHeight = 48.sp),
+                    color = DecoInkOnGround,
+                    modifier = Modifier.testTag("vault_title")
+                )
+                DoubleRule(Modifier.padding(top = 6.dp))
                 Text(
                     text = stringResource(R.string.vault_retention_note),
-                    fontSize = 12.5.sp,
-                    color = DecoInkOnGround.copy(alpha = 0.62f),
-                    letterSpacing = 0.4.sp,
-                    modifier = Modifier.padding(top = 10.dp)
+                    style = EditorialText.disp(13.sp, DecoInkOnGround.copy(alpha = 0.72f)).copy(lineHeight = 19.sp),
+                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
 
@@ -388,15 +387,14 @@ fun TrashVaultScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        columns = GridCells.Fixed(1),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 2.dp,
                             bottom = actionDockHeight.coerceAtLeast(68.dp) + 24.dp + floatingDockInset + navBarBottom
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("vault_photo_grid")
@@ -456,9 +454,10 @@ fun TrashVaultScreen(
                         }
                     }
 
-                    items(displayedTrashed, key = { it.id }) { photo ->
+                    itemsIndexed(displayedTrashed, key = { _, p -> p.id }) { index, photo ->
                         val isSelected = photo.id in selectedIds
-                        VaultDecoMediaCard(
+                        OuttakeRow(
+                            index = index,
                             photo = photo,
                             isSelected = isSelected,
                             onToggleSelect = {
@@ -542,7 +541,7 @@ fun TrashVaultScreen(
                 }
                 val reviewAction: @Composable (Modifier) -> Unit = { actionModifier ->
                     VaultDecoVermilionButton(
-                        title = stringResource(R.string.vault_review_cleanup_plan),
+                        title = if (isPartialSelection) "删除选中的 ${targets.size} 张" else "清空最近移出",
                         badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
                         leadingIconKind = DecoIconKind.VAULT,
                         danger = false,
@@ -999,209 +998,6 @@ private fun VaultHistoryNote(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun VaultDecoMediaCard(
-    photo: PhotoItemEntity,
-    isSelected: Boolean,
-    onToggleSelect: () -> Unit,
-    onPreview: () -> Unit,
-    onRestore: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ink = DecoInkOnGround
-    val gold = DecoGold
-    val mat = DecoMat
-    val isUrgent = daysStagedInVault(photo.trashedAtMillis) >= VaultUrgentStagedDays
-    val restoreLabel = stringResource(R.string.action_restore)
-    val selectionContentDescription = stringResource(if (isSelected) R.string.vault_media_selected_cd else R.string.vault_media_unselected_cd)
-    val pendingMediaLabel = stringResource(if (photo.isVideo) R.string.vault_pending_video else R.string.vault_pending_photo)
-    val metaLabel = photo.caption.ifBlank { pendingMediaLabel }
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(VaultTileShape)
-                .background(mat.copy(alpha = 0.95f))
-                .border(
-                    width = if (isSelected) 1.5.dp else 1.dp,
-                    color = if (isSelected) ink else gold.copy(alpha = 0.5f),
-                    shape = VaultTileShape
-                )
-        ) {
-            // 画片：照片 + 暗 scrim + 勾选方章 + 暂存时长签/字节
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.95f)
-                    .combinedClickable(
-                        onClick = onPreview,
-                        onLongClick = onToggleSelect
-                    )
-            ) {
-                PhotoArtwork(
-                    photo = photo,
-                    contentDescription = photo.caption.ifBlank { pendingMediaLabel },
-                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                    targetSizePx = 288,
-                    modifier = Modifier.fillMaxSize()
-                )
-                // 可读性红线 scrim：线性 0.62 → 透明 → 0.94
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to VaultPhotoScrimTop,
-                                0.42f to Color.Transparent,
-                                1.0f to VaultPhotoScrimBottom
-                            )
-                        )
-                )
-
-                // 48dp accessible selection checkbox target（朱金方章）
-                Box(
-                    contentAlignment = Alignment.TopEnd,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(48.dp)
-                        .clickable(role = Role.Checkbox, onClick = onToggleSelect)
-                        .semantics {
-                            contentDescription = selectionContentDescription
-                        }
-                        .padding(8.dp)
-                        .testTag("vault_select_${photo.id}")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(VaultTileShape)
-                            .background(if (isSelected) gold else VaultSignDarkBg)
-                            .border(
-                                1.dp,
-                                if (isSelected) VaultOnGold.copy(alpha = 0.6f) else DecoPaperCream.copy(alpha = 0.55f),
-                                VaultTileShape
-                            )
-                    ) {
-                        if (isSelected) {
-                            DecoIcon(
-                                kind = DecoIconKind.CHECK,
-                                color = VaultOnGold,
-                                iconSize = 15.dp
-                            )
-                        }
-                    }
-                }
-
-                // 单卡还原用同一枚图标，不让固定大小的方章挤压放大后的文字。保留 48dp 点击区。
-                Box(
-                    contentAlignment = Alignment.TopStart,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .size(48.dp)
-                        .clickable(role = Role.Button, onClick = onRestore)
-                        .semantics { contentDescription = restoreLabel }
-                        .testTag("restore_photo_${photo.id}")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .padding(5.dp)
-                            .size(38.dp)
-                            .clip(VaultTileShape)
-                            .background(Color.Black.copy(alpha = 0.35f))
-                            .border(1.5.dp, gold, VaultTileShape)
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.RESTORE,
-                            color = DecoPaperCream,
-                            iconSize = 19.dp,
-                            modifier = Modifier.testTag("vault_restore_icon_${photo.id}")
-                        )
-                    }
-                }
-
-                // 暂存时长签（临期朱红）+ 字节：压照片暗部，纸黄字
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 7.dp, bottom = 7.dp)
-                ) {
-                    Surface(
-                        shape = VaultTileShape,
-                        color = if (isUrgent) DecoVerm else VaultSignDarkBg,
-                        border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.22f))
-                    ) {
-                        Text(
-                            text = formatVaultStagedLabel(photo.trashedAtMillis),
-                            fontSize = 12.sp,
-                            fontFamily = DecoDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isUrgent) DecoPaperCream else DecoPaperCream.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    Text(
-                        text = if (photo.isSample) stringResource(R.string.vault_sample_file_size, formatStorageSize(photo.fileSizeBytes))
-                            else formatStorageSize(photo.fileSizeBytes),
-                        fontFamily = DecoDataFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = DecoPaperCream,
-                        modifier = Modifier.padding(start = 1.dp)
-                    )
-                }
-            }
-
-            // 日期说明条：画报内衬底
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "${photo.year}.${photo.month}.${photo.day}",
-                    fontFamily = DecoDataFontFamily,
-                    fontSize = 12.sp,
-                    color = ink.copy(alpha = 0.62f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = metaLabel,
-                    // 机器文件名走 mono（latin 保留），中文兜底/题注走画报美术字
-                    fontFamily = if (photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)) {
-                        DecoDataFontFamily
-                    } else {
-                        DecoDisplayFontFamily
-                    },
-                    fontSize = 12.sp,
-                    color = ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        // 选中金晕环（原型 boxShadow 0 0 0 3px goldDim）
-        if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .border(2.dp, gold.copy(alpha = 0.55f), VaultTileShape)
-            )
-        }
-    }
-}
-
-// ------------------------------------------------------------------
-// 摩登画报 · 回收站屏内画框/美术字/太阳纹/按钮 原语
-// ------------------------------------------------------------------
-
 /** 金双线画框：外 1.5dp 金 + 3dp 内衬 + 1dp 弱金，画片圆角 3dp */
 @Composable
 private fun VaultGoldFrame(
@@ -1506,5 +1302,123 @@ private fun VaultDecoVermilionButton(
 
             }
         }
+    }
+}
+
+
+/**
+ * 撤稿一行：灰阶、微斜的 64dp 小样 + 地点 + 「日期 · 移出 N 天」+ 金框「恢复」。
+ * 点按看大图（已在多选时改为勾选），长按勾选。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OuttakeRow(
+    index: Int,
+    photo: PhotoItemEntity,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
+    onPreview: () -> Unit,
+    onRestore: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ink = DecoInkOnGround
+    val gold = DecoGold
+    val staged = daysStagedInVault(photo.trashedAtMillis)
+    val urgent = staged >= VaultUrgentStagedDays
+    val restoreLabel = stringResource(R.string.action_restore)
+    val selectionContentDescription = stringResource(
+        if (isSelected) R.string.vault_media_selected_cd else R.string.vault_media_unselected_cd
+    )
+    val pendingMediaLabel = stringResource(if (photo.isVideo) R.string.vault_pending_video else R.string.vault_pending_photo)
+    val place = photo.locationName?.takeIf { it.isNotBlank() } ?: photo.caption.ifBlank { pendingMediaLabel }
+    val dateLine = "${photo.year}.${pad2(photo.month)}.${pad2(photo.day)} · " +
+        if (staged <= 0) "今天移出" else "移出 $staged 天"
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 92.dp)
+                .background(if (isSelected) gold.copy(alpha = 0.10f) else Color.Transparent)
+                .combinedClickable(onClick = onPreview, onLongClick = onToggleSelect)
+                .padding(horizontal = 6.dp, vertical = 12.dp)
+                .testTag("vault_row_${photo.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .graphicsLayer { rotationZ = if (index % 2 == 0) -2.5f else 2f }
+                    .shadow(4.dp, VaultTileShape)
+                    .background(DecoPaperCream, VaultTileShape)
+                    .padding(3.dp)
+            ) {
+                PhotoArtwork(
+                    photo = photo,
+                    contentDescription = photo.caption.ifBlank { pendingMediaLabel },
+                    downsampleTier = ImageDownsampleTier.MICRO_THUMB,
+                    targetSizePx = 192,
+                    showVideoBadge = photo.isVideo,
+                    showFormatBadge = false,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            // 灰阶：撤下的稿子不再有颜色
+                            drawRect(Color.Gray, blendMode = BlendMode.Saturation)
+                        }
+                )
+                Box(
+                    contentAlignment = Alignment.TopEnd,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(40.dp)
+                        .offset(x = 12.dp, y = (-12).dp)
+                        .clickable(role = Role.Checkbox, onClick = onToggleSelect)
+                        .semantics { contentDescription = selectionContentDescription }
+                        .testTag("vault_select_${photo.id}")
+                ) {
+                    if (isSelected) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(8.dp).size(20.dp).clip(VaultTileShape).background(gold)
+                        ) {
+                            DecoIcon(kind = DecoIconKind.CHECK, color = VaultOnGold, iconSize = 14.dp)
+                        }
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    place,
+                    style = EditorialText.disp(17.sp, ink).copy(lineHeight = 22.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                MonoLine(dateLine, if (urgent) DecoVerm else ink.copy(alpha = 0.66f))
+            }
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .clip(VaultTileShape)
+                    .border(1.dp, gold, VaultTileShape)
+                    .clickable(role = Role.Button, onClick = onRestore)
+                    .semantics(mergeDescendants = true) { contentDescription = restoreLabel }
+                    .testTag("restore_photo_${photo.id}")
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                DecoIcon(
+                    kind = DecoIconKind.RESTORE,
+                    color = gold,
+                    iconSize = 15.dp,
+                    modifier = Modifier.testTag("vault_restore_icon_${photo.id}")
+                )
+                Text("恢复", style = EditorialText.disp(14.sp, gold).copy(lineHeight = 18.sp))
+            }
+        }
+        HairRule(Modifier.padding(start = 84.dp).fillMaxWidth(), color = gold)
     }
 }

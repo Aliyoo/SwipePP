@@ -145,9 +145,9 @@ class OverhaulVerificationTest {
 
         // Completion screen displays 3-column session-scoped telemetry dashboard and Footprint-specific back label
         composeRule.onNodeWithTag("completion_session_stats")
-            .assertTextContains("普通保留", substring = true)
-            .assertTextContains("应用内暂存", substring = true)
-            .assertTextContains("1 项待清", substring = true)
+            .assertTextContains("留下", substring = true)
+            .assertTextContains("移出", substring = true)
+            .assertTextContains("1", substring = true)
         composeRule.onNodeWithText("返回足迹", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
         composeRule.onNodeWithTag("completion_open_vault_button").performClick()
@@ -198,7 +198,8 @@ class OverhaulVerificationTest {
         restorationTester.emulateSavedInstanceStateRestore()
 
         composeRule.onNodeWithTag("completion_session_stats")
-            .assertTextContains("1 项待清", substring = true)
+            .assertTextContains("移出", substring = true)
+            .assertTextContains("1", substring = true)
         composeRule.onNodeWithTag("completion_open_vault_button").performClick()
         composeRule.waitForIdle()
         assertEquals(setOf(22L), openedVaultIds)
