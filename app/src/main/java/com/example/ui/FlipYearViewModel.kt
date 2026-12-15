@@ -3602,7 +3602,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 trashedAtMillis = if (targetStatus == PhotoStatus.TRASHED) System.currentTimeMillis() else null,
                 isFavorite = backup.previousFavorite,
                 favoritedAtMillis = backup.previousFavoritedAtMillis,
-                bucketName = if (backup.preserveOrganizationOnUndo) currentRow?.bucketName else backup.previousBucketName,
+                // 行已不在时没有「当前整理」可保留，退回到备份里的影集，别把影集清成空。
+                bucketName = if (backup.preserveOrganizationOnUndo && currentRow != null) currentRow.bucketName
+                    else backup.previousBucketName,
                 year = if (backup.preserveOrganizationOnUndo) currentRow?.year ?: backup.year else backup.year,
                 month = if (backup.preserveOrganizationOnUndo) currentRow?.month ?: backup.month else backup.month,
                 restoreLocation = backup.restoreLocation,

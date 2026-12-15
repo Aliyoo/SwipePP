@@ -137,6 +137,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+/** 灯箱下拉关闭的甩动速度门槛（dp/s）。 */
+private const val PULL_DISMISS_FLING_DP_PER_S = 420f
+
 /**
  * Editorial full-screen darkroom photo & video inspection lightbox.
  * Supports left/right paging across the current photo collection, button/back or cancellable
@@ -416,6 +419,8 @@ private fun PhotoDetailLightboxContent(
     val scaleAnim = remember(currentPhoto.id) { Animatable(1f) }
     val dismissDragY = remember { mutableFloatStateOf(0f) }
     var dismissSettleJob by remember { mutableStateOf<Job?>(null) }
+    // 「快速下拉」按 dp/s 判断：px 阈值在高密度屏上太容易触发，在低密度屏上又太难。
+    val pullDismissFlingVelocityPx = with(LocalDensity.current) { PULL_DISMISS_FLING_DP_PER_S.dp.toPx() }
 
     fun removeCurrentOrDismiss() {
         val idx = pagerState.currentPage.coerceIn(0, sessionPhotos.lastIndex)
@@ -522,7 +527,7 @@ private fun PhotoDetailLightboxContent(
         if (startY <= 0f || containerHeightPx <= 1f) return
         cancelPullDismissSettle()
         val shouldDismiss = startY > containerHeightPx * 0.22f ||
-            (startY > containerHeightPx * 0.08f && velocityY > 900f)
+            (startY > containerHeightPx * 0.08f && velocityY > pullDismissFlingVelocityPx)
         dismissSettleJob = scope.launch {
             if (shouldDismiss) {
                 if (reducedMotion) {
