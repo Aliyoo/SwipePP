@@ -34,6 +34,7 @@ instrument() { # profile class#method font night
   else
     printf 'FAIL,%s,%s\n' "$profile" "$ref" >> "$out/results.csv"
     grep -m3 -E 'Exception|Error|expected' "$log" | sed 's/^/    /' >> "$out/failures.txt" || true
+    grep -m4 -E 'at com\.example\.' "$log" | sed 's/^/      /' >> "$out/failures.txt" || true
     printf '  ^ %s %s\n' "$profile" "$ref" >> "$out/failures.txt"
   fi
 }

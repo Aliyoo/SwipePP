@@ -33,8 +33,11 @@ class CleanerActionRemediationDeviceTest {
                 assertEquals(InstrumentationRegistry.getArguments().getString("expectedNight") == "yes", dark)
             }
             tap(context.getString(R.string.action_load_demo_first))
-            // 页签改名为「全部」后，页面上还有同名的筛选项；按页签自己的 id 点。
-            touch(await("nav_tab_gallery") { nodes().firstOrNull { it.resource?.substringAfterLast('/') == "nav_tab_gallery" }?.bounds })
+            // 页签改名为「全部」后，页面上还有同名的筛选项；底部导航里那一个才是页签，取最靠下的。
+            val galleryTab = context.getString(R.string.nav_gallery)
+            touch(await("$galleryTab tab") {
+                nodes().filter { galleryTab in it.labels }.maxByOrNull { it.bounds.top }?.takeIf { it.bounds.top > 1800 }?.bounds
+            })
             tap(context.getString(R.string.timeline_filter_label))
             tap("2026年")
             tap("京都 · 祇园", prefix = true)
