@@ -157,10 +157,10 @@ internal val VaultArtShadowBlur = Color.Black.copy(alpha = 0.35f)
 // 临期示警阈值：暂存 ≥14 天以朱红签示警。
 // 回收站保留期无倒计时（见 vault_retention_note：确认后才清理），
 // 故以「暂存愈久」替代原型「剩 N 天」的临期语义。
-private const val VaultUrgentStagedDays = 14
+internal const val VaultUrgentStagedDays = 14
 
 // 放射太阳纹 24 扇形（deco 造型语法）
-private const val VaultSunburstWedges = 24
+internal const val VaultSunburstWedges = 24
 
 // 金描边上的字色：主题派生（dark onGold=ground，light onGold=mat）
 internal val VaultOnGold: Color
