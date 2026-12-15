@@ -216,7 +216,7 @@ fun IssueCover(
                 PhotoArtwork(
                     photo = photo,
                     contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.editorialShared(issueCoverKey(model.year, photo.id)).fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     showVideoBadge = false,
                     showFormatBadge = false,

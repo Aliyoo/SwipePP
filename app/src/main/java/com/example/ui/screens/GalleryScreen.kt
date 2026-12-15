@@ -185,7 +185,7 @@ internal fun PhotoItemEntity.isBlurryOrLowQuality(): Boolean {
     return variant == "BLURRY" || variant == "DARK" || variant == "OVEREXPOSED" || qualityScore < 58
 }
 
-private val GalleryTileOutline = RoundedCornerShape(3.dp)
+internal val GalleryTileOutline = RoundedCornerShape(3.dp)
 private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
 
 /**
@@ -193,7 +193,7 @@ private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
  * 黑 0.024em → 朱红 0.049em → 软模糊 0.073em，同 VaultArtText，deco-app.html:140 artShadow）。
  */
 @Composable
-private fun DecoArtTitle(
+internal fun DecoArtTitle(
     text: String,
     fontSize: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier
@@ -2049,176 +2049,5 @@ fun GalleryScreen(
             onToggleFavorite = onToggleFavorite,
             onSecurePrivate = onSecurePrivatePhoto
         )
-    }
-}
-
-
-private fun filterSimilarityGroupsForGallery(
-    groups: List<SimilarityGroupEntity>,
-    photosById: Map<Long, PhotoItemEntity>,
-    query: TimelineSearchQuery,
-    semanticScores: Map<Long, Float>,
-    selectedAlbum: String?
-): List<SimilarityGroupEntity> {
-    return groups.mapNotNull { group ->
-        val orderedPhotos = group.photoIdsCsv.split(',')
-            .mapNotNull { it.toLongOrNull() }
-            .mapNotNull { photosById[it] }
-            .filter { it.status != PhotoStatus.TRASHED.name && it.status != PhotoStatus.PURGED.name }
-        if (orderedPhotos.size < 2) return@mapNotNull null
-        val albumFiltered = if (selectedAlbum == null) {
-            orderedPhotos
-        } else {
-            orderedPhotos.filter { it.bucketName == selectedAlbum }
-        }
-        if (albumFiltered.size < 2) return@mapNotNull null
-        val searchedPhotos = filterGalleryEntriesBySearch(
-            albumFiltered.map { GalleryEntry.Single(it) },
-            query,
-            semanticScores
-        ).map { it.primaryPhoto }
-        if (searchedPhotos.size < 2) return@mapNotNull null
-        group.copy(
-            representativePhotoId = group.representativePhotoId.takeIf { id -> searchedPhotos.any { it.id == id } }
-                ?: searchedPhotos.first().id,
-            photoIdsCsv = searchedPhotos.joinToString(",") { it.id.toString() },
-            photoCount = searchedPhotos.size,
-            totalBytes = searchedPhotos.sumOf { it.fileSizeBytes }
-        )
-    }
-}
-
-private fun SemanticIndexScope.canShowPhoto(photo: PhotoItemEntity): Boolean =
-    photo.isSample || (includeDevice && (partialDeviceIds == null || photo.id in partialDeviceIds))
-
-@Composable
-private fun SemanticSearchFeedback(
-    result: SemanticSearchResult,
-    isIndexing: Boolean,
-    failedPictureCount: Int,
-    onRetryQuery: () -> Unit,
-    onContinuePictureIndex: () -> Unit
-) {
-    val notice = gallerySearchNotice(result)
-    if (notice == GallerySearchNotice.NONE) return
-
-    val label = when (notice) {
-        GallerySearchNotice.NONE -> return
-        GallerySearchNotice.SEARCHING -> R.string.gallery_semantic_searching
-        GallerySearchNotice.CHECKING_ACCESS -> R.string.gallery_semantic_checking_access
-        GallerySearchNotice.PARTIAL_NO_MATCH -> R.string.gallery_semantic_partial_no_match
-        GallerySearchNotice.NO_INDEX -> R.string.gallery_semantic_no_index
-        GallerySearchNotice.QUERY_UNAVAILABLE ->
-            if (result.status == SemanticSearchStatus.INDEX_FAILED) R.string.gallery_semantic_index_read_failed
-            else R.string.gallery_semantic_text_unavailable
-    }
-    val canRetryQuery = notice == GallerySearchNotice.QUERY_UNAVAILABLE
-    // Pending includes failures. Never offer to repeat a pass with only known failed items.
-    val canStartIndex = notice == GallerySearchNotice.NO_INDEX &&
-        !isIndexing && result.pendingCount > failedPictureCount
-    if (!canRetryQuery && !canStartIndex) {
-        Box(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 7.dp)
-                .testTag("semantic_search_inline_status")
-        ) {
-            SemanticSearchFeedbackText(stringResource(label))
-        }
-        return
-    }
-
-    val accent = if (canRetryQuery) DecoVerm else DecoGold
-    Surface(
-        shape = GalleryTileOutline,
-        color = accent.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.34f)),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp)
-            .testTag("semantic_search_state_banner")
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            SemanticSearchFeedbackText(stringResource(label))
-            if (canRetryQuery) {
-                TextButton(onClick = onRetryQuery, modifier = Modifier.testTag("semantic_search_retry_button")) {
-                    Text(stringResource(R.string.gallery_semantic_retry_query), color = DecoVerm)
-                }
-            } else {
-                TextButton(onClick = onContinuePictureIndex) {
-                    Text(stringResource(R.string.gallery_semantic_continue_index), color = DecoInkOnGround)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SemanticSearchFeedbackText(text: String) {
-    Text(
-        text,
-        style = DecoType.Meta,
-        color = DecoInkOnGround.copy(alpha = 0.72f)
-    )
-}
-
-/** Snapshot only the photos represented by the current search, never unmatched burst siblings. */
-internal fun galleryCleanupPhotoIds(
-    entries: List<GalleryEntry>,
-    inaccessibleBurstIds: Set<String>
-): Set<Long> = buildSet {
-    entries.forEach { entry ->
-        val photos = when (entry) {
-            is GalleryEntry.Single -> listOf(entry.photo)
-            is GalleryEntry.Burst -> entry.photos.filter { entry.searchMatchedPhotoIds?.contains(it.id) != false }
-        }
-        photos.filterToCleanupIds(this, inaccessibleBurstIds)
-    }
-}
-
-private fun List<PhotoItemEntity>.filterToCleanupIds(ids: MutableSet<Long>, inaccessibleBurstIds: Set<String>) {
-    for (photo in this) {
-        if (photo.photoStatus != PhotoStatus.TRASHED && photo.photoStatus != PhotoStatus.PURGED &&
-            photo.burstGroupId !in inaccessibleBurstIds) ids.add(photo.id)
-    }
-}
-
-private val galleryQuerySaver = Saver<TimelineSearchQuery, Bundle>(
-    save = { query ->
-        Bundle().apply {
-            putString("keyword", query.keyword)
-            putInt("start", query.dateRange?.startDateKey ?: 0)
-            putInt("end", query.dateRange?.endDateKey ?: 0)
-            putString("preset", query.dateRange?.presetLabel)
-            putStringArrayList("locations", ArrayList(query.selectedLocations))
-            putStringArrayList("tags", ArrayList(query.selectedTags.map { it.name }))
-            putStringArrayList("terms", ArrayList(query.selectedKeywordTags))
-        }
-    },
-    restore = { bundle ->
-        val start = bundle.getInt("start").takeUnless { it == 0 }
-        val end = bundle.getInt("end").takeUnless { it == 0 }
-        TimelineSearchQuery(
-            keyword = bundle.getString("keyword").orEmpty(),
-            dateRange = if (start != null || end != null) DateRangeFilter(start, end, bundle.getString("preset")) else null,
-            selectedLocations = bundle.getStringArrayList("locations").orEmpty().toSet(),
-            selectedTags = bundle.getStringArrayList("tags").orEmpty().mapNotNull { name ->
-                DescriptiveTag.entries.firstOrNull { it.name == name }
-            }.toSet(),
-            selectedKeywordTags = bundle.getStringArrayList("terms").orEmpty().toSet()
-        )
-    }
-)
-
-private fun List<GalleryEntry>.restrictGalleryPhotos(
-    visible: (PhotoItemEntity) -> Boolean
-): List<GalleryEntry> = mapNotNull { entry ->
-    when (entry) {
-        is GalleryEntry.Single -> entry.takeIf { visible(it.photo) }
-        is GalleryEntry.Burst -> {
-            val photos = entry.photos.filter(visible)
-            when (photos.size) {
-                0 -> null
-                1 -> GalleryEntry.Single(photos.first())
-                else -> entry.copy(photos = photos,
-                    bestPhoto = entry.bestPhoto.takeIf { it in photos } ?: photos.first())
-            }
-        }
     }
 }

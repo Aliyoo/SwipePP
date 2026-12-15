@@ -82,13 +82,15 @@ fun buildIssueContents(year: Int, yearPhotos: List<PhotoItemEntity>, preferredCo
         favorites = live.filter { it.isFavorite },
         months = months.mapIndexed { idx, m ->
             val inMonth = live.filter { it.month == m }
+            // 与月特写同一张开篇图排在最前，点进去时这张小样会长成开篇大图。
+            val opener = inMonth.firstOrNull { it.heightPx >= it.widthPx } ?: inMonth.firstOrNull()
             val places = inMonth.placesLine()
             val days = dayRange(inMonth.map { it.day }.distinct())
             ContentsMonth(
                 month = m,
                 page = issuePageOf(idx),
                 sub = listOfNotNull(places.ifBlank { null }, "${inMonth.size} 张", "$days 日").joinToString(" · "),
-                photos = inMonth
+                photos = listOfNotNull(opener) + inMonth.filter { it.id != opener?.id }
             )
         }
     )
@@ -105,7 +107,8 @@ fun IssueContentsScreen(
     onOpenMonth: (Int) -> Unit,
     onOpenPhoto: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
     onStartYearCleanup: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenMemoryReview: (() -> Unit)? = null
 ) {
     val palette = LocalFlipYearPalette.current
     val dockInset = LocalFloatingDockInset.current
@@ -188,9 +191,29 @@ fun IssueContentsScreen(
                 }
             }
         }
+        if (onOpenMemoryReview != null) {
+            item(key = "memory_review") {
+                // 本期第二栏：回看这一年（随机翻回已留下的照片，再决定一次）。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .clickable(onClick = onOpenMemoryReview)
+                        .semantics(mergeDescendants = true) { contentDescription = "回看这一年" }
+                        .testTag("annual_memory_review_button")
+                        .padding(horizontal = 24.dp, vertical = 8.dp)
+                ) {
+                    BoxedGlyph("回")
+                    Text("本期特辑 · 回看这一年", style = EditorialText.disp(19.sp, DecoInkOnGround), modifier = Modifier.weight(1f))
+                    MonoLine("›", DecoGold, size = 16.sp)
+                }
+            }
+        }
         item(key = "months_gap") { SpacerH(20.dp) }
         items(model.months, key = { "m${it.month}" }) { month ->
-            ContentsMonthRow(month = month, onClick = { onOpenMonth(month.month) })
+            ContentsMonthRow(year = model.year, month = month, onClick = { onOpenMonth(month.month) })
         }
         item(key = "folio") {
             FolioNote("— 本期完 · 双指捏合回到年鉴 —", Modifier.padding(top = 26.dp, start = 24.dp, end = 24.dp))
@@ -216,7 +239,7 @@ private fun IssueContentsCover(
             PhotoArtwork(
                 photo = it,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.editorialShared(issueCoverKey(model.year, it.id)).fillMaxSize(),
                 contentScale = ContentScale.Crop,
                 showVideoBadge = false,
                 showFormatBadge = false,
@@ -265,7 +288,7 @@ private data class CollageSlot(val x: Int, val y: Int, val r: Float)
 private val COLLAGE = listOf(CollageSlot(0, 10, -4f), CollageSlot(80, 2, 2.5f), CollageSlot(160, 12, -1.5f))
 
 @Composable
-private fun ContentsMonthRow(month: ContentsMonth, onClick: () -> Unit) {
+private fun ContentsMonthRow(year: Int, month: ContentsMonth, onClick: () -> Unit) {
     val label = "${monthCn(month.month)}，${month.sub}，第 ${month.page} 页"
     Column(
         Modifier
@@ -309,7 +332,8 @@ private fun ContentsMonthRow(month: ContentsMonth, onClick: () -> Unit) {
                             PhotoArtwork(
                                 photo = photo,
                                 contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = (if (i == 0) Modifier.editorialShared(monthOpenerKey(year, month.month, photo.id)) else Modifier)
+                                    .fillMaxSize(),
                                 downsampleTier = ImageDownsampleTier.MICRO_THUMB,
                                 showVideoBadge = false,
                                 showFormatBadge = false

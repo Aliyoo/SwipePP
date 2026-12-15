@@ -249,7 +249,7 @@ private fun FeatureOpener(
                 onTap = onTap,
                 onPress = onPress,
                 tier = ImageDownsampleTier.HERO_CARD,
-                modifier = Modifier.fillMaxSize().testTag("feature_opener")
+                modifier = Modifier.editorialShared(monthOpenerKey(model.year, model.month, photo.id)).fillMaxSize().testTag("feature_opener")
             )
         }
         Box(

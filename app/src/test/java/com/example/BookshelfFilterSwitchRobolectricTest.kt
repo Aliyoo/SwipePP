@@ -315,10 +315,14 @@ class BookshelfFilterSwitchRobolectricTest {
         }
 
         pumpFrames()
-        composeRule.onNodeWithTag("filter_videos").performClick()
+        // 没有视频时画报不再显示「视频」筛选，这里直接切状态，验证空视频档 → 照片档不崩、封面回来。
+        composeRule.onNodeWithTag("filter_videos").assertDoesNotExist()
+        composeRule.runOnIdle { filter = MediaFilter.VIDEOS }
         pumpFrames()
-        composeRule.onNodeWithTag("filter_photos").performClick()
+        composeRule.runOnIdle { filter = MediaFilter.PHOTOS }
         pumpFrames()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
     }
 

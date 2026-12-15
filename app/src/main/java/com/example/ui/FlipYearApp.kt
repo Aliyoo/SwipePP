@@ -134,6 +134,10 @@ import com.example.ui.screens.EditorialPhotoReader
 import com.example.ui.screens.issue.IssueContentsScreen
 import com.example.ui.screens.issue.MonthFeatureScreen
 import com.example.ui.screens.issue.buildIssueContents
+import com.example.ui.screens.issue.EditorialRoute
+import com.example.ui.screens.issue.LocalEditorialSharedScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import com.example.ui.screens.issue.buildMonthFeature
 import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
@@ -204,28 +208,28 @@ object FlipYearRoutes {
             (monthStartCard?.let { "&monthStartCard=${Uri.encode(it)}" }.orEmpty())
 }
 
-private val TOP_LEVEL_ROUTE_ORDER = listOf(
+internal val TOP_LEVEL_ROUTE_ORDER = listOf(
     FlipYearRoutes.BOOKSHELF,
     FlipYearRoutes.GALLERY,
     FlipYearRoutes.MAP
 )
 
-private val TOP_LEVEL_ROUTES = TOP_LEVEL_ROUTE_ORDER.toSet()
+internal val TOP_LEVEL_ROUTES = TOP_LEVEL_ROUTE_ORDER.toSet()
 
 
-private data class TopLevelTab(
+internal data class TopLevelTab(
     val route: String,
     val labelRes: Int,
     val iconKind: DecoIconKind,
     val testTag: String
 )
 
-private data class CleanerQueueSnapshot(
+internal data class CleanerQueueSnapshot(
     val cardKeys: List<String>,
     val photoIds: Set<Long>
 )
 
-private data class CleanerScopeReview(
+internal data class CleanerScopeReview(
     val spec: CleanerSessionSpec,
     val queue: List<CleanupCardItem>,
     val snapshot: CleanerQueueSnapshot,
@@ -236,20 +240,21 @@ private data class CleanerScopeReview(
     val validationFailed: Boolean = false
 )
 
-private data class MonthCleanupNotice(val entryId: String, val month: Int, val message: Int)
-private data class MonthCleanupConflict(
+internal data class MonthCleanupNotice(val entryId: String, val month: Int, val message: Int)
+internal data class MonthCleanupConflict(
     val request: Pair<CleanerSessionSpec, ActiveCleanerSession>,
     val focusDay: Int?
 )
 
-private data class PendingMonthPosition(val entryId: String, val sessionId: String, val cardKey: String)
+internal data class PendingMonthPosition(val entryId: String, val sessionId: String, val cardKey: String)
 
-private data class PendingCleanerNavigation(
+internal data class PendingCleanerNavigation(
     val entryId: String,
     val accessEpoch: Long,
     val session: ActiveCleanerSession
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FlipYearApp(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -913,6 +918,9 @@ fun FlipYearApp(
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     val motion = LocalMotion.current
+                    // 共享元素：年刊封面 → 目录大封面、目录月小样 → 月特写开篇图，用同一张照片连起来。
+                    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalEditorialSharedScope provides this) {
                     NavHost(
                         navController = navController,
                         startDestination = initialStartDestination,
@@ -966,6 +974,7 @@ fun FlipYearApp(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         composable(FlipYearRoutes.BOOKSHELF) {
+                            EditorialRoute(this) {
                             BookshelfScreen(
                                 uiState = uiState,
                                 themeMode = themeMode,
@@ -1032,6 +1041,7 @@ fun FlipYearApp(
                                 onResetYearbookCover = viewModel::resetYearbookCoverToSmart,
                                 onExportYearbookCollage = viewModel::exportYearbookCollage
                             )
+                            }
                         }
 
                         composable(FlipYearRoutes.GALLERY) { galleryEntry ->
@@ -1241,6 +1251,7 @@ fun FlipYearApp(
                             val chapterArg = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 }
                             val yearPhotos = remember(year, uiState.allPhotos) { uiState.allPhotos.filter { it.year == year } }
                             var reading by remember { mutableStateOf<Pair<PhotoItemEntity, List<PhotoItemEntity>>?>(null) }
+                            EditorialRoute(this) {
                             Box(Modifier.fillMaxSize()) {
                                 if (chapterArg == null) {
                                     val summary = uiState.yearbooks.firstOrNull { it.year == year }
@@ -1252,6 +1263,7 @@ fun FlipYearApp(
                                         onBack = { navController.popBackStack() },
                                         onOpenMonth = { m -> navController.navigate(FlipYearRoutes.chapter(year, m)) },
                                         onOpenPhoto = { photo, list -> reading = photo to list },
+                                        onOpenMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
                                         onStartYearCleanup = {
                                             if (summary != null && summary.unreviewedCount == 0) {
                                                 navController.navigate(FlipYearRoutes.memoryReview(year))
@@ -1316,6 +1328,7 @@ fun FlipYearApp(
                                         onToggleFavorite = viewModel::toggleFavoritePhoto
                                     )
                                 }
+                            }
                             }
                         }
 
@@ -1630,6 +1643,8 @@ fun FlipYearApp(
                                 }
                             )
                         }
+                    }
+                    }
                     }
 
                     // Live Batch Task Progress Pill (compression / EXIF GPS write)
@@ -2046,250 +2061,4 @@ fun FlipYearApp(
         }
     }
     }
-}
-
-/**
- * 摩登画报底部导航（deco-app.html:126 DecoNav）：纸地渐变底 + 1dp 金细线，无玻璃胶囊、无缎面药丸。
- * 原型同款纯文字：无图标、等宽槽位，站酷小薇 13sp 字距 1.7sp，选中金下划线 + DecoGold 字标，
- * 未选中 DecoInkOnGround(0.72)。回收站待清理数以朱红计费小签随行。
- * 交互基线不变：乐观路由 visualRoute、临界阻尼 spring、tab.testTag / Role.Tab / selected 语义 / onSelectTab。
- */
-@Composable
-private fun FloatingGalleryDock(
-    tabs: List<TopLevelTab>,
-    currentRoute: String?,
-    stackLabel: Boolean,
-    slotHeight: Dp,
-    onSelectTab: (String) -> Unit,
-    onTopEdgeMeasured: (Float) -> Unit = {}
-) {
-    if (tabs.isEmpty()) return
-    val gold = DecoGold
-    val ink = DecoInkOnGround
-    val density = LocalDensity.current
-
-    // Optimistic route responds on frame 0 when tapped, staying synced with NavController backstack
-    var visualRoute by remember { mutableStateOf(currentRoute) }
-    LaunchedEffect(currentRoute) {
-        visualRoute = currentRoute
-    }
-
-    // Crisp, critically-damped spring shared by gliding gold underline, slot expansion, icon morph, and label reveal
-    val dockSpringSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.88f,
-            stiffness = 500f
-        )
-    }
-
-    val selectedIndex = remember(tabs, visualRoute) {
-        tabs.indexOfFirst { it.route == visualRoute }.coerceAtLeast(0)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(listOf(DecoGround, DecoGroundDeep)),
-            )
-            // 仅顶部金细线：圆角实机上左右边框会被屏幕圆角截断产生割裂
-            .drawBehind {
-                // 上下金细线：左右开放（圆角屏割裂规避），底边线闭合底座
-                drawLine(
-                    color = gold.copy(alpha = 0.5f),
-                    start = Offset(0f, 0.5.dp.toPx()),
-                    end = Offset(size.width, 0.5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-                drawLine(
-                    color = gold.copy(alpha = 0.5f),
-                    start = Offset(0f, size.height - 0.5.dp.toPx()),
-                    end = Offset(size.width, size.height - 0.5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-            // Anchor the footprint frame to the painted surface, not the tab content.
-            .onGloballyPositioned { onTopEdgeMeasured(it.positionInRoot().y) }
-            .testTag("floating_gallery_dock")
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 12.dp)
-        ) {
-            val gapDp = 4.dp
-            val gapPxFloat = with(density) { gapDp.toPx() }
-            val gapPxInt = gapPxFloat.roundToInt()
-            val heightPxInt = with(density) { slotHeight.roundToPx() }
-            val containerWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-            // 原型 DecoNav：纯文字等宽槽位，金下划线滑到选中槽
-            val totalWeight = tabs.size.toFloat()
-            val availableWidthPx = (containerWidthPx - gapPxFloat * (tabs.size - 1)).coerceAtLeast(1f)
-            val unitWidthPx = availableWidthPx / totalWeight
-            val targetPillOffsetX = selectedIndex * (unitWidthPx + gapPxFloat)
-            val targetPillWidth = unitWidthPx
-
-            val pillOffsetXState = animateFloatAsState(
-                targetValue = targetPillOffsetX,
-                animationSpec = dockSpringSpec,
-                label = "dock_gliding_pill_x"
-            )
-            val pillWidthState = animateFloatAsState(
-                targetValue = targetPillWidth,
-                animationSpec = dockSpringSpec,
-                label = "dock_gliding_pill_w"
-            )
-
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(slotHeight)
-                    .drawBehind {
-                        // 画报语法：选中槽位仅在底边画 1dp 金下划线（无缎面药丸、无玻璃底）
-                        val y = size.height - 0.5.dp.toPx()
-                        val currentX = pillOffsetXState.value
-                        val currentW = pillWidthState.value
-                        drawLine(gold, Offset(currentX, y), Offset(currentX + currentW, y), strokeWidth = 1.dp.toPx())
-                    },
-                content = {
-                    tabs.forEachIndexed { index, tab ->
-                        val isSelected = index == selectedIndex
-                        val tabLabel = stringResource(tab.labelRes)
-                        val tabAccessibilityDesc = tabLabel
-
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val pressed by interactionSource.collectIsPressedAsState()
-                        val pressScaleState = animateFloatAsState(
-                            targetValue = if (pressed) 0.92f else 1f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "dock_press_scale_${tab.route}"
-                        )
-
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(3.dp))
-                                .graphicsLayer {
-                                    val s = pressScaleState.value
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription = tabAccessibilityDesc
-                                    role = Role.Tab
-                                    this.selected = isSelected
-                                }
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.Tab
-                                ) {
-                                    if (visualRoute != tab.route) {
-                                        visualRoute = tab.route
-                                    }
-                                    onSelectTab(tab.route)
-                                }
-                                .padding(horizontal = if (stackLabel) 2.dp else 6.dp)
-                                .testTag(tab.testTag)
-                        ) {
-                            @Composable fun tabIcon() {
-                                Box(contentAlignment = Alignment.Center) {
-                                    DecoIcon(
-                                        kind = tab.iconKind,
-                                        color = if (isSelected) gold else ink.copy(alpha = 0.72f),
-                                        selected = isSelected,
-                                        iconSize = DecoIconSize.Navigation
-                                    )
-                                }
-                            }
-                            @Composable fun tabTitle() {
-                                Text(
-                                    text = tabLabel,
-                                    style = DecoType.Navigation,
-                                    color = if (isSelected) gold else ink.copy(alpha = 0.72f),
-                                    maxLines = if (stackLabel) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                            if (stackLabel) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    tabIcon()
-                                    tabTitle()
-                                }
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    tabIcon()
-                                    tabTitle()
-                                }
-                            }
-                        }
-                    }
-                }
-            ) { measurables, constraints ->
-                val count = measurables.size
-                if (count == 0) {
-                    return@Layout layout(constraints.minWidth, heightPxInt) {}
-                }
-                val totalWidth = constraints.maxWidth
-                val totalGaps = gapPxInt * (count - 1)
-                val availWidth = (totalWidth - totalGaps).coerceAtLeast(count)
-
-                // 原型等宽槽位：文字导航不再做选中槽扩张
-                val slotWidth = (availWidth / count).coerceAtLeast(1)
-
-                var usedWidth = 0
-                val placeables = Array(count) { i ->
-                    val slotW = if (i == count - 1) {
-                        (availWidth - usedWidth).coerceAtLeast(1)
-                    } else {
-                        slotWidth
-                    }
-                    usedWidth += slotW
-                    measurables[i].measure(Constraints.fixed(slotW, heightPxInt))
-                }
-
-                layout(totalWidth, heightPxInt) {
-                    var x = 0
-                    for (i in 0 until count) {
-                        placeables[i].placeRelative(x, 0)
-                        x += placeables[i].width + gapPxInt
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 宽屏 NavigationRail 图标（不属原型手机版范围，统一画报手绘细线图标）。
- * 回收站待清理数以朱红计数徽随行。
- */
-@Composable
-private fun TabIconWithBadge(
-    tab: TopLevelTab,
-    selected: Boolean,
-    tint: Color,
-    decorative: Boolean = false
-) {
-    val iconDesc = if (decorative) null else stringResource(tab.labelRes)
-    val iconModifier = if (iconDesc != null) {
-        Modifier.semantics { contentDescription = iconDesc }
-    } else {
-        Modifier
-    }
-    DecoIcon(
-        kind = tab.iconKind,
-        color = tint,
-        selected = selected,
-        iconSize = DecoIconSize.Navigation,
-        modifier = iconModifier
-    )
 }
