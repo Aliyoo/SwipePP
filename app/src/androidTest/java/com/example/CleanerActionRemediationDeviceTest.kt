@@ -42,9 +42,9 @@ class CleanerActionRemediationDeviceTest {
             tap("2026年")
             tap("京都 · 祇园", prefix = true)
             tap("应用筛选", prefix = true)
-            tap(context.getString(R.string.gallery_tools))
+            // 「整理当前结果」早已从工具菜单移到页头（#65），之后先过一遍范围确认。
             tap(context.getString(R.string.gallery_cleanup_current), prefix = true)
-            tap(context.getString(R.string.gallery_cleanup_start_scope), prefix = true)
+            tap(context.getString(R.string.cleanup_scope_review_confirm), prefix = true)
             val session = await("saved scoped session") { runBlocking { dao.getActiveCleanupSession() } }
             val cards = await("at least two queued cards") {
                 runBlocking { dao.getCleanupSessionCards(session.sessionId) }.takeIf { it.count { p -> !p.processed } >= 2 }

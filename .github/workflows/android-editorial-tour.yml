@@ -5,12 +5,17 @@ on:
   push:
     branches: [feat/editorial-interaction-redesign]
   workflow_dispatch:
+    inputs:
+      app_ref:
+        description: 只把 app/ 换成这个提交的版本来跑（用来对照原分支），留空就跑本分支
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.app_ref || 'branch' }}
   cancel-in-progress: true
 
 jobs:
@@ -20,6 +25,15 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+      - name: Swap in app/ from another commit for a baseline run
+        if: ${{ inputs.app_ref != '' }}
+        env:
+          APP_REF: ${{ inputs.app_ref }}
+        run: |
+          git fetch --no-tags origin "$APP_REF"
+          rm -rf app
+          git checkout FETCH_HEAD -- app
+          git log -1 --oneline FETCH_HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
