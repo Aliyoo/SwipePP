@@ -194,8 +194,8 @@ fun FootprintMapScreen(
     val gold = palette.decoGold
     val verm = palette.decoVerm
     val mat = palette.decoMat
-    // 纸黄 #EFE3C8 只压照片暗部与朱红底（可读性红线）
-    val cream = DecoPaperCream
+    // 山河图刊头字：浅色纸本用墨，深色暗房用纸黄
+    val cream = com.example.ui.components.atlasColors.title
     val haptics = rememberHapticEngine()
     val floatingDockInset = LocalFloatingDockInset.current
     val memoryContinuityController = LocalMemoryContinuityController.current
@@ -1016,7 +1016,7 @@ fun FootprintMapScreen(
                     .onSizeChanged { entryHeightPx = it.height }
                     .shadow(16.dp, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                     .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                    .background(DecoPaperCream)
+                    .background(com.example.ui.components.atlasColors.sheet)
                     .navigationBarsPadding()
                     .testTag("footprint_place_dock")
             ) {

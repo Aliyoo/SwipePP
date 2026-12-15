@@ -81,6 +81,9 @@ import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.ui.LocationCluster
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.LocalIsDarkTheme
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
 import kotlinx.coroutines.CoroutineScope
@@ -120,9 +123,9 @@ private const val CHINA_MIN_FIT_ZOOM = 3.45f
 private const val CHINA_MAX_FIT_ZOOM = 7.2f
 
 
-// 画报版「山河图」：亮度映射成墨绿—旧金双色调。白陆地 → #122C27 墨绿底，深色道路与字 → 旧金，
-// 不论日夜主题，地图始终是一张深底金线的山河图。
-private val AtlasMapTileColorFilter = ColorFilter.colorMatrix(
+// 画报版「山河图」：瓦片按亮度映射成双色调，并随日夜主题切换纸本与暗房两种版式。
+// 深色：白陆地 → 墨绿底，深色道路与字 → 旧金（暗房山河图）。
+private val AtlasDarkTileColorFilter = ColorFilter.colorMatrix(
     ColorMatrix(
         floatArrayOf(
             -0.135f, -0.454f, -0.046f, 0f, 180f,
@@ -133,12 +136,75 @@ private val AtlasMapTileColorFilter = ColorFilter.colorMatrix(
     )
 )
 
-/** 山河图底色（原型 #122C27 / #0F231F / 陆块 #1E443B），与主题无关。 */
-internal val AtlasGround = Color(0xFF122C27)
-internal val AtlasGroundDeep = Color(0xFF0F231F)
-internal val AtlasLand = Color(0xFF1E443B)
-internal val AtlasGold = Color(0xFFC9A24A)
-internal val AtlasVerm = Color(0xFF9E2A1D)
+// 浅色：白陆地 → 画报纸色，深色道路与字 → 赭墨（纸本山河图），和年鉴、印样同一张纸。
+private val AtlasLightTileColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.1076f, 0.3619f, 0.0365f, 0f, 110f,
+            0.1242f, 0.4178f, 0.0422f, 0f, 86f,
+            0.1542f, 0.5189f, 0.0524f, 0f, 40f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
+/** 山河图一整套颜色：地图、刊头字、底单。跟随画报主题，浅色是纸本、深色是暗房。 */
+@Immutable
+internal data class AtlasColors(
+    val ground: Color,
+    val groundDeep: Color,
+    val land: Color,
+    val gold: Color,
+    val verm: Color,
+    /** 地图上的刊头、筛选字。 */
+    val title: Color,
+    /** 底部「所有地方」底单和地点目录的纸面。 */
+    val sheet: Color,
+    val sheetInk: Color,
+    val sheetGold: Color,
+    val sheetMeta: Color,
+    val tileFilter: ColorFilter,
+    val isDark: Boolean
+)
+
+internal val LightAtlasColors = AtlasColors(
+    ground = Color(0xFFF6F4EF),
+    groundDeep = Color(0xFFEDEBE4),
+    land = Color(0xFFE4DCCB),
+    gold = Color(0xFF7E6018),
+    verm = Color(0xFFA02A1E),
+    title = Color(0xFF1A1D1B),
+    sheet = Color(0xFFFBFAF6),
+    sheetInk = Color(0xFF1A1D1B),
+    sheetGold = Color(0xFF6E5313),
+    sheetMeta = Color(0xFF5A4A2A),
+    tileFilter = AtlasLightTileColorFilter,
+    isDark = false
+)
+
+internal val DarkAtlasColors = AtlasColors(
+    ground = Color(0xFF17352F),
+    groundDeep = Color(0xFF122C27),
+    land = Color(0xFF1F463D),
+    gold = Color(0xFFC9A24A),
+    verm = Color(0xFF9E2A1D),
+    title = Color(0xFFEFE3C8),
+    sheet = Color(0xFF143029),
+    sheetInk = Color(0xFFEFE3C8),
+    sheetGold = Color(0xFFC9A24A),
+    sheetMeta = Color(0xB3EFE3C8),
+    tileFilter = AtlasDarkTileColorFilter,
+    isDark = true
+)
+
+internal val atlasColors: AtlasColors
+    @Composable @ReadOnlyComposable get() = if (LocalIsDarkTheme.current) DarkAtlasColors else LightAtlasColors
+
+internal val AtlasGround: Color @Composable @ReadOnlyComposable get() = atlasColors.ground
+internal val AtlasGroundDeep: Color @Composable @ReadOnlyComposable get() = atlasColors.groundDeep
+internal val AtlasLand: Color @Composable @ReadOnlyComposable get() = atlasColors.land
+internal val AtlasGold: Color @Composable @ReadOnlyComposable get() = atlasColors.gold
+internal val AtlasVerm: Color @Composable @ReadOnlyComposable get() = atlasColors.verm
 
 
 fun lonToNormX(lon: Double): Double {
@@ -609,19 +675,20 @@ internal fun InteractiveSlippyMap(
     val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
     val handleBlankMapTap by rememberUpdatedState(onBlankMapTap)
 
-    // 山河图始终按深底绘制，不随日夜主题翻转。
-    val isDark = true
+    // 山河图跟随画报主题：浅色是纸本，深色是暗房。
+    val atlas = atlasColors
+    val isDark = atlas.isDark
     // 摩登画报 · 山河图配色：地面为画报 ground 渐变，经纬网/陆块/航线全部从主题金派生
-    val goldAccent = AtlasGold
+    val goldAccent = atlas.gold
     val reusableContinentPath = remember { Path() }
     val reusableArcPath = remember { Path() }
-    val oceanGradient = remember {
-        Brush.verticalGradient(colors = listOf(AtlasGround, AtlasGroundDeep))
+    val oceanGradient = remember(atlas) {
+        Brush.verticalGradient(colors = listOf(atlas.ground, atlas.groundDeep))
     }
-    // 陆块：墨绿陆地 + 旧金描边（原型山河图），日夜一致
-    val landFillColor = AtlasLand
-    val landStrokeColor = AtlasGold.copy(alpha = 0.55f)
-    val tileColorFilter = AtlasMapTileColorFilter
+    // 陆块：纸本是浅赭陆地、暗房是墨绿陆地，都用主题金描边
+    val landFillColor = atlas.land
+    val landStrokeColor = atlas.gold.copy(alpha = 0.55f)
+    val tileColorFilter = atlas.tileFilter
 
     BoxWithConstraints(
         modifier = modifier

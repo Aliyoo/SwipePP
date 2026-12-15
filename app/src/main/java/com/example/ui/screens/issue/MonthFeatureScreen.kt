@@ -101,7 +101,7 @@ fun buildMonthFeature(
     // 页码和目录用同一个顺序；日与日内照片跟随设置。
     val months = live.map { it.month }.distinct().let { if (newestFirst) it.sortedDescending() else it.sorted() }
     val inMonth = live.filter { it.month == month }.inTimelineOrder(order)
-    val opener = inMonth.firstOrNull { it.heightPx >= it.widthPx } ?: inMonth.firstOrNull()
+    val opener = featureOpenerOf(inMonth)
     val rest = inMonth.filter { it.id != opener?.id }
     val days = inMonth.map { it.day }.distinct()
     val featureDays = days.mapNotNull { d ->
@@ -222,7 +222,14 @@ fun MonthFeatureScreen(
             }
         }
         val pastHead by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-        StatusBarPaper(visible = pastHead, color = palette.decoGround)
+        QuickReturnMasthead(
+            visible = rememberQuickReturnVisible(listState) && !selecting,
+            pastHead = pastHead,
+            runningHead = "${model.year} · ${monthCn(model.month)} · 特写",
+            backDescription = "返回本期目录",
+            onBack = onBack,
+            ground = palette.decoGround
+        )
 
         AnimatedVisibility(
             visible = selecting,

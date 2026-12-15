@@ -1964,7 +1964,11 @@ fun FlipYearApp(
                 }
                 val resumeHint = cleanupResumeHint?.takeIf { it.first == destinationId }?.second
                     ?.takeIf { snapshot -> resumableCleanup?.sessionId == snapshot.sessionId }
-                val regularFeedback = uiState.snackbarMessage?.takeIf { !isFullScreenOverlayVisible || it.visibleOverMedia }
+                // 审稿台底部是三枚印，后台通知（如智能标签索引完成）不压上去；整理结束后再说。
+                val onReviewDesk = currentRoute == FlipYearRoutes.CLEANER
+                val regularFeedback = uiState.snackbarMessage?.takeIf {
+                    (!isFullScreenOverlayVisible || it.visibleOverMedia) && !(onReviewDesk && !it.visibleOverMedia)
+                }
                 val resumeFeedback = resumeHint?.takeIf {
                     currentRoute != FlipYearRoutes.FLIPBOOK && regularFeedback == null &&
                         !isFullScreenOverlayVisible && !isGallerySelectionMode && cleanerSessionConflict == null

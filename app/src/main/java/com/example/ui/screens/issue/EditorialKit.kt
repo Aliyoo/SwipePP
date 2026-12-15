@@ -132,6 +132,12 @@ fun weekdayCn(year: Int, month: Int, day: Int): String =
     }.getOrDefault("")
 
 /** 按设置里的时间顺序排：最新优先为倒序，最早优先为正序。 */
+/** 开篇图：最新的一张竖图，没有竖图就取最新一张；和排序设置无关，保证各页同一张。 */
+fun featureOpenerOf(photos: List<PhotoItemEntity>): PhotoItemEntity? {
+    val newest = photos.sortedByDescending { it.takenAtMillis }
+    return newest.firstOrNull { it.heightPx >= it.widthPx } ?: newest.firstOrNull()
+}
+
 fun List<PhotoItemEntity>.inTimelineOrder(order: com.example.ui.theme.TimelineSortOrder): List<PhotoItemEntity> =
     if (order == com.example.ui.theme.TimelineSortOrder.NEWEST_FIRST) sortedByDescending { it.takenAtMillis }
     else sortedBy { it.takenAtMillis }
@@ -430,4 +436,61 @@ fun StatusBarPaper(visible: Boolean, color: Color, modifier: Modifier = Modifier
             .graphicsLayer { alpha = shown }
             .background(color)
     )
+}
+
+/**
+ * 「回滚即现」的报头：滚过页头之后，手指往回推一点，一条纸色细报头就从顶上落下，
+ * 带返回钮和栏目名；继续往下读它就收起。回到顶部时把位置还给原页头。
+ */
+@Composable
+fun rememberQuickReturnVisible(listState: androidx.compose.foundation.lazy.LazyListState, headItems: Int = 1): Boolean {
+    var visible by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(listState, headItems) {
+        var lastIndex = listState.firstVisibleItemIndex
+        var lastOffset = listState.firstVisibleItemScrollOffset
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val delta = if (index == lastIndex) offset - lastOffset else (index - lastIndex) * 4096
+                when {
+                    index < headItems -> visible = false
+                    delta < -8 -> visible = true
+                    delta > 8 -> visible = false
+                }
+                lastIndex = index
+                lastOffset = offset
+            }
+    }
+    return visible
+}
+
+@Composable
+fun QuickReturnMasthead(
+    visible: Boolean,
+    pastHead: Boolean,
+    runningHead: String,
+    backDescription: String,
+    onBack: () -> Unit,
+    ground: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxWidth()) {
+        StatusBarPaper(visible = pastHead, color = ground)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = visible && pastHead,
+            enter = androidx.compose.animation.slideInVertically { -it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
+        ) {
+            Column(Modifier.fillMaxWidth().background(ground).testTag("quick_return_masthead")) {
+                Row(
+                    Modifier.fillMaxWidth().height(48.dp).padding(start = 8.dp, end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GoldCircleButton(onClick = onBack, contentDescription = backDescription, modifier = Modifier.testTag("quick_return_back"))
+                    MonoLine(runningHead, DecoGold, size = 11.sp)
+                }
+                HairRule(Modifier.padding(horizontal = 16.dp))
+            }
+        }
+    }
 }

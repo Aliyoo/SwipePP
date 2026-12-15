@@ -473,7 +473,8 @@
     <string name="cleaner_deck_trash_cd">移出当前项，可在最近移出找回</string>
     <string name="cleaner_deck_keep_cd">留下当前项</string>
     <string name="cleaner_deck_treasure_cd">把当前项收入珍藏</string>
-    <string name="cleaner_gesture_hint">上滑移出 · 下滑留下 · 双击珍藏 · 长按更多</string>
+    <string name="cleaner_gesture_hint">上滑移出 · 下滑留下 · 双击珍藏</string>
+    <string name="cleaner_gesture_hint_more">点按看大图 · 长按更多</string>
     <string name="cleaner_inplace_expand_label">原地展开</string>
     <string name="cleaner_inplace_collapse">收起</string>
     <string name="cleaner_inplace_collapse_hint">单击收起 · 双击放大</string>

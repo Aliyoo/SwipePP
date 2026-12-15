@@ -87,13 +87,14 @@ fun buildIssueContents(
     val months = live.map { it.month }.distinct().let { if (order == TimelineSortOrder.NEWEST_FIRST) it.sortedDescending() else it.sorted() }
     return IssueContentsModel(
         year = year,
-        cover = preferredCover?.takeIf { c -> live.any { it.id == c.id } } ?: live.firstOrNull { it.heightPx >= it.widthPx } ?: live.firstOrNull(),
+        // 封面与开篇图不随排序变：总取最新的一张竖图，书架、目录、特写看到的是同一张。
+        cover = preferredCover?.takeIf { c -> live.any { it.id == c.id } } ?: featureOpenerOf(live),
         total = live.size,
         favorites = live.filter { it.isFavorite },
         months = months.mapIndexed { idx, m ->
             val inMonth = live.filter { it.month == m }
             // 与月特写同一张开篇图排在最前，点进去时这张小样会长成开篇大图。
-            val opener = inMonth.firstOrNull { it.heightPx >= it.widthPx } ?: inMonth.firstOrNull()
+            val opener = featureOpenerOf(inMonth)
             val places = inMonth.placesLine()
             val days = dayRange(inMonth.map { it.day }.distinct())
             ContentsMonth(
@@ -233,7 +234,14 @@ fun IssueContentsScreen(
         }
     }
     val pastCover by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-    StatusBarPaper(visible = pastCover, color = palette.decoGround)
+    QuickReturnMasthead(
+        visible = rememberQuickReturnVisible(listState),
+        pastHead = pastCover,
+        runningHead = "NO.${model.year} · 目录",
+        backDescription = "返回年鉴",
+        onBack = onBack,
+        ground = palette.decoGround
+    )
     }
 }
 

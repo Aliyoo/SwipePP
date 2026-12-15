@@ -77,6 +77,8 @@ import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.components.atlasColors
+import androidx.compose.runtime.ReadOnlyComposable
 import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.MonoLine
@@ -87,9 +89,9 @@ import com.example.ui.theme.LocalFlipYearPalette
 private val PhotoPrint = RoundedCornerShape(3.dp)
 
 /** 山河图纸面上的墨、暗金、朱红（原型固定色）。 */
-internal val AtlasPaperInk = Color(0xFF1A1D1B)
-internal val AtlasPaperGold = Color(0xFF6E5313)
-internal val AtlasVermilion = Color(0xFF9E2A1D)
+internal val AtlasPaperInk: Color @Composable @ReadOnlyComposable get() = atlasColors.sheetInk
+internal val AtlasPaperGold: Color @Composable @ReadOnlyComposable get() = atlasColors.sheetGold
+internal val AtlasVermilion: Color @Composable @ReadOnlyComposable get() = atlasColors.verm
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -113,7 +115,7 @@ internal fun FootprintLocationOverview(
     onOrganizePlace: (FootprintScrubStop) -> Unit,
     onRescan: () -> Unit
 ) {
-    // 山河图的纸面底单：固定纸黄底、墨字、暗金，不随日夜主题翻转（原型 #EFE3C8 / #1A1D1B / #6E5313）。
+    // 山河图的底单：跟随画报主题，浅色是纸面墨字，深色是暗房底米字。
     val ink = AtlasPaperInk
     val gold = AtlasPaperGold
     val keyboard = LocalSoftwareKeyboardController.current
@@ -133,7 +135,7 @@ internal fun FootprintLocationOverview(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = DecoPaperCream,
+        containerColor = atlasColors.sheet,
         contentColor = ink,
         shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
         dragHandle = {
@@ -275,7 +277,7 @@ internal fun FootprintLocationOverview(
                                         MonoLine(
                                             if (place.unreviewedCount > 0) "${place.mediaCount} 张 · 待整理 ${place.unreviewedCount}"
                                             else "${place.mediaCount} 张",
-                                            Color(0xFF5A4A2A)
+                                            atlasColors.sheetMeta
                                         )
                                     }
                                     DecoIcon(DecoIconKind.CHEVRON_RIGHT, gold, iconSize = 18.dp)

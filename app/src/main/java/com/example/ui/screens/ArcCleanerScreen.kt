@@ -1167,12 +1167,15 @@ fun ArcCleanerScreen(
                 @Composable
                 fun cleanerAdaptiveAccessory() {
                     if (compactLandscape && activeItem !is CleanupCardItem.BurstStack) return
+                    // 单张与连拍共用同一高度的槽位：连拍放「保留第 N 张」，单张放手势说明。
+                    // 这样切换卡片时，卡片、元数据和三枚印都不会上下跳。
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
                             .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
+                            .then(if (compactLandscape) Modifier else Modifier.height(burstBestHeight))
                     ) {
                         when (val current = activeItem) {
                             is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
@@ -1240,18 +1243,35 @@ fun ArcCleanerScreen(
                             }
                         )
                     }
+                    // 三枚印下方的一行也固定高度：连拍是「逐帧对比」，单张是点按与长按的说明。
                     val burst = activeItem as? CleanupCardItem.BurstStack
-                    if (burst != null) {
-                        TextButton(
-                            onClick = { inspectingStack = burst },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("compare_burst_button")
-                        ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (compactLandscape) Modifier else Modifier.height(48.dp))
+                    ) {
+                        if (burst != null) {
+                            TextButton(
+                                onClick = { inspectingStack = burst },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("compare_burst_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_compare_count, burst.photos.size),
+                                    style = DecoType.Control,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
+                                )
+                            }
+                        } else if (!compactLandscape) {
                             Text(
-                                text = stringResource(R.string.cleaner_compare_count, burst.photos.size),
-                                style = DecoType.Control,
-                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                                text = stringResource(R.string.cleaner_gesture_hint_more),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.5f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("cleaner_gesture_hint_more")
                             )
                         }
                     }

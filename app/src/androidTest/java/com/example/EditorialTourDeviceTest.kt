@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
@@ -69,6 +70,11 @@ class EditorialTourDeviceTest {
         step("03-contents-list") {
             node("issue_contents").performScrollToNode(hasTestTag("issue_month_10"))
             node("issue_month_10")
+            // 往回推一点：细报头从顶上落下，带返回钮。
+            node("issue_contents").performTouchInput { swipeDown(startY = centerY - 120f, endY = centerY + 60f, durationMillis = 300L) }
+            ui.waitUntil(5_000) { exists("quick_return_masthead") }
+            node("quick_return_back")
+            settle()
         }
         step("04-month-feature") {
             node("issue_month_10").performClick()
