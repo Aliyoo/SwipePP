@@ -53,15 +53,13 @@ class CleanerActionRemediationDeviceTest {
             val trash = bottomAction("arc_trash_button")
             shot("07-cleaner-actions")
             val font = InstrumentationRegistry.getArguments().getString("expectedFontScale")!!.toFloat()
-            check(keep.right <= treasure.left && kotlin.math.abs(keep.centerY() - treasure.centerY()) <= 2)
-            if (font >= 1.25f) {
-                check(trash.top >= maxOf(keep.bottom, treasure.bottom)) {
-                    "Trash should be on its own row: ${keep} / ${treasure} / ${trash}"
-                }
-                check(trash.width() >= keep.width() + treasure.width() - 2)
-            } else {
-                check(treasure.right <= trash.left && kotlin.math.abs(keep.centerY() - trash.centerY()) <= 2)
+            // 审稿台三枚印一行排开：移出 · 留下（主印最大）· 珍藏；字号放大也不换行。
+            check(trash.right <= keep.left && keep.right <= treasure.left) {
+                "Seals should sit in one row: ${trash} / ${keep} / ${treasure}"
             }
+            check(kotlin.math.abs(keep.centerY() - treasure.centerY()) <= 2 && kotlin.math.abs(keep.centerY() - trash.centerY()) <= 2)
+            check(keep.width() > treasure.width() && keep.width() > trash.width())
+            if (font >= 1.25f) check(trash.width() >= 48)
             touch(keep)
             val remaining = await("keep persists one decision") {
                 runBlocking { dao.getCleanupSessionCards(session.sessionId) }
@@ -74,7 +72,7 @@ class CleanerActionRemediationDeviceTest {
 
     private fun bottomAction(tag: String): Rect = await("bottom action: $tag") {
         nodes().singleOrNull { it.resource?.substringAfterLast('/') == tag }?.bounds
-    }.also { check(it.top > 1200 && it.height() in 80..300) { "Invalid $tag bounds: $it" } }
+    }.also { check(it.top > 1200 && it.height() in 100..420) { "Invalid $tag bounds: $it" } }
 
     private data class Target(val labels: List<String>, val resource: String?, val bounds: Rect)
     private fun nodes(): List<Target> {

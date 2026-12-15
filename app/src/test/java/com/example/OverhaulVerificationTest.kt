@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -369,8 +371,10 @@ class OverhaulVerificationTest {
 
         composeRule.onNodeWithTag("burst_inspect_detail_1").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("photo_detail_lightbox").assertIsDisplayed()
-        composeRule.onNodeWithTag("lightbox_close_button").performClick()
+        // 整理流程里看单帧是「原地展开」，不进入查看器；收起后回到对比单。
+        composeRule.onNodeWithTag("cleaner_inplace_view").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("photo_detail_lightbox").assertCountEquals(0)
+        composeRule.onNodeWithTag("cleaner_inplace_collapse").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("confirm_burst_selection_button")

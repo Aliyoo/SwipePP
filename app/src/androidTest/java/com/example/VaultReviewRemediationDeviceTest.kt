@@ -278,18 +278,12 @@ class VaultReviewRemediationDeviceTest {
             val priorStates = runBlocking { dao.getPhotosByIds(session.customPhotoIds.toList()) }
                 .associate { it.id to it.photoStatus }
             assertEquals(0, decisions())
-            stage = "wait for a swipe pad or burst action"
+            stage = "wait for the trash seal of a single or burst card"
             fun exists(tag: String) = ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-            ui.waitUntil(20_000) { exists("single_swipe_gesture_pad") || exists("trash_burst_button") }
+            ui.waitUntil(20_000) { exists("arc_trash_button") || exists("trash_burst_button") }
             stage = "perform action and verify trash and session state"
-            if (exists("single_swipe_gesture_pad")) {
-                val step = -65f * context.resources.displayMetrics.density
-                node("single_swipe_gesture_pad").performTouchInput {
-                    down(center)
-                    moveBy(Offset(0f, step))
-                    moveBy(Offset(0f, step))
-                    up()
-                }
+            if (exists("arc_trash_button")) {
+                enabledNode("arc_trash_button").performTouchInput { click() }
             } else {
                 enabledNode("trash_burst_button").performTouchInput { click() }
             }

@@ -468,6 +468,27 @@
     <string name="cleaner_hint_swipe_down_keep">下滑保留</string>
     <string name="cleaner_gesture_pad_cd">手势决断区，向上拖动舍弃，向下拖动保留</string>
     <string name="cleaner_hint_shake_undo">摇一摇撤销</string>
+    <!-- 审稿台：一种手势只表达一个意思 -->
+    <string name="cleaner_deck_trash">移出</string>
+    <string name="cleaner_deck_keep">留下</string>
+    <string name="cleaner_deck_treasure">珍藏</string>
+    <string name="cleaner_deck_trash_cd">移出当前项，可在最近移出找回</string>
+    <string name="cleaner_deck_keep_cd">留下当前项</string>
+    <string name="cleaner_deck_treasure_cd">把当前项收入珍藏</string>
+    <string name="cleaner_gesture_hint">上滑移出 · 下滑留下 · 双击珍藏 · 长按更多</string>
+    <string name="cleaner_inplace_expand_label">原地展开</string>
+    <string name="cleaner_inplace_collapse">收起</string>
+    <string name="cleaner_inplace_collapse_hint">单击收起 · 双击放大</string>
+    <string name="cleaner_inplace_cd">原地展开的照片，单击收起</string>
+    <string name="cleaner_more_title">更多</string>
+    <string name="cleaner_more_skip_cd">先跳过这一项，稍后再看</string>
+    <string name="cleaner_more_compare">逐帧对比</string>
+    <string name="cleaner_undo_chip_trash">已移出 %1$d 项</string>
+    <string name="cleaner_undo_chip_keep">已留下 %1$d 项</string>
+    <string name="cleaner_undo_chip_treasure">已收入珍藏</string>
+    <string name="cleaner_undo_chip_generic">已处理</string>
+    <string name="cleaner_undo_chip_action">撤销</string>
+    <string name="cleaner_back_to">‹ %1$s</string>
     <string name="recommendation_reason_shared_label">与你珍藏的%1$s相近</string>
     <string name="recommendation_reason_burst_best">连拍优选</string>
     <string name="recommendation_reason_high_quality">高画质摄影</string>

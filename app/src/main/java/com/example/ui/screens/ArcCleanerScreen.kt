@@ -1,14 +1,11 @@
 package com.example.ui.screens
 
 import com.example.ui.theme.MotionTokens
-import com.example.ui.screens.cleaner.CleanerRelease
 import android.content.res.Configuration
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -22,9 +19,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,12 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,15 +64,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -108,29 +97,24 @@ import com.example.ui.CleanupCardItem
 import com.example.ui.components.ArcTimeScaleScrubber
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
-import com.example.ui.components.GalleryActionButton
-import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.DecoOrbTone
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.DecoSealButton
 import com.example.ui.components.DecoSealOrb
 import com.example.ui.components.DecoSheetDragHandle
 import com.example.ui.components.PhotoArtwork
-import com.example.ui.components.PhotoDetailLightbox
 import com.example.ui.components.formatPhotoDateTime
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.modalSheetTopClearance
 import com.example.ui.components.formatVideoDuration
 import com.example.ui.screens.cleaner.BurstComparisonSheet
+import com.example.ui.screens.cleaner.CleanerInPlaceView
 import com.example.ui.screens.cleaner.CleanupCompletedCelebration
-import com.example.ui.screens.cleaner.DecoVermStripButton
 import com.example.ui.screens.cleaner.ModernArcSwipeCard
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
-import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
-import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
@@ -143,7 +127,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
 private fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
@@ -248,9 +231,6 @@ fun ArcCleanerScreen(
     val configuration = LocalConfiguration.current
     val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
-    val reflowActions = largeActionText || configuration.screenWidthDp <= 360
-    val singleActionHeight = if (reflowActions) 52.dp else 54.dp
-    val burstActionHeight = if (reflowActions) 52.dp else 48.dp
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
@@ -364,10 +344,16 @@ fun ArcCleanerScreen(
     var burstSelectionOverrides by remember { mutableStateOf(emptyMap<String, Long>()) }
     var burstTargetOverrides by remember { mutableStateOf(emptyMap<String, Map<Long, Boolean>>()) }
     var assignmentTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
-    var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
-    var lightboxContextPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
-    var resumeBurstGroupIdAfterLightbox by remember { mutableStateOf<String?>(null) }
+    // 单击 = 原地展开（整理流程里不再进入查看器）；收起后若来自连拍对比则回到对比单。
+    var inPlacePhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+    var resumeBurstGroupIdAfterInPlace by remember { mutableStateOf<String?>(null) }
+    // 长按 = 更多（归入相册 / 跳过 / 逐帧对比），取代原来常驻在决断钮下面的次级按钮行。
+    var moreTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
+    // 每次决断后 4 秒的撤销条；serial 让连续两次同类决断也会重新计时。
+    var undoChip by remember { mutableStateOf<CleanerUndoChip?>(null) }
+    var undoChipSerial by remember { mutableStateOf(0L) }
     var shakeVisualPulse by remember { mutableStateOf(false) }
+    val pagerStateHolder = remember { mutableStateOf<PagerState?>(null) }
     var previousQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
     var awaitingUndoRestore by remember { mutableStateOf(false) }
     val initialQueueCount = maxOf(
@@ -397,11 +383,26 @@ fun ArcCleanerScreen(
     }
 
     val committingCards = remember { mutableSetOf<String>() }
-    fun commitDecision(record: SessionDecisionRecord, apply: ((Boolean) -> Unit) -> Unit) {
+    fun commitDecision(
+        record: SessionDecisionRecord,
+        chipKind: CleanerUndoChipKind = CleanerUndoChipKind.GENERIC,
+        apply: ((Boolean) -> Unit) -> Unit
+    ) {
         if (!committingCards.add(record.cardKey)) return
         apply { success ->
             committingCards.remove(record.cardKey)
-            if (success) recordDecision(record)
+            if (success) {
+                recordDecision(record)
+                undoChipSerial += 1
+                undoChip = CleanerUndoChip(
+                    kind = chipKind,
+                    count = when (chipKind) {
+                        CleanerUndoChipKind.TRASH -> record.trashedIds.size
+                        else -> record.keptDelta
+                    }.coerceAtLeast(1),
+                    serial = undoChipSerial
+                )
+            }
         }
     }
     val handleTrashSingle: (PhotoItemEntity) -> Unit = trashSingle@{ photo ->
@@ -411,7 +412,8 @@ fun ArcCleanerScreen(
                 cardKey = "single_${photo.id}",
                 trashedIds = setOf(photo.id),
                 trashedBytes = if (photo.isSample) 0 else photo.fileSizeBytes
-            )
+            ),
+            CleanerUndoChipKind.TRASH
         ) { done -> onTrashPhoto(photo, done) }
     }
     val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = keepSingle@{ photo, favorite ->
@@ -421,7 +423,8 @@ fun ArcCleanerScreen(
                 cardKey = "single_${photo.id}",
                 keptDelta = 1,
                 treasuredKeptDelta = if (favorite || photo.isFavorite) 1 else 0
-            )
+            ),
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
         ) { done -> onKeepPhoto(photo, favorite, done) }
     }
     val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = keepStack@{ stack, favorite ->
@@ -432,7 +435,8 @@ fun ArcCleanerScreen(
                 keptDelta = stack.photos.size,
                 treasuredKeptDelta = stack.photos.count { it.isFavorite } +
                     if (favorite && !stack.bestPhoto.isFavorite) 1 else 0
-            )
+            ),
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
         ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
     val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>?) -> Unit = keepBest@{ stack, chosen, explicitTargetIds ->
@@ -450,7 +454,8 @@ fun ArcCleanerScreen(
                 treasuredKeptDelta = stack.photos.count { it.id !in trashedIdSet && it.isFavorite },
                 trashedIds = trashedIdSet,
                 trashedBytes = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
-            )
+            ),
+            if (trashedIdSet.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
         ) { done -> onKeepBestInStackSelection(stack, chosen, trashedIdSet, done) }
     }
     val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
@@ -464,7 +469,8 @@ fun ArcCleanerScreen(
                 treasuredKeptDelta = stack.photos.count { it.isFavorite },
                 trashedIds = targets.mapTo(HashSet()) { it.id },
                 trashedBytes = targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
-            )
+            ),
+            if (targets.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
         ) { done -> onTrashEntireStack(stack, done) }
     }
 
@@ -480,6 +486,12 @@ fun ArcCleanerScreen(
                 shakeVisualPulse = false
             }
         }
+    }
+
+    LaunchedEffect(undoChip?.serial) {
+        if (undoChip == null) return@LaunchedEffect
+        delay(MotionTokens.UNDO_WINDOW_MS)
+        undoChip = null
     }
 
     LaunchedEffect(displayedQueue) {
@@ -592,6 +604,7 @@ fun ArcCleanerScreen(
                     onClick = {
                         if (performSessionUndo(triggeredByShake = false)) {
                             haptics.undoPulse()
+                            undoChip = null
                         }
                     },
                     enabled = undoStackDepth > 0,
@@ -761,6 +774,7 @@ fun ArcCleanerScreen(
                     initialPage = initialFocusIndex.coerceIn(0, displayedQueue.lastIndex),
                     pageCount = { displayedQueue.size }
                 )
+                SideEffect { pagerStateHolder.value = pagerState }
                 var hasAppliedInitialFocus by remember(initialFocusDay) {
                     mutableStateOf(initialFocusDay == null || displayedQueue.isNotEmpty())
                 }
@@ -768,7 +782,6 @@ fun ArcCleanerScreen(
 
                 val safePage = pagerState.currentPage.coerceIn(0, displayedQueue.lastIndex)
                 val activeItem = displayedQueue[safePage]
-                val activeDragOffsetY = remember(activeItem.stableKey) { mutableFloatStateOf(0f) }
 
                 LaunchedEffect(displayedQueue, pendingRestoreFocusKey, onlyFocusedDay) {
                     if (displayedQueue.isEmpty()) return@LaunchedEffect
@@ -919,7 +932,7 @@ fun ArcCleanerScreen(
                                         (pagerState.currentPage - index) + safeFrac
                                     },
                                     isFocused = isFocused,
-                                    isVideoPlaybackActive = isFocused && lightboxPhoto == null,
+                                    isVideoPlaybackActive = isFocused && inPlacePhoto == null && moreTarget == null,
                                     haptics = haptics,
                                     onSwipeUpTrash = {
                                         haptics.swipeDeleteConfirm()
@@ -949,29 +962,37 @@ fun ArcCleanerScreen(
                                                     runCatching { pagerState.animateScrollToPage(index) }
                                                 }
                                             }
+                                            // 连拍的「原地展开」就是把整组摊开逐帧看。
                                             item is CleanupCardItem.BurstStack -> inspectingStack = item
                                             item is CleanupCardItem.SinglePhoto -> {
-                                                resumeBurstGroupIdAfterLightbox = null
-                                                lightboxContextPhotos = displayedQueue.map { it.primaryPhoto }
-                                                lightboxPhoto = item.photo
+                                                resumeBurstGroupIdAfterInPlace = null
+                                                inPlacePhoto = item.photo
                                             }
                                         }
                                     },
                                     onOpenFullscreen = { photo ->
-                                        resumeBurstGroupIdAfterLightbox = null
-                                        lightboxContextPhotos = if (item is CleanupCardItem.BurstStack) {
-                                            item.photos
-                                        } else {
-                                            displayedQueue.map { it.primaryPhoto }
-                                        }
-                                        lightboxPhoto = photo
+                                        resumeBurstGroupIdAfterInPlace = null
+                                        inPlacePhoto = photo
                                     },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    externalDragOffsetY = if (isFocused) activeDragOffsetY else null
+                                    onLongPress = {
+                                        if (isFocused) moreTarget = item
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
                     }
+
+                    CleanerUndoChipBar(
+                        chip = undoChip,
+                        onUndo = {
+                            if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                            undoChip = null
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                    )
                 }
 
                 }
@@ -1077,9 +1098,8 @@ fun ArcCleanerScreen(
                                     .clip(RoundedCornerShape(2.dp))
                                     .border(1.2.dp, DecoGold, RoundedCornerShape(2.dp))
                                     .clickable {
-                                        resumeBurstGroupIdAfterLightbox = null
-                                        lightboxContextPhotos = current.photos
-                                        lightboxPhoto = current.bestPhoto
+                                        resumeBurstGroupIdAfterInPlace = null
+                                        inPlacePhoto = current.bestPhoto
                                     }
                                     .testTag("burst_best_thumb_preview")
                             ) {
@@ -1129,182 +1149,20 @@ fun ArcCleanerScreen(
                     }
                 }
 
-                fun settlePadGesture(
-                    release: CleanerRelease,
-                    velocityY: Float,
-                    cancelled: Boolean,
-                    trashThresholdPx: Float,
-                    keepThresholdPx: Float,
-                    flingMinDistancePx: Float,
-                    flingVelocityPxPerSec: Float,
-                    exitUpPx: Float,
-                    exitDownPx: Float,
-                    current: CleanupCardItem.SinglePhoto
-                ) {
-                    val currentY = activeDragOffsetY.floatValue
-                    val intent = release.decide(currentY, velocityY, trashThresholdPx,
-                        keepThresholdPx, flingMinDistancePx, flingVelocityPxPerSec, cancelled)
-                    val shouldTrash = intent < 0
-                    val shouldKeep = intent > 0
-                    scope.launch {
-                        when {
-                            shouldTrash -> {
-                                animate(
-                                    initialValue = activeDragOffsetY.floatValue,
-                                    targetValue = -exitUpPx,
-                                    initialVelocity = velocityY,
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                ) { value, _ -> activeDragOffsetY.floatValue = value }
-                                haptics.swipeDeleteConfirm()
-                                handleTrashSingle(current.photo)
-                                delay(320L)
-                                activeDragOffsetY.floatValue = 0f
-                            }
-                            shouldKeep -> {
-                                animate(
-                                    initialValue = activeDragOffsetY.floatValue,
-                                    targetValue = exitDownPx,
-                                    initialVelocity = velocityY,
-                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                ) { value, _ -> activeDragOffsetY.floatValue = value }
-                                haptics.swipeKeepConfirm()
-                                handleKeepSingle(current.photo, false)
-                                delay(320L)
-                                activeDragOffsetY.floatValue = 0f
-                            }
-                            else -> {
-                                animate(
-                                    initialValue = activeDragOffsetY.floatValue,
-                                    targetValue = 0f,
-                                    initialVelocity = velocityY,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                ) { value, _ -> activeDragOffsetY.floatValue = value }
-                            }
-                        }
-                    }
-                }
-
                 @Composable
-                fun cleanerSingleGesturePad(current: CleanupCardItem.SinglePhoto) {
-                    val padCd = stringResource(R.string.cleaner_gesture_pad_cd)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                fun cleanerGestureHint() {
+                    // 原来的「手势决断区」是一块可以拖的假卡片：两套拖拽、两种语义。
+                    // 现在卡片本身就是唯一的拖拽对象，这里只留一行说明。
+                    Text(
+                        text = stringResource(R.string.cleaner_gesture_hint),
+                        style = DecoType.Meta,
+                        color = DecoInkOnGround.copy(alpha = 0.62f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(burstBestHeight)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(DecoGround.copy(alpha = 0.42f))
-                            .border(1.dp, DecoGold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
-                            .semantics(mergeDescendants = true) { contentDescription = padCd }
-                            .pointerInput(current.stableKey) {
-                                val trashThresholdPx = 78.dp.toPx()
-                                val keepThresholdPx = 76.dp.toPx()
-                                val flingMinDistancePx = 42.dp.toPx()
-                                val maxUpDragPx = 260.dp.toPx()
-                                val maxDownDragPx = 180.dp.toPx()
-                                val exitUpPx = 420.dp.toPx()
-                                val exitDownPx = 320.dp.toPx()
-                                val flingVelocityPxPerSec = 560.dp.toPx()
-                                var release = CleanerRelease()
-                                var velocityTracker = VelocityTracker()
-                                var lastDragPosition = Offset.Zero
-                                var crossedDirection = 0
-                                detectVerticalDragGestures(
-                                    onDragStart = { offset ->
-                                        release = CleanerRelease()
-                                        velocityTracker = VelocityTracker()
-                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), offset)
-                                        lastDragPosition = offset
-                                        crossedDirection = 0
-                                    },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                        lastDragPosition = change.position
-                                        val next = (activeDragOffsetY.floatValue + dragAmount).coerceIn(-maxUpDragPx, maxDownDragPx)
-                                        release.track(next)
-                                        val nextDirection = when {
-                                            next < -trashThresholdPx -> -1
-                                            next > keepThresholdPx -> 1
-                                            else -> 0
-                                        }
-                                        if (nextDirection != 0 && nextDirection != crossedDirection) {
-                                            haptics.swipeThresholdDetent(isTrash = nextDirection == -1)
-                                        }
-                                        crossedDirection = nextDirection
-                                        activeDragOffsetY.floatValue = next
-                                    },
-                                    onDragEnd = {
-                                        velocityTracker.addPosition(SystemClock.uptimeMillis(), lastDragPosition)
-                                        settlePadGesture(
-                                            release = release,
-                                            velocityY = velocityTracker.calculateVelocity().y,
-                                            cancelled = false,
-                                            trashThresholdPx = trashThresholdPx,
-                                            keepThresholdPx = keepThresholdPx,
-                                            flingMinDistancePx = flingMinDistancePx,
-                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
-                                            exitUpPx = exitUpPx,
-                                            exitDownPx = exitDownPx,
-                                            current = current
-                                        )
-                                    },
-                                    onDragCancel = {
-                                        settlePadGesture(
-                                            release = release,
-                                            velocityY = 0f,
-                                            cancelled = true,
-                                            trashThresholdPx = trashThresholdPx,
-                                            keepThresholdPx = keepThresholdPx,
-                                            flingMinDistancePx = flingMinDistancePx,
-                                            flingVelocityPxPerSec = flingVelocityPxPerSec,
-                                            exitUpPx = exitUpPx,
-                                            exitDownPx = exitDownPx,
-                                            current = current
-                                        )
-                                    }
-                                )
-                            }
-                            .padding(horizontal = 14.dp)
-                            .testTag("single_swipe_gesture_pad")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            DecoIcon(
-                                kind = DecoIconKind.ARROW_UP,
-                                color = DecoVerm,
-                                iconSize = 15.dp
-                            )
-                            Text(
-                                text = stringResource(R.string.cleaner_hint_swipe_up_trash),
-                                style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                color = DecoVerm
-                            )
-                        }
-                        DecoIcon(
-                            kind = DecoIconKind.SWIPE_VERTICAL,
-                            color = DecoGold,
-                            iconSize = 18.dp
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cleaner_hint_swipe_down_keep),
-                                style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                color = DecoGold
-                            )
-                            DecoIcon(
-                                kind = DecoIconKind.ARROW_DOWN,
-                                color = DecoGold,
-                                iconSize = 15.dp
-                            )
-                        }
-                    }
+                            .testTag("cleaner_gesture_hint")
+                    )
                 }
 
                 @Composable
@@ -1319,85 +1177,24 @@ fun ArcCleanerScreen(
                     ) {
                         when (val current = activeItem) {
                             is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
-                            is CleanupCardItem.SinglePhoto -> cleanerSingleGesturePad(current)
+                            is CleanupCardItem.SinglePhoto -> cleanerGestureHint()
                         }
                     }
                 }
 
                 @Composable
                 fun cleanerActionDeck() {
-                // Bottom-anchored core action deck. The burst-only recommendation lives in the
-                // adaptive accessory slot, so single photos no longer reserve empty space for it.
-                @Composable
-                fun secondaryActionRow(onAssign: () -> Unit) {
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val assignCd = stringResource(R.string.cleaner_action_assign_album_cd)
-                        TextButton(
-                            onClick = onAssign,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics { contentDescription = assignCd }
-                                .testTag("arc_assign_album_button")
-                        ) {
-                            DecoIcon(
-                                kind = DecoIconKind.FOLDER,
-                                color = DecoGold,
-                                iconSize = 12.dp
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.cleaner_action_assign_album),
-                                style = DecoType.Control,
-                                color = DecoInkOnGround.copy(alpha = 0.72f)
-                            )
-                        }
-                        if (displayedQueue.size > 1 && !compactLandscape) {
-                            val skipCd = stringResource(R.string.cleaner_action_skip_cd)
-                            TextButton(
-                                onClick = {
-                                    val nextPage = (safePage + 1) % displayedQueue.size
-                                    scope.launch {
-                                        runCatching { pagerState.animateScrollToPage(nextPage) }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .semantics {
-                                        contentDescription = skipCd
-                                    }
-                                    .testTag("arc_skip_button")
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.cleaner_action_skip),
-                                    style = DecoType.Control,
-                                    color = DecoInkOnGround.copy(alpha = 0.72f)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                DecoIcon(
-                                    kind = DecoIconKind.CHEVRON_RIGHT,
-                                    color = DecoGold,
-                                    iconSize = 12.dp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.BottomCenter,
+                // 审稿台三枚印：移出（朱红实印）· 留下（金环主印，最大）· 珍藏（金环小章）。
+                // 次级动作（归入相册 / 跳过 / 逐帧对比）都收进长按「更多」。
+                val sideOrb = if (compactLandscape) 48.dp else 56.dp
+                val mainOrb = if (compactLandscape) 60.dp else 72.dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (compactLandscape) {
-                                Modifier.heightIn(min = 76.dp)
-                            } else {
-                                Modifier.heightIn(min = maxOf(singleActionHeight, burstActionHeight) + 56.dp)
-                            }
-                        )
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = if (compactLandscape) 4.dp else 10.dp)
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
@@ -1407,134 +1204,59 @@ fun ArcCleanerScreen(
                         },
                         label = "arc_action_deck"
                     ) { current ->
-                        when (current) {
-                            is CleanupCardItem.BurstStack -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CleanerActionRows(
-                                        reflow = reflowActions,
-                                        first = { slot ->
-                                            GalleryActionButton(
-                                                text = stringResource(R.string.cleaner_keep_all),
-                                                onClick = {
-                                                    haptics.swipeKeepConfirm()
-                                                    handleKeepEntireStack(current, false)
-                                                },
-                                                tone = GalleryButtonTone.IMMERSIVE,
-                                                // 次要钮去图标：三钮等分窄屏放不下「整组回收」，图标让位给朱红主 CTA
-                                                height = burstActionHeight,
-                                                shape = RoundedCornerShape(3.dp),
-                                                modifier = slot
-                                                    .height(burstActionHeight)
-                                                    .testTag("keep_all_burst_button")
-                                            )
-                                        },
-                                        second = { slot ->
-                                            GalleryActionButton(
-                                                text = stringResource(R.string.cleaner_compare_count, current.photos.size),
-                                                onClick = { inspectingStack = current },
-                                                tone = GalleryButtonTone.IMMERSIVE,
-                                                height = burstActionHeight,
-                                                shape = RoundedCornerShape(3.dp),
-                                                modifier = slot
-                                                    .height(burstActionHeight)
-                                                    .testTag("compare_burst_button")
-                                            )
-                                        },
-                                        destructive = { slot ->
-                                            DecoVermStripButton(
-                                                title = stringResource(if (current.photos.any { it.isFavorite }) R.string.cleaner_trash_untreasured_stack else R.string.cleaner_trash_stack),
-                                                // 三钮等分下 24dp 图标会挤掉 4 字标题被省略，让位给文字；
-                                                // 字号/字距收窄与同排 IMMERSIVE 按钮齐平，避免窄格 4 字截断
-                                                height = burstActionHeight,
-                                                titleFontSize = 14.sp,
-                                                titleLetterSpacing = 1.sp,
-                                                horizontalPadding = if (reflowActions) 14.dp else 8.dp,
-                                                centerTitle = reflowActions,
-                                                onClick = {
-                                                    haptics.swipeDeleteConfirm()
-                                                    handleTrashEntireStack(current)
-                                                },
-                                                modifier = slot
-                                                    .height(burstActionHeight)
-                                                    .testTag("trash_burst_button")
-                                            )
-                                        }
-                                    )
-                                    secondaryActionRow { assignmentTarget = current }
+                        val isBurst = current is CleanupCardItem.BurstStack
+                        CleanerDecisionOrbs(
+                            sideOrbSize = sideOrb,
+                            mainOrbSize = mainOrb,
+                            trashTag = if (isBurst) "trash_burst_button" else "arc_trash_button",
+                            keepTag = if (isBurst) "keep_all_burst_button" else "arc_keep_button",
+                            treasureTag = if (isBurst) "favorite_burst_button" else "arc_favorite_button",
+                            trashLabel = when {
+                                current is CleanupCardItem.BurstStack && current.photos.any { it.isFavorite } ->
+                                    stringResource(R.string.cleaner_trash_untreasured_stack)
+                                isBurst -> stringResource(R.string.cleaner_trash_stack)
+                                else -> stringResource(R.string.cleaner_deck_trash_cd)
+                            },
+                            keepLabel = if (isBurst) stringResource(R.string.cleaner_keep_all) else stringResource(R.string.cleaner_deck_keep_cd),
+                            onTrash = {
+                                haptics.swipeDeleteConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleTrashSingle(current.photo)
+                                    is CleanupCardItem.BurstStack -> handleTrashEntireStack(current)
+                                }
+                            },
+                            onKeep = {
+                                haptics.swipeKeepConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, false)
+                                    is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, false)
+                                }
+                            },
+                            onTreasure = {
+                                haptics.swipeKeepConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, true)
+                                    is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, true)
                                 }
                             }
-
-                            is CleanupCardItem.SinglePhoto -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CleanerActionRows(
-                                        reflow = reflowActions,
-                                        first = { slot ->
-                                            GalleryActionButton(
-                                                text = stringResource(R.string.action_keep),
-                                                onClick = {
-                                                    haptics.swipeKeepConfirm()
-                                                    handleKeepSingle(current.photo, false)
-                                                },
-                                                tone = GalleryButtonTone.IMMERSIVE,
-                                                height = singleActionHeight,
-                                                shape = RoundedCornerShape(3.dp),
-                                                modifier = slot
-                                                    .height(singleActionHeight)
-                                                    .testTag("arc_keep_button")
-                                            )
-                                        },
-                                        second = { slot ->
-                                            GalleryActionButton(
-                                                text = stringResource(R.string.action_add_treasure),
-                                                onClick = {
-                                                    haptics.swipeKeepConfirm()
-                                                    handleKeepSingle(current.photo, true)
-                                                },
-                                                tone = GalleryButtonTone.IMMERSIVE,
-                                                height = singleActionHeight,
-                                                shape = RoundedCornerShape(3.dp),
-                                                modifier = slot
-                                                    .height(singleActionHeight)
-                                                    .testTag("arc_favorite_button")
-                                            )
-                                        },
-                                        destructive = { slot ->
-                                            DecoVermStripButton(
-                                                title = stringResource(R.string.action_trash),
-                                                height = singleActionHeight,
-                                                titleFontSize = 14.sp,
-                                                titleLetterSpacing = 0.5.sp,
-                                                horizontalPadding = if (reflowActions) 14.dp else 8.dp,
-                                                centerTitle = reflowActions,
-                                                onClick = {
-                                                    haptics.swipeDeleteConfirm()
-                                                    handleTrashSingle(current.photo)
-                                                },
-                                                modifier = slot
-                                                    .height(singleActionHeight)
-                                                    .testTag("arc_trash_button")
-                                            )
-                                        }
-                                    )
-                                    secondaryActionRow { assignmentTarget = current }
-                                }
-                            }
+                        )
+                    }
+                    val burst = activeItem as? CleanupCardItem.BurstStack
+                    if (burst != null) {
+                        TextButton(
+                            onClick = { inspectingStack = burst },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("compare_burst_button")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cleaner_compare_count, burst.photos.size),
+                                style = DecoType.Control,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
                         }
                     }
                 }
-
                 }
 
                 if (compactLandscape) {
@@ -1578,6 +1300,24 @@ fun ArcCleanerScreen(
                 }
             }
         }
+
+        inPlacePhoto?.let { photo ->
+            key(photo.id) {
+                CleanerInPlaceView(
+                    photo = photo,
+                    onCollapse = {
+                        inPlacePhoto = null
+                        val resumeId = resumeBurstGroupIdAfterInPlace
+                        resumeBurstGroupIdAfterInPlace = null
+                        if (resumeId != null) {
+                            inspectingStack = displayedQueue.filterIsInstance<CleanupCardItem.BurstStack>()
+                                .firstOrNull { it.groupId == resumeId }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
     }
 
     assignmentTarget?.let { target ->
@@ -1606,7 +1346,8 @@ fun ArcCleanerScreen(
                         cardKey = target.stableKey,
                         keptDelta = photos.size,
                         treasuredKeptDelta = photos.count { it.isFavorite }
-                    )
+                    ),
+                    CleanerUndoChipKind.KEEP
                 ) { done ->
                     onAssignPhotosToAlbum(photos, target.stableKey, albumName, targetYear, targetMonth, done)
                 }
@@ -1614,49 +1355,29 @@ fun ArcCleanerScreen(
         )
     }
 
-    lightboxPhoto?.let { photo ->
-        val flatPhotos = remember(lightboxContextPhotos, displayedQueue) {
-            lightboxContextPhotos.ifEmpty { displayedQueue.map { it.primaryPhoto } }
-        }
-        val startIdx = remember(photo, flatPhotos) {
-            flatPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
-        }
-        val isFromBurstStack = resumeBurstGroupIdAfterLightbox != null ||
-            displayedQueue.any { it is CleanupCardItem.BurstStack && it.photos.any { p -> p.id == photo.id } }
-        PhotoDetailLightbox(
-            photo = photo,
-            photos = flatPhotos,
-            initialIndex = startIdx,
-            onDismiss = {
-                lightboxPhoto = null
-                val resumeId = resumeBurstGroupIdAfterLightbox
-                resumeBurstGroupIdAfterLightbox = null
-                if (resumeId != null) {
-                    inspectingStack = displayedQueue.filterIsInstance<CleanupCardItem.BurstStack>()
-                        .firstOrNull { it.groupId == resumeId }
+    moreTarget?.let { target ->
+        CleanerMoreSheet(
+            target = target,
+            canSkip = displayedQueue.size > 1,
+            onDismiss = { moreTarget = null },
+            onAssignAlbum = {
+                moreTarget = null
+                assignmentTarget = target
+            },
+            onSkip = {
+                moreTarget = null
+                val currentIdx = displayedQueue.indexOfFirst { it.stableKey == target.stableKey }
+                if (currentIdx >= 0 && displayedQueue.size > 1) {
+                    val nextPage = (currentIdx + 1) % displayedQueue.size
+                    scope.launch { runCatching { pagerStateHolder.value?.animateScrollToPage(nextPage) } }
                 }
             },
-            onKeep = { target, fav ->
-                // A lightbox opened from a burst still represents a single media
-                // decision. Route it through the same session-aware handler as a
-                // standalone card; calling the callback directly skips progress,
-                // history/undo and summary accounting.
-                handleKeepSingle(target, fav)
-            },
-            onTrash = { target ->
-                handleTrashSingle(target)
-            },
-            onToggleFavorite = { target, newFavorite ->
-                val isActiveSingleCard = displayedQueue.any {
-                    it is CleanupCardItem.SinglePhoto && it.photo.id == target.id
+            onCompare = (target as? CleanupCardItem.BurstStack)?.let { stack ->
+                {
+                    moreTarget = null
+                    inspectingStack = stack
                 }
-                if (!isFromBurstStack && newFavorite && isActiveSingleCard) {
-                    handleKeepSingle(target, true)
-                } else {
-                    onToggleFavorite(target, newFavorite)
-                }
-            },
-            livePhotoSource = lightboxPhotoStateSource
+            }
         )
     }
 
@@ -1686,39 +1407,233 @@ fun ArcCleanerScreen(
                     burstSelectionOverrides = burstSelectionOverrides + (stack.groupId to chosen.id)
                 },
                 onInspectPhoto = { targetPhoto ->
-                    // Dismiss sheet window temporarily so FullScreenOverlayHost Lightbox renders cleanly on top,
-                    // then restore BurstComparisonSheet upon Lightbox dismissal
-                    resumeBurstGroupIdAfterLightbox = stack.groupId
+                    // 关掉对比单再原地展开，收起后回到对比单（选择与勾选都保留在 overrides 里）。
+                    resumeBurstGroupIdAfterInPlace = stack.groupId
                     inspectingStack = null
-                    lightboxContextPhotos = stack.photos
-                    lightboxPhoto = targetPhoto
+                    inPlacePhoto = targetPhoto
                 }
             )
         }
     }
 }
 
+internal enum class CleanerUndoChipKind { TRASH, KEEP, TREASURE, GENERIC }
+
+internal data class CleanerUndoChip(
+    val kind: CleanerUndoChipKind,
+    val count: Int,
+    val serial: Long
+)
+
+/**
+ * 每次决断后浮出的撤销条：奶油纸底、墨色字，右侧一个「撤销」，4 秒后自行收起。
+ * 头部的撤销仍在（可以连续撤多步），这里只负责「刚才那一下」。
+ */
+@Composable
+private fun CleanerUndoChipBar(
+    chip: CleanerUndoChip?,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val motion = com.example.ui.theme.LocalMotion.current
+    // 退场时保留最后一条的文字，避免淡出过程中文字先消失。
+    var lastChip by remember { mutableStateOf(chip) }
+    if (chip != null) lastChip = chip
+    AnimatedVisibility(
+        visible = chip != null,
+        enter = motion.chipEnter(),
+        exit = motion.chipExit(),
+        modifier = modifier
+    ) {
+        val shown = lastChip ?: return@AnimatedVisibility
+        val message = when (shown.kind) {
+            CleanerUndoChipKind.TRASH -> stringResource(R.string.cleaner_undo_chip_trash, shown.count)
+            CleanerUndoChipKind.KEEP -> stringResource(R.string.cleaner_undo_chip_keep, shown.count)
+            CleanerUndoChipKind.TREASURE -> stringResource(R.string.cleaner_undo_chip_treasure)
+            CleanerUndoChipKind.GENERIC -> stringResource(R.string.cleaner_undo_chip_generic)
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = DecoPaperCream,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .testTag("cleaner_undo_chip")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+            ) {
+                Text(
+                    text = message,
+                    style = DecoType.Control,
+                    color = com.example.ui.theme.DecoInkDeep
+                )
+                TextButton(
+                    onClick = onUndo,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cleaner_undo_chip_action")
+                ) {
+                    Text(
+                        text = stringResource(R.string.cleaner_undo_chip_action),
+                        style = DecoType.Control.copy(fontWeight = FontWeight.SemiBold),
+                        color = DecoVermInk
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 三枚决断印：移出（朱红实印）· 留下（金环主印，最大，居中）· 珍藏（金环小章）。
+ * 印面只写两个字；无障碍朗读用完整说法。
+ */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun CleanerActionRows(
-    reflow: Boolean,
-    first: @Composable (Modifier) -> Unit,
-    second: @Composable (Modifier) -> Unit,
-    destructive: @Composable (Modifier) -> Unit
+private fun CleanerDecisionOrbs(
+    sideOrbSize: androidx.compose.ui.unit.Dp,
+    mainOrbSize: androidx.compose.ui.unit.Dp,
+    trashTag: String,
+    keepTag: String,
+    treasureTag: String,
+    trashLabel: String,
+    keepLabel: String,
+    onTrash: () -> Unit,
+    onKeep: () -> Unit,
+    onTreasure: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { testTagsAsResourceId = true }
+    ) {
+        DecoSealOrb(
+            label = stringResource(R.string.cleaner_deck_trash),
+            onClick = onTrash,
+            orbSize = sideOrbSize,
+            tone = DecoOrbTone.VERM_SOLID,
+            testTag = trashTag,
+            accessibilityLabel = trashLabel
+        )
+        DecoSealOrb(
+            label = stringResource(R.string.cleaner_deck_keep),
+            onClick = onKeep,
+            orbSize = mainOrbSize,
+            tone = DecoOrbTone.GOLD_RING_HALO,
+            testTag = keepTag,
+            accessibilityLabel = keepLabel
+        )
+        DecoSealOrb(
+            label = stringResource(R.string.cleaner_deck_treasure),
+            onClick = onTreasure,
+            orbSize = sideOrbSize,
+            tone = DecoOrbTone.GOLD_RING,
+            testTag = treasureTag,
+            accessibilityLabel = stringResource(R.string.cleaner_deck_treasure_cd)
+        )
+    }
+}
+
+/** 长按卡片弹出的「更多」：归入相册、先跳过、（连拍）逐帧对比。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CleanerMoreSheet(
+    target: CleanupCardItem,
+    canSkip: Boolean,
+    onDismiss: () -> Unit,
+    onAssignAlbum: () -> Unit,
+    onSkip: () -> Unit,
+    onCompare: (() -> Unit)?
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = DecoMat,
+        shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp),
+        dragHandle = { DecoSheetDragHandle() },
+        modifier = Modifier.testTag("cleaner_more_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.cleaner_more_title),
+                style = DecoType.Sheet,
+                color = DecoInkOnGround,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Text(
+                text = buildString {
+                    append(formatPhotoDateTime(target.primaryPhoto.takenAtMillis))
+                    target.primaryPhoto.locationName?.takeIf { it.isNotBlank() }?.let {
+                        append(" · ")
+                        append(it)
+                    }
+                },
+                style = DecoType.Meta,
+                color = DecoInkOnGround.copy(alpha = 0.62f),
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            CleanerMoreRow(
+                label = stringResource(R.string.cleaner_action_assign_album),
+                description = stringResource(R.string.cleaner_action_assign_album_cd),
+                tag = "arc_assign_album_button",
+                onClick = onAssignAlbum
+            )
+            if (onCompare != null) {
+                CleanerMoreRow(
+                    label = stringResource(R.string.cleaner_more_compare),
+                    description = stringResource(R.string.cleaner_more_compare),
+                    tag = "more_compare_button",
+                    onClick = onCompare
+                )
+            }
+            if (canSkip) {
+                CleanerMoreRow(
+                    label = stringResource(R.string.cleaner_action_skip),
+                    description = stringResource(R.string.cleaner_more_skip_cd),
+                    tag = "arc_skip_button",
+                    onClick = onSkip
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanerMoreRow(
+    label: String,
+    description: String,
+    tag: String,
+    onClick: () -> Unit
 ) {
     Column(
-        modifier = Modifier.semantics { testTagsAsResourceId = true },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .testTag(tag),
+        verticalArrangement = Arrangement.Center
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            first(Modifier.weight(1f))
-            second(Modifier.weight(1f))
-            if (!reflow) destructive(Modifier.weight(1f))
-        }
-        if (reflow) destructive(Modifier.fillMaxWidth())
+        Text(
+            text = label,
+            style = DecoType.RowTitle,
+            color = DecoInkOnGround
+        )
     }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(DecoInkOnGround.copy(alpha = 0.12f))
+    )
 }

@@ -167,16 +167,8 @@ class CalendarMonthCleanupDeviceTest {
         fun cards() = runBlocking { dao.getCleanupSessionCards(session.sessionId) }
         assertEquals(3, cards().size)
         checkDate(12, 1, 3)
-        val dp = context.resources.displayMetrics.density
-        node("single_swipe_gesture_pad").performTouchInput {
-            down(center)
-            moveBy(Offset(0f, -75f * dp))
-            moveBy(Offset(0f, -75f * dp))
-            moveBy(Offset(0f, 38f * dp))
-            up()
-        }
-        ui.waitForIdle()
-        SystemClock.sleep(650)
+        // 审稿台下方只剩一行手势说明，说明本身不可拖动、不会决断。
+        node("cleaner_gesture_hint")
         assertEquals(0, cards().count { it.processed })
         node("arc_keep_button").performClick()
         ui.waitUntil(15_000) { cards().count { it.processed } == 1 }

@@ -142,15 +142,16 @@ class ArcCleanerUndoRobolectricTest {
         assertEquals(2, queue.size)
     }
 
-    @Test
-    fun singleGesturePadSwipeUpDeletesCurrentCard() {
+    private fun setTwoCardCleaner(
+        onKeep: (PhotoItemEntity, Boolean) -> Unit = { _, _ -> },
+        onTrash: (PhotoItemEntity) -> Unit = {}
+    ): () -> List<Long> {
         val p1 = samplePhoto(41L, 1_000L)
         val p2 = samplePhoto(42L, 2_000L)
         var queue by mutableStateOf<List<CleanupCardItem>>(listOf(
             CleanupCardItem.SinglePhoto(p1),
             CleanupCardItem.SinglePhoto(p2)
         ))
-
         composeRule.setContent {
             FlipYearTheme {
                 ArcCleanerScreen(
@@ -159,8 +160,13 @@ class ArcCleanerUndoRobolectricTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _, done -> done(true) },
+                    onKeepPhoto = { photo, favorite, done ->
+                        onKeep(photo, favorite)
+                        queue = queue.filterNot { it.primaryPhoto.id == photo.id }
+                        done(true)
+                    },
                     onTrashPhoto = { photo, done ->
+                        onTrash(photo)
                         queue = queue.filterNot { it.primaryPhoto.id == photo.id }
                         done(true)
                     },
@@ -172,107 +178,84 @@ class ArcCleanerUndoRobolectricTest {
                 )
             }
         }
-
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("single_swipe_gesture_pad").performTouchInput {
-            down(center)
-            moveBy(Offset(0f, -140f))
-            moveBy(Offset(0f, -180f))
-            up()
-        }
-        composeRule.mainClock.advanceTimeBy(1200L)
-        composeRule.waitForIdle()
-
-        assertEquals(listOf(42L), queue.map { it.primaryPhoto.id })
+        return { queue.map { it.primaryPhoto.id } }
     }
 
     @Test
-    fun cancelledGesturePadDragDoesNotDeleteCurrentCard() {
-        val p1 = samplePhoto(51L, 1_000L)
-        val p2 = samplePhoto(52L, 2_000L)
-        var queue by mutableStateOf<List<CleanupCardItem>>(listOf(
-            CleanupCardItem.SinglePhoto(p1),
-            CleanupCardItem.SinglePhoto(p2)
-        ))
+    fun singleTapExpandsInPlaceAndNeverOpensViewer() {
+        var decided = false
+        val ids = setTwoCardCleaner(onKeep = { _, _ -> decided = true }, onTrash = { decided = true })
 
-        composeRule.setContent {
-            FlipYearTheme {
-                ArcCleanerScreen(
-                    title = "整理 2025年6月",
-                    monthNumber = 6,
-                    queue = queue,
-                    undoStackDepth = 0,
-                    onBack = {},
-                    onKeepPhoto = { _, _, done -> done(true) },
-                    onTrashPhoto = { photo, done ->
-                        queue = queue.filterNot { it.primaryPhoto.id == photo.id }
-                        done(true)
-                    },
-                    onKeepEntireStack = { _, _, done -> done(true) },
-                    onKeepBestInStack = { _, _, done -> done(true) },
-                    onTrashEntireStack = { _, done -> done(true) },
-                    onSelectBestInStack = { _, _ -> },
-                    onUndoSession = { null }
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("single_swipe_gesture_pad").performTouchInput {
-            down(center)
-            moveBy(Offset(0f, -140f))
-            moveBy(Offset(0f, -180f))
-            cancel()
-        }
-        composeRule.mainClock.advanceTimeBy(1200L)
+        composeRule.onNodeWithTag("arc_card_single_41").performClick()
+        // combinedClickable waits out the double-tap window before a single tap lands.
+        composeRule.mainClock.advanceTimeBy(600L)
         composeRule.waitForIdle()
 
-        assertEquals(listOf(51L, 52L), queue.map { it.primaryPhoto.id })
+        composeRule.onNodeWithTag("cleaner_inplace_view").assertExists()
+        assertEquals(0, composeRule.onAllNodesWithTag("photo_detail_lightbox").fetchSemanticsNodes().size)
+
+        composeRule.onNodeWithTag("cleaner_inplace_collapse").performClick()
+        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.waitForIdle()
+
+        assertEquals(0, composeRule.onAllNodesWithTag("cleaner_inplace_view").fetchSemanticsNodes().size)
+        assertEquals(listOf(41L, 42L), ids())
+        assertEquals(false, decided)
     }
 
     @Test
-    fun settledShortGesturePadDragDoesNotUseStaleVelocity() {
-        val p1 = samplePhoto(61L, 1_000L)
-        val p2 = samplePhoto(62L, 2_000L)
-        var queue by mutableStateOf<List<CleanupCardItem>>(listOf(
-            CleanupCardItem.SinglePhoto(p1),
-            CleanupCardItem.SinglePhoto(p2)
-        ))
+    fun doubleTapTreasuresCardAndOffersUndoChip() {
+        var treasured: Pair<Long, Boolean>? = null
+        val ids = setTwoCardCleaner(onKeep = { photo, favorite -> treasured = photo.id to favorite })
 
-        composeRule.setContent {
-            FlipYearTheme {
-                ArcCleanerScreen(
-                    title = "整理 2025年6月",
-                    monthNumber = 6,
-                    queue = queue,
-                    undoStackDepth = 0,
-                    onBack = {},
-                    onKeepPhoto = { _, _, done -> done(true) },
-                    onTrashPhoto = { photo, done ->
-                        queue = queue.filterNot { it.primaryPhoto.id == photo.id }
-                        done(true)
-                    },
-                    onKeepEntireStack = { _, _, done -> done(true) },
-                    onKeepBestInStack = { _, _, done -> done(true) },
-                    onTrashEntireStack = { _, done -> done(true) },
-                    onSelectBestInStack = { _, _ -> },
-                    onUndoSession = { null }
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("single_swipe_gesture_pad").performTouchInput {
-            down(center)
-            moveBy(Offset(0f, -80f))
-            moveBy(Offset(0f, -80f))
-            move(400L)
-            up()
-        }
+        composeRule.onNodeWithTag("arc_card_single_41").performTouchInput { doubleClick() }
         composeRule.mainClock.advanceTimeBy(1200L)
         composeRule.waitForIdle()
 
-        assertEquals(listOf(61L, 62L), queue.map { it.primaryPhoto.id })
+        assertEquals(41L to true, treasured)
+        assertEquals(listOf(42L), ids())
+        composeRule.onNodeWithTag("cleaner_undo_chip").assertTextContains("已收入珍藏", substring = true)
+
+        // 撤销条 4 秒后自行收起。
+        composeRule.mainClock.advanceTimeBy(5_000L)
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithTag("cleaner_undo_chip").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun longPressOpensMoreSheetWithoutDeciding() {
+        var decided = false
+        val ids = setTwoCardCleaner(onKeep = { _, _ -> decided = true }, onTrash = { decided = true })
+
+        composeRule.onNodeWithTag("arc_card_single_41").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("arc_assign_album_button").assertExists()
+        composeRule.onNodeWithTag("arc_skip_button").assertExists()
+        assertEquals(listOf(41L, 42L), ids())
+        assertEquals(false, decided)
+    }
+
+    @Test
+    fun deckOrbsTrashKeepAndTreasureTheFocusedCard() {
+        val decisions = mutableListOf<String>()
+        val ids = setTwoCardCleaner(
+            onKeep = { photo, favorite -> decisions += if (favorite) "treasure_${photo.id}" else "keep_${photo.id}" },
+            onTrash = { photo -> decisions += "trash_${photo.id}" }
+        )
+
+        composeRule.onNodeWithTag("arc_trash_button").performClick()
+        composeRule.mainClock.advanceTimeBy(800L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("cleaner_undo_chip").assertTextContains("已移出 1 项", substring = true)
+
+        composeRule.onNodeWithTag("arc_favorite_button").performClick()
+        composeRule.mainClock.advanceTimeBy(800L)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("trash_41", "treasure_42"), decisions)
+        assertEquals(emptyList<Long>(), ids())
     }
 
     @Test
@@ -543,15 +526,15 @@ class ArcCleanerUndoRobolectricTest {
         val keep = composeRule.onNodeWithTag("arc_keep_button").fetchSemanticsNode().boundsInRoot
         val favorite = composeRule.onNodeWithTag("arc_favorite_button").fetchSemanticsNode().boundsInRoot
         val trash = composeRule.onNodeWithTag("arc_trash_button").fetchSemanticsNode().boundsInRoot
-        assertEquals(keep.top, favorite.top, 1f)
-        check(keep.right <= favorite.left && trash.top >= favorite.bottom)
-        assertEquals(keep.left, trash.left, 1f)
-        assertEquals(favorite.right, trash.right, 1f)
-        assertEquals(keep.height, favorite.height, 1f)
-        assertEquals(keep.height, trash.height, 1f)
+        // 审稿台三枚印同一行：移出 · 留下（主印最大）· 珍藏，彼此不重叠。
+        assertEquals(keep.center.y, favorite.center.y, 1f)
+        assertEquals(keep.center.y, trash.center.y, 1f)
+        check(trash.right <= keep.left && keep.right <= favorite.left)
+        check(keep.width > favorite.width && keep.width > trash.width)
+        assertEquals(favorite.width, trash.width, 1f)
         composeRule.onNodeWithTag("cleaner_media_type_badge", useUnmergedTree = true)
             .assertTextEquals("视频")
-        for (label in listOf("保留", "收入珍藏", "移入回收站")) {
+        for (label in listOf("留下", "珍藏", "移出")) {
             val actionLayout = mutableListOf<TextLayoutResult>()
             composeRule.onNodeWithText(label, useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
@@ -559,19 +542,16 @@ class ArcCleanerUndoRobolectricTest {
                 }
             val layout = actionLayout.single()
             assertEquals(label, layout.layoutInput.text.text)
-            assertEquals("Action should fit its row: $label", 1, layout.lineCount)
+            assertEquals("Action should fit its seal: $label", 1, layout.lineCount)
             check(!layout.isLineEllipsized(0) && layout.getLineEnd(0, visibleEnd = true) == label.length)
-            // Centered paragraph coordinates use the full constraint width, whereas
-            // TextLayoutResult.size.width can report only the intrinsic text width.
-            // Compare the span, not its starting offset, with the actual button.
-            val buttonWidth = when (label) {
-                "保留" -> keep.width
-                "收入珍藏" -> favorite.width
+            val orbWidth = when (label) {
+                "留下" -> keep.width
+                "珍藏" -> favorite.width
                 else -> trash.width
             }
             val lineWidth = layout.getLineRight(0) - layout.getLineLeft(0)
-            check(lineWidth > 0f && lineWidth <= buttonWidth + 1f) {
-                "Action wider than its button: $label, line=$lineWidth, button=$buttonWidth"
+            check(lineWidth > 0f && lineWidth <= orbWidth + 1f) {
+                "Action wider than its seal: $label, line=$lineWidth, seal=$orbWidth"
             }
         }
     }
@@ -608,6 +588,8 @@ class ArcCleanerUndoRobolectricTest {
             }
         }
 
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_card_single_31").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("arc_assign_album_button").performClick()
         composeRule.waitForIdle()

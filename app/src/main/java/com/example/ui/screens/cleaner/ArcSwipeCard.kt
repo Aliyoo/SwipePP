@@ -80,6 +80,8 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.LocalMotion
+import com.example.ui.theme.MotionTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -113,6 +115,7 @@ internal fun ModernArcSwipeCard(
     onTapCard: () -> Unit,
     onOpenFullscreen: (PhotoItemEntity) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: () -> Unit = {},
     externalDragOffsetY: MutableFloatState? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -167,9 +170,12 @@ internal fun ModernArcSwipeCard(
     val decoVerm = palette.decoVerm
     val decoMat = palette.decoMat
 
-    val keepActionLabel = stringResource(R.string.action_keep)
-    val treasureActionLabel = stringResource(R.string.action_add_treasure)
-    val trashActionLabel = stringResource(R.string.action_trash)
+    val keepActionLabel = stringResource(R.string.cleaner_deck_keep)
+    val treasureActionLabel = stringResource(R.string.cleaner_deck_treasure)
+    val trashActionLabel = stringResource(R.string.cleaner_deck_trash)
+    val moreActionLabel = stringResource(R.string.cleaner_more_title)
+    val expandActionLabel = stringResource(R.string.cleaner_inplace_expand_label)
+    val motion = LocalMotion.current
     val primary = item.primaryPhoto
     val baseMediaDescription = stringResource(
         if (primary.isVideo) R.string.cleaner_card_video_cd else R.string.cleaner_card_photo_cd,
@@ -205,6 +211,10 @@ internal fun ModernArcSwipeCard(
                         },
                         CustomAccessibilityAction(trashActionLabel) {
                             onSwipeUpTrash()
+                            true
+                        },
+                        CustomAccessibilityAction(moreActionLabel) {
+                            onLongPress()
                             true
                         }
                     )
@@ -365,15 +375,31 @@ internal fun ModernArcSwipeCard(
                     contentDescription = cardContentDescription
                     stateDescription = cardStateDescription
                 }
+                // 决断手势表：单击=原地展开，双击=珍藏（Ali 选定），长按=更多。
                 .combinedClickable(
+                    onClickLabel = expandActionLabel,
                     onClick = onTapCard,
+                    onLongClickLabel = moreActionLabel,
+                    onLongClick = {
+                        if (isFocused && !isCommitting) {
+                            haptics.pageFlipLift()
+                            onLongPress()
+                        }
+                    },
                     onDoubleClick = {
                         if (isFocused && !isCommitting) {
+                            isCommitting = true
                             scope.launch {
-                                showFavoriteHeartBurst = true
-                                delay(260L)
-                                showFavoriteHeartBurst = false
-                                onFavoriteAction()
+                                try {
+                                    // 珍藏印落下的一拍（弹簧 stamp），随后卡片才离场；不是等待，是反馈。
+                                    showFavoriteHeartBurst = true
+                                    delay(MotionTokens.FADE_IN_MS.toLong())
+                                    onFavoriteAction()
+                                    delay(COMMIT_UNMOUNT_GRACE_MS)
+                                    showFavoriteHeartBurst = false
+                                } finally {
+                                    isCommitting = false
+                                }
                             }
                         }
                     }
@@ -528,28 +554,32 @@ internal fun ModernArcSwipeCard(
                     }
                 }
 
-                // Double-tap Favorite Heart Bloom Overlay
+                // 双击珍藏：金色圆印从大处砸下（spring.stamp，全应用只有这里用）
                 AnimatedVisibility(
                     visible = showFavoriteHeartBurst,
-                    enter = fadeIn() + scaleIn(initialScale = 0.5f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)),
-                    exit = fadeOut() + scaleOut(targetScale = 1.25f),
+                    enter = fadeIn(motion.fadeInSpec()) +
+                        scaleIn(animationSpec = motion.stampSpec(), initialScale = 1.6f),
+                    exit = fadeOut(motion.fadeOutSpec()),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = decoGold,
-                        shadowElevation = 10.dp,
-                        modifier = Modifier.size(72.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(92.dp)
+                            .graphicsLayer { rotationZ = -8f }
+                            .clip(CircleShape)
+                            .background(DecoScrimInk.copy(alpha = 0.55f))
+                            .border(2.dp, decoGold, CircleShape)
+                            .padding(5.dp)
+                            .border(1.dp, decoGold.copy(alpha = 0.6f), CircleShape)
+                            .testTag("cleaner_treasure_stamp")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            DecoIcon(
-                                kind = DecoIconKind.FAVORITE,
-                                color = DecoPaperCream,
-                                selected = true,
-                                iconSize = 38.dp,
-                                contentDescription = stringResource(R.string.action_add_treasure)
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.cleaner_deck_treasure),
+                            fontFamily = DecoDisplayFontFamily,
+                            fontSize = 22.sp,
+                            color = decoGold
+                        )
                     }
                 }
 
