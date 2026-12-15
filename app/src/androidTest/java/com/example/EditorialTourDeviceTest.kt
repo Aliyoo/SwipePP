@@ -61,6 +61,8 @@ class EditorialTourDeviceTest {
             node("flipbook_back_button")
             node("issue_cleanup_seal")
             node("flipbook_yearbook_header")
+            // 共享元素过渡结束、书架那一页离开之后再截图。
+            ui.waitUntil(10_000) { !exists("yearbook_card_2026") }
             settle()
         }
         step("03-contents-list") {
@@ -73,6 +75,7 @@ class EditorialTourDeviceTest {
             node("feature_opener")
             node("feature_cleanup_seal")
             node("feature_running_head")
+            ui.waitUntil(10_000) { !exists("issue_contents") }
             settle()
         }
         step("05-pinch-back-to-contents") {
