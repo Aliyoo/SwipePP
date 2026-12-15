@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import android.os.Build
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -482,7 +483,7 @@ fun BlurredAmbientPhotoBackdrop(
     val epoch = com.example.ui.LocalMediaAccessEpoch.current
     Crossfade(
         targetState = photo,
-        animationSpec = tween(durationMillis = 420),
+        animationSpec = tween(durationMillis = MotionTokens.HERO_MS),
         label = "ambient_photo_blur",
         modifier = modifier
     ) { cover ->

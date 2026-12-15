@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -56,7 +57,7 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoInkOnGround
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.DecoGround
 
@@ -229,7 +230,7 @@ internal fun YearbookCollageEditorPanel(
                         )
                         Text(
                             text = "${template.category.label} · ${template.slotCount} 画格",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 10.sp,
                             color = DecoInkOnGround.copy(alpha = 0.72f),
                             maxLines = 1,
@@ -433,7 +434,7 @@ internal fun YearbookCollageEditorPanel(
                     val isSelected = item.id == template.id
                     val borderColor by animateColorAsState(
                         targetValue = if (isSelected) DecoGold else DecoGold.copy(alpha = 0.45f),
-                        animationSpec = tween(160),
+                        animationSpec = tween(MotionTokens.FADE_IN_MS),
                         label = "template_card_border"
                     )
                     Column(

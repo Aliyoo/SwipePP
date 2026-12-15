@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -536,7 +537,7 @@ private fun TimelineMonthStampOverlayCore(
         ) {
             AnimatedVisibility(
                 visible = showFloatingStamp,
-                enter = fadeIn(tween(170)) +
+                enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) +
                     slideInVertically(
                         initialOffsetY = { -it / 2 },
                         animationSpec = spring(
@@ -544,10 +545,10 @@ private fun TimelineMonthStampOverlayCore(
                             stiffness = Spring.StiffnessMediumLow
                         )
                     ) +
-                    scaleIn(initialScale = 0.92f, animationSpec = tween(170)),
-                exit = fadeOut(tween(220)) +
-                    slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(200)) +
-                    scaleOut(targetScale = 0.95f, animationSpec = tween(200))
+                    scaleIn(initialScale = 0.92f, animationSpec = tween(MotionTokens.FADE_IN_MS)),
+                exit = fadeOut(tween(MotionTokens.PAGE_OUT_MS)) +
+                    slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(MotionTokens.FADE_IN_MS)) +
+                    scaleOut(targetScale = 0.95f, animationSpec = tween(MotionTokens.FADE_IN_MS))
             ) {
                 val stampScale by animateFloatAsState(
                     targetValue = if (isScrolling) 1.03f else 1f,
@@ -599,11 +600,11 @@ private fun TimelineMonthStampOverlayCore(
                             val movingOlder = (targetState.year * 12 + targetState.month) <
                                 (initialState.year * 12 + initialState.month)
                             if (movingOlder) {
-                                (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(150))) togetherWith
-                                    (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(120)))
+                                (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                                    (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
                             } else {
-                                (slideInVertically(tween(180)) { -it / 2 } + fadeIn(tween(150))) togetherWith
-                                    (slideOutVertically(tween(150)) { it / 2 } + fadeOut(tween(120)))
+                                (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                                    (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
                             }
                         },
                         contentKey = { it.yearMonthKey },
@@ -724,7 +725,7 @@ private fun TimelineMonthStampOverlayCore(
             val railActive = isScrolling || lingerVisible || isDraggingFlag
             val railAlpha by animateFloatAsState(
                 targetValue = if (railActive) 1f else 0.45f,
-                animationSpec = tween(220),
+                animationSpec = tween(MotionTokens.PAGE_OUT_MS),
                 label = "timeline_rail_idle_alpha"
             )
 

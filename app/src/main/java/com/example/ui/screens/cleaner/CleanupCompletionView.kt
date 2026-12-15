@@ -69,7 +69,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVermInk
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
 // ---------------------------------------------------------------------------
@@ -179,7 +179,7 @@ internal fun DecoVermStripButton(
                 ) {
                     Text(
                         text = badgeText.orEmpty(),
-                        fontFamily = if (badgeText.orEmpty().any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                        fontFamily = if (badgeText.orEmpty().any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else DecoDataFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
                         color = DecoPaperCream,
@@ -227,7 +227,7 @@ internal fun DecoVermStripButton(
                         Text(
                             text = badgeText,
                             // 徽记含汉字（「34 项」）走画报美术字；纯数字体积（「1.2 GB」）保留 mono 遥测语法
-                            fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily,
+                            fontFamily = if (badgeText.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else DecoDataFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
                             color = DecoPaperCream,
@@ -580,7 +580,7 @@ private fun CompletionMetricSlot(
         )
         Text(
             text = value,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = DecoDataFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp,
             color = accent,

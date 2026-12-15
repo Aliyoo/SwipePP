@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -177,7 +178,7 @@ fun FootprintLocationScrubRail(
 
     val railAlpha by animateFloatAsState(
         targetValue = if (flagExpanded) 1f else 0.86f,
-        animationSpec = tween(200),
+        animationSpec = tween(MotionTokens.FADE_IN_MS),
         label = "footprint_rail_alpha"
     )
 
@@ -390,8 +391,8 @@ fun FootprintLocationScrubRail(
             AnimatedContent(
                 targetState = flagExpanded,
                 transitionSpec = {
-                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.90f, animationSpec = tween(160))) togetherWith
-                        (fadeOut(tween(110)) + scaleOut(targetScale = 0.92f, animationSpec = tween(120)))
+                    (fadeIn(tween(MotionTokens.FADE_OUT_MS)) + scaleIn(initialScale = 0.90f, animationSpec = tween(MotionTokens.FADE_IN_MS))) togetherWith
+                        (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + scaleOut(targetScale = 0.92f, animationSpec = tween(MotionTokens.FADE_OUT_MS)))
                 },
                 label = "footprint_flag_expand_state"
             ) { expanded ->
@@ -446,11 +447,11 @@ private fun ExpandedFootprintScrubFlag(
             transitionSpec = {
                 val movingDown = targetState.first >= initialState.first
                 if (movingDown) {
-                    (slideInVertically(tween(145)) { it / 2 } + fadeIn(tween(120))) togetherWith
-                        (slideOutVertically(tween(110)) { -it / 2 } + fadeOut(tween(90)))
+                    (slideInVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                        (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
                 } else {
-                    (slideInVertically(tween(145)) { -it / 2 } + fadeIn(tween(120))) togetherWith
-                        (slideOutVertically(tween(110)) { it / 2 } + fadeOut(tween(90)))
+                    (slideInVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                        (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
                 }
             },
             contentKey = { it.second.id },

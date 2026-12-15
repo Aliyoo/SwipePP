@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -87,7 +88,7 @@ import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
@@ -733,7 +734,7 @@ fun AppSettingsSheet(
                             it.locatedMediaCount
                         )
                     } ?: stringResource(R.string.privacy_index_loading),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 11.sp,
                     lineHeight = 17.sp,
                     color = InkSecondary,
@@ -1179,12 +1180,12 @@ private fun <T> SettingsSegmentedCapsule(
                 val isSelected = option.value == selectedValue
                 val textColor by animateColorAsState(
                     targetValue = if (isSelected) LocalFlipYearPalette.current.decoMat else InkSecondary,
-                    animationSpec = tween(160),
+                    animationSpec = tween(MotionTokens.FADE_IN_MS),
                     label = "seg_text_${option.testTag}"
                 )
                 val iconColor by animateColorAsState(
                     targetValue = if (isSelected) LocalFlipYearPalette.current.decoMat else DecoGold.copy(alpha = 0.72f),
-                    animationSpec = tween(160),
+                    animationSpec = tween(MotionTokens.FADE_IN_MS),
                     label = "seg_icon_${option.testTag}"
                 )
                 Box(

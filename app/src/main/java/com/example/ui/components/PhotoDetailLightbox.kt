@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.app.Activity
 import android.content.Context
@@ -128,7 +129,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.SolarAmber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -289,7 +290,7 @@ private fun PhotoDetailLightboxContent(
     LaunchedEffect(Unit) {
         if (isReducedMotionEnabled(context)) revealAnim.snapTo(1f) else revealAnim.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)
         )
     }
 
@@ -300,7 +301,7 @@ private fun PhotoDetailLightboxContent(
             try {
                 if (isReducedMotionEnabled(context)) revealAnim.snapTo(0f) else revealAnim.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutLinearInEasing)
+                    animationSpec = tween(durationMillis = MotionTokens.PAGE_OUT_MS, easing = FastOutLinearInEasing)
                 )
             } finally {
                 onDismiss()
@@ -531,7 +532,7 @@ private fun PhotoDetailLightboxContent(
                         initialValue = startY,
                         targetValue = containerHeightPx * 0.92f,
                         initialVelocity = velocityY,
-                        animationSpec = tween(durationMillis = 150, easing = FastOutLinearInEasing)
+                        animationSpec = tween(durationMillis = MotionTokens.FADE_OUT_MS, easing = FastOutLinearInEasing)
                     ) { value, _ -> dismissDragY.floatValue = value }
                 }
                 requestAnimatedDismiss()
@@ -879,10 +880,10 @@ private fun PhotoDetailLightboxContent(
         AnimatedVisibility(
             visible = showChrome,
             enter = if (editorialReading && reducedMotion) EnterTransition.None else
-                fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(170, easing = FastOutSlowInEasing)) { -it / 3 },
+                fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) { -it / 3 },
             exit = if (editorialReading && reducedMotion) ExitTransition.None else
-                fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 3 },
+                fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 3 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
@@ -927,7 +928,7 @@ private fun PhotoDetailLightboxContent(
                                 append(" · ${currentIndex + 1}/${sessionPhotos.size}")
                             }
                         },
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.45.sp,
@@ -946,7 +947,7 @@ private fun PhotoDetailLightboxContent(
                     }
                     if (!editorialReading) Text(
                         text = metaLine,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 11.sp,
                         letterSpacing = 0.35.sp,
                         color = DecoPaperCream.copy(alpha = 0.9f),
@@ -1009,7 +1010,7 @@ private fun PhotoDetailLightboxContent(
                             )
                             Text(
                                 text = stringResource(R.string.comparison_quality_label, currentPhoto.qualityScore),
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
@@ -1192,7 +1193,7 @@ private fun LivePhotoDetailBadge() {
             )
             Text(
                 text = "LIVE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = DecoDataFontFamily,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.9.sp,
@@ -1361,7 +1362,7 @@ private fun LightboxBottomHud(
                             ) {
                                 Text(
                                     text = String.format(Locale.US, "%.1f×", zoomScale),
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = DecoDataFontFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,

@@ -50,7 +50,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.TimelineSortOrder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -448,4 +448,4 @@ private fun formatArcCursorLabel(millis: Long, granularity: ArcTimeGranularity):
  * 含汉字刻度（月粒度 "11月"）走站酷小薇画报美术字，避免汉字回退系统黑体。
  */
 private fun tickLabelFontFamily(label: String): FontFamily =
-    if (label.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else JetBrainsMonoFontFamily
+    if (label.any { it.code in 0x4E00..0x9FFF }) DecoDisplayFontFamily else DecoDataFontFamily

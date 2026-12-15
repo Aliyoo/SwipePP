@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import android.net.Uri
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
@@ -86,7 +87,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import kotlinx.coroutines.delay
 
 /**
@@ -452,7 +453,7 @@ fun InlineVideoPlayer(
 
                         Text(
                             text = formatVideoDuration(displayPos),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = DecoPaperCream
@@ -483,7 +484,7 @@ fun InlineVideoPlayer(
 
                         Text(
                             text = formatVideoDuration(safeDuration),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
                             color = DecoPaperCream.copy(alpha = 0.66f)
                         )
@@ -537,7 +538,7 @@ fun InlineVideoPlayer(
                 ) {
                     Text(
                         text = "${formatVideoDuration(positionMs)} / ${formatVideoDuration(durationMs)}",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = DecoPaperCream,
@@ -625,7 +626,7 @@ private fun SampleVideoInlinePreview(
     val kenBurnsScale = if (cardPlayback) {
         val scale by animateFloatAsState(
             targetValue = 1f + 0.06f * (elapsedMs.toFloat() / totalMs).coerceIn(0f, 1f),
-            animationSpec = tween(100, easing = LinearEasing),
+            animationSpec = tween(MotionTokens.TAP_MS, easing = LinearEasing),
             label = "review_sample_scale"
         )
         scale
@@ -728,7 +729,7 @@ private fun SampleVideoInlinePreview(
                         )
                         Text(
                             text = formatVideoDuration(elapsedMs),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = DecoPaperCream
@@ -747,7 +748,7 @@ private fun SampleVideoInlinePreview(
                         )
                         Text(
                             text = formatVideoDuration(totalMs),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
                             color = DecoPaperCream.copy(alpha = 0.66f)
                         )
@@ -792,7 +793,7 @@ private fun SampleVideoInlinePreview(
                 ) {
                     Text(
                         text = "${formatVideoDuration(elapsedMs)} / ${formatVideoDuration(totalMs)}",
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = DecoPaperCream,

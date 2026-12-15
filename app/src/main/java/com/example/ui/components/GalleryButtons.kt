@@ -649,7 +649,7 @@ fun GallerySculptedHeroButton(
                 ) {
                     Text(
                         text = badgeText,
-                        fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily,
+                        fontFamily = com.example.ui.theme.DecoDataFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
                         color = when (tone) {

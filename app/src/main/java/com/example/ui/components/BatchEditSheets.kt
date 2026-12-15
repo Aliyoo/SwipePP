@@ -69,7 +69,7 @@ import com.example.ui.theme.DecoType
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -136,7 +136,7 @@ fun BatchCompressBottomSheet(
                     )
                     Text(
                         text = targetSummary,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         color = InkSecondary
                     )
@@ -186,7 +186,7 @@ fun BatchCompressBottomSheet(
                         )
                         Text(
                             text = "约 ${formatStorageSize(estimatedSavedBytes)}",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
                             color = DecoGold
@@ -200,7 +200,7 @@ fun BatchCompressBottomSheet(
                         )
                         Text(
                             text = "${formatStorageSize(totalMediaBytes)} → ${formatStorageSize(estimatedAfterBytes)}",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                             color = InkPrimary
@@ -275,7 +275,7 @@ fun BatchCompressBottomSheet(
                             }
                             Text(
                                 text = "-$percentSaved%",
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = if (isSelected) DecoGold else InkSecondary

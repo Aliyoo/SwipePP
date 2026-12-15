@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -935,8 +936,8 @@ fun GalleryScreen(
                 AnimatedContent(
                     targetState = isSelectionMode,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 4 }) togetherWith
-                            (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 4 })
+                        (fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 }) togetherWith
+                            (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 })
                     },
                     label = "gallery_header_mode"
                 ) { selecting ->
@@ -1631,16 +1632,16 @@ fun GalleryScreen(
             // Floating 4-Action Obsidian Glass Bulk Action Capsule
             AnimatedVisibility(
                 visible = isSelectionMode,
-                enter = fadeIn(tween(200)) + slideInVertically(
+                enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(
                     initialOffsetY = { it / 2 },
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioLowBouncy,
                         stiffness = Spring.StiffnessMediumLow
                     )
                 ),
-                exit = fadeOut(tween(150)) + slideOutVertically(
+                exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(
                     targetOffsetY = { it / 2 },
-                    animationSpec = tween(150)
+                    animationSpec = tween(MotionTokens.FADE_OUT_MS)
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

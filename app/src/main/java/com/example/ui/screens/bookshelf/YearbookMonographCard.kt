@@ -80,7 +80,7 @@ import com.example.ui.theme.EditionObsidian
 import com.example.ui.theme.EditionSlatePlum
 import com.example.ui.theme.EditionTeal
 import com.example.ui.theme.EditorialSerifFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 
 /**
  * 摩登画报 · 干支纪年（2026 丙午 / 2025 乙巳 / 2024 甲辰 / 2023 癸卯 / 2022 壬寅，公式通推任意年份）。
@@ -557,7 +557,7 @@ internal fun ModernYearbook3DCard(
                             text = archiveSummary,
                             fontSize = 13.sp,
                             letterSpacing = 0.4.sp,
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.Medium,
                             color = DecoPaperCream.copy(alpha = 0.92f),
                             maxLines = 1,
@@ -581,7 +581,7 @@ internal fun ModernYearbook3DCard(
                                 )
                                 Text(
                                     text = "${summary.videoCount}",
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontFamily = DecoDataFontFamily,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = DecoPaperCream.copy(alpha = 0.92f)

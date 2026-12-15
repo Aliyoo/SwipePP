@@ -53,7 +53,7 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
 private val DecoPanelShape = RoundedCornerShape(3.dp)
@@ -192,7 +192,7 @@ internal fun BookshelfStorageLedgerSheet(
                             )
                             Text(
                                 text = stringResource(R.string.ledger_streak_value, cleanupStreakDays),
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = if (cleanupStreakDays > 0) DecoVerm else DecoInkOnGround.copy(alpha = 0.55f)
@@ -304,7 +304,7 @@ private fun CompactMetricSlot(
         }
         Text(
             text = value,
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = DecoDataFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = DecoInkOnGround,

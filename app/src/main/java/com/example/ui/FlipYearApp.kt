@@ -15,17 +15,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -163,9 +157,10 @@ import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.EditorialSerifFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.LocalMotion
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
 import com.example.ui.theme.ThemePreferences
@@ -213,7 +208,6 @@ private val TOP_LEVEL_ROUTE_ORDER = listOf(
 
 private val TOP_LEVEL_ROUTES = TOP_LEVEL_ROUTE_ORDER.toSet()
 
-private fun topLevelRouteIndex(route: String?): Int = TOP_LEVEL_ROUTE_ORDER.indexOf(route)
 
 private data class TopLevelTab(
     val route: String,
@@ -914,36 +908,22 @@ fun FlipYearApp(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val motion = LocalMotion.current
                     NavHost(
                         navController = navController,
                         startDestination = initialStartDestination,
+                        // 方案「横向=时间，纵深=层级」：标签是同层切换，只做淡入淡出；
+                        // 进入更深一层从略小处浮起，退回时被推远。所有时长取自 Motion.kt。
                         enterTransition = {
                             val fromRoute = initialState.destination.route
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
-                                isTabSwitch -> {
-                                    val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
-                                    fadeIn(animationSpec = tween(155, easing = FastOutSlowInEasing)) +
-                                        slideInHorizontally(animationSpec = tween(175, easing = FastOutSlowInEasing)) { width ->
-                                            dir * (width / 22)
-                                        }
-                                }
-                                toRoute?.startsWith("flipbook") == true -> {
-                                    // The chapter screen performs its own object-origin flight
-                                    // from the yearbook cover; keep the host transition alpha-only.
-                                    fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
-                                }
-                                toRoute?.startsWith("arc_cleaner") == true -> {
-                                    fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(animationSpec = tween(230, easing = FastOutSlowInEasing)) { height ->
-                                            height / 14
-                                        }
-                                }
-                                else -> {
-                                    fadeIn(animationSpec = tween(190, easing = FastOutSlowInEasing)) +
-                                        scaleIn(initialScale = 0.97f, animationSpec = tween(190))
-                                }
+                                isTabSwitch -> motion.fadeThroughEnter()
+                                // 章节页自带从封面起飞的物体转场，宿主只做透明度。
+                                toRoute?.startsWith("flipbook") == true -> motion.fadeThroughEnter()
+                                toRoute?.startsWith("arc_cleaner") == true -> motion.sheetEnter()
+                                else -> motion.depthEnter(initialScale = 0.96f)
                             }
                         },
                         exitTransition = {
@@ -951,22 +931,10 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
-                                isTabSwitch -> {
-                                    val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
-                                    fadeOut(animationSpec = tween(105)) +
-                                        slideOutHorizontally(animationSpec = tween(135, easing = FastOutSlowInEasing)) { width ->
-                                            -dir * (width / 28)
-                                        }
-                                }
-                                toRoute?.startsWith("flipbook") == true -> {
-                                    fadeOut(animationSpec = tween(150)) +
-                                        scaleOut(targetScale = 1.03f, animationSpec = tween(165))
-                                }
-                                toRoute?.startsWith("arc_cleaner") == true -> {
-                                    fadeOut(animationSpec = tween(145)) +
-                                        scaleOut(targetScale = 0.97f, animationSpec = tween(160))
-                                }
-                                else -> fadeOut(animationSpec = tween(140))
+                                isTabSwitch -> motion.fadeThroughExit()
+                                toRoute?.startsWith("flipbook") == true -> motion.depthExit(targetScale = 1.03f)
+                                toRoute?.startsWith("arc_cleaner") == true -> motion.depthExit(targetScale = 0.97f)
+                                else -> motion.fadeThroughExit()
                             }
                         },
                         popEnterTransition = {
@@ -974,22 +942,10 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
-                                isTabSwitch -> {
-                                    val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
-                                    fadeIn(animationSpec = tween(155, easing = FastOutSlowInEasing)) +
-                                        slideInHorizontally(animationSpec = tween(175, easing = FastOutSlowInEasing)) { width ->
-                                            dir * (width / 22)
-                                        }
-                                }
-                                fromRoute?.startsWith("flipbook") == true -> {
-                                    fadeIn(animationSpec = tween(195, easing = FastOutSlowInEasing)) +
-                                        scaleIn(initialScale = 1.02f, animationSpec = tween(200, easing = FastOutSlowInEasing))
-                                }
-                                fromRoute?.startsWith("arc_cleaner") == true -> {
-                                    fadeIn(animationSpec = tween(185, easing = FastOutSlowInEasing)) +
-                                        scaleIn(initialScale = 0.97f, animationSpec = tween(195, easing = FastOutSlowInEasing))
-                                }
-                                else -> fadeIn(animationSpec = tween(180))
+                                isTabSwitch -> motion.fadeThroughEnter()
+                                fromRoute?.startsWith("flipbook") == true -> motion.depthEnter(initialScale = 1.02f)
+                                fromRoute?.startsWith("arc_cleaner") == true -> motion.depthEnter(initialScale = 0.97f)
+                                else -> motion.fadeThroughEnter()
                             }
                         },
                         popExitTransition = {
@@ -997,24 +953,10 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
-                                isTabSwitch -> {
-                                    val dir = if (topLevelRouteIndex(toRoute) >= topLevelRouteIndex(fromRoute)) 1 else -1
-                                    fadeOut(animationSpec = tween(105)) +
-                                        slideOutHorizontally(animationSpec = tween(135, easing = FastOutSlowInEasing)) { width ->
-                                            -dir * (width / 28)
-                                        }
-                                }
-                                fromRoute?.startsWith("flipbook") == true -> {
-                                    fadeOut(animationSpec = tween(160)) +
-                                        scaleOut(targetScale = 0.94f, animationSpec = tween(175, easing = FastOutSlowInEasing))
-                                }
-                                fromRoute?.startsWith("arc_cleaner") == true -> {
-                                    fadeOut(animationSpec = tween(155)) +
-                                        slideOutVertically(animationSpec = tween(180, easing = FastOutSlowInEasing)) { height ->
-                                            height / 12
-                                        }
-                                }
-                                else -> fadeOut(animationSpec = tween(140))
+                                isTabSwitch -> motion.fadeThroughExit()
+                                fromRoute?.startsWith("flipbook") == true -> motion.depthExit(targetScale = 0.94f)
+                                fromRoute?.startsWith("arc_cleaner") == true -> motion.sheetExit()
+                                else -> motion.fadeThroughExit()
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -1681,8 +1623,8 @@ fun FlipYearApp(
                     // Live Batch Task Progress Pill (compression / EXIF GPS write)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = uiState.batchTaskMessage != null,
-                        enter = fadeIn() + slideInVertically { -it },
-                        exit = fadeOut() + slideOutVertically { -it },
+                        enter = fadeIn(LocalMotion.current.fadeInSpec()) + slideInVertically(LocalMotion.current.settleSpec()) { -it },
+                        exit = fadeOut(LocalMotion.current.fadeOutSpec()) + slideOutVertically(LocalMotion.current.fadeOutSpec()) { -it },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
@@ -1957,17 +1899,8 @@ fun FlipYearApp(
                 // Truly floating pill bar overlaid directly above full-bleed content (zero opaque dock background)
                 AnimatedVisibility(
                     visible = dockVisible,
-                    enter = fadeIn(animationSpec = tween(220)) + slideInVertically(
-                        initialOffsetY = { it / 2 },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ),
-                    exit = fadeOut(animationSpec = tween(160)) + slideOutVertically(
-                        targetOffsetY = { it / 2 },
-                        animationSpec = tween(160)
-                    ),
+                    enter = LocalMotion.current.chipEnter(),
+                    exit = LocalMotion.current.chipExit(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         // 画报底座：导航条区域以 DecoGroundDeep 纯色填充（不再透出滚动内容），
@@ -2012,8 +1945,8 @@ fun FlipYearApp(
                 AnimatedVisibility(
                     visible = (regularFeedback != null || resumeFeedback != null) &&
                         uiState.batchTaskMessage == null && !isOnboardingVisible,
-                    enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }),
-                    exit = fadeOut(tween(150)) + slideOutVertically(targetOffsetY = { it / 2 }),
+                    enter = LocalMotion.current.chipEnter(),
+                    exit = LocalMotion.current.chipExit(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()

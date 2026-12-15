@@ -57,11 +57,15 @@ val PlusJakartaFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-val JetBrainsMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.Bold)
-)
+/**
+ * 数据字（日期、计数、容量）。方案：字体最多三套——小薇做展示、Playfair 做大号数字、
+ * 系统无衬线做其余一切；数据不再换成等宽字体，只打开等宽数字（tnum）保证对齐。
+ * res/font/jetbrains_mono.ttf 不再被引用。
+ */
+val DecoDataFontFamily: FontFamily = FontFamily.SansSerif
+
+/** 等宽数字特性：列内数字对齐，但字形仍是系统无衬线。 */
+const val TabularNumerals = "tnum"
 
 // Material and direct editorial styles share these values without depending on the
 // order in which the TypeKt file and DecoType singleton are first initialized.
@@ -75,12 +79,15 @@ private val editorialHeading = xiaowei(17, 22)
 
 private val MonoNumericDataRun = Regex("""[0-9]+(?:[.:][0-9]+)*(?:\s?(?:KB|MB|GB|s))?""")
 
-/** Keep Chinese prose neutral while giving embedded numeric/time/storage readouts the shared mono data voice. */
+/**
+ * 历史名称保留以免调用处大面积改动：数字不再换成等宽字体（方案「去掉等宽数字替换」），
+ * 只给数字段打开等宽数字特性，让中文与数字同属一套系统字体。
+ */
 fun monoNumericDataAnnotatedString(text: String): AnnotatedString = buildAnnotatedString {
     var cursor = 0
     MonoNumericDataRun.findAll(text).forEach { match ->
         append(text.substring(cursor, match.range.first))
-        withStyle(SpanStyle(fontFamily = JetBrainsMonoFontFamily)) {
+        withStyle(SpanStyle(fontFeatureSettings = TabularNumerals)) {
             append(match.value)
         }
         cursor = match.range.last + 1
@@ -106,16 +113,14 @@ object DecoType {
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 20.sp
     )
     val Control = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp)
     val ActionCompact = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.1.sp
+        lineHeight = 16.sp
     )
     val Meta get() = FlipYearTypography.labelMedium
     // 私人影集的短题记/图注走系统宋体感；密集操作说明仍使用 Control/Meta 的黑体。
@@ -126,7 +131,12 @@ object DecoType {
         lineHeight = 20.sp
     )
     val RowTitle get() = FlipYearTypography.titleSmall
-    val Data = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, lineHeight = 16.sp)
+    val Data = TextStyle(
+        fontFamily = DecoDataFontFamily,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = TabularNumerals
+    )
 }
 
 val FlipYearTypography = Typography(

@@ -135,7 +135,7 @@ data class UserPreferences(
     val showEmptyMonths: Boolean = false,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
     val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
-    val shakeUndoEnabled: Boolean = true,
+    val shakeUndoEnabled: Boolean = false,
     val showCleanupStreak: Boolean = true,
     val smartTagIndexingEnabled: Boolean = true,
     val ocrTextIndexingEnabled: Boolean = true
@@ -197,7 +197,7 @@ class ThemePreferences(context: Context) {
             yearbookCoverStyle = YearbookCoverStyle.fromStorageKey(
                 prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
             ),
-            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, true),
+            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, false),
             showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true),
             smartTagIndexingEnabled = privacyPreferences.isSmartTagIndexingEnabled(),
             ocrTextIndexingEnabled = privacyPreferences.isOcrTextIndexingEnabled()

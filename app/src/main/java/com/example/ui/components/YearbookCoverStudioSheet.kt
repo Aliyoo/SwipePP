@@ -91,7 +91,7 @@ import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoInkOnGround
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.DecoGround
@@ -397,7 +397,7 @@ fun YearbookCoverStudioSheet(
                     ) {
                         Text(
                             text = "全局：${defaultCoverStyle.shortLabel}",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = DecoGold,
@@ -777,7 +777,7 @@ fun YearbookCoverStudioSheet(
                                                 "已选 ${selectedIds.size}/${YearbookCoverCurator.MAX_COVER_SLIDES} 张 · 每${intervalSeconds}秒轮播"
                                             YearbookCoverMode.CUSTOM_COLLAGE -> ""
                                         },
-                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFamily = DecoDataFontFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = DecoGold,
@@ -1424,7 +1424,7 @@ private fun MiniBookCoverPreview(
             if (activePhoto != null) {
                 Text(
                     text = "${activePhoto.month}月",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = DecoGold
@@ -1498,7 +1498,7 @@ private fun SmartSlideCard(
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = orderNumber.toString(),
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -1579,7 +1579,7 @@ private fun CoverPickerGridTile(
                 if (selectionBadge != null) {
                     Text(
                         text = selectionBadge,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -1610,7 +1610,7 @@ private fun CoverPickerGridTile(
         ) {
             Text(
                 text = "${photo.month}月${photo.day}日",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = DecoDataFontFamily,
                 fontSize = 9.5.sp,
                 color = Color.White.copy(alpha = 0.92f),
                 maxLines = 1

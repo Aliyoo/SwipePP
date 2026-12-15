@@ -55,7 +55,7 @@ import com.example.ui.components.isMachineGeneratedFilename
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 
 // 摩登画报 · 屏内一次性色彩（design-demos/deco-app.html 取材）
@@ -322,14 +322,14 @@ internal fun PhotoComparisonSheet(
                         ) {
                             Text(
                                 text = stringResource(R.string.comparison_quality_label, photo.qualityScore),
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (photo.qualityScore >= 90) decoGold else inkOnGround.copy(alpha = 0.66f)
                             )
                             Text(
                                 text = formatShortTime(photo.takenAtMillis),
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontSize = 12.sp,
                                 color = inkOnGround.copy(alpha = 0.55f)
                             )
@@ -338,7 +338,7 @@ internal fun PhotoComparisonSheet(
                             text = photo.caption.ifBlank { captionFallback(photo, idx) },
                             // 机器文件名走 mono（latin 保留），用户题注/中文兜底走画报美术字
                             fontFamily = if (photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)) {
-                                JetBrainsMonoFontFamily
+                                DecoDataFontFamily
                             } else {
                                 DecoDisplayFontFamily
                             },

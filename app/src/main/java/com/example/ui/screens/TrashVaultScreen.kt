@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -123,7 +124,7 @@ import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 
 // ------------------------------------------------------------------
@@ -328,9 +329,9 @@ fun TrashVaultScreen(
             AnimatedContent(
                 targetState = displayedTrashed.isEmpty(),
                 transitionSpec = {
-                    (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
-                        scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
-                        fadeOut(tween(130))
+                    (fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.98f, animationSpec = tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing))) togetherWith
+                        fadeOut(tween(MotionTokens.FADE_OUT_MS))
                 },
                 label = "vault_empty_content_switch",
                 modifier = Modifier
@@ -498,10 +499,10 @@ fun TrashVaultScreen(
         // Thumb-friendly Floating Bottom Action Dock (画报金线坞：还原金边 + 确认清理朱红)
         AnimatedVisibility(
             visible = displayedTrashed.isNotEmpty(),
-            enter = fadeIn(tween(190, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(135)) +
-                slideOutVertically(tween(150)) { it / 2 },
+            enter = fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)) { it / 2 },
+            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) +
+                slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -762,7 +763,7 @@ private fun VaultPurgeConfirmationSheet(
                         (if (realPhotoCount > 0) stringResource(R.string.vault_purge_photo_count_fragment, realPhotoCount) else "") +
                         (if (realVideoCount > 0) stringResource(R.string.vault_purge_video_count_fragment, realVideoCount) else "") +
                         (if (sampleTargetCount > 0 && !isSampleOnly) stringResource(R.string.vault_purge_sample_count_fragment, sampleTargetCount) else ""),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 12.sp,
                     color = DecoInkOnGround.copy(alpha = 0.68f)
                 )
@@ -895,7 +896,7 @@ private fun VaultPurgeConfirmationRow(
             )
             Text(
                 text = if (photo.canPurge) "$groupLabel · ${formatStorageSize(photo.fileSizeBytes)}" else disabledReason,
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = DecoDataFontFamily,
                 fontSize = 11.sp,
                 color = DecoInkOnGround.copy(alpha = 0.58f),
                 maxLines = 1,
@@ -1151,7 +1152,7 @@ private fun VaultDecoMediaCard(
                     Text(
                         text = if (photo.isSample) stringResource(R.string.vault_sample_file_size, formatStorageSize(photo.fileSizeBytes))
                             else formatStorageSize(photo.fileSizeBytes),
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = DecoPaperCream,
@@ -1169,7 +1170,7 @@ private fun VaultDecoMediaCard(
             ) {
                 Text(
                     text = "${photo.year}.${photo.month}.${photo.day}",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 12.sp,
                     color = ink.copy(alpha = 0.62f),
                     maxLines = 1,
@@ -1179,7 +1180,7 @@ private fun VaultDecoMediaCard(
                     text = metaLabel,
                     // 机器文件名走 mono（latin 保留），中文兜底/题注走画报美术字
                     fontFamily = if (photo.caption.isNotBlank() && isMachineGeneratedFilename(photo.caption)) {
-                        JetBrainsMonoFontFamily
+                        DecoDataFontFamily
                     } else {
                         DecoDisplayFontFamily
                     },
@@ -1473,7 +1474,7 @@ private fun VaultDecoVermilionButton(
                 ) {
                     Text(
                         text = badgeText,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cream.copy(alpha = 0.92f),

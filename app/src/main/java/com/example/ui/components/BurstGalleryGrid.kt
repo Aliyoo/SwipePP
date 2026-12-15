@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -97,7 +98,7 @@ import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.monoNumericDataAnnotatedString
@@ -366,9 +367,9 @@ fun BurstGalleryGrid(
         AnimatedContent(
             targetState = activeZoomTier.isWaterfall,
             transitionSpec = {
-                (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.97f, animationSpec = tween(190, easing = FastOutSlowInEasing))) togetherWith
-                    fadeOut(tween(120))
+                (fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.97f, animationSpec = tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing))) togetherWith
+                    fadeOut(tween(MotionTokens.FADE_OUT_MS))
             },
             label = "gallery_grid_waterfall_mode",
             modifier = Modifier.fillMaxSize()
@@ -541,8 +542,8 @@ fun BurstGalleryGrid(
         // Ephemeral floating zoom-tier HUD pill when pinch-zooming（摩登画报：深墨签底 + 纸黄字 + 金点）
         AnimatedVisibility(
             visible = showZoomHud,
-            enter = fadeIn(tween(150)) + slideInVertically(tween(170)) { -it / 2 },
-            exit = fadeOut(tween(220)) + slideOutVertically(tween(180)) { -it / 3 },
+            enter = fadeIn(tween(MotionTokens.FADE_OUT_MS)) + slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 2 },
+            exit = fadeOut(tween(MotionTokens.PAGE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 3 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 12.dp)
@@ -843,7 +844,7 @@ internal fun SelectionCheckIndicator(
             ) {
                 Text(
                     text = partialCountText,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     letterSpacing = 0.8.sp,
@@ -1496,7 +1497,7 @@ private fun BurstFrameCard(
             ) {
                 Text(
                     text = "#${index + 1} +${deltaSeconds}s",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 12.sp,
                     letterSpacing = 0.8.sp,
                     color = DecoPaperCream

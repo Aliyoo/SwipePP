@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -30,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 
 /** The Bookshelf's editorial media tab, also used by the horizontally scrolling Gallery. */
 @Composable
@@ -44,8 +45,8 @@ internal fun DecoEditorialTab(
     val gold = DecoGold
     val ink = DecoInkOnGround
     val labelColor by animateColorAsState(if (selected) ink else ink.copy(alpha = 0.52f),
-        tween(180), label = "editorial_tab_color")
-    val indicatorAlpha by animateFloatAsState(if (selected) 1f else 0f, tween(180),
+        tween(MotionTokens.FADE_IN_MS), label = "editorial_tab_color")
+    val indicatorAlpha by animateFloatAsState(if (selected) 1f else 0f, tween(MotionTokens.FADE_IN_MS),
         label = "editorial_tab_indicator")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -61,7 +62,7 @@ internal fun DecoEditorialTab(
         ) {
             Text(label, style = DecoType.Navigation, color = labelColor)
             if (count != null) Text(
-                count, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp,
+                count, fontFamily = DecoDataFontFamily, fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) gold else ink.copy(alpha = 0.45f)
             )

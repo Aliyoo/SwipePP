@@ -8,6 +8,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 // Material3 底层令牌全面映射到摩登画报（Modern Deco Pictorial）语法：
@@ -94,10 +96,14 @@ fun FlipYearTheme(
     val isDark = resolveIsDarkTheme(themeMode, isSystemInDarkTheme())
     val palette = if (isDark) DarkFlipYearPalette else LightFlipYearPalette
     val colorScheme = if (isDark) FlipYearDarkColorScheme else FlipYearLightColorScheme
+    val context = LocalContext.current
+    // 系统「移除动画」：全局动效降级为 150ms 淡入淡出（见 Motion.kt）。
+    val motion = remember(context) { MotionScheme(reduced = isReducedMotionEnabled(context)) }
 
     CompositionLocalProvider(
         LocalIsDarkTheme provides isDark,
-        LocalFlipYearPalette provides palette
+        LocalFlipYearPalette provides palette,
+        LocalMotion provides motion
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

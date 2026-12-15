@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
 import com.example.ui.FlipYearUiState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -161,7 +162,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.EditorialSerifFontFamily
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.isReducedMotionEnabled
@@ -410,7 +411,7 @@ fun FlipbookScreen(
     val coverEnterAnim = remember { Animatable(0f) }
     var chapterWindowRect by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(Unit) {
-        coverEnterAnim.animateTo(1f, animationSpec = tween(230, easing = FastOutSlowInEasing))
+        coverEnterAnim.animateTo(1f, animationSpec = tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing))
     }
 
     DecoPaperGround(modifier = modifier) {
@@ -486,8 +487,8 @@ fun FlipbookScreen(
             AnimatedContent(
                 targetState = isSelectionMode,
                 transitionSpec = {
-                    (fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 4 }) togetherWith
-                        (fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 4 })
+                    (fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 }) togetherWith
+                        (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 })
                 },
                 label = "flipbook_header_mode"
             ) { selecting ->
@@ -549,8 +550,8 @@ fun FlipbookScreen(
                         // 多选入口（仅画廊态、当月有媒体时出现）：画报方章造型 + 基线进入多选逻辑
                         AnimatedVisibility(
                             visible = showGalleryMode && activeMonthPhotos.isNotEmpty(),
-                            enter = fadeIn(tween(160)),
-                            exit = fadeOut(tween(120))
+                            enter = fadeIn(tween(MotionTokens.FADE_IN_MS)),
+                            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS))
                         ) {
                             DecoSealButton(
                                 labelTop = stringResource(R.string.flipbook_multiselect_top),
@@ -758,8 +759,8 @@ fun FlipbookScreen(
                     // 月份跳签（表冠刻度画报化：金框跳签 + 已清朱红印点 + 选中金下划线；多选时隐藏给批量栏让位）
                     AnimatedVisibility(
                         visible = !isSelectionMode,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(120))
+                        enter = fadeIn(tween(MotionTokens.FADE_IN_MS)),
+                        exit = fadeOut(tween(MotionTokens.FADE_OUT_MS))
                     ) {
                         Column(
                             modifier = Modifier
@@ -850,8 +851,8 @@ fun FlipbookScreen(
                     // 本外底部：朱红通栏双动作条（整理当月/翻阅画廊；随当前页切换，多选时隐藏）
                     AnimatedVisibility(
                         visible = !isSelectionMode,
-                        enter = fadeIn(tween(180)),
-                        exit = fadeOut(tween(120))
+                        enter = fadeIn(tween(MotionTokens.FADE_IN_MS)),
+                        exit = fadeOut(tween(MotionTokens.FADE_OUT_MS))
                     ) {
                         val currentPageModel = monthPages.getOrNull(pagerState.currentPage)
                         val viewSwitchLabel = stringResource(
@@ -945,16 +946,16 @@ fun FlipbookScreen(
         // Floating 4-Action Bulk Action Capsule — unified with Main Gallery
         AnimatedVisibility(
             visible = isSelectionMode,
-            enter = fadeIn(tween(200)) + slideInVertically(
+            enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(
                 initialOffsetY = { it / 2 },
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioLowBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
             ),
-            exit = fadeOut(tween(150)) + slideOutVertically(
+            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(
                 targetOffsetY = { it / 2 },
-                animationSpec = tween(150)
+                animationSpec = tween(MotionTokens.FADE_OUT_MS)
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -1001,8 +1002,8 @@ fun FlipbookScreen(
 
         AnimatedVisibility(
             visible = showAnnualTreasure,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(140)),
+            enter = fadeIn(tween(MotionTokens.FADE_IN_MS)),
+            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)),
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(6f)
@@ -1341,7 +1342,7 @@ private fun AnnualTreasureOverview(
                         ) {
                             Text(
                                 text = "${monthChineseName(group.month)} ${group.photos.size}",
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontSize = 11.sp,
                                 letterSpacing = 0.6.sp,
                                 color = if (selected) DecoGold else DecoInkOnGround.copy(alpha = 0.62f),
@@ -1581,7 +1582,7 @@ private fun AnnualTreasureOverview(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.annual_treasure_month_count, group.photos.size),
-                                fontFamily = JetBrainsMonoFontFamily,
+                                fontFamily = DecoDataFontFamily,
                                 fontSize = 11.sp,
                                 color = DecoGold,
                                 maxLines = 1
@@ -1964,12 +1965,12 @@ private fun DecoMonthPosterPage(
                 AnimatedContent(
                     targetState = showGalleryMode,
                     transitionSpec = {
-                        val enter = fadeIn(tween(185, easing = FastOutSlowInEasing)) +
-                            slideInHorizontally(tween(205, easing = FastOutSlowInEasing)) { width ->
+                        val enter = fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) { width ->
                                 if (targetState) width / 14 else -width / 14
                             }
-                        val exit = fadeOut(tween(120)) +
-                            slideOutHorizontally(tween(145, easing = FastOutSlowInEasing)) { width ->
+                        val exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) +
+                            slideOutHorizontally(tween(MotionTokens.FADE_OUT_MS, easing = FastOutSlowInEasing)) { width ->
                                 if (targetState) -width / 16 else width / 16
                             }
                         enter togetherWith exit
@@ -2493,7 +2494,7 @@ private fun CalendarDaySlot(
         ) {
             Text(
                 text = day.toString(),
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = DecoDataFontFamily,
                 fontSize = denseLabelSize,
                 fontWeight = if (hasPhoto) FontWeight.Bold else FontWeight.Normal,
                 color = if (hasPhoto) DecoPaperCream else DecoInkOnGround.copy(alpha = 0.62f)
@@ -2543,7 +2544,7 @@ private fun CalendarDaySlot(
             ) {
                 Text(
                     text = "$itemsCount",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = denseLabelSize,
                     fontWeight = FontWeight.Bold,
                     color = DecoPaperCream,

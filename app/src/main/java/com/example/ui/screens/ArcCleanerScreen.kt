@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
 import com.example.ui.screens.cleaner.CleanerRelease
 import android.content.res.Configuration
 import android.os.SystemClock
@@ -135,7 +136,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.delay
@@ -240,7 +241,7 @@ fun ArcCleanerScreen(
     onSessionCompleted: () -> Unit = {},
     yearCoverCandidates: List<PhotoItemEntity> = emptyList(),
     onSelectYearbookCover: (PhotoItemEntity) -> Unit = {},
-    shakeUndoEnabled: Boolean = true,
+    shakeUndoEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -576,7 +577,7 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = formatStorageSize(sessionTrashedBytes),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = if (hasTrashedInSession) vermInk else DecoInkOnGround.copy(alpha = 0.72f)
@@ -1031,7 +1032,7 @@ fun ArcCleanerScreen(
                         )
                         Text(
                             text = size,
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
                             color = DecoInkOnGround.copy(alpha = 0.72f),
                             maxLines = 1,
@@ -1402,7 +1403,7 @@ fun ArcCleanerScreen(
                         targetState = activeItem,
                         contentKey = { it is CleanupCardItem.BurstStack },
                         transitionSpec = {
-                            fadeIn(tween(170)) togetherWith fadeOut(tween(130))
+                            fadeIn(tween(MotionTokens.FADE_IN_MS)) togetherWith fadeOut(tween(MotionTokens.FADE_OUT_MS))
                         },
                         label = "arc_action_deck"
                     ) { current ->

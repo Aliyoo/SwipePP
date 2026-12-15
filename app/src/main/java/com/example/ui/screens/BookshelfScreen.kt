@@ -105,7 +105,7 @@ import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.TimelineSortOrder

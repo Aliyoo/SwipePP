@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
 import com.example.ui.components.DecoIconSize
 import android.net.ConnectivityManager
 import android.net.Network
@@ -146,7 +147,7 @@ import com.example.ui.components.rememberSlippyMapCameraState
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.example.ui.theme.LocalFlipYearPalette
@@ -1048,10 +1049,10 @@ fun FootprintMapScreen(
 
         AnimatedVisibility(
             visible = hasBottomCard && activeStopKey != null,
-            enter = fadeIn(tween(185, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 3 },
-            exit = fadeOut(tween(135)) +
-                slideOutVertically(tween(160)) { it / 3 },
+            enter = fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) +
+                slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { it / 3 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -1188,13 +1189,13 @@ fun FootprintMapScreen(
                     transitionSpec = {
                         val dir = if (cardSlideDirection >= 0) 1 else -1
                         (slideInHorizontally(
-                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            animationSpec = tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing),
                             initialOffsetX = { fullWidth -> dir * (fullWidth * 0.36f).toInt() }
-                        ) + fadeIn(tween(180, easing = FastOutSlowInEasing))) togetherWith
+                        ) + fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing))) togetherWith
                             (slideOutHorizontally(
-                                animationSpec = tween(170, easing = FastOutSlowInEasing),
+                                animationSpec = tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing),
                                 targetOffsetX = { fullWidth -> -dir * (fullWidth * 0.32f).toInt() }
-                            ) + fadeOut(tween(130))) using SizeTransform(clip = true)
+                            ) + fadeOut(tween(MotionTokens.FADE_OUT_MS))) using SizeTransform(clip = true)
                     },
                     label = "map_stop_card_horizontal_switch"
                 ) { stopKey ->
@@ -1639,7 +1640,7 @@ private fun DecoThumbRail(
                         color = Color.White,
                         fontSize = 8.sp,
                         lineHeight = 10.sp,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         maxLines = 1,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
                             .clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.72f))

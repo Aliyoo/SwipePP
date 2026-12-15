@@ -40,7 +40,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.privatevault.PrivateVaultFileStore
 import com.example.data.privatevault.PrivateVaultMediaDataSource
 import com.example.data.FlipYearDatabase
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.SurfaceMuted
 
 // 画片语法：方形/微圆角印章式徽标（不再沿用旧玻璃拟态胶囊），深色 scrim 墨底
@@ -200,7 +200,7 @@ fun PhotoArtwork(
                 )
                 Text(
                     text = formatVideoDuration(photo.durationMs),
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
@@ -228,7 +228,7 @@ fun PhotoArtwork(
                 }
                 Text(
                     text = mediaBadgeLabel,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = DecoDataFontFamily,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White

@@ -83,7 +83,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 
 enum class GallerySmartFilter {
     ALL,
@@ -1062,7 +1062,7 @@ fun TimelineDateRangePickerDialog(
                     fontFamily = if (preview.any { it.code in 0x4E00..0x9FFF }) {
                         DecoDisplayFontFamily
                     } else {
-                        JetBrainsMonoFontFamily
+                        DecoDataFontFamily
                     },
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,

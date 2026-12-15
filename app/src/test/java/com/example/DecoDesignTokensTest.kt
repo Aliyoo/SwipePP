@@ -8,7 +8,7 @@ import com.example.ui.components.mirrorsInRtl
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.FlipYearTypography
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,7 +25,8 @@ class DecoDesignTokensTest {
         assertEquals(FontFamily.SansSerif, DecoType.ActionCompact.fontFamily)
         assertEquals(FontFamily.SansSerif, DecoType.Control.fontFamily)
         assertEquals(FontFamily.Serif, DecoType.Reading.fontFamily)
-        assertEquals(JetBrainsMonoFontFamily, DecoType.Data.fontFamily)
+        assertEquals(DecoDataFontFamily, DecoType.Data.fontFamily)
+        assertEquals("tnum", DecoType.Data.fontFeatureSettings)
     }
 
     @Test fun smallIconsKeepTheirInkAndControlsKeepTheirTouchTarget() {

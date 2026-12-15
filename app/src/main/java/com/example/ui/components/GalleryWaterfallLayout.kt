@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -910,8 +911,8 @@ fun GalleryZoomTierIconButton(
             AnimatedContent(
                 targetState = currentTier,
                 transitionSpec = {
-                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.82f, animationSpec = tween(140))) togetherWith
-                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.82f, animationSpec = tween(100)))
+                    (fadeIn(tween(MotionTokens.FADE_OUT_MS)) + scaleIn(initialScale = 0.82f, animationSpec = tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                        (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + scaleOut(targetScale = 0.82f, animationSpec = tween(MotionTokens.FADE_OUT_MS)))
                 },
                 label = "gallery_zoom_tier_icon"
             ) { tier ->

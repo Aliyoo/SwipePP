@@ -57,7 +57,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -375,7 +375,7 @@ private fun ExifSpecRow(
         )
         Text(
             text = value,
-            fontFamily = if (mono) JetBrainsMonoFontFamily else DecoType.Reading.fontFamily,
+            fontFamily = if (mono) DecoDataFontFamily else DecoType.Reading.fontFamily,
             fontSize = if (mono) 12.sp else 13.sp,
             color = DecoInkOnGround,
             maxLines = 2,
