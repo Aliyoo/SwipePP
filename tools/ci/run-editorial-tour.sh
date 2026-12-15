@@ -21,14 +21,14 @@ instrument() { # profile class#method font night
   local profile="$1" ref="$2" font="$3" night="$4" log
   log="$out/$profile/${ref//[#.]/_}.txt"
   mkdir -p "$out/$profile"
-  "$adb" shell settings put system font_scale "$font"
-  "$adb" shell cmd uimode night "$night"
-  "$adb" shell input keyevent KEYCODE_WAKEUP
-  "$adb" shell wm dismiss-keyguard >/dev/null 2>&1 || true
-  "$adb" shell pm clear --user 0 "$app" >/dev/null
+  "$adb" shell settings put system font_scale "$font" </dev/null
+  "$adb" shell cmd uimode night "$night" </dev/null
+  "$adb" shell input keyevent KEYCODE_WAKEUP </dev/null
+  "$adb" shell wm dismiss-keyguard >/dev/null 2>&1 </dev/null || true
+  "$adb" shell pm clear --user 0 "$app" </dev/null >/dev/null
   if timeout 240 "$adb" shell am instrument -w -r -e class "com.example.$ref" \
       -e expectedFontScale "$font" -e expectedNight "$night" -e disposableAuditEmulator true \
-      "$runner" > "$log" 2>&1 &&
+      "$runner" < /dev/null > "$log" 2>&1 &&
      grep -Eq 'OK \(1 test\)' "$log" && ! grep -Eq 'INSTRUMENTATION_STATUS_CODE: -[34]' "$log"; then
     printf 'PASS,%s,%s\n' "$profile" "$ref" >> "$out/results.csv"
   else

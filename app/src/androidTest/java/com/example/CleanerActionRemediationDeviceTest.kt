@@ -33,7 +33,8 @@ class CleanerActionRemediationDeviceTest {
                 assertEquals(InstrumentationRegistry.getArguments().getString("expectedNight") == "yes", dark)
             }
             tap(context.getString(R.string.action_load_demo_first))
-            tap(context.getString(R.string.nav_gallery))
+            // 页签改名为「全部」后，页面上还有同名的筛选项；按页签自己的 id 点。
+            touch(await("nav_tab_gallery") { nodes().firstOrNull { it.resource?.substringAfterLast('/') == "nav_tab_gallery" }?.bounds })
             tap(context.getString(R.string.timeline_filter_label))
             tap("2026年")
             tap("京都 · 祇园", prefix = true)
