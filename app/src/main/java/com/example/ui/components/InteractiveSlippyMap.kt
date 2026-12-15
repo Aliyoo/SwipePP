@@ -170,7 +170,7 @@ internal data class AtlasColors(
 internal val LightAtlasColors = AtlasColors(
     ground = Color(0xFFF6F4EF),
     groundDeep = Color(0xFFEDEBE4),
-    land = Color(0xFFE4DCCB),
+    land = Color(0xFFEDE7DA),
     gold = Color(0xFF7E6018),
     verm = Color(0xFFA02A1E),
     title = Color(0xFF1A1D1B),

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
@@ -70,13 +71,18 @@ class EditorialTourDeviceTest {
         step("03-contents-list") {
             node("issue_contents").performScrollToNode(hasTestTag("issue_month_10"))
             node("issue_month_10")
-            // 往回推一点：细报头从顶上落下，带返回钮。
-            node("issue_contents").performTouchInput { swipeDown(startY = centerY - 120f, endY = centerY + 60f, durationMillis = 300L) }
+            // 读到页脚，再往回推一点：细报头从顶上落下，带返回钮。
+            repeat(2) {
+                node("issue_contents").performTouchInput { swipeUp(startY = bottom * 0.85f, endY = bottom * 0.2f, durationMillis = 260L) }
+                ui.waitForIdle()
+            }
+            node("issue_contents").performTouchInput { swipeDown(startY = centerY - 120f, endY = centerY + 60f, durationMillis = 400L) }
             ui.waitUntil(5_000) { exists("quick_return_masthead") }
             node("quick_return_back")
             settle()
         }
         step("04-month-feature") {
+            node("issue_contents").performScrollToNode(hasTestTag("issue_month_10"))
             node("issue_month_10").performClick()
             node("month_feature")
             node("feature_opener")
