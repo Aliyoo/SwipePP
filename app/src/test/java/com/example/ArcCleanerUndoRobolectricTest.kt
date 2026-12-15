@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
@@ -303,7 +304,8 @@ class ArcCleanerUndoRobolectricTest {
         swipeCardUpToDelete("arc_card_single_10")
         assertEquals(0, queue.size)
 
-        composeRule.onNodeWithTag("cleaner_undo_button").performClick()
+        // 最后一张处理完就到了收尾页；页头不再有撤销印章，撤销在收尾页上。
+        composeRule.onNodeWithTag("completion_undo_last_button").performScrollTo().performClick()
         composeRule.mainClock.advanceTimeBy(600L)
         composeRule.waitForIdle()
         assertEquals(1, queue.size)
