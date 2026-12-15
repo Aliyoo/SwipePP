@@ -90,7 +90,8 @@ class EditorialTourDeviceTest {
             ui.waitUntil(8_000) { !exists("month_feature") }
         }
         step("06-contact-sheet") {
-            node("flipbook_back_button").performClick()
+            // 目录已滚过刊头，返回钮不在屏上；用系统返回回到年鉴。
+            Espresso.pressBack()
             node("yearbook_card_2026")
             node("nav_tab_gallery").performClick()
             node("contact_sheet_kicker")
