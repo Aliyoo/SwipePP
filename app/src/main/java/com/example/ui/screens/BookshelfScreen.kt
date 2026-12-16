@@ -593,78 +593,40 @@ fun BookshelfScreen(
                 )
             }
 
-            // 双金线下方精简条：左侧实时显示当前焦点期号，右侧按需展示全部/照片/视频筛选
+            // 双金线下方去冗余：封面与右侧标尺已明示年份，仅在含视频或非全量筛选时保留轻盈筛选条
             val showMediaFilterRow = uiState.totalVideoCount > 0 || uiState.mediaFilter != MediaFilter.ALL
-            val safeActiveIndex = if (books.isEmpty()) 0 else activeCoverIndex.coerceIn(0, books.lastIndex)
-            val activeBook = books.getOrNull(safeActiveIndex)
-            if (activeBook != null || showMediaFilterRow) {
+            if (showMediaFilterRow) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 20.dp)
+                        .selectableGroup(),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (activeBook != null) {
-                        val issueLabel = stringResource(
-                            R.string.issue_shelf_issue_label,
-                            safeActiveIndex + 1,
-                            activeBook.year,
-                            ganzhiOf(activeBook.year)
-                        )
-                        AnimatedContent(
-                            targetState = issueLabel,
-                            transitionSpec = {
-                                motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
-                            },
-                            label = "bookshelf_active_issue_label",
+                    MediaFilter.entries.forEach { filter ->
+                        val count = when (filter) {
+                            MediaFilter.ALL -> totalMediaCount
+                            MediaFilter.PHOTOS -> uiState.totalImageCount
+                            MediaFilter.VIDEOS -> uiState.totalVideoCount
+                        }
+                        val selected = uiState.mediaFilter == filter
+                        Text(
+                            text = "${filter.label} $count",
+                            style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.56f)),
+                            textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 6.dp)
-                                .testTag("issue_number_label")
-                        ) { labelText ->
-                            Text(
-                                text = labelText,
-                                style = EditorialText.disp(13.sp, groundInk.copy(alpha = 0.80f)),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = if (showMediaFilterRow) 0.dp else 8.dp)
-                            )
-                        }
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (showMediaFilterRow) {
-                        Row(
-                            modifier = Modifier.selectableGroup(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MediaFilter.entries.forEach { filter ->
-                                val count = when (filter) {
-                                    MediaFilter.ALL -> totalMediaCount
-                                    MediaFilter.PHOTOS -> uiState.totalImageCount
-                                    MediaFilter.VIDEOS -> uiState.totalVideoCount
-                                }
-                                val selected = uiState.mediaFilter == filter
-                                Text(
-                                    text = "${filter.label} $count",
-                                    style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
-                                    textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .selectable(
-                                            selected = selected,
-                                            onClick = { onSelectFilter(filter) },
-                                            role = androidx.compose.ui.semantics.Role.Tab
-                                        )
-                                        .testTag("filter_${filter.name.lowercase()}")
-                                        .wrapContentHeight()
-                                        .padding(horizontal = 6.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .selectable(
+                                    selected = selected,
+                                    onClick = { onSelectFilter(filter) },
+                                    role = androidx.compose.ui.semantics.Role.Tab
                                 )
-                            }
-                        }
+                                .testTag("filter_${filter.name.lowercase()}")
+                                .wrapContentHeight()
+                                .padding(horizontal = 6.dp)
+                        )
                     }
                 }
             }

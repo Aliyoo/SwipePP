@@ -20,6 +20,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -90,10 +92,13 @@ import com.example.ui.components.YearbookCollageCanvas
 import com.example.ui.components.YearbookCollageTemplates
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
@@ -150,8 +155,8 @@ fun buildIssueCover(
 }
 
 /**
- * 紧凑画报刊头：左侧「翻年画报」大字移上与右侧两行（动作方章行 + 总信息行）齐平，
- * 释放上方空白并去掉静态操作提示，下方以双金线收束。
+ * 紧凑画报刊头：左侧「翻年画报」基线与右侧总信息行齐平，字高呼应右侧方章，
+ * 深色模式下收轻文字重影，下方以轻盈双金线收束。
  */
 @Composable
 fun IssueShelfHeader(
@@ -164,19 +169,20 @@ fun IssueShelfHeader(
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             FittedArtText(
                 text = "翻年画报",
-                baseStyle = EditorialText.disp(42.sp, spacing = 4.sp),
-                maxFontSize = 42.sp,
+                baseStyle = EditorialText.disp(40.sp, spacing = 4.sp),
+                maxFontSize = 40.sp,
                 minFontSize = 26.sp,
-                lineHeightRatio = 1.14f,
+                lineHeightRatio = 1.06f,
                 color = DecoInkOnGround,
+                subtleOnDark = true,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 10.dp)
+                    .padding(end = 10.dp, bottom = 1.dp)
                     .testTag("bookshelf_brand_title")
             )
             Column(
@@ -196,7 +202,7 @@ fun IssueShelfHeader(
                         .testTag("bookshelf_storage_summary")
                         .padding(start = 6.dp, top = 2.dp, bottom = 3.dp)
                 ) {
-                    MonoLine("VOL.${pad2(issueCount)} · $meta", DecoGold, size = 10.5.sp)
+                    MonoLine("VOL.${pad2(issueCount)} · $meta", DecoGold.copy(alpha = 0.90f), size = 10.5.sp)
                 }
             }
         }
@@ -205,8 +211,8 @@ fun IssueShelfHeader(
 }
 
 /**
- * 画报竖向长卷：大封面流式竖向滚动（底部隐约露出下一期年刊顶檐），
- * 配右侧极简竖向年份索引尺，支持点按与沿标尺连续拖动快跳。
+ * 画报竖向长卷：左右严格居中构图、松手轻吸附稳停当期、顶部与底部柔光羽化消除硬切，
+ * 背后配微弱展陈暖光晕，右侧悬浮极简竖向年份索引尺（静止隐退、滑动点亮）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -220,24 +226,6 @@ fun VerticalIssueShelf(
     onScrubIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val focusedIndex by remember(listState, covers.size) {
-        derivedStateOf {
-            if (covers.isEmpty()) 0
-            else {
-                val info = listState.layoutInfo
-                val focusY = info.viewportStartOffset + ((info.viewportEndOffset - info.viewportStartOffset) * 0.42f)
-                info.visibleItemsInfo
-                    .filter { it.index in covers.indices }
-                    .minByOrNull { ((it.offset + it.size / 2f) - focusY).absoluteValue }
-                    ?.index
-                    ?: listState.firstVisibleItemIndex.coerceIn(0, covers.lastIndex)
-            }
-        }
-    }
-    LaunchedEffect(focusedIndex) {
-        onFocusedIndexChanged(focusedIndex)
-    }
-
     val firstYear = covers.firstOrNull()?.year
     var previousFirstYear by remember { mutableStateOf(firstYear) }
     LaunchedEffect(firstYear, covers.size) {
@@ -258,25 +246,77 @@ fun VerticalIssueShelf(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val motion = LocalMotion.current
         val density = LocalDensity.current
+        val isDark = LocalIsDarkTheme.current
+        val groundTop = DecoGround
+        val groundBottom = DecoGroundDeep
+        val gold = DecoGold
         val showIndexRail = covers.size >= 2
-        val railWidth = if (showIndexRail) 48.dp else 0.dp
-        val startPad = 20.dp
-        val endPad = if (showIndexRail) 46.dp else 20.dp
-        val availableWidth = (maxWidth - startPad - endPad).coerceAtLeast(210.dp)
-        // 封面高度取视口可用高度约 76%，确保当期完整精装呈现的同时，底部自然露出一截下期顶檐
-        val coverHeight = min(476.dp, (maxHeight * 0.76f)).coerceAtLeast(280.dp)
-        val coverWidth = min(availableWidth, coverHeight * 0.74f)
+        val railWidth = if (showIndexRail) 44.dp else 0.dp
+        // 左右严格对称留白，封面稳居视觉中轴；右侧留白区优雅承托极简索引尺
+        val horizontalPad = if (showIndexRail) 34.dp else 20.dp
+        val availableWidth = (maxWidth - horizontalPad * 2).coerceAtLeast(210.dp)
+        // 封面占视口约 77%，松手吸附停于顶部安全留白处，底部恰到好处露出下期顶檐
+        val topPad = 12.dp
+        val coverHeight = min(492.dp, (maxHeight * 0.77f)).coerceAtLeast(280.dp)
+        val coverWidth = min(availableWidth, coverHeight * 0.73f)
+        val bottomPad = (maxHeight - coverHeight - topPad).coerceAtLeast(36.dp)
         val viewportHeightDp = maxHeight
+        val topPadPx = with(density) { topPad.toPx() }
+        val coverHeightPx = with(density) { coverHeight.toPx() }.coerceAtLeast(1f)
+
+        val focusedIndex by remember(listState, covers.size, topPadPx, coverHeightPx) {
+            derivedStateOf {
+                if (covers.isEmpty()) 0
+                else {
+                    val info = listState.layoutInfo
+                    val focusY = info.viewportStartOffset + topPadPx + coverHeightPx * 0.44f
+                    info.visibleItemsInfo
+                        .filter { it.index in covers.indices }
+                        .minByOrNull { ((it.offset + it.size / 2f) - focusY).absoluteValue }
+                        ?.index
+                        ?: listState.firstVisibleItemIndex.coerceIn(0, covers.lastIndex)
+                }
+            }
+        }
+        LaunchedEffect(focusedIndex) {
+            onFocusedIndexChanged(focusedIndex)
+        }
+
+        val snapFling = rememberSnapFlingBehavior(
+            lazyListState = listState,
+            snapPosition = SnapPosition.Start
+        )
+
+        // 展陈柔光晕：在当前聚焦封面背后投下一抹极克制的暖金射灯光晕，拉开画册与纸底的景深层次
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to gold.copy(alpha = if (isDark) 0.11f else 0.06f),
+                            0.52f to gold.copy(alpha = if (isDark) 0.035f else 0.015f),
+                            1f to Color.Transparent
+                        ),
+                        center = Offset(
+                            x = with(density) { (maxWidth / 2f).toPx() },
+                            y = topPadPx + coverHeightPx * 0.46f
+                        ),
+                        radius = coverHeightPx * 0.82f
+                    )
+                )
+        )
 
         LazyColumn(
             state = listState,
+            flingBehavior = snapFling,
             contentPadding = PaddingValues(
-                start = startPad,
-                end = endPad,
-                top = 6.dp,
-                bottom = 24.dp
+                start = horizontalPad,
+                end = horizontalPad,
+                top = topPad,
+                bottom = bottomPad
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxSize()
@@ -296,14 +336,14 @@ fun VerticalIssueShelf(
                                 val info = listState.layoutInfo
                                 val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == index }
                                 if (itemInfo != null) {
-                                    val vpHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
-                                    val focusY = info.viewportStartOffset + vpHeight * 0.42f
-                                    val itemCenterY = itemInfo.offset + itemInfo.size / 2f
-                                    val absDist = ((itemCenterY - focusY) / (vpHeight * 0.78f)).absoluteValue.coerceIn(0f, 1f)
-                                    val depthScale = 1f - absDist * 0.055f
+                                    val anchorTop = info.viewportStartOffset + topPadPx
+                                    val absDist = ((itemInfo.offset - anchorTop) / (coverHeightPx * 0.92f))
+                                        .absoluteValue
+                                        .coerceIn(0f, 1f)
+                                    val depthScale = 1f - absDist * 0.06f
                                     scaleX = depthScale
                                     scaleY = depthScale
-                                    alpha = 1f - absDist * 0.16f
+                                    alpha = 1f - absDist * 0.28f
                                 }
                             }
                         }
@@ -315,17 +355,52 @@ fun VerticalIssueShelf(
             item(key = "shelf_folio_end") {
                 FolioNote(
                     text = stringResource(R.string.issue_shelf_folio_end, covers.size),
-                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
                 )
             }
         }
 
+        // 顶部柔和渐隐遮罩：滚动时上一期封面平滑隐入刊头下方，杜绝硬切截断感
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(20.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to groundTop,
+                        0.45f to groundTop.copy(alpha = 0.58f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+
+        // 底部柔和渐隐遮罩：下一期探头顶檐轻盈融进底栏上方，告别生硬切边
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(64.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.55f to groundBottom.copy(alpha = 0.72f),
+                        1f to groundBottom
+                    )
+                )
+        )
+
         if (showIndexRail) {
             val activeRailIdx = if (isScrubbing) scrubbedIndex.coerceIn(0, covers.lastIndex) else focusedIndex.coerceIn(0, covers.lastIndex)
+            val railAlpha by animateFloatAsState(
+                targetValue = if (isScrubbing) 1f else 0.74f,
+                animationSpec = motion.tapSpec(),
+                label = "year_index_rail_alpha"
+            )
             VerticalYearIndexRail(
                 covers = covers,
                 activeIndex = activeRailIdx,
-                maxRailHeight = (viewportHeightDp - 44.dp).coerceAtLeast(140.dp),
+                maxRailHeight = (viewportHeightDp - 64.dp).coerceAtLeast(140.dp),
                 onTapIndex = { idx ->
                     isScrubbing = false
                     onSelectIndex(idx)
@@ -346,11 +421,12 @@ fun VerticalIssueShelf(
                 onScrubEnd = { isScrubbing = false },
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
+                    .graphicsLayer { alpha = railAlpha }
             )
 
             val scrubbedCover = covers.getOrNull(scrubbedIndex.coerceIn(0, covers.lastIndex))
             val calloutOffsetY = with(density) {
-                val railSpan = ((viewportHeightDp - 96.dp).coerceAtLeast(80.dp)).toPx()
+                val railSpan = ((viewportHeightDp - 104.dp).coerceAtLeast(80.dp)).toPx()
                 ((scrubFraction - 0.5f) * railSpan).roundToInt()
             }
             AnimatedVisibility(
@@ -422,16 +498,23 @@ fun IssueCover(
             availablePhotoCount = model.slides.size
         )
     }
+    val coverShape = RoundedCornerShape(4.dp)
     Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .shadow(if (pressed) 12.dp else 18.dp, RoundedCornerShape(3.dp), clip = false)
-            .clip(RoundedCornerShape(3.dp))
-            .background(Color(0xFF143029))
-            .border(1.5.dp, DecoGoldOnPhoto, RoundedCornerShape(3.dp))
+            .shadow(
+                elevation = if (pressed) 14.dp else 24.dp,
+                shape = coverShape,
+                ambientColor = Color(0xCC020806),
+                spotColor = Color(0xE6020806),
+                clip = false
+            )
+            .clip(coverShape)
+            .background(Color(0xFF0B1714))
+            .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.58f), coverShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -441,14 +524,8 @@ fun IssueCover(
             .semantics(mergeDescendants = true) {
                 contentDescription = label
             }
-            .padding(3.dp)
     ) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f))
-                .background(Color(0xFF0B1714))
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val innerWidth = maxWidth
             val innerHeight = maxHeight
             if (showCollage) {
@@ -498,15 +575,15 @@ fun IssueCover(
                     }
                 }
             }
-            // 多段暗角压底：中段照片保持通透呼吸，上下刊头与年份铭文稳定可读。
+            // 柔润丝绒暗角压底：中段照片通透呼吸，底端承托大年份与镂空条码不与拍立得白边打架
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(min(150.dp, innerHeight * 0.36f))
+                    .height(min(138.dp, innerHeight * 0.32f))
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xBF091210),
-                            0.38f to Color(0x4D091210),
+                            0f to Color(0xB807110F),
+                            0.42f to Color(0x3D07110F),
                             1f to Color.Transparent
                         )
                     )
@@ -515,13 +592,14 @@ fun IssueCover(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(min(248.dp, innerHeight * 0.56f))
+                    .height(min(264.dp, innerHeight * 0.58f))
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            0.36f to Color(0x52091210),
-                            0.74f to Color(0xCF091210),
-                            1f to Color(0xF208110E)
+                            0.28f to Color(0x4507110F),
+                            0.62f to Color(0xC707110F),
+                            0.85f to Color(0xED060F0D),
+                            1f to Color(0xFA050C0A)
                         )
                     )
             )
@@ -531,13 +609,21 @@ fun IssueCover(
                     .offset(x = (-145).dp, y = 148.dp)
                     .size(320.dp),
                 color = Color(0xFFE2C47A),
-                opacity = if (showCollage) 0.07f else 0.14f
+                opacity = if (showCollage) 0.05f else 0.11f
             )
-            // 精装画报四角回纹金线，勾勒书衣边界而不侵入画面中心。
-            DecoCornerBrackets(
-                color = DecoGoldOnPhoto.copy(alpha = 0.72f),
-                modifier = Modifier.fillMaxSize()
+            // 极微弱内沿纸光描边；仅单图封面保留淡雅回纹，拼图封面去繁就简不再“框套框”
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
+                    .border(0.5.dp, DecoPaperCream.copy(alpha = 0.13f), RoundedCornerShape(2.dp))
             )
+            if (!showCollage) {
+                DecoCornerBrackets(
+                    color = DecoGoldOnPhoto.copy(alpha = 0.42f),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             // 顶部刊号与轮播刻痕
             Column(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -617,22 +703,23 @@ fun IssueCover(
                     }
                 }
             }
-            // 双层编排底栏：第一层让年份大字独占完整版心宽度并按真实测量缩放（杜绝末位裁切）；
-            // 金线菱形分隔符下方为版权页脚行（干支张数 + 条码签），层次稳健舒展。
+            // 双层编排底栏：年份大字轻影清朗，细金线与镂空烫金条码克制收尾
             Column(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                    .padding(start = 15.dp, end = 15.dp, bottom = 15.dp)
             ) {
                 FittedArtText(
                     text = model.year.toString(),
-                    baseStyle = EditorialText.serif(80.sp),
-                    maxFontSize = 80.sp,
+                    baseStyle = EditorialText.serif(76.sp),
+                    maxFontSize = 76.sp,
                     minFontSize = 24.sp,
-                    lineHeightRatio = 0.9f,
+                    lineHeightRatio = 0.88f,
                     color = DecoPaperCream,
+                    depth = 2,
+                    subtleOnDark = true,
                     modifier = Modifier.testTag("yearbook_cover_year_${model.year}")
                 )
                 Row(
@@ -642,15 +729,15 @@ fun IssueCover(
                 ) {
                     Box(
                         Modifier
-                            .size(4.5.dp)
+                            .size(4.dp)
                             .rotate(45f)
-                            .background(DecoGoldOnPhoto.copy(alpha = 0.9f))
+                            .background(DecoGoldOnPhoto.copy(alpha = 0.82f))
                     )
                     Box(
                         Modifier
                             .weight(1f)
-                            .height(0.8.dp)
-                            .background(DecoGoldOnPhoto.copy(alpha = 0.48f))
+                            .height(0.6.dp)
+                            .background(DecoGoldOnPhoto.copy(alpha = 0.34f))
                     )
                 }
                 Row(
@@ -664,7 +751,7 @@ fun IssueCover(
                     ) {
                         Text(
                             "$gz · ${model.total} 张",
-                            style = EditorialText.data(13.sp, Color(0xFFE6CA82)).copy(lineHeight = 18.sp),
+                            style = EditorialText.data(12.5.sp, Color(0xFFE6CA82)).copy(lineHeight = 17.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -672,7 +759,7 @@ fun IssueCover(
                         if (showCollage && !leadPlace.isNullOrBlank()) {
                             Text(
                                 leadPlace,
-                                style = EditorialText.disp(11.sp, DecoPaperCream.copy(alpha = 0.78f)),
+                                style = EditorialText.disp(11.sp, DecoPaperCream.copy(alpha = 0.74f)),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -765,7 +852,7 @@ private fun VerticalYearIndexRail(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .width(48.dp)
+            .width(44.dp)
             .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
             .pointerInput(count) {
                 detectVerticalDragGestures(
@@ -793,17 +880,17 @@ private fun VerticalYearIndexRail(
                 count <= 6 ||
                 ((isEdge || isStride) && (index - activeIndex).absoluteValue > 1)
             val tickWidth by animateDpAsState(
-                targetValue = if (isActive) 15.dp else if (showLabel) 8.dp else 5.dp,
+                targetValue = if (isActive) 12.dp else if (showLabel) 6.dp else 4.dp,
                 animationSpec = motion.settleSpec(),
                 label = "year_rail_tick_w_${cover.year}"
             )
             val tickColor by animateColorAsState(
-                targetValue = if (isActive) gold else ink.copy(alpha = if (showLabel) 0.42f else 0.24f),
+                targetValue = if (isActive) gold else ink.copy(alpha = if (showLabel) 0.34f else 0.20f),
                 animationSpec = motion.tapSpec(),
                 label = "year_rail_tick_c_${cover.year}"
             )
             val labelColor by animateColorAsState(
-                targetValue = if (isActive) gold else ink.copy(alpha = 0.50f),
+                targetValue = if (isActive) gold else ink.copy(alpha = 0.38f),
                 animationSpec = motion.tapSpec(),
                 label = "year_rail_label_c_${cover.year}"
             )
@@ -823,13 +910,13 @@ private fun VerticalYearIndexRail(
                     )
                     .semantics(mergeDescendants = true) { contentDescription = itemCd }
                     .testTag("year_wheel_${cover.year}")
-                    .padding(end = 8.dp)
+                    .padding(end = 6.dp)
             ) {
                 if (showLabel) {
                     Text(
                         text = (cover.year % 100).toString().padStart(2, '0'),
                         style = EditorialText.data(
-                            size = if (isActive) 10.sp else 8.5.sp,
+                            size = if (isActive) 9.5.sp else 8.sp,
                             color = labelColor
                         ).copy(fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium),
                         maxLines = 1
@@ -838,7 +925,7 @@ private fun VerticalYearIndexRail(
                 Box(
                     modifier = Modifier
                         .width(tickWidth)
-                        .height(if (isActive) 2.dp else 1.2.dp)
+                        .height(if (isActive) 1.8.dp else 1.dp)
                         .clip(RoundedCornerShape(1.dp))
                         .background(tickColor)
                 )

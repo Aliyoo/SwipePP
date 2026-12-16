@@ -831,10 +831,10 @@ fun FlipYearApp(
             .background(DecoGround)
     ) {
         val useNavigationRail = maxWidth >= 640.dp
-        val compactDock = maxWidth < 392.dp || LocalDensity.current.fontScale >= 1.25f
-        val dockSlotHeight = if (compactDock) 60.dp else 48.dp
+        val compactDock = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.35f
+        val dockSlotHeight = if (compactDock) 56.dp else 48.dp
         val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode
-        val floatingDockInset = if (dockVisible) dockSlotHeight + 34.dp else 0.dp
+        val floatingDockInset = if (dockVisible) dockSlotHeight + 14.dp else 0.dp
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
         val memoryContinuityController = remember { MemoryContinuityController() }

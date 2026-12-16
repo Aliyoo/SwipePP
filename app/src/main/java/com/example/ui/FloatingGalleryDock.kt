@@ -215,20 +215,13 @@ internal fun FloatingGalleryDock(
             .background(
                 Brush.verticalGradient(listOf(DecoGround, DecoGroundDeep)),
             )
-            // 仅顶部金细线：圆角实机上左右边框会被屏幕圆角截断产生割裂
+            // 仅顶部细金线：去掉底边冗余双线，圆角屏上更轻盈通透
             .drawBehind {
-                // 上下金细线：左右开放（圆角屏割裂规避），底边线闭合底座
                 drawLine(
-                    color = gold.copy(alpha = 0.5f),
+                    color = gold.copy(alpha = 0.34f),
                     start = Offset(0f, 0.5.dp.toPx()),
                     end = Offset(size.width, 0.5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-                drawLine(
-                    color = gold.copy(alpha = 0.5f),
-                    start = Offset(0f, size.height - 0.5.dp.toPx()),
-                    end = Offset(size.width, size.height - 0.5.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
+                    strokeWidth = 0.8.dp.toPx()
                 )
             }
             // Anchor the footprint frame to the painted surface, not the tab content.
@@ -238,7 +231,7 @@ internal fun FloatingGalleryDock(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
             val gapDp = 4.dp
             val gapPxFloat = with(density) { gapDp.toPx() }
@@ -268,11 +261,19 @@ internal fun FloatingGalleryDock(
                     .fillMaxWidth()
                     .height(slotHeight)
                     .drawBehind {
-                        // 画报语法：选中槽位仅在底边画 1dp 金下划线（无缎面药丸、无玻璃底）
-                        val y = size.height - 0.5.dp.toPx()
+                        // 画报选中态：居中精致短金杠随选中槽位平滑滑行，替代撑满整格的厚重横线
+                        val y = size.height - 2.dp.toPx()
                         val currentX = pillOffsetXState.value
                         val currentW = pillWidthState.value
-                        drawLine(gold, Offset(currentX, y), Offset(currentX + currentW, y), strokeWidth = 1.dp.toPx())
+                        val barW = (currentW * 0.40f).coerceIn(28.dp.toPx(), 48.dp.toPx())
+                        val barStart = currentX + (currentW - barW) / 2f
+                        drawLine(
+                            color = gold,
+                            start = Offset(barStart, y),
+                            end = Offset(barStart + barW, y),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
                     },
                 content = {
                     tabs.forEachIndexed { index, tab ->
@@ -352,7 +353,7 @@ internal fun FloatingGalleryDock(
                             } else {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     tabIcon()
                                     tabTitle()

@@ -540,14 +540,21 @@ class BookshelfFilterSwitchRobolectricTest {
             brand.top < summary.bottom && brand.bottom > settings.top
         )
 
-        // 右侧竖向年份索引尺可见，点击 2023 年迅速滚动到位并更新当期标签
-        composeRule.onNodeWithTag("vertical_year_index_rail").assertIsDisplayed()
-        composeRule.onNodeWithTag("issue_number_label").assertIsDisplayed()
-        composeRule.onNodeWithText("第 1 期 · 2026", substring = true, useUnmergedTree = true).assertExists()
+        // 去冗余：不再在双金线下重复显示当期年份标签；封面严格相对屏幕水平居中
+        composeRule.onNodeWithTag("issue_number_label").assertDoesNotExist()
+        val pagerBounds = composeRule.onNodeWithTag("bookshelf_3d_pager").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val cardBounds = composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Cover should be optically centered horizontally (pagerCenter=${pagerBounds.center.x}, cardCenter=${cardBounds.center.x})",
+            kotlin.math.abs(cardBounds.center.x - pagerBounds.center.x) <= 3f
+        )
 
+        // 右侧竖向年份索引尺可见，点击 2023 年迅速滚动到位
+        composeRule.onNodeWithTag("vertical_year_index_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("year_wheel_2023").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("yearbook_card_2023").assertIsDisplayed()
-        composeRule.onNodeWithText("第 4 期 · 2023", substring = true, useUnmergedTree = true).assertExists()
     }
 }

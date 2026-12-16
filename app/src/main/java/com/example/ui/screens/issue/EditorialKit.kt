@@ -175,7 +175,7 @@ fun dayRange(days: Collection<Int>): String {
     return if (sorted.size == 1) "${sorted.first()}" else "${sorted.first()}–${sorted.last()}"
 }
 
-/** 艺术投影字：墨影 + 朱红影 + 远影，三层错位（原型 .art），预留右/下投影留白避免末字边缘被裁切。 */
+/** 艺术投影字：浅色宣纸用墨影 + 朱红活版印影；深色画报在开启 [subtleOnDark] 时收轻为清朗墨影 + 微金光影。 */
 @Composable
 fun ArtText(
     text: String,
@@ -183,31 +183,41 @@ fun ArtText(
     color: Color,
     modifier: Modifier = Modifier,
     depth: Int = 3,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    subtleOnDark: Boolean = false
 ) {
+    val isDark = com.example.ui.theme.LocalIsDarkTheme.current
     val unit = (style.fontSize.value / 22f).coerceIn(0.6f, 3f)
+    val refineDark = subtleOnDark && isDark
+    val effectiveDepth = if (refineDark) depth.coerceAtMost(2) else depth
     val shadowPad = when {
-        depth >= 3 -> (3 * unit).dp
-        depth == 2 -> (2 * unit).dp
+        effectiveDepth >= 3 -> (3 * unit).dp
+        effectiveDepth == 2 -> (2 * unit).dp
         else -> 0.dp
     }
     Box(modifier = modifier.padding(end = shadowPad, bottom = shadowPad)) {
-        if (depth >= 3) {
+        if (effectiveDepth >= 3) {
             Text(
-                text, style = style.copy(color = Color.Black.copy(alpha = 0.22f)), maxLines = maxLines,
+                text, style = style.copy(color = Color.Black.copy(alpha = 0.18f)), maxLines = maxLines,
                 modifier = Modifier.offset((3 * unit).dp, (3 * unit).dp).clearAndSetSemantics {}
             )
         }
-        if (depth >= 2) {
+        if (effectiveDepth >= 2) {
+            val accentShadow = if (refineDark) {
+                DecoGold.copy(alpha = 0.24f)
+            } else {
+                DecoVerm.copy(alpha = 0.44f)
+            }
             Text(
-                text, style = style.copy(color = DecoVerm.copy(alpha = 0.58f)), maxLines = maxLines,
-                modifier = Modifier.offset((2 * unit).dp, (2 * unit).dp).clearAndSetSemantics {}
+                text, style = style.copy(color = accentShadow), maxLines = maxLines,
+                modifier = Modifier.offset((1.8f * unit).dp, (1.8f * unit).dp).clearAndSetSemantics {}
             )
         }
-        if (depth >= 3) {
+        if (effectiveDepth >= 2) {
+            val nearShadow = if (refineDark) Color(0x99040A08) else Color(0xB8060C0A)
             Text(
-                text, style = style.copy(color = Color(0xC7060C0A)), maxLines = maxLines,
-                modifier = Modifier.offset((1 * unit).dp, (1 * unit).dp).clearAndSetSemantics {}
+                text, style = style.copy(color = nearShadow), maxLines = maxLines,
+                modifier = Modifier.offset((0.9f * unit).dp, (0.9f * unit).dp).clearAndSetSemantics {}
             )
         }
         Text(
@@ -221,7 +231,7 @@ fun ArtText(
 
 /**
  * 自适应单行艺术大字：先按容器可用宽度与字符数给出安全的几何字号上限，再结合 [rememberTextMeasurer]
- * 按实际字体字形与系统字体缩放精确校验（含三层错位投影留白），彻底避免窄屏或大字体下年份末位被裁切。
+ * 按实际字体字形与系统字体缩放精确校验（含错位投影留白），彻底避免窄屏或大字体下年份末位被裁切。
  */
 @Composable
 fun FittedArtText(
@@ -232,7 +242,8 @@ fun FittedArtText(
     maxFontSize: TextUnit = baseStyle.fontSize,
     minFontSize: TextUnit = 24.sp,
     lineHeightRatio: Float = 0.92f,
-    depth: Int = 3
+    depth: Int = 3,
+    subtleOnDark: Boolean = false
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -311,18 +322,19 @@ fun FittedArtText(
             style = fittedStyle,
             color = color,
             depth = depth,
-            maxLines = 1
+            maxLines = 1,
+            subtleOnDark = subtleOnDark
         )
     }
 }
 
-/** 双金线：上 1.5dp 实线 + 下 1dp 半透明线（原型 .rule2）。 */
+/** 双金线：上 1.2dp 温金实线 + 下 0.75dp 轻盈细线（原型 .rule2）。 */
 @Composable
 fun DoubleRule(modifier: Modifier = Modifier, color: Color = DecoGold) {
     Column(modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().height(1.5.dp).background(color))
+        Box(Modifier.fillMaxWidth().height(1.2.dp).background(color.copy(alpha = 0.78f)))
         Spacer(Modifier.height(2.5.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(color.copy(alpha = 0.5f)))
+        Box(Modifier.fillMaxWidth().height(0.75.dp).background(color.copy(alpha = 0.32f)))
     }
 }
 
@@ -436,26 +448,28 @@ fun GoldCircleButton(
 
 enum class CircleGlyph { BACK, CLOSE }
 
-/** 条形码小签（纸底黑条 + 编号）。 */
+/** 镂空烫金条形码小签：半透深底压细金条，融入封面暗角而不抢照片风头。 */
 @Composable
 fun BarcodeTag(code: String, modifier: Modifier = Modifier) {
     val widths = remember { intArrayOf(2, 1, 1, 3, 1, 2, 1, 1, 2, 1, 3, 1, 1, 2, 2, 1, 1, 3, 2, 1, 1, 2, 1, 1, 3, 1, 2, 2) }
+    val barColor = com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.80f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(1.dp))
-            .background(DecoPaperCream)
-            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 3.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Color(0x33050C0A))
+            .border(0.6.dp, com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.28f), RoundedCornerShape(2.dp))
+            .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 3.dp)
     ) {
-        Canvas(Modifier.size(width = 54.dp, height = 24.dp)) {
+        Canvas(Modifier.size(width = 48.dp, height = 17.dp)) {
             val total = widths.sum().toFloat()
             val unit = size.width / total
             var x = 0f
             widths.forEachIndexed { i, w ->
                 if (i % 2 == 0) {
                     drawRect(
-                        Color(0xFF1A1D1B),
+                        barColor,
                         topLeft = Offset(x, 0f),
                         size = androidx.compose.ui.geometry.Size(w * unit, size.height)
                     )
@@ -463,7 +477,11 @@ fun BarcodeTag(code: String, modifier: Modifier = Modifier) {
                 x += w * unit
             }
         }
-        Text(code, style = EditorialText.data(7.sp, Color(0xFF1A1D1B)).copy(lineHeight = 8.sp, letterSpacing = 0.8.sp))
+        Text(
+            code,
+            style = EditorialText.data(6.8.sp, DecoPaperCream.copy(alpha = 0.78f))
+                .copy(lineHeight = 8.sp, letterSpacing = 0.9.sp)
+        )
     }
 }
 
