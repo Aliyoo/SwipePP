@@ -232,8 +232,17 @@ fun BookshelfScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 刊头：翻年画报 + VOL / 张数地数（点开存储账本）+ 双金线；右上一排小方章保留续整理、主题与设置
-            val shelfPhotoCount = remember(uiState.allPhotos) { uiState.allPhotos.count { it.isLive() } }
-            val shelfPlaceCount = remember(uiState.allPhotos) { distinctPlaceCount(uiState.allPhotos.filter { it.isLive() }) }
+            val shelfPhotos = remember(
+                uiState.allAccessiblePhotos,
+                uiState.allPhotos,
+                uiState.inaccessibleMediaIds,
+                uiState.mediaAccessLevel,
+                uiState.mediaFilter
+            ) {
+                uiState.activePhotosForCurrentFilter()
+            }
+            val shelfPhotoCount = remember(shelfPhotos) { shelfPhotos.count { it.isLive() } }
+            val shelfPlaceCount = remember(shelfPhotos) { distinctPlaceCount(shelfPhotos.filter { it.isLive() }) }
             IssueShelfHeader(
                 issueCount = books.size,
                 meta = "$shelfPhotoCount 张 · $shelfPlaceCount 地",
@@ -252,7 +261,7 @@ fun BookshelfScreen(
                     DecoHeaderSquareSeal(
                         onClick = onContinueCleanup,
                         modifier = Modifier.testTag("continue_cleanup_icon"),
-                        targetSize = 44.dp
+                        targetSize = 48.dp
                     ) {
                         DecoIcon(
                             kind = DecoIconKind.SWIPE_CLEANUP,
@@ -543,12 +552,12 @@ fun BookshelfScreen(
                             style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
                             textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
                             modifier = Modifier
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .selectable(selected = selected, onClick = { onSelectFilter(filter) }, role = androidx.compose.ui.semantics.Role.Tab)
                                 .testTag("filter_${filter.name.lowercase()}")
                                 .wrapContentHeight()
-                                .padding(horizontal = 6.dp)
+                                .padding(horizontal = 8.dp)
                         )
                     }
                 }
@@ -592,8 +601,8 @@ fun BookshelfScreen(
                             }
                     }
 
-                    val covers = remember(books, uiState.allPhotos, uiState.timelineSortOrder) {
-                        val byYear = uiState.allPhotos.groupBy { it.year }
+                    val covers = remember(books, shelfPhotos, uiState.timelineSortOrder) {
+                        val byYear = shelfPhotos.groupBy { it.year }
                         books.map { buildIssueCover(it, byYear[it.year].orEmpty(), uiState.timelineSortOrder) }
                     }
                     IssueCoverCarousel(
@@ -641,8 +650,15 @@ fun BookshelfScreen(
 
     val targetBook = customizingYear?.let { year -> books.find { it.year == year } }
     if (targetBook != null) {
-        val yearPhotos = remember(uiState.allPhotos, targetBook.year) {
-            uiState.allPhotos.filter { it.year == targetBook.year }
+        val yearPhotos = remember(
+            uiState.allAccessiblePhotos,
+            uiState.allPhotos,
+            uiState.inaccessibleMediaIds,
+            uiState.mediaAccessLevel,
+            uiState.mediaFilter,
+            targetBook.year
+        ) {
+            uiState.activePhotosForCurrentFilter().filter { it.year == targetBook.year }
         }
         YearbookCoverStudioSheet(
             summary = targetBook,
@@ -965,7 +981,7 @@ private fun DecoYearCell(
 private fun DecoHeaderSquareSeal(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    targetSize: Dp = 44.dp,
+    targetSize: Dp = 48.dp,
     content: @Composable () -> Unit
 ) {
     val gold = DecoGold

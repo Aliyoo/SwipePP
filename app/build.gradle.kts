@@ -30,9 +30,13 @@ android {
     }
   }
 
+  val enableAbiSplits =
+    System.getenv("CI") == "true" ||
+      providers.gradleProperty("enableAbiSplits").orNull == "true"
+
   splits {
     abi {
-      isEnable = true
+      isEnable = enableAbiSplits
       reset()
       include("arm64-v8a", "x86_64")
       isUniversalApk = true

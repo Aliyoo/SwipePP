@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -62,6 +67,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoVermInk
 
 @Composable
 fun PrivateAlbumScreen(
@@ -89,6 +95,8 @@ fun PrivateAlbumScreen(
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     var previewPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(
         modifier = modifier
@@ -99,6 +107,8 @@ fun PrivateAlbumScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -120,25 +130,57 @@ fun PrivateAlbumScreen(
                     color = DecoInkOnGround.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center
                 )
+                unlockError?.let { message ->
+                    Text(
+                        text = message,
+                        style = DecoType.Meta,
+                        color = DecoVermInk,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("private_album_unlock_error")
+                    )
+                }
                 TextButton(
                     onClick = {
-                        (context as? FragmentActivity)?.let { activity ->
-                            PrivateVaultUnlocker.authenticate(activity, onUnlocked = { unlocked = true })
+                        unlockError = null
+                        val activity = context as? FragmentActivity
+                        if (activity == null) {
+                            unlockError = context.getString(R.string.private_album_unlock_unavailable)
+                        } else {
+                            PrivateVaultUnlocker.authenticate(
+                                activity = activity,
+                                onUnlocked = {
+                                    unlockError = null
+                                    unlocked = true
+                                },
+                                onFailed = { reason ->
+                                    unlockError = reason ?: context.getString(R.string.private_album_unlock_failed)
+                                }
+                            )
                         }
                     },
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(DecoMat)
                         .testTag("private_album_unlock_button")
                 ) {
                     Text(stringResource(R.string.private_album_unlock_action), style = DecoType.Action, color = DecoGold)
                 }
-                TextButton(onClick = onBack, modifier = Modifier.testTag("private_album_back_button")) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("private_album_back_button")
+                ) {
                     Text(stringResource(R.string.action_back), style = DecoType.Action, color = DecoInkOnGround)
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -166,6 +208,7 @@ fun PrivateAlbumScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
                             .padding(36.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -188,7 +231,12 @@ fun PrivateAlbumScreen(
                     val minTileSize = if (fontScale >= 1.3f) 180.dp else 104.dp
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minTileSize),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(
+                            start = 10.dp,
+                            end = 10.dp,
+                            top = 8.dp,
+                            bottom = 16.dp + navBarBottom
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxSize().testTag("private_album_grid")

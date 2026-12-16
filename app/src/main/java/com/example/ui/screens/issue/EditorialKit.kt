@@ -231,7 +231,7 @@ fun DottedLeader(modifier: Modifier = Modifier, color: Color = DecoGold) {
     }
 }
 
-/** 朱红「整理」方章：44×52，内衬纸黄细框，两字竖排。 */
+/** 朱红「整理」方章：视觉 44×52（内衬纸黄细框、两字竖排），点击命中区扩至 48×52。 */
 @Composable
 fun CleanupSeal(
     onClick: () -> Unit,
@@ -242,9 +242,8 @@ fun CleanupSeal(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(width = 44.dp, height = 52.dp)
+            .size(width = 48.dp, height = 52.dp)
             .clip(RoundedCornerShape(3.dp))
-            .background(DecoVerm)
             .clickable(
                 role = Role.Button,
                 interactionSource = remember { MutableInteractionSource() },
@@ -252,18 +251,26 @@ fun CleanupSeal(
                 onClick = onClick
             )
             .semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
-            .padding(3.dp)
-            .border(1.dp, DecoPaperCream.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            chars.forEach { c ->
-                Text(c.toString(), style = EditorialText.disp(15.sp, DecoPaperCream).copy(lineHeight = 16.sp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = 44.dp, height = 52.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(DecoVerm)
+                .padding(3.dp)
+                .border(1.dp, DecoPaperCream.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                chars.forEach { c ->
+                    Text(c.toString(), style = EditorialText.disp(15.sp, DecoPaperCream).copy(lineHeight = 16.sp))
+                }
             }
         }
     }
 }
 
-/** 金圈返回钮：44dp 命中区、38dp 金圈、左折线。 */
+/** 金圈返回钮：48dp 命中区、38dp 金圈、左折线。 */
 @Composable
 fun GoldCircleButton(
     onClick: () -> Unit,
@@ -277,7 +284,7 @@ fun GoldCircleButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 role = Role.Button,

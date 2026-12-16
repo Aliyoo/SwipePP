@@ -102,6 +102,8 @@ import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.SimilarityGroupEntity
 import com.example.data.inferSameDayLocations
+import com.example.data.isSafelyCompressibleImage
+import com.example.data.isSafelyCompressibleVideo
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.DateRangeFilter
 import com.example.ui.DescriptiveTag
@@ -840,7 +842,7 @@ fun GalleryScreen(
         selectedPhotos.sumOf { it.fileSizeBytes }
     }
     val selectedCompressibleCount = remember(selectedPhotos) {
-        selectedPhotos.count { !it.isVideo }
+        selectedPhotos.count { if (it.isVideo) isSafelyCompressibleVideo(it) else isSafelyCompressibleImage(it) }
     }
     val selectedMissingLocationCount = remember(selectedPhotos) {
         selectedPhotos.count { it.locationName.isNullOrBlank() || it.latitude == null || it.longitude == null }

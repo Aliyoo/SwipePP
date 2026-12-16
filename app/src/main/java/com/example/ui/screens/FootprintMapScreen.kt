@@ -5,6 +5,7 @@ import com.example.ui.components.AtlasGround
 import com.example.ui.components.AtlasGroundDeep
 import com.example.ui.screens.issue.ArtText
 import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.GoldCircleButton
 import com.example.ui.screens.issue.MonoLine
 import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.theme.MotionTokens
@@ -186,6 +187,7 @@ fun FootprintMapScreen(
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onMediaFilterChanged: (MediaFilter) -> Unit = {},
     focusPhotoId: Long? = null,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -544,6 +546,15 @@ fun FootprintMapScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
+                        if (onBack != null) {
+                            GoldCircleButton(
+                                onClick = onBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .testTag("footprint_back_button")
+                            )
+                        }
                         Column(
                             Modifier.weight(1f).padding(vertical = 2.dp),
                             verticalArrangement = Arrangement.spacedBy(0.dp)

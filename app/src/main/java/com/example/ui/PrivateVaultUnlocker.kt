@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.os.Build
+import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -10,8 +11,21 @@ object PrivateVaultUnlocker {
     fun authenticate(
         activity: FragmentActivity,
         onUnlocked: () -> Unit,
-        onFailed: () -> Unit = {}
+        onFailed: (String?) -> Unit = {}
     ) {
+        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            @Suppress("DEPRECATION")
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+        val canAuth = BiometricManager.from(activity).canAuthenticate(authenticators)
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            onFailed(activity.getString(R.string.private_album_unlock_unavailable))
+            return
+        }
         val prompt = BiometricPrompt(
             activity,
             ContextCompat.getMainExecutor(activity),
@@ -21,11 +35,21 @@ object PrivateVaultUnlocker {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    onFailed()
+                    val message = when (errorCode) {
+                        BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+                        BiometricPrompt.ERROR_NO_BIOMETRICS,
+                        BiometricPrompt.ERROR_HW_NOT_PRESENT,
+                        BiometricPrompt.ERROR_HW_UNAVAILABLE ->
+                            activity.getString(R.string.private_album_unlock_unavailable)
+                        else -> errString.toString().ifBlank {
+                            activity.getString(R.string.private_album_unlock_failed)
+                        }
+                    }
+                    onFailed(message)
                 }
 
                 override fun onAuthenticationFailed() {
-                    onFailed()
+                    onFailed(activity.getString(R.string.private_album_unlock_failed))
                 }
             }
         )
@@ -34,14 +58,12 @@ object PrivateVaultUnlocker {
             .setSubtitle(activity.getString(R.string.private_album_unlock_subtitle))
             .setConfirmationRequired(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            builder.setAllowedAuthenticators(
-                androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
+            builder.setAllowedAuthenticators(authenticators)
         } else {
             @Suppress("DEPRECATION")
             builder.setDeviceCredentialAllowed(true)
         }
-        prompt.authenticate(builder.build())
+        runCatching { prompt.authenticate(builder.build()) }
+            .onFailure { onFailed(activity.getString(R.string.private_album_unlock_unavailable)) }
     }
 }

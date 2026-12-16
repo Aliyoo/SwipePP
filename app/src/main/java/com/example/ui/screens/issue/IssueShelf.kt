@@ -2,6 +2,8 @@ package com.example.ui.screens.issue
 
 import com.example.R
 import com.example.ui.theme.TimelineSortOrder
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +69,8 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.isReducedMotionEnabled
+import kotlinx.coroutines.delay
 
 /** 一期年刊封面需要的全部字段（由年份照片推出，渲染时不再遍历照片）。 */
 @Immutable
@@ -72,6 +81,7 @@ data class IssueCoverModel(
     val lines: List<Pair<String, String>>,
     val code: String,
     val slides: List<PhotoItemEntity> = listOfNotNull(cover),
+    val coverIntervalSeconds: Int = 5,
     val effectiveIsCollage: Boolean = false,
     val collageTemplateId: String = "",
     val collageSpacingDp: Float = 4f,
@@ -103,6 +113,7 @@ fun buildIssueCover(
         lines = lines,
         code = code,
         slides = slides,
+        coverIntervalSeconds = summary.coverIntervalSeconds,
         effectiveIsCollage = summary.effectiveIsCollage && slides.size >= 2,
         collageTemplateId = summary.collageTemplateId,
         collageSpacingDp = summary.collageSpacingDp,
@@ -198,6 +209,7 @@ fun IssueCoverCarousel(
             val scale = coverScaleFor(offset)
             IssueCover(
                 model = model,
+                isFocused = pagerState.currentPage == page && !pagerState.isScrollInProgress,
                 modifier = Modifier
                     .padding(vertical = 6.dp)
                     .size(width = coverWidth, height = coverHeight)
@@ -221,15 +233,29 @@ fun IssueCover(
     model: IssueCoverModel,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isFocused: Boolean = true
 ) {
     val gz = ganzhiOf(model.year)
     val label = "${model.year} 年刊，${model.total} 张照片"
     val fontScale = LocalConfiguration.current.fontScale
+    val context = LocalContext.current
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
     // 年份是封面美术字而不是正文：系统大字体下仍允许适度放大，但封面上限约 1.15x，
     // 避免装饰字挤压地点、计数和条形码这些真实信息。
     val displayFontScale = fontScale.coerceAtMost(1.15f) / fontScale
     val showCollage = model.effectiveIsCollage && model.slides.size >= 2
+    val slideKeys = remember(model.slides) { model.slides.map { it.id } }
+    var activeSlideIndex by remember(model.year, slideKeys) { mutableIntStateOf(0) }
+    val isCarouselActive = !showCollage && isFocused && !reducedMotion && model.slides.size >= 2
+    LaunchedEffect(model.year, slideKeys, model.coverIntervalSeconds, isCarouselActive) {
+        if (!isCarouselActive) return@LaunchedEffect
+        val intervalMs = model.coverIntervalSeconds.coerceIn(3, 12) * 1000L
+        while (true) {
+            delay(intervalMs)
+            activeSlideIndex = (activeSlideIndex + 1) % model.slides.size
+        }
+    }
     val collageTemplate = remember(model.collageTemplateId, model.year, model.slides.size) {
         YearbookCollageTemplates.resolveTemplate(
             templateId = model.collageTemplateId.ifBlank { null },
@@ -271,17 +297,30 @@ fun IssueCover(
                         .testTag("yearbook_collage_cover_${model.year}")
                 )
             } else {
-                model.cover?.let { photo ->
-                    PhotoArtwork(
-                        photo = photo,
-                        contentDescription = null,
-                        modifier = Modifier.editorialShared(issueCoverKey(model.year, photo.id)).fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        showVideoBadge = false,
-                        showFormatBadge = false,
-                        downsampleTier = ImageDownsampleTier.HERO_CARD,
-                        containerColor = Color(0xFF0B1714)
-                    )
+                val displayedPhoto = model.slides.getOrNull(
+                    if (model.slides.isEmpty()) 0 else activeSlideIndex.coerceIn(0, model.slides.lastIndex)
+                ) ?: model.cover
+                Crossfade(
+                    targetState = displayedPhoto,
+                    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420),
+                    label = "issue_cover_carousel_${model.year}"
+                ) { photo ->
+                    photo?.let {
+                        PhotoArtwork(
+                            photo = it,
+                            contentDescription = null,
+                            modifier = (if (it.id == model.cover?.id) {
+                                Modifier.editorialShared(issueCoverKey(model.year, it.id))
+                            } else {
+                                Modifier
+                            }).fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            showVideoBadge = false,
+                            showFormatBadge = false,
+                            downsampleTier = ImageDownsampleTier.HERO_CARD,
+                            containerColor = Color(0xFF0B1714)
+                        )
+                    }
                 }
             }
             Box(
@@ -405,11 +444,11 @@ fun IssuePageDots(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .height(32.dp)
+                        .height(48.dp)
                         .clickable { onSelect(i) }
                         .semantics { contentDescription = "$y 年刊" }
                         .testTag("year_wheel_$y")
-                        .padding(horizontal = 3.dp)
+                        .padding(horizontal = 4.dp)
                 ) {
                     Box(
                         Modifier

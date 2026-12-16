@@ -515,4 +515,19 @@ data class FlipYearUiState(
     val similarityIndexProcessed: Int = 0,
     val similarityIndexTotal: Int = 0,
     val similarityScanCompleted: Boolean = false
-)
+) {
+    /** Active photos visible under current media access level and mediaFilter. */
+    fun activePhotosForCurrentFilter(): List<PhotoItemEntity> {
+        val accessibleBase = when {
+            allAccessiblePhotos.isNotEmpty() -> allAccessiblePhotos
+            inaccessibleMediaIds.isNotEmpty() -> allPhotos.filter { it.id !in inaccessibleMediaIds }
+            mediaAccessLevel == MediaAccessLevel.NONE -> allPhotos.filter { it.isSample }
+            else -> allPhotos
+        }
+        return when (mediaFilter) {
+            MediaFilter.ALL -> accessibleBase
+            MediaFilter.PHOTOS -> accessibleBase.filter { !it.isVideo }
+            MediaFilter.VIDEOS -> accessibleBase.filter { it.isVideo }
+        }
+    }
+}

@@ -146,7 +146,8 @@ fun MonthFeatureScreen(
     onKeepSelection: (List<PhotoItemEntity>) -> Unit,
     onFavoriteSelection: (List<PhotoItemEntity>) -> Unit,
     modifier: Modifier = Modifier,
-    notice: String? = null
+    notice: String? = null,
+    canActOnSelection: (List<PhotoItemEntity>) -> Boolean = { true }
 ) {
     val palette = LocalFlipYearPalette.current
     val dockInset = LocalFloatingDockInset.current
@@ -251,18 +252,24 @@ fun MonthFeatureScreen(
                 onCancel = { finish() },
                 onKeep = {
                     val photos = selectionPhotos()
-                    if (photos.isNotEmpty()) onKeepSelection(photos)
-                    finish()
+                    if (photos.isNotEmpty() && canActOnSelection(photos)) {
+                        onKeepSelection(photos)
+                        finish()
+                    }
                 },
                 onFavorite = {
                     val photos = selectionPhotos()
-                    if (photos.isNotEmpty()) onFavoriteSelection(photos)
-                    finish()
+                    if (photos.isNotEmpty() && canActOnSelection(photos)) {
+                        onFavoriteSelection(photos)
+                        finish()
+                    }
                 },
                 onTrash = {
                     val photos = selectionPhotos()
-                    if (photos.isNotEmpty()) onTrashSelection(photos)
-                    finish()
+                    if (photos.isNotEmpty() && canActOnSelection(photos)) {
+                        onTrashSelection(photos)
+                        finish()
+                    }
                 },
                 modifier = Modifier.padding(bottom = dockInset + 12.dp)
             )
@@ -441,16 +448,17 @@ fun SelectionBar(
     ) {
         Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("feature_selection_cancel")
                         .clip(RoundedCornerShape(2.dp))
                         .clickable(role = Role.Button, onClick = onCancel)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp)
                 ) {
                     Text(stringResource(R.string.action_cancel), style = EditorialText.disp(15.sp, DecoInkOnGround))
                 }
@@ -485,7 +493,7 @@ private fun SelectionAction(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(
                 when {

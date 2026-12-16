@@ -1093,4 +1093,7 @@
     <string name="gallery_tools_vault_pending">%1$d 项待确认，可随时放回</string>
     <string name="gallery_tools_vault_empty">现在是空的</string>
     <string name="gallery_tools_private">私密</string>
+    <string name="private_album_unlock_unavailable">此设备尚未设置锁屏密码或生物识别，请先在系统设置中开启后再解锁。</string>
+    <string name="private_album_unlock_failed">身份验证未完成，请重试。</string>
+    <string name="back_parent_memory_review">轻量回顾</string>
 </resources>

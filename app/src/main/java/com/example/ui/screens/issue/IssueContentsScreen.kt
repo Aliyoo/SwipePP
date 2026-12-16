@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -343,12 +344,14 @@ private fun ContentsMonthRow(year: Int, month: ContentsMonth, onClick: () -> Uni
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Box(Modifier.fillMaxWidth().height(100.dp).padding(top = 4.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().height(100.dp).padding(top = 4.dp)) {
+                    val cardWidth = 92.dp // 86dp photo + 3dp cream mat on each side
+                    val step = ((maxWidth - cardWidth) / 2).coerceIn(0.dp, 80.dp)
                     month.photos.take(3).forEachIndexed { i, photo ->
                         val slot = COLLAGE[i]
                         Box(
                             Modifier
-                                .offset(slot.x.dp, slot.y.dp)
+                                .offset(x = step * i, y = slot.y.dp)
                                 .rotate(slot.r)
                                 .shadow(8.dp, RoundedCornerShape(1.dp))
                                 .background(DecoPaperCream, RoundedCornerShape(1.dp))

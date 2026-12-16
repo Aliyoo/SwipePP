@@ -1202,7 +1202,8 @@ fun FlipYearApp(
                                         )
                                     },
                                     onGeocodeLocation = viewModel::geocodeLocationQuery,
-                                    onMediaFilterChanged = viewModel::setMediaFilter
+                                    onMediaFilterChanged = viewModel::setMediaFilter,
+                                    onBack = if (mapRoute == FlipYearRoutes.PHOTO_MAP) ({ navController.popBackStack() }) else null
                                 )
                             }
                         }
@@ -1216,6 +1217,7 @@ fun FlipYearApp(
                                     stringResource(R.string.back_parent_footprint)
                                 vaultParentRoute?.startsWith("flipbook") == true -> stringResource(R.string.back_parent_calendar)
                                 vaultParentRoute?.startsWith("arc_cleaner") == true -> stringResource(R.string.back_parent_cleaner)
+                                vaultParentRoute?.startsWith("memory_review") == true -> stringResource(R.string.back_parent_memory_review)
                                 else -> null
                             }
                             TrashVaultScreen(
@@ -1244,7 +1246,16 @@ fun FlipYearApp(
                         ) { entry ->
                             val year = entry.arguments?.getInt("year") ?: 2026
                             val chapterArg = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 }
-                            val yearPhotos = remember(year, uiState.allPhotos) { uiState.allPhotos.filter { it.year == year } }
+                            val yearPhotos = remember(
+                                year,
+                                uiState.allAccessiblePhotos,
+                                uiState.allPhotos,
+                                uiState.inaccessibleMediaIds,
+                                uiState.mediaAccessLevel,
+                                uiState.mediaFilter
+                            ) {
+                                uiState.activePhotosForCurrentFilter().filter { it.year == year }
+                            }
                             var reading by remember { mutableStateOf<Pair<PhotoItemEntity, List<PhotoItemEntity>>?>(null) }
                             EditorialRoute(this) {
                             Box(Modifier.fillMaxSize()) {
@@ -1311,6 +1322,9 @@ fun FlipYearApp(
                                         },
                                         onFavoriteSelection = { photos ->
                                             if (viewModel.canActOnSelection(photos, photos.size)) viewModel.bulkKeepPhotos(photos, markFavorite = true)
+                                        },
+                                        canActOnSelection = { photos ->
+                                            viewModel.canActOnSelection(photos, photos.size)
                                         },
                                         notice = noticeRes?.let { stringResource(it) }
                                     )
