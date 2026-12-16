@@ -8,6 +8,7 @@ import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.GoldCircleButton
 import com.example.ui.screens.issue.MonoLine
 import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.MotionTokens
 import com.example.ui.components.DecoIconSize
 import android.net.ConnectivityManager
@@ -25,8 +26,10 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -760,7 +763,7 @@ fun FootprintMapScreen(
                                 Text(stringResource(R.string.action_reparse_location), style = DecoType.Action, color = verm)
                             }
                         }
-                        if (uiState.scanError != null && uiState.scanError?.kind != com.example.ui.ScanErrorKind.PERMISSION_NONE) {
+                        if (uiState.scanError != null && uiState.scanError.kind != com.example.ui.ScanErrorKind.PERMISSION_NONE) {
                             TextButton(onClick = onRetryScanDeviceMedia, modifier = Modifier.testTag("map_retry_media_scan")) {
                                 Text(stringResource(R.string.action_retry_scan), style = DecoType.Action, color = verm)
                             }
@@ -1081,12 +1084,21 @@ fun FootprintMapScreen(
             }
         }
 
+        val mapCardMotion = LocalMotion.current
         AnimatedVisibility(
             visible = hasBottomCard && activeStopKey != null,
-            enter = fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)) { it / 3 },
-            exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) +
-                slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { it / 3 },
+            enter = if (mapCardMotion.reduced) {
+                fadeIn(animationSpec = mapCardMotion.fadeInSpec())
+            } else {
+                fadeIn(animationSpec = mapCardMotion.fadeInSpec()) +
+                    slideInVertically(animationSpec = mapCardMotion.pageInSpec()) { it / 3 }
+            },
+            exit = if (mapCardMotion.reduced) {
+                fadeOut(animationSpec = mapCardMotion.fadeOutSpec())
+            } else {
+                fadeOut(animationSpec = mapCardMotion.fadeOutSpec()) +
+                    slideOutVertically(animationSpec = mapCardMotion.pageOutSpec()) { it / 3 }
+            },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -1120,7 +1132,7 @@ fun FootprintMapScreen(
                         scope.launch {
                             cardSwipeNudgeX.animateTo(
                                 targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f)
+                                animationSpec = mapCardMotion.settleSpec()
                             )
                         }
                     },
@@ -1136,7 +1148,7 @@ fun FootprintMapScreen(
                         scope.launch {
                             cardSwipeNudgeX.animateTo(
                                 targetValue = 0f,
-                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f)
+                                animationSpec = mapCardMotion.settleSpec()
                             )
                         }
                     }
@@ -1152,12 +1164,7 @@ fun FootprintMapScreen(
                         translationX = cardSwipeNudgeX.value
                         translationY = cardLiftY.floatValue
                     }
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    )
+                    .animateContentSize(animationSpec = mapCardMotion.settleSpec())
                     .pointerInput(currentKey, expandThresholdPx) {
                         var totalDrag = 0f
                         var beganExpanded = false
@@ -1167,7 +1174,7 @@ fun FootprintMapScreen(
                                 animate(
                                     initialValue = cardLiftY.floatValue,
                                     targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                    animationSpec = mapCardMotion.settleSpec()
                                 ) { value, _ -> cardLiftY.floatValue = value }
                                 cardLiftSettleJob = null
                             }
@@ -1221,15 +1228,19 @@ fun FootprintMapScreen(
                 AnimatedContent(
                     targetState = currentKey,
                     transitionSpec = {
-                        val dir = if (cardSlideDirection >= 0) 1 else -1
-                        (slideInHorizontally(
-                            animationSpec = tween(MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing),
-                            initialOffsetX = { fullWidth -> dir * (fullWidth * 0.36f).toInt() }
-                        ) + fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing))) togetherWith
-                            (slideOutHorizontally(
-                                animationSpec = tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> -dir * (fullWidth * 0.32f).toInt() }
-                            ) + fadeOut(tween(MotionTokens.FADE_OUT_MS))) using SizeTransform(clip = true)
+                        if (mapCardMotion.reduced) {
+                            mapCardMotion.fadeThroughEnter() togetherWith mapCardMotion.fadeThroughExit()
+                        } else {
+                            val dir = if (cardSlideDirection >= 0) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = mapCardMotion.pageInSpec(),
+                                initialOffsetX = { fullWidth -> dir * (fullWidth * 0.36f).toInt() }
+                            ) + fadeIn(mapCardMotion.fadeInSpec())) togetherWith
+                                (slideOutHorizontally(
+                                    animationSpec = mapCardMotion.pageOutSpec(),
+                                    targetOffsetX = { fullWidth -> -dir * (fullWidth * 0.32f).toInt() }
+                                ) + fadeOut(mapCardMotion.fadeOutSpec())) using SizeTransform(clip = true)
+                        }
                     },
                     label = "map_stop_card_horizontal_switch"
                 ) { stopKey ->
@@ -1278,7 +1289,21 @@ fun FootprintMapScreen(
                         FootprintExpandCue(isCardExpanded, ink)
                     }
 
-                    AnimatedVisibility(visible = isCardExpanded) {
+                    AnimatedVisibility(
+                        visible = isCardExpanded,
+                        enter = if (mapCardMotion.reduced) {
+                            fadeIn(animationSpec = mapCardMotion.fadeInSpec())
+                        } else {
+                            expandVertically(animationSpec = mapCardMotion.settleSpec()) +
+                                fadeIn(animationSpec = mapCardMotion.fadeInSpec())
+                        },
+                        exit = if (mapCardMotion.reduced) {
+                            fadeOut(animationSpec = mapCardMotion.fadeOutSpec())
+                        } else {
+                            shrinkVertically(animationSpec = mapCardMotion.pageOutSpec()) +
+                                fadeOut(animationSpec = mapCardMotion.fadeOutSpec())
+                        }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val orderedUnlocated = remember(unlocatedPhotos, uiState.timelineSortOrder) {
                                 when (uiState.timelineSortOrder) {
@@ -1366,7 +1391,21 @@ fun FootprintMapScreen(
                                     FootprintExpandCue(isCardExpanded, ink)
                                 }
 
-                    AnimatedVisibility(visible = isCardExpanded) {
+                    AnimatedVisibility(
+                        visible = isCardExpanded,
+                        enter = if (mapCardMotion.reduced) {
+                            fadeIn(animationSpec = mapCardMotion.fadeInSpec())
+                        } else {
+                            expandVertically(animationSpec = mapCardMotion.settleSpec()) +
+                                fadeIn(animationSpec = mapCardMotion.fadeInSpec())
+                        },
+                        exit = if (mapCardMotion.reduced) {
+                            fadeOut(animationSpec = mapCardMotion.fadeOutSpec())
+                        } else {
+                            shrinkVertically(animationSpec = mapCardMotion.pageOutSpec()) +
+                                fadeOut(animationSpec = mapCardMotion.fadeOutSpec())
+                        }
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val orderedClusterPhotos = remember(cluster.photos, uiState.timelineSortOrder) {
                                 when (uiState.timelineSortOrder) {

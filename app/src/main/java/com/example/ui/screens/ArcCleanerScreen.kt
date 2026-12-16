@@ -5,15 +5,10 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -69,6 +64,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -125,6 +121,7 @@ import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.TimelineSortOrder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -244,6 +241,7 @@ fun ArcCleanerScreen(
     val largeActionText = LocalDensity.current.fontScale >= 1.25f
     val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
+    val motion = LocalMotion.current
     val scope = rememberCoroutineScope()
 
     BackHandler { onBack() }
@@ -586,15 +584,39 @@ fun ArcCleanerScreen(
             @Composable fun storageCounter() {
                 // Dynamic Session Reclaimable Storage Chip (deco 画片章 · 等价迁移)
                 val hasTrashedInSession = sessionTrashedBytes > 0L
+                val borderColor by animateColorAsState(
+                    targetValue = if (hasTrashedInSession) DecoVerm.copy(alpha = 0.6f) else DecoGold.copy(alpha = 0.55f),
+                    animationSpec = motion.fadeInSpec(),
+                    label = "storage_counter_border"
+                )
+                val dotColor by animateColorAsState(
+                    targetValue = if (hasTrashedInSession) DecoVerm else DecoGold.copy(alpha = 0.45f),
+                    animationSpec = motion.fadeInSpec(),
+                    label = "storage_counter_dot"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (hasTrashedInSession) vermInk else DecoInkOnGround.copy(alpha = 0.72f),
+                    animationSpec = motion.fadeInSpec(),
+                    label = "storage_counter_text"
+                )
+                val pulseScale = remember { Animatable(1f) }
+                LaunchedEffect(sessionTrashedBytes) {
+                    if (sessionTrashedBytes > 0L && !motion.reduced) {
+                        pulseScale.snapTo(1.08f)
+                        pulseScale.animateTo(1f, animationSpec = motion.settleSpec())
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(3.dp),
                     color = DecoMat.copy(alpha = 0.9f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasTrashedInSession) DecoVerm.copy(alpha = 0.6f) else DecoGold.copy(alpha = 0.55f)
-                    ),
+                    border = BorderStroke(1.dp, borderColor),
                     shadowElevation = 0.dp,
-                    modifier = Modifier.testTag("dynamic_storage_counter")
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = pulseScale.value
+                            scaleY = pulseScale.value
+                        }
+                        .testTag("dynamic_storage_counter")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
@@ -605,14 +627,14 @@ fun ArcCleanerScreen(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (hasTrashedInSession) DecoVerm else DecoGold.copy(alpha = 0.45f))
+                                .background(dotColor)
                         )
                         Text(
                             text = formatStorageSize(sessionTrashedBytes),
                             fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = if (hasTrashedInSession) vermInk else DecoInkOnGround.copy(alpha = 0.72f)
+                            color = textColor
                         )
                     }
                 }
@@ -646,7 +668,7 @@ fun ArcCleanerScreen(
                 // （此前 24 个 Box 随 animateFloatAsState 每帧整体重组）
                 val animatedProgressState = animateFloatAsState(
                     targetValue = if (displayedQueue.isEmpty()) 1f else progressTarget,
-                    animationSpec = spring(stiffness = Spring.StiffnessLow),
+                    animationSpec = motion.settleSpec(),
                     label = "cleaner_progress"
                 )
                 val rulerGold = DecoGold
@@ -692,8 +714,8 @@ fun ArcCleanerScreen(
 
             AnimatedVisibility(
                 visible = shakeVisualPulse,
-                enter = fadeIn() + slideInVertically(),
-                exit = fadeOut() + slideOutVertically()
+                enter = motion.chipEnter(),
+                exit = motion.chipExit()
             ) {
                 // 摇一摇撤销 · 朱红通栏脉冲 toast（纸黄字压朱红底）
                 Surface(
@@ -1202,7 +1224,7 @@ fun ArcCleanerScreen(
                         targetState = activeItem,
                         contentKey = { it is CleanupCardItem.BurstStack },
                         transitionSpec = {
-                            fadeIn(tween(MotionTokens.FADE_IN_MS)) togetherWith fadeOut(tween(MotionTokens.FADE_OUT_MS))
+                            motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
                         },
                         label = "arc_action_deck"
                     ) { current ->

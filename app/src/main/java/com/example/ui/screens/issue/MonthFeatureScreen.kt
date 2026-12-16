@@ -5,10 +5,14 @@ import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +68,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.decoPaperGroundBackground
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
@@ -237,9 +242,18 @@ fun MonthFeatureScreen(
         val motion = LocalMotion.current
         AnimatedVisibility(
             visible = selecting,
-            // 操作条不做大位移：按钮在进入过程中也保持稳定命中区域。
-            enter = fadeIn(animationSpec = motion.fadeInSpec()),
-            exit = fadeOut(animationSpec = motion.fadeOutSpec()),
+            enter = if (motion.reduced) {
+                fadeIn(animationSpec = motion.fadeInSpec())
+            } else {
+                fadeIn(animationSpec = motion.fadeInSpec()) +
+                    slideInVertically(animationSpec = motion.settleSpec()) { it / 4 }
+            },
+            exit = if (motion.reduced) {
+                fadeOut(animationSpec = motion.fadeOutSpec())
+            } else {
+                fadeOut(animationSpec = motion.fadeOutSpec()) +
+                    slideOutVertically(animationSpec = motion.fadeOutSpec()) { it / 4 }
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             fun selectionPhotos() = selected.mapNotNull(byId::get)
@@ -393,6 +407,7 @@ private fun PlateCell(
     val inset by animateFloatAsState(if (isSelected) 0.84f else 1f, animationSpec = motion.settleSpec(), label = "plateSelect")
     Box(
         modifier
+            .photoTransitionSource(photo.id)
             .background(Color(0xFF0B1714))
             .combinedClickable(onClick = { onTap(photo) }, onLongClick = { onPress(photo) })
             .semantics {
@@ -462,12 +477,33 @@ fun SelectionBar(
                 ) {
                     Text(stringResource(R.string.action_cancel), style = EditorialText.disp(15.sp, DecoInkOnGround))
                 }
-                Text(
-                    stringResource(R.string.feature_selection_count, count),
-                    style = EditorialText.disp(15.sp, DecoInkOnGround),
-                    modifier = Modifier.weight(1f).testTag("feature_selection_count"),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                val motion = LocalMotion.current
+                AnimatedContent(
+                    targetState = count,
+                    transitionSpec = {
+                        if (motion.reduced) {
+                            motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
+                        } else {
+                            val dir = if (targetState >= initialState) 1 else -1
+                            (slideInVertically(animationSpec = motion.settleSpec()) { dir * (it / 2) } +
+                                fadeIn(animationSpec = motion.fadeInSpec())) togetherWith
+                                (slideOutVertically(animationSpec = motion.fadeOutSpec()) { -dir * (it / 2) } +
+                                    fadeOut(animationSpec = motion.fadeOutSpec()))
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "feature_selection_count_roll",
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {}
+                        .testTag("feature_selection_count")
+                ) { animatedCount ->
+                    Text(
+                        stringResource(R.string.feature_selection_count, animatedCount),
+                        style = EditorialText.disp(15.sp, DecoInkOnGround),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
             }
             Row(
                 Modifier.fillMaxWidth(),

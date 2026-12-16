@@ -1,12 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.MotionTokens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -943,11 +941,16 @@ fun GalleryScreen(
                     .widthIn(max = 680.dp)
                     .align(Alignment.TopCenter)
             ) {
+                val motion = LocalMotion.current
                 AnimatedContent(
                     targetState = isSelectionMode,
                     transitionSpec = {
-                        (fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 }) togetherWith
-                            (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 4 })
+                        if (motion.reduced) {
+                            motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
+                        } else {
+                            (fadeIn(motion.fadeInSpec()) + slideInVertically(motion.fadeInSpec()) { -it / 4 }) togetherWith
+                                (fadeOut(motion.fadeOutSpec()) + slideOutVertically(motion.fadeOutSpec()) { -it / 4 })
+                        }
                     },
                     label = "gallery_header_mode"
                 ) { selecting ->
@@ -1715,19 +1718,25 @@ fun GalleryScreen(
             }
 
             // Floating 4-Action Obsidian Glass Bulk Action Capsule
+            val bulkBarMotion = LocalMotion.current
             AnimatedVisibility(
                 visible = isSelectionMode,
-                enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) + slideInVertically(
-                    initialOffsetY = { it / 2 },
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioLowBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                enter = if (bulkBarMotion.reduced) {
+                    fadeIn(bulkBarMotion.fadeInSpec())
+                } else {
+                    fadeIn(bulkBarMotion.fadeInSpec()) + slideInVertically(
+                        initialOffsetY = { it / 2 },
+                        animationSpec = bulkBarMotion.settleSpec()
                     )
-                ),
-                exit = fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(
-                    targetOffsetY = { it / 2 },
-                    animationSpec = tween(MotionTokens.FADE_OUT_MS)
-                ),
+                },
+                exit = if (bulkBarMotion.reduced) {
+                    fadeOut(bulkBarMotion.fadeOutSpec())
+                } else {
+                    fadeOut(bulkBarMotion.fadeOutSpec()) + slideOutVertically(
+                        targetOffsetY = { it / 2 },
+                        animationSpec = bulkBarMotion.fadeOutSpec()
+                    )
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

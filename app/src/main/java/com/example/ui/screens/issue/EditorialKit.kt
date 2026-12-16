@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +26,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +63,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -167,7 +175,7 @@ fun dayRange(days: Collection<Int>): String {
     return if (sorted.size == 1) "${sorted.first()}" else "${sorted.first()}–${sorted.last()}"
 }
 
-/** 艺术投影字：墨影 + 朱红影 + 远影，三层错位（原型 .art）。 */
+/** 艺术投影字：墨影 + 朱红影 + 远影，三层错位（原型 .art），预留右/下投影留白避免末字边缘被裁切。 */
 @Composable
 fun ArtText(
     text: String,
@@ -178,7 +186,12 @@ fun ArtText(
     maxLines: Int = 1
 ) {
     val unit = (style.fontSize.value / 22f).coerceIn(0.6f, 3f)
-    Box(modifier = modifier) {
+    val shadowPad = when {
+        depth >= 3 -> (3 * unit).dp
+        depth == 2 -> (2 * unit).dp
+        else -> 0.dp
+    }
+    Box(modifier = modifier.padding(end = shadowPad, bottom = shadowPad)) {
         if (depth >= 3) {
             Text(
                 text, style = style.copy(color = Color.Black.copy(alpha = 0.22f)), maxLines = maxLines,
@@ -197,7 +210,109 @@ fun ArtText(
                 modifier = Modifier.offset((1 * unit).dp, (1 * unit).dp).clearAndSetSemantics {}
             )
         }
-        Text(text, style = style.copy(color = color), maxLines = maxLines, overflow = TextOverflow.Clip)
+        Text(
+            text,
+            style = style.copy(color = color),
+            maxLines = maxLines,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
+/**
+ * 自适应单行艺术大字：先按容器可用宽度与字符数给出安全的几何字号上限，再结合 [rememberTextMeasurer]
+ * 按实际字体字形与系统字体缩放精确校验（含三层错位投影留白），彻底避免窄屏或大字体下年份末位被裁切。
+ */
+@Composable
+fun FittedArtText(
+    text: String,
+    baseStyle: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxFontSize: TextUnit = baseStyle.fontSize,
+    minFontSize: TextUnit = 24.sp,
+    lineHeightRatio: Float = 0.92f,
+    depth: Int = 3
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val mergedBase = LocalTextStyle.current.merge(baseStyle)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val maxWidthPx = constraints.maxWidth
+        val fittedStyle = remember(
+            text,
+            mergedBase,
+            maxFontSize,
+            minFontSize,
+            maxWidthPx,
+            density.density,
+            density.fontScale,
+            depth
+        ) {
+            fun styleAt(sizeSp: Float): TextStyle {
+                val scale = if (maxFontSize.value > 0f) sizeSp / maxFontSize.value else 1f
+                val scaledSpacing = if (mergedBase.letterSpacing.isSp) {
+                    (mergedBase.letterSpacing.value * scale).sp
+                } else {
+                    mergedBase.letterSpacing
+                }
+                return mergedBase.copy(
+                    fontSize = sizeSp.sp,
+                    lineHeight = (sizeSp * lineHeightRatio).sp,
+                    letterSpacing = scaledSpacing
+                )
+            }
+            if (maxWidthPx <= 0 || text.isEmpty()) {
+                styleAt(maxFontSize.value)
+            } else {
+                fun reserveDp(sizeSp: Float): Float {
+                    val unit = (sizeSp / 22f).coerceIn(0.6f, 3f)
+                    val layers = if (depth >= 3) 3f else if (depth == 2) 2f else 0f
+                    return layers * unit + 2f
+                }
+                val maxWidthDp = maxWidthPx / density.density
+                val fontScale = density.fontScale.coerceAtLeast(0.5f)
+                val geometricCapSp = (((maxWidthDp - reserveDp(maxFontSize.value)) / (text.length * 0.64f)) / fontScale)
+                    .coerceIn(minFontSize.value, maxFontSize.value)
+                var candidateSp = geometricCapSp
+                repeat(4) {
+                    val availPx = (maxWidthPx - with(density) { reserveDp(candidateSp).dp.toPx() }).coerceAtLeast(1f)
+                    val style = styleAt(candidateSp)
+                    val unconstrained = textMeasurer.measure(
+                        text = text,
+                        style = style,
+                        maxLines = 1,
+                        softWrap = false,
+                        constraints = Constraints()
+                    )
+                    val constrained = textMeasurer.measure(
+                        text = text,
+                        style = style,
+                        maxLines = 1,
+                        softWrap = true,
+                        constraints = Constraints(maxWidth = availPx.toInt().coerceAtLeast(1))
+                    )
+                    val actualWidthPx = maxOf(
+                        unconstrained.size.width.toFloat(),
+                        unconstrained.getLineRight(0)
+                    ).coerceAtLeast(1f)
+                    val overflows = actualWidthPx > availPx ||
+                        constrained.hasVisualOverflow ||
+                        constrained.lineCount > 1
+                    if (!overflows) return@repeat
+                    val ratio = if (actualWidthPx > availPx) (availPx / actualWidthPx) * 0.96f else 0.92f
+                    candidateSp = (candidateSp * ratio).coerceIn(minFontSize.value, maxFontSize.value)
+                }
+                styleAt(candidateSp)
+            }
+        }
+        ArtText(
+            text = text,
+            style = fittedStyle,
+            color = color,
+            depth = depth,
+            maxLines = 1
+        )
     }
 }
 
@@ -387,8 +502,10 @@ fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modi
     val active by rememberUpdatedState(enabled)
     val motion = LocalMotion.current
     val haptic = LocalHapticFeedback.current
+    val goldColor = DecoGold
     val scope = rememberCoroutineScope()
     var scale by remember { mutableFloatStateOf(1f) }
+    var thresholdCrossed by remember { mutableStateOf(false) }
     this
         // 只建一次手势协程：enabled 变化不重启，避免手势中途被取消、页面停在缩小状态。
         .pointerInput(Unit) {
@@ -407,15 +524,20 @@ fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modi
                             // 0.72 是真实触发阈值；视觉只缩到 0.86，让进度在整个手势行程里持续可读。
                             val visualZoom = 1f - ((1f - zoom.coerceIn(0.72f, 1f)) / 0.28f) * 0.14f
                             scale = visualZoom
-                            if (!crossed && zoom < 0.72f) {
+                            val nowCrossed = zoom < 0.72f
+                            thresholdCrossed = nowCrossed
+                            if (!crossed && nowCrossed) {
                                 crossed = true
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (crossed && !nowCrossed) {
+                                crossed = false
                             }
                         }
                         // 两指一旦落下就由捏合接管：子项不再把按住当成长按、也不滚动。
                         if (pinching) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                 } finally {
+                    thresholdCrossed = false
                     val startScale = scale
                     scope.launch {
                         animate(startScale, 1f, animationSpec = motion.settleSpec()) { value, _ -> scale = value }
@@ -428,6 +550,25 @@ fun Modifier.pinchToGoBack(enabled: Boolean = true, onPinched: () -> Unit): Modi
             scaleX = scale
             scaleY = scale
             alpha = 1f - (1f - scale) * 1.6f
+            val pinchFraction = ((1f - scale) / 0.14f).coerceIn(0f, 1f)
+            if (!motion.reduced && pinchFraction > 0.001f) {
+                clip = true
+                shape = RoundedCornerShape((pinchFraction * 20f).dp)
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            val pinchFraction = ((1f - scale) / 0.14f).coerceIn(0f, 1f)
+            if (!motion.reduced && pinchFraction > 0.05f) {
+                val radiusPx = (pinchFraction * 20f).dp.toPx()
+                val strokeWidth = if (thresholdCrossed) 2.dp.toPx() else 1.dp.toPx()
+                val frameAlpha = if (thresholdCrossed) 0.78f else pinchFraction * 0.42f
+                drawRoundRect(
+                    color = goldColor.copy(alpha = frameAlpha),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                    style = Stroke(width = strokeWidth)
+                )
+            }
         }
 }
 

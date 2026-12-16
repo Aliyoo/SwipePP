@@ -52,6 +52,7 @@ import com.example.ui.LocalFloatingDockInset
 import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.decoPaperGroundBackground
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
@@ -185,6 +186,7 @@ fun IssueContentsScreen(
                         Box(
                             Modifier
                                 .size(100.dp)
+                                .photoTransitionSource(photo.id)
                                 .clip(RoundedCornerShape(2.dp))
                                 .clickable { onOpenPhoto(photo, model.favorites) }
                                 .semantics { contentDescription = "珍藏照片" }
@@ -293,13 +295,16 @@ private fun IssueContentsCover(
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 22.dp)
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 22.dp)
         ) {
             // 刊头下半截已经渐变成纸面，字色跟随主题：浅色用墨和暗金，深色用纸黄和金。
             MonoLine("NO.${model.year} · 年刊 · ${pad2(model.total)} FRAMES", DecoGold)
-            ArtText(
-                model.year.toString(),
-                style = EditorialText.serif(92.sp).copy(lineHeight = 84.sp),
+            FittedArtText(
+                text = model.year.toString(),
+                baseStyle = EditorialText.serif(92.sp),
+                maxFontSize = 92.sp,
+                minFontSize = 48.sp,
+                lineHeightRatio = 0.91f,
                 color = DecoInkOnGround
             )
             Text(

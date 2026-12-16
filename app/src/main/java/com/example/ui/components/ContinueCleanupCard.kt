@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.example.R
@@ -30,8 +33,10 @@ import com.example.ui.theme.DecoMat
 fun ContinueCleanupCard(
     session: ActiveCleanerSession,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCollapse: (() -> Unit)? = null
 ) {
+    val collapseThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(3.dp),
@@ -40,6 +45,24 @@ fun ContinueCleanupCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .then(
+                if (onCollapse != null) {
+                    Modifier.pointerInput(onCollapse, collapseThresholdPx) {
+                        var totalDy = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalDy = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                totalDy += dragAmount
+                            },
+                            onDragEnd = {
+                                if (totalDy < -collapseThresholdPx) onCollapse()
+                            }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .semantics { role = Role.Button }
             .testTag("continue_cleanup_entry")
     ) {

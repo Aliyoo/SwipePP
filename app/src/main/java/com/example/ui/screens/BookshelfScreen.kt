@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,11 +47,18 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -54,8 +66,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import com.example.ui.theme.LocalMotion
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.example.R
 import com.example.data.CollageBackdropStyle
 import com.example.data.CollageExportResult
@@ -214,11 +232,61 @@ fun BookshelfScreen(
     val gold = DecoGold
     val verm = DecoVerm
     val mat = DecoMat
+    val motion = LocalMotion.current
+    val density = LocalDensity.current
+
+    // 首页「继续整理」横条 → 顶部方章的物理形态收纳状态（支持 5 秒自动收起或上滑手动收起）
+    var manuallyCollapsed by rememberSaveable(resumableCleanup?.sessionId) { mutableStateOf(false) }
+    val effectiveExpanded = expandContinueCleanup && !manuallyCollapsed
+    var previousExpanded by remember(resumableCleanup?.sessionId) { mutableStateOf(effectiveExpanded) }
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var resumeCardRect by remember { mutableStateOf<Rect?>(null) }
+    var resumeIconRect by remember { mutableStateOf<Rect?>(null) }
+    var themeButtonRect by remember { mutableStateOf<Rect?>(null) }
+    var isMorphingToDock by remember { mutableStateOf(false) }
+    var morphSnapshotFrom by remember { mutableStateOf<Rect?>(null) }
+    var morphSnapshotTo by remember { mutableStateOf<Rect?>(null) }
+    val morphProgress = remember { Animatable(0f) }
+    val dockLandPulse = remember { Animatable(1f) }
+
+    LaunchedEffect(effectiveExpanded, resumableCleanup?.sessionId) {
+        val wasExpanded = previousExpanded
+        previousExpanded = effectiveExpanded
+        val hasSession = resumableCleanup != null
+        if (wasExpanded && !effectiveExpanded && hasSession && !motion.reduced) {
+            val from = resumeCardRect
+            val sealPx = with(density) { 48.dp.toPx() }
+            val gapPx = with(density) { 6.dp.toPx() }
+            val to = resumeIconRect ?: themeButtonRect?.let { theme ->
+                Rect(
+                    left = theme.left - gapPx - sealPx,
+                    top = theme.top,
+                    right = theme.left - gapPx,
+                    bottom = theme.bottom
+                )
+            }
+            if (from != null && to != null && from.width > 1f && to.width > 1f) {
+                morphSnapshotFrom = from
+                morphSnapshotTo = to
+                isMorphingToDock = true
+                morphProgress.snapTo(0f)
+                morphProgress.animateTo(1f, animationSpec = motion.heroSpec())
+                isMorphingToDock = false
+                // 落位后顶部方章轻弹回正，明确告知入口已停泊在此
+                dockLandPulse.snapTo(1.13f)
+                dockLandPulse.animateTo(1f, animationSpec = motion.stampSpec())
+            }
+        } else if (effectiveExpanded) {
+            isMorphingToDock = false
+            morphProgress.snapTo(0f)
+        }
+    }
 
     // 摩登画报纸底：地面渐层（decoGround → decoGroundDeep）+ 极淡纸纹横丝
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { rootOriginInRoot = it.positionInRoot() }
             .decoPaperGroundBackground(palette.decoGround, palette.decoGroundDeep, groundInk)
     ) {
         Column(
@@ -257,23 +325,38 @@ fun BookshelfScreen(
                         modifier = Modifier.padding(end = 10.dp).size(16.dp)
                     )
                 }
-                if (resumableCleanup != null && !expandContinueCleanup) {
-                    DecoHeaderSquareSeal(
-                        onClick = onContinueCleanup,
-                        modifier = Modifier.testTag("continue_cleanup_icon"),
-                        targetSize = 48.dp
+                if (resumableCleanup != null && !effectiveExpanded) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .onGloballyPositioned { resumeIconRect = it.boundsInRoot() }
+                            .graphicsLayer {
+                                val s = dockLandPulse.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = if (isMorphingToDock) 0f else 1f
+                            }
                     ) {
-                        DecoIcon(
-                            kind = DecoIconKind.SWIPE_CLEANUP,
-                            color = groundInk,
-                            iconSize = 18.dp,
-                            contentDescription = stringResource(R.string.cleanup_resume_action)
-                        )
+                        DecoHeaderSquareSeal(
+                            onClick = onContinueCleanup,
+                            modifier = Modifier.testTag("continue_cleanup_icon"),
+                            targetSize = 48.dp,
+                            showPendingDot = true
+                        ) {
+                            DecoIcon(
+                                kind = DecoIconKind.SWIPE_CLEANUP,
+                                color = groundInk,
+                                iconSize = 18.dp,
+                                contentDescription = stringResource(R.string.cleanup_resume_action)
+                            )
+                        }
                     }
                 }
                 DecoHeaderSquareSeal(
                     onClick = { showThemeSheet = true },
-                    modifier = Modifier.testTag("bookshelf_theme_button")
+                    modifier = Modifier
+                        .onGloballyPositioned { themeButtonRect = it.boundsInRoot() }
+                        .testTag("bookshelf_theme_button")
                 ) {
                     DecoIcon(
                         kind = when (themeMode) {
@@ -565,11 +648,20 @@ fun BookshelfScreen(
 
 
             resumableCleanup?.let { session ->
-                AnimatedVisibility(visible = expandContinueCleanup, exit = shrinkVertically() + fadeOut()) {
+                AnimatedVisibility(
+                    visible = effectiveExpanded,
+                    enter = fadeIn(animationSpec = motion.fadeInSpec()),
+                    exit = shrinkVertically(animationSpec = motion.pageInSpec()) +
+                        fadeOut(animationSpec = motion.tapSpec())
+                ) {
                     ContinueCleanupCard(
                         session = session,
                         onClick = onContinueCleanup,
-                        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)
+                        onCollapse = { manuallyCollapsed = true },
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 8.dp)
+                            .onGloballyPositioned { resumeCardRect = it.boundsInRoot() }
                     )
                 }
             }
@@ -587,44 +679,129 @@ fun BookshelfScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else if (books.isNotEmpty()) {
-                // Scope PagerState cleanly per MediaFilter and global TimelineSortOrder so switching
-                // filters or reversing chronology cleanly anchors to index 0 without stale offsets.
-                key(uiState.mediaFilter, uiState.timelineSortOrder) {
-                    val pagerState = rememberPagerState(initialPage = 0, pageCount = { books.size })
+                // Scope PagerState cleanly per MediaFilter and global TimelineSortOrder with smooth fade-through.
+                AnimatedContent(
+                    targetState = uiState.mediaFilter to uiState.timelineSortOrder,
+                    transitionSpec = {
+                        motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
+                    },
+                    label = "bookshelf_filter_transition",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { (_, sortOrder) ->
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        val pagerState = rememberPagerState(initialPage = 0, pageCount = { books.size })
 
-                    LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.currentPage }
-                            .drop(1)
-                            .distinctUntilChanged()
-                            .collect {
-                                haptics.bookshelfDetent()
-                            }
-                    }
+                        LaunchedEffect(pagerState) {
+                            snapshotFlow { pagerState.currentPage }
+                                .drop(1)
+                                .distinctUntilChanged()
+                                .collect {
+                                    haptics.bookshelfDetent()
+                                }
+                        }
 
-                    val covers = remember(books, shelfPhotos, uiState.timelineSortOrder) {
-                        val byYear = shelfPhotos.groupBy { it.year }
-                        books.map { buildIssueCover(it, byYear[it.year].orEmpty(), uiState.timelineSortOrder) }
+                        val covers = remember(books, shelfPhotos, sortOrder) {
+                            val byYear = shelfPhotos.groupBy { it.year }
+                            books.map { buildIssueCover(it, byYear[it.year].orEmpty(), sortOrder) }
+                        }
+                        IssueCoverCarousel(
+                            covers = covers,
+                            pagerState = pagerState,
+                            onOpen = { year ->
+                                haptics.pageFlipLift()
+                                onOpenYearbook(year)
+                            },
+                            onLongPress = { year ->
+                                haptics.pageFlipLift()
+                                customizingYear = year
+                            },
+                            onFocusPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+                            modifier = Modifier.weight(1f).padding(top = 10.dp)
+                        )
+                        IssuePageDots(
+                            years = covers.map { it.year },
+                            current = pagerState.currentPage.coerceIn(0, books.lastIndex),
+                            onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+                        )
                     }
-                    IssueCoverCarousel(
-                        covers = covers,
-                        pagerState = pagerState,
-                        onOpen = { year ->
-                            haptics.pageFlipLift()
-                            onOpenYearbook(year)
-                        },
-                        onLongPress = { year ->
-                            haptics.pageFlipLift()
-                            customizingYear = year
-                        },
-                        onFocusPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
-                        modifier = Modifier.weight(1f).padding(top = 10.dp)
-                    )
-                    IssuePageDots(
-                        years = covers.map { it.year },
-                        current = pagerState.currentPage.coerceIn(0, books.lastIndex),
-                        onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
-                        modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
-                    )
+                }
+            }
+        }
+
+        // 「继续整理」形态收纳飞行层：长条卡片沿弧线收缩飞入右上角金线方章。
+        val morphFrom = morphSnapshotFrom
+        val morphTo = morphSnapshotTo
+        val morphSession = resumableCleanup
+        if (isMorphingToDock && morphFrom != null && morphTo != null && morphSession != null) {
+            val t = morphProgress.value.coerceIn(0f, 1f)
+            val sealVisualPx = with(density) { 36.dp.toPx() }
+            val arcLiftPx = with(density) { 20.dp.toPx() } * sin(t * PI).toFloat()
+            val startCenterX = morphFrom.center.x - rootOriginInRoot.x
+            val startCenterY = morphFrom.center.y - rootOriginInRoot.y
+            val endCenterX = morphTo.center.x - rootOriginInRoot.x
+            val endCenterY = morphTo.center.y - rootOriginInRoot.y
+            val curW = lerp(morphFrom.width, sealVisualPx, t).coerceAtLeast(1f)
+            val curH = lerp(morphFrom.height, sealVisualPx, t).coerceAtLeast(1f)
+            val curLeft = lerp(startCenterX, endCenterX, t) - curW / 2f
+            val curTop = lerp(startCenterY, endCenterY, t) - arcLiftPx - curH / 2f
+            val curWdp = with(density) { curW.toDp() }
+            val curHdp = with(density) { curH.toDp() }
+            val textAlpha = (1f - t / 0.42f).coerceIn(0f, 1f)
+            val iconAlpha = ((t - 0.45f) / 0.55f).coerceIn(0f, 1f)
+            val sealShape = RoundedCornerShape(3.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .size(width = curWdp, height = curHdp)
+                    .clip(sealShape)
+                    .background(mat.copy(alpha = lerp(0.88f, 0.80f, t)))
+                    .border(1.dp, gold.copy(alpha = lerp(0.55f, 0.85f, t)), sealShape)
+            ) {
+                if (textAlpha > 0.01f) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .graphicsLayer { alpha = textAlpha },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.cleanup_resume_title, morphSession.title),
+                            style = DecoType.Control,
+                            color = groundInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(R.string.cleanup_resume_remaining, morphSession.remainingCount),
+                            style = DecoType.Meta,
+                            color = gold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (iconAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            alpha = iconAlpha
+                            val s = lerp(0.7f, 1f, iconAlpha)
+                            scaleX = s
+                            scaleY = s
+                        }
+                    ) {
+                        DecoIcon(
+                            kind = DecoIconKind.SWIPE_CLEANUP,
+                            color = groundInk,
+                            iconSize = 18.dp
+                        )
+                    }
                 }
             }
         }
@@ -976,16 +1153,18 @@ private fun DecoYearCell(
     }
 }
 
-/** 画报金线圆钮：38dp 正圆、地面透底、1.5dp 金描边 + 48dp 命中区（替换旧磨砂玻璃圆钮） */
+/** 画报金线方章钮：36dp 金框方章 + 48dp 命中区，可选右上朱红未完圆点。 */
 @Composable
 private fun DecoHeaderSquareSeal(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     targetSize: Dp = 48.dp,
+    showPendingDot: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val gold = DecoGold
     val mat = DecoMat
+    val verm = DecoVerm
     val sealShape = RoundedCornerShape(3.dp)
     Box(
         contentAlignment = Alignment.Center,
@@ -1007,6 +1186,16 @@ private fun DecoHeaderSquareSeal(
                 .border(1.dp, gold.copy(alpha = 0.75f), sealShape)
         ) {
             content()
+            if (showPendingDot) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(verm)
+                )
+            }
         }
     }
 }

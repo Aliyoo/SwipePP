@@ -3,12 +3,18 @@ package com.example.ui.screens.issue
 import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,8 +77,10 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
+import kotlin.math.absoluteValue
 
 /** 一期年刊封面需要的全部字段（由年份照片推出，渲染时不再遍历照片）。 */
 @Immutable
@@ -191,6 +201,7 @@ fun IssueCoverCarousel(
         val coverHeight = min(472.dp, maxHeight - 14.dp).coerceAtLeast(220.dp)
         val coverWidth = min(coverHeight * (300f / 472f), maxWidth - 90.dp)
         val side = ((maxWidth - coverWidth) / 2).coerceAtLeast(0.dp)
+        val motion = LocalMotion.current
         HorizontalPager(
             state = pagerState,
             pageSize = PageSize.Fixed(coverWidth),
@@ -206,6 +217,7 @@ fun IssueCoverCarousel(
         ) { page ->
             val model = covers.getOrNull(page) ?: return@HorizontalPager
             val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+            val absOffset = offset.absoluteValue.coerceIn(0f, 1f)
             val scale = coverScaleFor(offset)
             IssueCover(
                 model = model,
@@ -216,6 +228,11 @@ fun IssueCoverCarousel(
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
+                        if (!motion.reduced) {
+                            alpha = 1f - absOffset * 0.20f
+                            rotationY = (-offset * 4.5f).coerceIn(-6f, 6f)
+                            cameraDistance = 14f * density
+                        }
                     }
                     .testTag("yearbook_card_${model.year}"),
                 onClick = {
@@ -240,7 +257,15 @@ fun IssueCover(
     val label = "${model.year} 年刊，${model.total} 张照片"
     val fontScale = LocalConfiguration.current.fontScale
     val context = LocalContext.current
-    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
+    val motion = LocalMotion.current
+    val reducedMotion = motion.reduced || remember(context) { isReducedMotionEnabled(context) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) 0.98f else 1f,
+        animationSpec = motion.tapSpec(),
+        label = "issue_cover_press_${model.year}"
+    )
     // 年份是封面美术字而不是正文：系统大字体下仍允许适度放大，但封面上限约 1.15x，
     // 避免装饰字挤压地点、计数和条形码这些真实信息。
     val displayFontScale = fontScale.coerceAtMost(1.15f) / fontScale
@@ -265,23 +290,35 @@ fun IssueCover(
     }
     Box(
         modifier = modifier
-            .shadow(18.dp, RoundedCornerShape(3.dp), clip = false)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .shadow(if (pressed) 12.dp else 18.dp, RoundedCornerShape(3.dp), clip = false)
             .clip(RoundedCornerShape(3.dp))
             .background(Color(0xFF143029))
             .border(1.5.dp, DecoGoldOnPhoto, RoundedCornerShape(3.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .semantics(mergeDescendants = true) {
                 contentDescription = label
             }
             .padding(3.dp)
     ) {
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .border(1.dp, DecoGoldOnPhoto.copy(alpha = 0.55f))
                 .background(Color(0xFF0B1714))
         ) {
+            val innerWidth = maxWidth
+            val innerHeight = maxHeight
             if (showCollage) {
+                val sharedCoverId = model.cover?.id ?: model.slides.firstOrNull()?.id
                 YearbookCollageCanvas(
                     photos = model.slides,
                     template = collageTemplate,
@@ -292,7 +329,11 @@ fun IssueCover(
                     interactive = false,
                     downsampleTier = ImageDownsampleTier.HERO_CARD,
                     targetSizePx = 560,
-                    modifier = Modifier
+                    modifier = (if (sharedCoverId != null) {
+                        Modifier.editorialShared(issueCoverKey(model.year, sharedCoverId))
+                    } else {
+                        Modifier
+                    })
                         .fillMaxSize()
                         .testTag("yearbook_collage_cover_${model.year}")
                 )
@@ -323,76 +364,216 @@ fun IssueCover(
                     }
                 }
             }
+            // 多段暗角压底：中段照片保持通透呼吸，上下刊头与年份铭文稳定可读。
             Box(
-                Modifier.fillMaxWidth().height(180.dp)
-                    .background(Brush.verticalGradient(listOf(Color(0xC40A1411), Color.Transparent)))
+                Modifier
+                    .fillMaxWidth()
+                    .height(min(150.dp, innerHeight * 0.36f))
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xBF091210),
+                            0.38f to Color(0x4D091210),
+                            1f to Color.Transparent
+                        )
+                    )
             )
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(250.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE00A1411))))
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(min(248.dp, innerHeight * 0.56f))
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.36f to Color(0x52091210),
+                            0.74f to Color(0xCF091210),
+                            1f to Color(0xF208110E)
+                        )
+                    )
             )
             DecoSunburst(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .offset(x = (-150).dp, y = 150.dp)
-                    .size(340.dp),
+                    .offset(x = (-145).dp, y = 148.dp)
+                    .size(320.dp),
                 color = Color(0xFFE2C47A),
-                opacity = if (showCollage) 0.08f else 0.16f
+                opacity = if (showCollage) 0.07f else 0.14f
             )
-            Text(
-                "NO.${model.year} · ${gz}年刊",
-                style = EditorialText.data(10.sp, DecoPaperCream),
-                modifier = Modifier.padding(start = 14.dp, top = 14.dp)
+            // 精装画报四角回纹金线，勾勒书衣边界而不侵入画面中心。
+            DecoCornerBrackets(
+                color = DecoGoldOnPhoto.copy(alpha = 0.72f),
+                modifier = Modifier.fillMaxSize()
             )
-            VerticalSeal(
-                "年鉴",
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)
-            )
-            // 拼图封面本身已经承担多地点/多月份叙事；再叠三行地点题字会压住拼块并形成视觉噪声。
-            // 单图封面仍保留这组画报式索引，拼图封面只保留期号、年份、张数与条码。
-            if (!showCollage) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(start = 14.dp, top = 46.dp, end = 52.dp)
+            // 顶部刊号与轮播刻痕
+            Column(
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(start = 14.dp, top = 13.dp, end = 52.dp)
+            ) {
+                Text(
+                    "NO.${model.year} · ${gz}年刊",
+                    style = EditorialText.data(10.sp, DecoPaperCream.copy(alpha = 0.94f)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    model.lines.take(if (fontScale >= 1.2f) 2 else 3).forEach { (place, whenText) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                place,
-                                style = EditorialText.disp(19.sp * displayFontScale, DecoPaperCream).copy(
-                                    lineHeight = 22.sp * displayFontScale,
-                                    shadow = androidx.compose.ui.graphics.Shadow(Color(0x80000000), blurRadius = 12f)
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Box(
+                        Modifier
+                            .width(22.dp)
+                            .height(1.dp)
+                            .background(DecoGoldOnPhoto.copy(alpha = 0.85f))
+                    )
+                    if (!showCollage && model.slides.size >= 2) {
+                        val shownSlides = model.slides.size.coerceAtMost(5)
+                        val activeDot = activeSlideIndex % shownSlides
+                        repeat(shownSlides) { idx ->
+                            Box(
+                                Modifier
+                                    .width(if (idx == activeDot) 10.dp else 4.dp)
+                                    .height(1.5.dp)
+                                    .background(
+                                        if (idx == activeDot) DecoGoldOnPhoto
+                                        else DecoPaperCream.copy(alpha = 0.36f)
+                                    )
                             )
-                            Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE2C47A)))
                         }
                     }
                 }
             }
-            Row(
+            VerticalSeal(
+                "年鉴",
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)
+            )
+            // 拼图封面本身已经承担多地点/多月份叙事；单图封面保留带左侧金线的画报目录摘要。
+            if (!showCollage && model.lines.isNotEmpty() && innerHeight >= 280.dp) {
+                val maxLinesToShow = when {
+                    innerHeight < 340.dp || fontScale >= 1.2f -> 2
+                    else -> 3
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.padding(start = 14.dp, top = 46.dp, end = 52.dp)
+                ) {
+                    model.lines.take(maxLinesToShow).forEach { (place, whenText) ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(1.5.dp)
+                                    .height(26.dp)
+                                    .background(DecoGoldOnPhoto.copy(alpha = 0.72f))
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    place,
+                                    style = EditorialText.disp(18.sp * displayFontScale, DecoPaperCream).copy(
+                                        lineHeight = 21.sp * displayFontScale,
+                                        shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 12f)
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE6CA82)))
+                            }
+                        }
+                    }
+                }
+            }
+            // 双层编排底栏：第一层让年份大字独占完整版心宽度并按真实测量缩放（杜绝末位裁切）；
+            // 金线菱形分隔符下方为版权页脚行（干支张数 + 条码签），层次稳健舒展。
+            Column(
+                verticalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                    ArtText(
-                        text = model.year.toString(),
-                        style = EditorialText.serif(84.sp * displayFontScale).copy(lineHeight = 78.sp * displayFontScale),
-                        color = DecoPaperCream
+                FittedArtText(
+                    text = model.year.toString(),
+                    baseStyle = EditorialText.serif(80.sp),
+                    maxFontSize = 80.sp,
+                    minFontSize = 24.sp,
+                    lineHeightRatio = 0.9f,
+                    color = DecoPaperCream,
+                    modifier = Modifier.testTag("yearbook_cover_year_${model.year}")
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        Modifier
+                            .size(4.5.dp)
+                            .rotate(45f)
+                            .background(DecoGoldOnPhoto.copy(alpha = 0.9f))
                     )
-                    Text(
-                        "$gz · ${model.total} 张",
-                        style = EditorialText.data(14.sp, Color(0xFFE2C47A)).copy(lineHeight = 20.sp)
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(0.8.dp)
+                            .background(DecoGoldOnPhoto.copy(alpha = 0.48f))
                     )
                 }
-                if (fontScale < 1.25f) BarcodeTag(model.code)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
+                        Text(
+                            "$gz · ${model.total} 张",
+                            style = EditorialText.data(13.sp, Color(0xFFE6CA82)).copy(lineHeight = 18.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val leadPlace = model.lines.firstOrNull()?.first
+                        if (showCollage && !leadPlace.isNullOrBlank()) {
+                            Text(
+                                leadPlace,
+                                style = EditorialText.disp(11.sp, DecoPaperCream.copy(alpha = 0.78f)),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (fontScale < 1.3f && innerWidth >= 196.dp) {
+                        BarcodeTag(model.code)
+                    }
+                }
             }
         }
+    }
+}
+
+/** 封面四角 Art Deco 金线回纹：极细线条点睛，不抢照片主体。 */
+@Composable
+private fun DecoCornerBrackets(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val inset = 6.dp.toPx()
+        val arm = 10.dp.toPx()
+        val stroke = 1.dp.toPx()
+        val w = size.width
+        val h = size.height
+        // Top-left
+        drawLine(color, Offset(inset, inset), Offset(inset + arm, inset), stroke)
+        drawLine(color, Offset(inset, inset), Offset(inset, inset + arm), stroke)
+        // Top-right
+        drawLine(color, Offset(w - inset - arm, inset), Offset(w - inset, inset), stroke)
+        drawLine(color, Offset(w - inset, inset), Offset(w - inset, inset + arm), stroke)
+        // Bottom-left
+        drawLine(color, Offset(inset, h - inset), Offset(inset + arm, h - inset), stroke)
+        drawLine(color, Offset(inset, h - inset - arm), Offset(inset, h - inset), stroke)
+        // Bottom-right
+        drawLine(color, Offset(w - inset - arm, h - inset), Offset(w - inset, h - inset), stroke)
+        drawLine(color, Offset(w - inset, h - inset - arm), Offset(w - inset, h - inset), stroke)
     }
 }
 
@@ -402,10 +583,11 @@ fun VerticalSeal(text: String, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .shadow(4.dp, RoundedCornerShape(2.dp))
             .width(26.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(DecoVerm)
-            .border(1.5.dp, DecoPaperCream.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
+            .border(1.5.dp, DecoPaperCream.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
             .padding(vertical = 5.dp)
     ) {
         text.forEach { c ->
@@ -439,8 +621,19 @@ fun IssuePageDots(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.widthIn(max = 200.dp)
         ) {
+            val motion = LocalMotion.current
             years.forEachIndexed { i, y ->
                 val active = i == current
+                val dotWidth by animateDpAsState(
+                    targetValue = if (active) 22.dp else 8.dp,
+                    animationSpec = motion.settleSpec(),
+                    label = "issue_dot_width_$y"
+                )
+                val dotColor by animateColorAsState(
+                    targetValue = if (active) DecoGold else DecoInkOnGround.copy(alpha = 0.3f),
+                    animationSpec = motion.tapSpec(),
+                    label = "issue_dot_color_$y"
+                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -452,9 +645,9 @@ fun IssuePageDots(
                 ) {
                     Box(
                         Modifier
-                            .width(if (active) 22.dp else 8.dp)
+                            .width(dotWidth)
                             .height(2.dp)
-                            .background(if (active) DecoGold else DecoInkOnGround.copy(alpha = 0.3f))
+                            .background(dotColor)
                     )
                 }
             }

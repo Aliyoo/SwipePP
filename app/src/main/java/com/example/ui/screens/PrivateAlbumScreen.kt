@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +62,7 @@ import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoIconSize
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoGroundDeep
@@ -68,6 +71,7 @@ import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVermInk
+import com.example.ui.theme.LocalMotion
 
 @Composable
 fun PrivateAlbumScreen(
@@ -97,22 +101,31 @@ fun PrivateAlbumScreen(
     var previewPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var unlockError by remember { mutableStateOf<String?>(null) }
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val motion = LocalMotion.current
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(DecoGround)
     ) {
-        if (!unlocked) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+        AnimatedContent(
+            targetState = unlocked,
+            transitionSpec = {
+                motion.depthEnter(0.97f) togetherWith motion.fadeThroughExit()
+            },
+            label = "private_album_unlock_curtain",
+            modifier = Modifier.fillMaxSize()
+        ) { isUnlocked ->
+            if (!isUnlocked) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
                 DecoIcon(
                     kind = DecoIconKind.LOCK,
                     color = DecoGold,
@@ -174,13 +187,14 @@ fun PrivateAlbumScreen(
                 ) {
                     Text(stringResource(R.string.action_back), style = DecoType.Action, color = DecoInkOnGround)
                 }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -257,7 +271,9 @@ fun PrivateAlbumScreen(
                             val restoreDescription = stringResource(R.string.private_album_restore_cd, mediaTypeLabel)
                             Box(
                                 modifier = Modifier
+                                    .animateItem(placementSpec = motion.settleSpec())
                                     .aspectRatio(1f)
+                                    .photoTransitionSource(photo.id)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(DecoGroundDeep)
                                     .clickable(role = Role.Button) { previewPhoto = photo }
@@ -293,6 +309,7 @@ fun PrivateAlbumScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

@@ -1,13 +1,21 @@
 package com.example
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
@@ -18,8 +26,11 @@ import com.example.ui.MediaFilter
 import com.example.ui.YearbookCoverCurator
 import com.example.ui.YearbookSummary
 import com.example.ui.screens.BookshelfScreen
+import com.example.ui.screens.issue.IssueCover
+import com.example.ui.screens.issue.buildIssueCover
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.AppThemeMode
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -436,5 +447,54 @@ class BookshelfFilterSwitchRobolectricTest {
         composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed().performClick()
         pumpFrames()
         composeRule.onNodeWithTag("bookshelf_storage_ledger_sheet").assertIsDisplayed()
+    }
+
+    @Test
+    fun coverYearText_fitsWithoutHorizontalClipping_onNarrowCardAndLargeFontScale() {
+        composeRule.mainClock.autoAdvance = false
+        val photo = sampleItem(1, 2026, 5, isVideo = false)
+        val state = buildState(listOf(photo), MediaFilter.ALL)
+        val model = buildIssueCover(state.yearbooks.first(), listOf(photo))
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.35f)) {
+                FlipYearTheme(themeMode = AppThemeMode.DARK) {
+                    IssueCover(
+                        model = model,
+                        onClick = {},
+                        onLongClick = {},
+                        modifier = Modifier.size(width = 236.dp, height = 372.dp)
+                    )
+                }
+            }
+        }
+
+        pumpFrames()
+        val cardNode = composeRule.onNodeWithTag("yearbook_cover_year_2026", useUnmergedTree = true).fetchSemanticsNode()
+        val yearNode = composeRule.onNodeWithText("2026", useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        yearNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue("Expected TextLayoutResult for cover year", layouts.isNotEmpty())
+        val layout = layouts.first()
+        val diag = "fontSize=${layout.layoutInput.style.fontSize}, " +
+            "size=${layout.size}, " +
+            "maxW=${layout.layoutInput.constraints.maxWidth}, " +
+            "lineCount=${layout.lineCount}, lineEnd=${layout.getLineEnd(0)}, " +
+            "lineRight=${layout.getLineRight(0)}, overflowH=${layout.didOverflowHeight}"
+        assertTrue(
+            "Expected cover year fontSize to adapt down on narrow 236dp card at 1.35x fontScale ($diag)",
+            layout.layoutInput.style.fontSize.value < 65f
+        )
+        assertTrue("All 4 digits of '2026' must stay on line 0 ($diag)", layout.lineCount == 1 && layout.getLineEnd(0) == 4)
+        assertFalse("Cover year '2026' must not overflow vertically ($diag)", layout.didOverflowHeight)
+        assertTrue(
+            "Cover year right edge must stay within available container width ($diag)",
+            layout.getLineRight(0) <= layout.layoutInput.constraints.maxWidth
+        )
+        assertTrue(
+            "Cover year bounds must fit strictly inside cover year slot",
+            yearNode.boundsInRoot.right <= cardNode.boundsInRoot.right + 1f
+        )
     }
 }

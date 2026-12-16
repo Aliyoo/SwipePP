@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -286,6 +287,11 @@ internal fun FloatingGalleryDock(
                             animationSpec = motion.tapSpec(),
                             label = "dock_press_scale_${tab.route}"
                         )
+                        val tabTint by animateColorAsState(
+                            targetValue = if (isSelected) gold else ink.copy(alpha = 0.72f),
+                            animationSpec = motion.tapSpec(),
+                            label = "dock_tab_tint_${tab.route}"
+                        )
 
                         Box(
                             contentAlignment = Alignment.Center,
@@ -319,7 +325,7 @@ internal fun FloatingGalleryDock(
                                 Box(contentAlignment = Alignment.Center) {
                                     DecoIcon(
                                         kind = tab.iconKind,
-                                        color = if (isSelected) gold else ink.copy(alpha = 0.72f),
+                                        color = tabTint,
                                         selected = isSelected,
                                         iconSize = DecoIconSize.Navigation
                                     )
@@ -329,7 +335,7 @@ internal fun FloatingGalleryDock(
                                 Text(
                                     text = tabLabel,
                                     style = DecoType.Navigation,
-                                    color = if (isSelected) gold else ink.copy(alpha = 0.72f),
+                                    color = tabTint,
                                     maxLines = if (stackLabel) 2 else 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center

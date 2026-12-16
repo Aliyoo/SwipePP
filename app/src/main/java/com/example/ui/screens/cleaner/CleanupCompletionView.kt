@@ -9,6 +9,7 @@ import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.HairRule
 import com.example.ui.screens.issue.MonoLine
 import com.example.R
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -37,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -76,8 +78,13 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVermInk
+import com.example.sensor.rememberHapticEngine
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
+import com.example.ui.theme.LocalMotion
+import com.example.ui.theme.MotionTokens
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // 摩登画报 · 屏内一次性取色与共享助手（design-demos/deco-app.html 取材）
@@ -106,11 +113,13 @@ internal fun DecoVermStripButton(
     centerTitle: Boolean = false
 ) {
     val palette = LocalFlipYearPalette.current
+    val motion = LocalMotion.current
     val gold = palette.decoGold
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = motion.tapSpec(),
         label = "deco_verm_strip_scale"
     )
 
@@ -272,10 +281,32 @@ internal fun CleanupCompletedCelebration(
     val isSingleDayFinishedWithMoreInMonth = completedDay != null && remainingInFullQueue > 0
     val ordinaryKeptCount = (sessionKeptCount - sessionFavoritedCount).coerceAtLeast(0)
     val palette = LocalFlipYearPalette.current
+    val motion = LocalMotion.current
+    val haptics = rememberHapticEngine()
     val decoGold = palette.decoGold
     val decoMat = palette.decoMat
     val inkOnGround = palette.decoInkOnGround
     val vermInk = DecoVermInk
+
+    // 三组交错入场（间隔 MotionTokens.STAGGER_MS = 30ms）：
+    // 1. 审毕朱印落章（stampSpec） 2. 三栏大数字账 3. 底部动作条
+    val statsReveal = remember(motion.reduced) { Animatable(if (motion.reduced) 1f else 0f) }
+    val actionsReveal = remember(motion.reduced) { Animatable(if (motion.reduced) 1f else 0f) }
+    LaunchedEffect(motion.reduced) {
+        if (motion.reduced) {
+            statsReveal.snapTo(1f)
+            actionsReveal.snapTo(1f)
+            return@LaunchedEffect
+        }
+        launch {
+            delay(MotionTokens.STAGGER_MS.toLong())
+            statsReveal.animateTo(1f, animationSpec = motion.settleSpec())
+        }
+        launch {
+            delay(MotionTokens.STAGGER_MS * 2L)
+            actionsReveal.animateTo(1f, animationSpec = motion.fadeInSpec())
+        }
+    }
 
     Column(
         modifier = modifier
@@ -308,56 +339,67 @@ internal fun CleanupCompletedCelebration(
                 maxLines = 2,
                 modifier = Modifier.testTag("completion_headline")
             )
-            ReviewedSeal()
+            ReviewedSeal(onStampLanded = { haptics.swipeKeepConfirm() })
         }
         Spacer(modifier = Modifier.height(16.dp))
-        DoubleRule(color = decoGold)
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
-                .testTag("completion_session_stats")
-                .padding(vertical = 14.dp),
-            verticalAlignment = Alignment.Top
+                .graphicsLayer {
+                    val p = statsReveal.value
+                    alpha = p
+                    translationY = if (motion.reduced) 0f else (1f - p) * 12.dp.toPx()
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            CompletionCount(
-                label = stringResource(R.string.completion_metric_keep),
-                value = ordinaryKeptCount,
-                foot = null,
-                accent = inkOnGround,
-                modifier = Modifier.weight(1f)
-            )
-            CompletionCount(
-                label = stringResource(R.string.completion_metric_treasure),
-                value = sessionFavoritedCount,
-                foot = null,
-                accent = decoGold,
-                modifier = Modifier.weight(1f)
-            )
-            CompletionCount(
-                label = stringResource(R.string.cleaner_app_staged),
-                value = sessionTrashedCount,
-                foot = if (sessionTrashedBytes > 0L) formatStorageSize(sessionTrashedBytes) else null,
-                accent = vermInk,
-                modifier = Modifier.weight(1f)
+            DoubleRule(color = decoGold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("completion_session_stats")
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                CompletionCount(
+                    label = stringResource(R.string.completion_metric_keep),
+                    value = ordinaryKeptCount,
+                    foot = null,
+                    accent = inkOnGround,
+                    modifier = Modifier.weight(1f)
+                )
+                CompletionCount(
+                    label = stringResource(R.string.completion_metric_treasure),
+                    value = sessionFavoritedCount,
+                    foot = null,
+                    accent = decoGold,
+                    modifier = Modifier.weight(1f)
+                )
+                CompletionCount(
+                    label = stringResource(R.string.cleaner_app_staged),
+                    value = sessionTrashedCount,
+                    foot = if (sessionTrashedBytes > 0L) formatStorageSize(sessionTrashedBytes) else null,
+                    accent = vermInk,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HairRule(modifier = Modifier.fillMaxWidth(), color = decoGold)
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = if (isSingleDayFinishedWithMoreInMonth) {
+                    stringResource(R.string.completion_single_day_more, remainingInFullQueue)
+                } else if (sessionTrashedCount > 0) {
+                    stringResource(R.string.cleaner_staged_explanation)
+                } else {
+                    stringResource(R.string.completion_all_kept)
+                },
+                style = EditorialText.disp(14.sp),
+                color = inkOnGround.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center
             )
         }
-        HairRule(modifier = Modifier.fillMaxWidth(), color = decoGold)
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = if (isSingleDayFinishedWithMoreInMonth) {
-                stringResource(R.string.completion_single_day_more, remainingInFullQueue)
-            } else if (sessionTrashedCount > 0) {
-                stringResource(R.string.cleaner_staged_explanation)
-            } else {
-                stringResource(R.string.completion_all_kept)
-            },
-            style = EditorialText.disp(14.sp),
-            color = inkOnGround.copy(alpha = 0.72f),
-            textAlign = TextAlign.Center
-        )
 
         if (coverYear != null && yearCoverCandidates.isNotEmpty() && onSelectYearbookCover != null) {
             Spacer(modifier = Modifier.height(16.dp))
@@ -414,113 +456,124 @@ internal fun CleanupCompletedCelebration(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        if (onUndoLast != null) {
-            GalleryActionButton(
-                text = stringResource(R.string.action_undo),
-                leadingIconKind = DecoIconKind.UNDO,
-                iconTint = decoGold,
-                onClick = onUndoLast,
-                tone = GalleryButtonTone.IMMERSIVE,
-                height = 48.dp,
-                shape = RoundedCornerShape(3.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("completion_undo_last_button")
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        if (sessionFavoritedCount > 0 && onOpenMonthlyTreasures != null) {
-            GalleryActionButton(
-                text = stringResource(R.string.completion_open_month_treasures),
-                leadingIconKind = DecoIconKind.FAVORITE,
-                iconTint = decoGold,
-                onClick = onOpenMonthlyTreasures,
-                tone = GalleryButtonTone.IMMERSIVE,
-                height = 48.dp,
-                shape = RoundedCornerShape(3.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("completion_open_treasures_button")
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        if (isSingleDayFinishedWithMoreInMonth) {
-            DecoVermStripButton(
-                title = stringResource(R.string.completion_continue_month_remaining),
-                badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
-                leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
-                onClick = onContinueFullMonth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("continue_full_month_button")
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            if (sessionTrashedCount > 0) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val p = actionsReveal.value
+                    alpha = p
+                    translationY = if (motion.reduced) 0f else (1f - p) * 10.dp.toPx()
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (onUndoLast != null) {
                 GalleryActionButton(
-                    text = stringResource(R.string.ledger_open_vault_with_size, formatStorageSize(sessionTrashedBytes)),
-                    leadingIconKind = DecoIconKind.DELETE,
-                    iconTint = vermInk,
-                    onClick = onOpenVault,
+                    text = stringResource(R.string.action_undo),
+                    leadingIconKind = DecoIconKind.UNDO,
+                    iconTint = decoGold,
+                    onClick = onUndoLast,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 48.dp,
                     shape = RoundedCornerShape(3.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("completion_open_vault_button")
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                DecoGoldTextLink(
-                    text = stringResource(entrySource.backLabelRes),
-                    gold = decoGold,
-                    onClick = onDone,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("cleanup_done_button")
-                )
-            } else {
-                GalleryActionButton(
-                    text = stringResource(entrySource.backLabelRes),
-                    onClick = onDone,
-                    tone = GalleryButtonTone.IMMERSIVE,
-                    height = 48.dp,
-                    shape = RoundedCornerShape(3.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("cleanup_done_button")
-                )
-            }
-        } else {
-            if (sessionTrashedCount > 0) {
-                DecoVermStripButton(
-                    title = stringResource(R.string.cleaner_open_vault),
-                    badgeText = formatStorageSize(sessionTrashedBytes),
-                    leadingIconKind = DecoIconKind.DELETE,
-                    onClick = onOpenVault,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("completion_open_vault_button")
+                        .testTag("completion_undo_last_button")
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (sessionFavoritedCount > 0 && onOpenMonthlyTreasures != null) {
                 GalleryActionButton(
-                    text = stringResource(entrySource.backLabelRes),
-                    onClick = onDone,
+                    text = stringResource(R.string.completion_open_month_treasures),
+                    leadingIconKind = DecoIconKind.FAVORITE,
+                    iconTint = decoGold,
+                    onClick = onOpenMonthlyTreasures,
                     tone = GalleryButtonTone.IMMERSIVE,
                     height = 48.dp,
                     shape = RoundedCornerShape(3.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("cleanup_done_button")
+                        .testTag("completion_open_treasures_button")
                 )
-            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (isSingleDayFinishedWithMoreInMonth) {
                 DecoVermStripButton(
-                    title = stringResource(entrySource.backLabelRes),
-                    onClick = onDone,
+                    title = stringResource(R.string.completion_continue_month_remaining),
+                    badgeText = stringResource(R.string.completion_remaining_items, remainingInFullQueue),
+                    leadingIconKind = DecoIconKind.SWIPE_CLEANUP,
+                    onClick = onContinueFullMonth,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("cleanup_done_button")
+                        .testTag("continue_full_month_button")
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (sessionTrashedCount > 0) {
+                    GalleryActionButton(
+                        text = stringResource(R.string.ledger_open_vault_with_size, formatStorageSize(sessionTrashedBytes)),
+                        leadingIconKind = DecoIconKind.DELETE,
+                        iconTint = vermInk,
+                        onClick = onOpenVault,
+                        tone = GalleryButtonTone.IMMERSIVE,
+                        height = 48.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("completion_open_vault_button")
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    DecoGoldTextLink(
+                        text = stringResource(entrySource.backLabelRes),
+                        gold = decoGold,
+                        onClick = onDone,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cleanup_done_button")
+                    )
+                } else {
+                    GalleryActionButton(
+                        text = stringResource(entrySource.backLabelRes),
+                        onClick = onDone,
+                        tone = GalleryButtonTone.IMMERSIVE,
+                        height = 48.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cleanup_done_button")
+                    )
+                }
+            } else {
+                if (sessionTrashedCount > 0) {
+                    DecoVermStripButton(
+                        title = stringResource(R.string.cleaner_open_vault),
+                        badgeText = formatStorageSize(sessionTrashedBytes),
+                        leadingIconKind = DecoIconKind.DELETE,
+                        onClick = onOpenVault,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("completion_open_vault_button")
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GalleryActionButton(
+                        text = stringResource(entrySource.backLabelRes),
+                        onClick = onDone,
+                        tone = GalleryButtonTone.IMMERSIVE,
+                        height = 48.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cleanup_done_button")
+                    )
+                } else {
+                    DecoVermStripButton(
+                        title = stringResource(entrySource.backLabelRes),
+                        onClick = onDone,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cleanup_done_button")
+                    )
+                }
             }
         }
     }
@@ -587,14 +640,40 @@ private fun CompletionMetricSlot(
     }
 }
 
-/** 审毕朱印：朱红方印内衬纸黄细框，「审毕」两字竖排，微倾。 */
+/** 审毕朱印：朱红方印内衬纸黄细框，「审毕」两字竖排，入场以 stampSpec 盖印落章。 */
 @Composable
-private fun ReviewedSeal(modifier: Modifier = Modifier) {
+private fun ReviewedSeal(
+    modifier: Modifier = Modifier,
+    onStampLanded: () -> Unit = {}
+) {
     val verm = LocalFlipYearPalette.current.decoVerm
+    val motion = LocalMotion.current
+    val stampScale = remember(motion.reduced) { Animatable(if (motion.reduced) 1f else 1.32f) }
+    val stampRotation = remember(motion.reduced) { Animatable(if (motion.reduced) -6f else -16f) }
+    val stampAlpha = remember(motion.reduced) { Animatable(if (motion.reduced) 1f else 0f) }
+
+    LaunchedEffect(motion.reduced) {
+        if (motion.reduced) {
+            stampScale.snapTo(1f)
+            stampRotation.snapTo(-6f)
+            stampAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        launch { stampAlpha.animateTo(1f, animationSpec = motion.tapSpec()) }
+        launch { stampRotation.animateTo(-6f, animationSpec = motion.stampSpec()) }
+        stampScale.animateTo(1f, animationSpec = motion.stampSpec())
+        onStampLanded()
+    }
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .graphicsLayer { rotationZ = -6f }
+            .graphicsLayer {
+                scaleX = stampScale.value
+                scaleY = stampScale.value
+                rotationZ = stampRotation.value
+                alpha = stampAlpha.value
+            }
             .size(width = 46.dp, height = 58.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(verm)

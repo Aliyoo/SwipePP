@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.components.photoTransitionSource
 import com.example.ui.screens.issue.pad2
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
@@ -867,6 +868,7 @@ internal fun OuttakeRow(
             Box(
                 Modifier
                     .size(64.dp)
+                    .photoTransitionSource(photo.id)
                     .graphicsLayer { rotationZ = if (index % 2 == 0) -2.5f else 2f }
                     .shadow(4.dp, VaultTileShape)
                     .background(DecoPaperCream, VaultTileShape)

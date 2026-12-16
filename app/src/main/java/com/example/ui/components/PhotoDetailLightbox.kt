@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.MotionTokens
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.app.Activity
@@ -13,12 +14,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -280,9 +276,12 @@ private fun PhotoDetailLightboxContent(
     editorialReading: Boolean
 ) {
     val haptics = rememberHapticEngine()
+    val motion = LocalMotion.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
+    val transitionRegistry = LocalPhotoTransitionRegistry.current
+    val reducedMotion = remember(context) { isReducedMotionEnabled(context) } || motion.reduced
     val revealAnim = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     var showExifDrawer by remember { mutableStateOf(false) }
@@ -291,10 +290,15 @@ private fun PhotoDetailLightboxContent(
     val shareChooserTitle = stringResource(R.string.lightbox_share_chooser_title)
 
     LaunchedEffect(Unit) {
-        if (isReducedMotionEnabled(context)) revealAnim.snapTo(1f) else revealAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = MotionTokens.PAGE_OUT_MS, easing = FastOutSlowInEasing)
-        )
+        if (reducedMotion) {
+            revealAnim.snapTo(1f)
+        } else {
+            val hasAnchor = transitionRegistry?.boundsFor(PhotoSource(sourceOwner, photo.id)) != null
+            revealAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = if (hasAnchor) motion.heroSpec() else motion.pageInSpec()
+            )
+        }
     }
 
     fun requestAnimatedDismiss() {
@@ -302,10 +306,14 @@ private fun PhotoDetailLightboxContent(
         isDismissing = true
         scope.launch {
             try {
-                if (isReducedMotionEnabled(context)) revealAnim.snapTo(0f) else revealAnim.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = MotionTokens.PAGE_OUT_MS, easing = FastOutLinearInEasing)
-                )
+                if (reducedMotion) {
+                    revealAnim.snapTo(0f)
+                } else {
+                    revealAnim.animateTo(
+                        targetValue = 0f,
+                        animationSpec = motion.pageOutSpec()
+                    )
+                }
             } finally {
                 onDismiss()
             }
@@ -387,8 +395,6 @@ private fun PhotoDetailLightboxContent(
     // rect, and collapse back into the rect of whichever photo is showing at dismissal.
     // Falls back to the original center scale/fade when no source tile is registered
     // (non-grid entries) or when the system reduced-motion setting is on.
-    val transitionRegistry = LocalPhotoTransitionRegistry.current
-    val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
     val openingPhotoId = remember { photo.id }
     var pagerWindowRect by remember { mutableStateOf<Rect?>(null) }
     val lightboxContentDescription = stringResource(
@@ -537,7 +543,7 @@ private fun PhotoDetailLightboxContent(
                         initialValue = startY,
                         targetValue = containerHeightPx * 0.92f,
                         initialVelocity = velocityY,
-                        animationSpec = tween(durationMillis = MotionTokens.FADE_OUT_MS, easing = FastOutLinearInEasing)
+                        animationSpec = motion.fadeOutSpec()
                     ) { value, _ -> dismissDragY.floatValue = value }
                 }
                 requestAnimatedDismiss()
@@ -546,7 +552,7 @@ private fun PhotoDetailLightboxContent(
                     initialValue = startY,
                     targetValue = 0f,
                     initialVelocity = velocityY,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                    animationSpec = motion.settleSpec()
                 ) { value, _ -> dismissDragY.floatValue = value }
             }
         }
@@ -837,10 +843,7 @@ private fun PhotoDetailLightboxContent(
                                             scaleAnim.snapTo(0f)
                                             scaleAnim.animateTo(
                                                 targetValue = 1f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMedium
-                                                )
+                                                animationSpec = motion.settleSpec()
                                             ) {
                                                 val t = value
                                                 scale = startScale + (targetScale - startScale) * t
@@ -884,11 +887,18 @@ private fun PhotoDetailLightboxContent(
         // Top High-Contrast Darkroom Header Scrim + Controls
         AnimatedVisibility(
             visible = showChrome,
-            enter = if (editorialReading && reducedMotion) EnterTransition.None else
-                fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) { -it / 3 },
-            exit = if (editorialReading && reducedMotion) ExitTransition.None else
-                fadeOut(tween(MotionTokens.FADE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 3 },
+            enter = when {
+                editorialReading && reducedMotion -> EnterTransition.None
+                reducedMotion -> fadeIn(animationSpec = motion.fadeInSpec())
+                else -> fadeIn(animationSpec = motion.fadeInSpec()) +
+                    slideInVertically(animationSpec = motion.fadeInSpec()) { -it / 3 }
+            },
+            exit = when {
+                editorialReading && reducedMotion -> ExitTransition.None
+                reducedMotion -> fadeOut(animationSpec = motion.fadeOutSpec())
+                else -> fadeOut(animationSpec = motion.fadeOutSpec()) +
+                    slideOutVertically(animationSpec = motion.fadeOutSpec()) { -it / 3 }
+            },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer {
@@ -1248,11 +1258,12 @@ private fun LightboxBottomHud(
     onShare: (() -> Unit)? = null
 ) {
     val hasActions = onRestore != null || onTrash != null || onFavorite != null || onKeep != null
+    val motion = LocalMotion.current
 
     AnimatedVisibility(
         visible = visible,
-        enter = if (reducedMotion) EnterTransition.None else fadeIn(),
-        exit = if (reducedMotion) ExitTransition.None else fadeOut(),
+        enter = if (reducedMotion) EnterTransition.None else fadeIn(animationSpec = motion.fadeInSpec()),
+        exit = if (reducedMotion) ExitTransition.None else fadeOut(animationSpec = motion.fadeOutSpec()),
         modifier = Modifier.fillMaxWidth()
     ) {
         Box(
