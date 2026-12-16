@@ -33,7 +33,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,13 +42,12 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,19 +101,17 @@ import com.example.ui.components.DecoEditorialTabDivider
 import com.example.ui.components.GalleryActionButton
 import com.example.ui.components.GalleryButtonTone
 import com.example.ui.components.formatStorageSize
-import com.example.ui.components.ThemeAppearanceSheet
 import com.example.ui.components.YearbookCoverStudioSheet
 import com.example.ui.components.decoPaperGroundBackground
 import com.example.ui.screens.bookshelf.BookshelfStorageLedgerSheet
 import com.example.ui.screens.bookshelf.EmptyLibraryPermissionCard
-import com.example.ui.screens.bookshelf.ModernYearbook3DCard
 import com.example.ui.screens.bookshelf.decoGanzhiOfYear
 import com.example.ui.screens.issue.EditorialText
-import com.example.ui.screens.issue.IssueCoverCarousel
-import com.example.ui.screens.issue.IssuePageDots
 import com.example.ui.screens.issue.IssueShelfHeader
+import com.example.ui.screens.issue.VerticalIssueShelf
 import com.example.ui.screens.issue.buildIssueCover
 import com.example.ui.screens.issue.distinctPlaceCount
+import com.example.ui.screens.issue.ganzhiOf
 import com.example.ui.screens.issue.isLive
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -138,8 +134,6 @@ import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
 import com.example.ui.theme.isReducedMotionEnabled
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -216,14 +210,13 @@ fun BookshelfScreen(
     val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
     val palette = LocalFlipYearPalette.current
     var showSettingsSheet by remember { mutableStateOf(false) }
-    var showThemeSheet by remember { mutableStateOf(false) }
     var showStorageLedger by remember { mutableStateOf(false) }
     var customizingYear by remember { mutableStateOf<Int?>(null) }
+    var activeCoverIndex by remember(uiState.mediaFilter, uiState.timelineSortOrder) { mutableIntStateOf(0) }
 
     val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
-    val totalFreedBytes = uiState.stats.totalPurgedBytes
     val scanError = uiState.scanError?.takeUnless {
         it.kind == ScanErrorKind.PERMISSION_NONE || it.kind == ScanErrorKind.PERMISSION_PARTIAL
     }
@@ -242,7 +235,7 @@ fun BookshelfScreen(
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var resumeCardRect by remember { mutableStateOf<Rect?>(null) }
     var resumeIconRect by remember { mutableStateOf<Rect?>(null) }
-    var themeButtonRect by remember { mutableStateOf<Rect?>(null) }
+    var settingsButtonRect by remember { mutableStateOf<Rect?>(null) }
     var isMorphingToDock by remember { mutableStateOf(false) }
     var morphSnapshotFrom by remember { mutableStateOf<Rect?>(null) }
     var morphSnapshotTo by remember { mutableStateOf<Rect?>(null) }
@@ -256,13 +249,13 @@ fun BookshelfScreen(
         if (wasExpanded && !effectiveExpanded && hasSession && !motion.reduced) {
             val from = resumeCardRect
             val sealPx = with(density) { 48.dp.toPx() }
-            val gapPx = with(density) { 6.dp.toPx() }
-            val to = resumeIconRect ?: themeButtonRect?.let { theme ->
+            val gapPx = with(density) { 2.dp.toPx() }
+            val to = resumeIconRect ?: settingsButtonRect?.let { settings ->
                 Rect(
-                    left = theme.left - gapPx - sealPx,
-                    top = theme.top,
-                    right = theme.left - gapPx,
-                    bottom = theme.bottom
+                    left = settings.left - gapPx - sealPx,
+                    top = settings.top,
+                    right = settings.left - gapPx,
+                    bottom = settings.bottom
                 )
             }
             if (from != null && to != null && from.width > 1f && to.width > 1f) {
@@ -315,14 +308,13 @@ fun BookshelfScreen(
                 issueCount = books.size,
                 meta = "$shelfPhotoCount 张 · $shelfPlaceCount 地",
                 onMetaClick = { showStorageLedger = true },
-                showBrowsingHints = books.isNotEmpty(),
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 if (uiState.isScanningDevice) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = gold,
-                        modifier = Modifier.padding(end = 10.dp).size(16.dp)
+                        modifier = Modifier.padding(end = 6.dp).size(16.dp)
                     )
                 }
                 if (resumableCleanup != null && !effectiveExpanded) {
@@ -353,25 +345,10 @@ fun BookshelfScreen(
                     }
                 }
                 DecoHeaderSquareSeal(
-                    onClick = { showThemeSheet = true },
-                    modifier = Modifier
-                        .onGloballyPositioned { themeButtonRect = it.boundsInRoot() }
-                        .testTag("bookshelf_theme_button")
-                ) {
-                    DecoIcon(
-                        kind = when (themeMode) {
-                            AppThemeMode.SYSTEM -> DecoIconKind.CONTRAST
-                            AppThemeMode.LIGHT -> DecoIconKind.SUN
-                            AppThemeMode.DARK -> DecoIconKind.MOON
-                        },
-                        color = groundInk,
-                        iconSize = 16.dp,
-                        contentDescription = stringResource(R.string.cd_theme_switcher)
-                    )
-                }
-                DecoHeaderSquareSeal(
                     onClick = { showSettingsSheet = true },
-                    modifier = Modifier.testTag("bookshelf_settings_button")
+                    modifier = Modifier
+                        .onGloballyPositioned { settingsButtonRect = it.boundsInRoot() }
+                        .testTag("bookshelf_settings_button")
                 ) {
                     DecoIcon(
                         kind = DecoIconKind.SETTINGS,
@@ -616,32 +593,78 @@ fun BookshelfScreen(
                 )
             }
 
-            // 有视频时才给一行等宽小字筛选：全部 · 照片 · 视频（画报里不再占一整排页签）
-            if (uiState.totalVideoCount > 0 || uiState.mediaFilter != MediaFilter.ALL) {
+            // 双金线下方精简条：左侧实时显示当前焦点期号，右侧按需展示全部/照片/视频筛选
+            val showMediaFilterRow = uiState.totalVideoCount > 0 || uiState.mediaFilter != MediaFilter.ALL
+            val safeActiveIndex = if (books.isEmpty()) 0 else activeCoverIndex.coerceIn(0, books.lastIndex)
+            val activeBook = books.getOrNull(safeActiveIndex)
+            if (activeBook != null || showMediaFilterRow) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).selectableGroup(),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MediaFilter.entries.forEach { filter ->
-                        val count = when (filter) {
-                            MediaFilter.ALL -> totalMediaCount
-                            MediaFilter.PHOTOS -> uiState.totalImageCount
-                            MediaFilter.VIDEOS -> uiState.totalVideoCount
-                        }
-                        val selected = uiState.mediaFilter == filter
-                        Text(
-                            text = "${filter.label} $count",
-                            style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
-                            textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .selectable(selected = selected, onClick = { onSelectFilter(filter) }, role = androidx.compose.ui.semantics.Role.Tab)
-                                .testTag("filter_${filter.name.lowercase()}")
-                                .wrapContentHeight()
-                                .padding(horizontal = 8.dp)
+                    if (activeBook != null) {
+                        val issueLabel = stringResource(
+                            R.string.issue_shelf_issue_label,
+                            safeActiveIndex + 1,
+                            activeBook.year,
+                            ganzhiOf(activeBook.year)
                         )
+                        AnimatedContent(
+                            targetState = issueLabel,
+                            transitionSpec = {
+                                motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
+                            },
+                            label = "bookshelf_active_issue_label",
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 6.dp)
+                                .testTag("issue_number_label")
+                        ) { labelText ->
+                            Text(
+                                text = labelText,
+                                style = EditorialText.disp(13.sp, groundInk.copy(alpha = 0.80f)),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(vertical = if (showMediaFilterRow) 0.dp else 8.dp)
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (showMediaFilterRow) {
+                        Row(
+                            modifier = Modifier.selectableGroup(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MediaFilter.entries.forEach { filter ->
+                                val count = when (filter) {
+                                    MediaFilter.ALL -> totalMediaCount
+                                    MediaFilter.PHOTOS -> uiState.totalImageCount
+                                    MediaFilter.VIDEOS -> uiState.totalVideoCount
+                                }
+                                val selected = uiState.mediaFilter == filter
+                                Text(
+                                    text = "${filter.label} $count",
+                                    style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
+                                    textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .selectable(
+                                            selected = selected,
+                                            onClick = { onSelectFilter(filter) },
+                                            role = androidx.compose.ui.semantics.Role.Tab
+                                        )
+                                        .testTag("filter_${filter.name.lowercase()}")
+                                        .wrapContentHeight()
+                                        .padding(horizontal = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -660,7 +683,7 @@ fun BookshelfScreen(
                         onCollapse = { manuallyCollapsed = true },
                         modifier = Modifier
                             .padding(horizontal = 20.dp)
-                            .padding(top = 8.dp)
+                            .padding(top = 6.dp, bottom = 4.dp)
                             .onGloballyPositioned { resumeCardRect = it.boundsInRoot() }
                     )
                 }
@@ -679,7 +702,7 @@ fun BookshelfScreen(
                     modifier = Modifier.weight(1f)
                 )
             } else if (books.isNotEmpty()) {
-                // Scope PagerState cleanly per MediaFilter and global TimelineSortOrder with smooth fade-through.
+                // 画报竖向长卷：按筛选与排序独立管理滚动状态，切换时平滑淡入淡出
                 AnimatedContent(
                     targetState = uiState.mediaFilter to uiState.timelineSortOrder,
                     transitionSpec = {
@@ -688,46 +711,43 @@ fun BookshelfScreen(
                     label = "bookshelf_filter_transition",
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { (_, sortOrder) ->
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        val pagerState = rememberPagerState(initialPage = 0, pageCount = { books.size })
-
-                        LaunchedEffect(pagerState) {
-                            snapshotFlow { pagerState.currentPage }
-                                .drop(1)
-                                .distinctUntilChanged()
-                                .collect {
-                                    haptics.bookshelfDetent()
-                                }
-                        }
-
-                        val covers = remember(books, shelfPhotos, sortOrder) {
-                            val byYear = shelfPhotos.groupBy { it.year }
-                            books.map { buildIssueCover(it, byYear[it.year].orEmpty(), sortOrder) }
-                        }
-                        IssueCoverCarousel(
-                            covers = covers,
-                            pagerState = pagerState,
-                            onOpen = { year ->
-                                haptics.pageFlipLift()
-                                onOpenYearbook(year)
-                            },
-                            onLongPress = { year ->
-                                haptics.pageFlipLift()
-                                customizingYear = year
-                            },
-                            onFocusPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
-                            modifier = Modifier.weight(1f).padding(top = 10.dp)
-                        )
-                        IssuePageDots(
-                            years = covers.map { it.year },
-                            current = pagerState.currentPage.coerceIn(0, books.lastIndex),
-                            onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
-                            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
-                        )
+                    val listState = rememberLazyListState()
+                    val covers = remember(books, shelfPhotos, sortOrder) {
+                        val byYear = shelfPhotos.groupBy { it.year }
+                        books.map { buildIssueCover(it, byYear[it.year].orEmpty(), sortOrder) }
                     }
+                    VerticalIssueShelf(
+                        covers = covers,
+                        listState = listState,
+                        onFocusedIndexChanged = { idx ->
+                            val clamped = idx.coerceIn(0, (covers.lastIndex).coerceAtLeast(0))
+                            if (clamped != activeCoverIndex) {
+                                activeCoverIndex = clamped
+                                haptics.bookshelfDetent()
+                            }
+                        },
+                        onOpen = { year ->
+                            haptics.pageFlipLift()
+                            onOpenYearbook(year)
+                        },
+                        onLongPress = { year ->
+                            haptics.pageFlipLift()
+                            customizingYear = year
+                        },
+                        onSelectIndex = { idx ->
+                            val clamped = idx.coerceIn(0, (covers.lastIndex).coerceAtLeast(0))
+                            activeCoverIndex = clamped
+                            haptics.bookshelfDetent()
+                            scope.launch { runCatching { listState.animateScrollToItem(clamped) } }
+                        },
+                        onScrubIndex = { idx ->
+                            val clamped = idx.coerceIn(0, (covers.lastIndex).coerceAtLeast(0))
+                            activeCoverIndex = clamped
+                            haptics.bookshelfDetent()
+                            scope.launch { runCatching { listState.scrollToItem(clamped) } }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -870,14 +890,6 @@ fun BookshelfScreen(
                     includeWatermark
                 )
             }
-        )
-    }
-
-    if (showThemeSheet) {
-        ThemeAppearanceSheet(
-            currentMode = themeMode,
-            onSelectMode = onSelectThemeMode,
-            onDismiss = { showThemeSheet = false }
         )
     }
 

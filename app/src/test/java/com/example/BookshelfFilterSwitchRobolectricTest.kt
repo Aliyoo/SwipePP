@@ -497,4 +497,57 @@ class BookshelfFilterSwitchRobolectricTest {
             yearNode.boundsInRoot.right <= cardNode.boundsInRoot.right + 1f
         )
     }
+
+    @Test
+    fun verticalEditorialShelf_compactHeaderAndYearIndexRail_jumpsToTargetYear() {
+        val allItems = listOf(
+            sampleItem(1, 2026, 5, isVideo = false),
+            sampleItem(2, 2025, 8, isVideo = false),
+            sampleItem(3, 2024, 6, isVideo = false),
+            sampleItem(4, 2023, 3, isVideo = false),
+            sampleItem(5, 2022, 9, isVideo = false)
+        )
+
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = buildState(allItems, MediaFilter.ALL),
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 独立主题按钮与静态提示语已移除，刊头左大字与右侧设置+总信息两行齐平
+        composeRule.onNodeWithTag("bookshelf_theme_button").assertDoesNotExist()
+        composeRule.onNodeWithText("左右翻阅各期").assertDoesNotExist()
+        composeRule.onNodeWithText("点封面看本期目录").assertDoesNotExist()
+
+        val brand = composeRule.onNodeWithTag("bookshelf_brand_title").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val settings = composeRule.onNodeWithTag("bookshelf_settings_button").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val summary = composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Brand title should sit left of settings button", brand.right <= settings.left + 2f)
+        assertTrue("Settings button should sit above summary row", settings.bottom <= summary.top + 2f)
+        assertTrue(
+            "Brand title should vertically overlap the right two-row block",
+            brand.top < summary.bottom && brand.bottom > settings.top
+        )
+
+        // 右侧竖向年份索引尺可见，点击 2023 年迅速滚动到位并更新当期标签
+        composeRule.onNodeWithTag("vertical_year_index_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("issue_number_label").assertIsDisplayed()
+        composeRule.onNodeWithText("第 1 期 · 2026", substring = true, useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag("year_wheel_2023").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("yearbook_card_2023").assertIsDisplayed()
+        composeRule.onNodeWithText("第 4 期 · 2023", substring = true, useUnmergedTree = true).assertExists()
+    }
 }

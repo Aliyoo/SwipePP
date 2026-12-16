@@ -2,17 +2,24 @@ package com.example.ui.screens.issue
 
 import com.example.R
 import com.example.ui.theme.TimelineSortOrder
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -29,17 +36,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PageSize
-import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,17 +61,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.example.data.CollageBackdropStyle
 import com.example.data.CollageSlotTransform
 import com.example.data.ImageDownsampleTier
@@ -132,114 +149,231 @@ fun buildIssueCover(
     )
 }
 
-/** 年鉴刊头：翻年画报 + VOL / 张数地数 + 双金线 + 两条手势提示。 */
+/**
+ * 紧凑画报刊头：左侧「翻年画报」大字移上与右侧两行（动作方章行 + 总信息行）齐平，
+ * 释放上方空白并去掉静态操作提示，下方以双金线收束。
+ */
 @Composable
 fun IssueShelfHeader(
     issueCount: Int,
     meta: String,
     onMetaClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showBrowsingHints: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions
-        )
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            ArtText(
+            FittedArtText(
                 text = "翻年画报",
-                style = EditorialText.disp(44.sp, spacing = 5.sp).copy(lineHeight = 52.sp),
+                baseStyle = EditorialText.disp(42.sp, spacing = 4.sp),
+                maxFontSize = 42.sp,
+                minFontSize = 26.sp,
+                lineHeightRatio = 1.14f,
                 color = DecoInkOnGround,
-                modifier = Modifier.testTag("bookshelf_brand_title")
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp)
+                    .testTag("bookshelf_brand_title")
             )
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .clickable(onClick = onMetaClick)
-                    .testTag("bookshelf_storage_summary")
-                    .padding(start = 8.dp, top = 4.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                MonoLine("VOL.${pad2(issueCount)}", DecoGold)
-                MonoLine(meta, DecoGold)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(2.dp))
+                        .clickable(role = Role.Button, onClick = onMetaClick)
+                        .testTag("bookshelf_storage_summary")
+                        .padding(start = 6.dp, top = 2.dp, bottom = 3.dp)
+                ) {
+                    MonoLine("VOL.${pad2(issueCount)} · $meta", DecoGold, size = 10.5.sp)
+                }
             }
         }
-        DoubleRule(Modifier.padding(top = 8.dp))
-        if (showBrowsingHints) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(stringResource(R.string.issue_shelf_swipe_hint), style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
-                Text(stringResource(R.string.issue_shelf_open_hint), style = EditorialText.disp(11.sp, DecoInkOnGround.copy(alpha = 0.68f)))
-            }
-        }
+        DoubleRule(Modifier.padding(top = 6.dp))
     }
 }
 
-/** 横向吸附的年刊封面：中心最大，两侧按距离缩 8%。 */
+/**
+ * 画报竖向长卷：大封面流式竖向滚动（底部隐约露出下一期年刊顶檐），
+ * 配右侧极简竖向年份索引尺，支持点按与沿标尺连续拖动快跳。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun IssueCoverCarousel(
+fun VerticalIssueShelf(
     covers: List<IssueCoverModel>,
-    pagerState: PagerState,
+    listState: LazyListState,
+    onFocusedIndexChanged: (Int) -> Unit,
     onOpen: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
-    onFocusPage: (Int) -> Unit,
+    onSelectIndex: (Int) -> Unit,
+    onScrubIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val coverHeight = min(472.dp, maxHeight - 14.dp).coerceAtLeast(220.dp)
-        val coverWidth = min(coverHeight * (300f / 472f), maxWidth - 90.dp)
-        val side = ((maxWidth - coverWidth) / 2).coerceAtLeast(0.dp)
+    val focusedIndex by remember(listState, covers.size) {
+        derivedStateOf {
+            if (covers.isEmpty()) 0
+            else {
+                val info = listState.layoutInfo
+                val focusY = info.viewportStartOffset + ((info.viewportEndOffset - info.viewportStartOffset) * 0.42f)
+                info.visibleItemsInfo
+                    .filter { it.index in covers.indices }
+                    .minByOrNull { ((it.offset + it.size / 2f) - focusY).absoluteValue }
+                    ?.index
+                    ?: listState.firstVisibleItemIndex.coerceIn(0, covers.lastIndex)
+            }
+        }
+    }
+    LaunchedEffect(focusedIndex) {
+        onFocusedIndexChanged(focusedIndex)
+    }
+
+    val firstYear = covers.firstOrNull()?.year
+    var previousFirstYear by remember { mutableStateOf(firstYear) }
+    LaunchedEffect(firstYear, covers.size) {
+        val prev = previousFirstYear
+        previousFirstYear = firstYear
+        if (prev != null && firstYear != null && firstYear != prev && !listState.isScrollInProgress) {
+            val prevNewIndex = covers.indexOfFirst { it.year == prev }
+            if (prevNewIndex > 0 && listState.firstVisibleItemIndex <= prevNewIndex) {
+                listState.scrollToItem(0)
+            }
+        }
+    }
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubbedIndex by remember { mutableIntStateOf(0) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val motion = LocalMotion.current
-        HorizontalPager(
-            state = pagerState,
-            pageSize = PageSize.Fixed(coverWidth),
-            pageSpacing = 16.dp,
-            contentPadding = PaddingValues(horizontal = side),
-            beyondViewportPageCount = 1,
-            // 扫描中封面数会变：页数和 key 可能先后到达，越界时退回页号，避免 Pager 读空。
-            key = { covers.getOrNull(it)?.year ?: -it - 1 },
+        val density = LocalDensity.current
+        val showIndexRail = covers.size >= 2
+        val railWidth = if (showIndexRail) 48.dp else 0.dp
+        val startPad = 20.dp
+        val endPad = if (showIndexRail) 46.dp else 20.dp
+        val availableWidth = (maxWidth - startPad - endPad).coerceAtLeast(210.dp)
+        // 封面高度取视口可用高度约 76%，确保当期完整精装呈现的同时，底部自然露出一截下期顶檐
+        val coverHeight = min(476.dp, (maxHeight * 0.76f)).coerceAtLeast(280.dp)
+        val coverWidth = min(availableWidth, coverHeight * 0.74f)
+        val viewportHeightDp = maxHeight
+
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = startPad,
+                end = endPad,
+                top = 6.dp,
+                bottom = 24.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(coverHeight + 12.dp)
+                .fillMaxSize()
                 .testTag("bookshelf_3d_pager")
-        ) { page ->
-            val model = covers.getOrNull(page) ?: return@HorizontalPager
-            val offset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-            val absOffset = offset.absoluteValue.coerceIn(0f, 1f)
-            val scale = coverScaleFor(offset)
-            IssueCover(
-                model = model,
-                isFocused = pagerState.currentPage == page && !pagerState.isScrollInProgress,
-                modifier = Modifier
-                    .padding(vertical = 6.dp)
-                    .size(width = coverWidth, height = coverHeight)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        if (!motion.reduced) {
-                            alpha = 1f - absOffset * 0.20f
-                            rotationY = (-offset * 4.5f).coerceIn(-6f, 6f)
-                            cameraDistance = 14f * density
+        ) {
+            itemsIndexed(
+                items = covers,
+                key = { _, item -> item.year }
+            ) { index, model ->
+                IssueCover(
+                    model = model,
+                    isFocused = index == focusedIndex && !listState.isScrollInProgress,
+                    modifier = Modifier
+                        .size(width = coverWidth, height = coverHeight)
+                        .graphicsLayer {
+                            if (!motion.reduced) {
+                                val info = listState.layoutInfo
+                                val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == index }
+                                if (itemInfo != null) {
+                                    val vpHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                                    val focusY = info.viewportStartOffset + vpHeight * 0.42f
+                                    val itemCenterY = itemInfo.offset + itemInfo.size / 2f
+                                    val absDist = ((itemCenterY - focusY) / (vpHeight * 0.78f)).absoluteValue.coerceIn(0f, 1f)
+                                    val depthScale = 1f - absDist * 0.055f
+                                    scaleX = depthScale
+                                    scaleY = depthScale
+                                    alpha = 1f - absDist * 0.16f
+                                }
+                            }
                         }
-                    }
-                    .testTag("yearbook_card_${model.year}"),
-                onClick = {
-                    if (pagerState.currentPage == page) onOpen(model.year) else onFocusPage(page)
+                        .testTag("yearbook_card_${model.year}"),
+                    onClick = { onOpen(model.year) },
+                    onLongClick = { onLongPress(model.year) }
+                )
+            }
+            item(key = "shelf_folio_end") {
+                FolioNote(
+                    text = stringResource(R.string.issue_shelf_folio_end, covers.size),
+                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
+                )
+            }
+        }
+
+        if (showIndexRail) {
+            val activeRailIdx = if (isScrubbing) scrubbedIndex.coerceIn(0, covers.lastIndex) else focusedIndex.coerceIn(0, covers.lastIndex)
+            VerticalYearIndexRail(
+                covers = covers,
+                activeIndex = activeRailIdx,
+                maxRailHeight = (viewportHeightDp - 44.dp).coerceAtLeast(140.dp),
+                onTapIndex = { idx ->
+                    isScrubbing = false
+                    onSelectIndex(idx)
                 },
-                onLongClick = { onLongPress(model.year) }
+                onScrubStart = { idx, frac ->
+                    isScrubbing = true
+                    scrubbedIndex = idx
+                    scrubFraction = frac
+                    onScrubIndex(idx)
+                },
+                onScrubMove = { idx, frac ->
+                    scrubFraction = frac
+                    if (idx != scrubbedIndex) {
+                        scrubbedIndex = idx
+                        onScrubIndex(idx)
+                    }
+                },
+                onScrubEnd = { isScrubbing = false },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
             )
+
+            val scrubbedCover = covers.getOrNull(scrubbedIndex.coerceIn(0, covers.lastIndex))
+            val calloutOffsetY = with(density) {
+                val railSpan = ((viewportHeightDp - 96.dp).coerceAtLeast(80.dp)).toPx()
+                ((scrubFraction - 0.5f) * railSpan).roundToInt()
+            }
+            AnimatedVisibility(
+                visible = isScrubbing && scrubbedCover != null,
+                enter = if (motion.reduced) {
+                    fadeIn(motion.fadeInSpec())
+                } else {
+                    fadeIn(motion.tapSpec()) + scaleIn(initialScale = 0.92f, animationSpec = motion.tapSpec())
+                },
+                exit = if (motion.reduced) {
+                    fadeOut(motion.fadeOutSpec())
+                } else {
+                    fadeOut(motion.fadeOutSpec()) + scaleOut(targetScale = 0.94f, animationSpec = motion.fadeOutSpec())
+                },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = railWidth + 8.dp)
+                    .offset { IntOffset(0, calloutOffsetY) }
+            ) {
+                scrubbedCover?.let { target ->
+                    FloatingYearScrubCallout(model = target)
+                }
+            }
         }
     }
 }
@@ -596,61 +730,147 @@ fun VerticalSeal(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 封面下的期号与页点：点任意一点跳到那一期。 */
+/** 右侧极简竖向年份索引尺：支持点击跳转与垂直滑动快速定位。 */
 @Composable
-fun IssuePageDots(
-    years: List<Int>,
-    current: Int,
-    onSelect: (Int) -> Unit,
+private fun VerticalYearIndexRail(
+    covers: List<IssueCoverModel>,
+    activeIndex: Int,
+    maxRailHeight: androidx.compose.ui.unit.Dp,
+    onTapIndex: (Int) -> Unit,
+    onScrubStart: (Int, Float) -> Unit,
+    onScrubMove: (Int, Float) -> Unit,
+    onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val year = years.getOrNull(current)
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val motion = LocalMotion.current
+    val gold = DecoGold
+    val ink = DecoInkOnGround
+    val railCd = stringResource(R.string.issue_shelf_year_index_cd)
+    val count = covers.size
+    val slotHeight = (maxRailHeight / count.coerceAtLeast(1)).coerceIn(22.dp, 48.dp)
+    val labelStride = when {
+        count <= 6 -> 1
+        count <= 10 -> 2
+        else -> ((count - 1) / 4).coerceAtLeast(2)
+    }
+    var railHeightPx by remember { mutableIntStateOf(1) }
+
+    fun indexAndFraction(yPx: Float): Pair<Int, Float> {
+        val frac = (yPx / railHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        val idx = (frac * (count - 1)).roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
+        return idx to frac
+    }
+
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .width(48.dp)
+            .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+            .pointerInput(count) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        val (idx, frac) = indexAndFraction(offset.y)
+                        onScrubStart(idx, frac)
+                    },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        val (idx, frac) = indexAndFraction(change.position.y)
+                        onScrubMove(idx, frac)
+                    },
+                    onDragEnd = onScrubEnd,
+                    onDragCancel = onScrubEnd
+                )
+            }
+            .semantics { contentDescription = railCd }
+            .testTag("vertical_year_index_rail")
     ) {
-        Text(
-            text = if (year != null) "第 ${current + 1} 期 · $year ${ganzhiOf(year)}年刊" else "",
-            style = EditorialText.disp(15.sp, DecoInkOnGround.copy(alpha = 0.82f)),
-            modifier = Modifier.weight(1f).testTag("issue_number_label"),
-            maxLines = 1
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.widthIn(max = 200.dp)
-        ) {
-            val motion = LocalMotion.current
-            years.forEachIndexed { i, y ->
-                val active = i == current
-                val dotWidth by animateDpAsState(
-                    targetValue = if (active) 22.dp else 8.dp,
-                    animationSpec = motion.settleSpec(),
-                    label = "issue_dot_width_$y"
-                )
-                val dotColor by animateColorAsState(
-                    targetValue = if (active) DecoGold else DecoInkOnGround.copy(alpha = 0.3f),
-                    animationSpec = motion.tapSpec(),
-                    label = "issue_dot_color_$y"
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clickable { onSelect(i) }
-                        .semantics { contentDescription = "$y 年刊" }
-                        .testTag("year_wheel_$y")
-                        .padding(horizontal = 4.dp)
-                ) {
-                    Box(
-                        Modifier
-                            .width(dotWidth)
-                            .height(2.dp)
-                            .background(dotColor)
+        covers.forEachIndexed { index, cover ->
+            val isActive = index == activeIndex
+            val isEdge = index == 0 || index == count - 1
+            val isStride = index % labelStride == 0
+            val showLabel = isActive ||
+                count <= 6 ||
+                ((isEdge || isStride) && (index - activeIndex).absoluteValue > 1)
+            val tickWidth by animateDpAsState(
+                targetValue = if (isActive) 15.dp else if (showLabel) 8.dp else 5.dp,
+                animationSpec = motion.settleSpec(),
+                label = "year_rail_tick_w_${cover.year}"
+            )
+            val tickColor by animateColorAsState(
+                targetValue = if (isActive) gold else ink.copy(alpha = if (showLabel) 0.42f else 0.24f),
+                animationSpec = motion.tapSpec(),
+                label = "year_rail_tick_c_${cover.year}"
+            )
+            val labelColor by animateColorAsState(
+                targetValue = if (isActive) gold else ink.copy(alpha = 0.50f),
+                animationSpec = motion.tapSpec(),
+                label = "year_rail_label_c_${cover.year}"
+            )
+            val itemCd = stringResource(R.string.issue_shelf_year_item_cd, cover.year)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(slotHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = { onTapIndex(index) }
+                    )
+                    .semantics(mergeDescendants = true) { contentDescription = itemCd }
+                    .testTag("year_wheel_${cover.year}")
+                    .padding(end = 8.dp)
+            ) {
+                if (showLabel) {
+                    Text(
+                        text = (cover.year % 100).toString().padStart(2, '0'),
+                        style = EditorialText.data(
+                            size = if (isActive) 10.sp else 8.5.sp,
+                            color = labelColor
+                        ).copy(fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium),
+                        maxLines = 1
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .width(tickWidth)
+                        .height(if (isActive) 2.dp else 1.2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(tickColor)
+                )
             }
+        }
+    }
+}
+
+/** 拖动年份索引尺时在左侧浮现的宣纸金框指示签。 */
+@Composable
+private fun FloatingYearScrubCallout(
+    model: IssueCoverModel,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = DecoMat.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, DecoGold),
+        shadowElevation = 10.dp,
+        modifier = modifier.testTag("year_scrub_callout")
+    ) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = "${model.year} · ${ganzhiOf(model.year)}",
+                style = EditorialText.disp(16.sp, DecoInkOnGround).copy(fontWeight = FontWeight.Bold),
+                maxLines = 1
+            )
+            MonoLine("${model.total} 张", DecoGold, size = 10.sp)
         }
     }
 }

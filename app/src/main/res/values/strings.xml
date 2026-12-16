@@ -13,6 +13,10 @@
     <string name="issue_year_review">回看这一年</string>
     <string name="issue_shelf_swipe_hint">左右翻阅各期</string>
     <string name="issue_shelf_open_hint">点封面看本期目录</string>
+    <string name="issue_shelf_folio_end">— 已览全部 %1$d 期年刊 —</string>
+    <string name="issue_shelf_year_index_cd">年份快速索引尺</string>
+    <string name="issue_shelf_issue_label">第 %1$d 期 · %2$d %3$s</string>
+    <string name="issue_shelf_year_item_cd">%1$d 年刊</string>
     <string name="feature_day_count">%1$02d 张</string>
     <string name="feature_folio_hint">— NO.%1$s —
 长按照片可多选 · 双指捏合翻回目录</string>

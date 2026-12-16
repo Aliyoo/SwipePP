@@ -58,7 +58,7 @@ class CleanupResumeTest {
         assertEquals(17_000L, cleanupPreviewDeadline("new-session", true, "resume", 11_000L, 12_000L))
     }
 
-    @Test fun compactEntrySitsBetweenBrandAndThemeAndOpensTheSameCleanup() {
+    @Test fun compactEntrySitsBesideSettingsInCompactHeaderAndOpensTheSameCleanup() {
         var clicks = 0
         compose.setContent {
             FlipYearTheme {
@@ -78,14 +78,17 @@ class CleanupResumeTest {
             }
         }
         compose.onNodeWithTag("continue_cleanup_entry").assertDoesNotExist()
+        compose.onNodeWithTag("bookshelf_theme_button").assertDoesNotExist()
         val icon = compose.onNodeWithTag("continue_cleanup_icon").assertIsDisplayed()
         val brand = compose.onNodeWithTag("bookshelf_brand_title").fetchSemanticsNode().boundsInRoot
-        val theme = compose.onNodeWithTag("bookshelf_theme_button").fetchSemanticsNode().boundsInRoot
+        val settings = compose.onNodeWithTag("bookshelf_settings_button").fetchSemanticsNode().boundsInRoot
+        val summary = compose.onNodeWithTag("bookshelf_storage_summary").fetchSemanticsNode().boundsInRoot
         val bounds = icon.fetchSemanticsNode().boundsInRoot
-        // 刊头上方一排小方章：续整理在主题钮左边，整排压在「翻年画报」字标之上。
-        assertTrue(bounds.bottom <= brand.top + 1f)
-        assertTrue(bounds.right < theme.left)
-        assertEquals(theme.center.y, bounds.center.y, 1f)
+        // 紧凑刊头：左侧「翻年画报」与右侧两行（设置/续整理方章行 + 总信息行）齐平，已移除独立主题按钮。
+        assertTrue(bounds.left >= brand.right - 2f)
+        assertTrue(bounds.right <= settings.left + 1f)
+        assertEquals(settings.center.y, bounds.center.y, 1f)
+        assertTrue(bounds.bottom <= summary.top + 2f)
         icon.performClick()
         assertEquals(1, clicks)
     }
