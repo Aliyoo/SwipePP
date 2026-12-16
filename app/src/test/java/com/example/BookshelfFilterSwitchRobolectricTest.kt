@@ -6,10 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.ui.BackgroundWorkFailure
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.FlipYearUiState
 import com.example.ui.MediaFilter
 import com.example.ui.YearbookCoverCurator
@@ -17,6 +20,7 @@ import com.example.ui.YearbookSummary
 import com.example.ui.screens.BookshelfScreen
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.AppThemeMode
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,6 +79,11 @@ class BookshelfFilterSwitchRobolectricTest {
                     coverMode = resolved.mode,
                     coverIntervalSeconds = resolved.intervalSeconds,
                     customCoverPhotoIds = resolved.customPhotoIds,
+                    effectiveIsCollage = resolved.effectiveIsCollage,
+                    collageTemplateId = resolved.collageTemplateId,
+                    collageSpacingDp = resolved.collageSpacingDp,
+                    collageBackdrop = resolved.collageBackdrop,
+                    collageSlotTransforms = resolved.collageSlotTransforms,
                     totalPhotos = yearPhotos.size,
                     videoCount = yearPhotos.count { it.isVideo },
                     unreviewedCount = yearPhotos.size,
@@ -100,6 +109,51 @@ class BookshelfFilterSwitchRobolectricTest {
     private fun pumpFrames() {
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
+    }
+
+    private fun renderIndexFailure(failures: Map<BackgroundWorkKind, BackgroundWorkFailure> = emptyMap(), onRetry: () -> Unit = {}) {
+        composeRule.mainClock.autoAdvance = false
+        val state = buildState(listOf(sampleItem(1, 2026, 5, false)), MediaFilter.ALL).copy(
+            smartTagFailedCount = 1,
+            smartTagLastError = "Synthetic image decode failure",
+            backgroundWorkFailures = failures
+        )
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = state,
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {},
+                    onRetryBackgroundWork = onRetry
+                )
+            }
+        }
+        pumpFrames()
+        composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed()
+    }
+
+    @Test
+    fun smartIndexFailureAloneDoesNotShowRecovery() {
+        renderIndexFailure()
+        composeRule.onNodeWithTag("background_work_recovery_card", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun gpsFailureStillAllowsRetryWhenSmartIndexAlsoFailed() {
+        var retried = false
+        renderIndexFailure(
+            mapOf(BackgroundWorkKind.GPS to BackgroundWorkFailure(BackgroundWorkKind.GPS, 1, "Synthetic GPS error", 0L)),
+            onRetry = { retried = true }
+        )
+        composeRule.onNodeWithTag("background_work_recovery_card", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Synthetic GPS error", substring = true, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Synthetic image decode failure", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("background_work_retry_button").performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
     }
 
     @Test
@@ -266,10 +320,14 @@ class BookshelfFilterSwitchRobolectricTest {
         }
 
         pumpFrames()
-        composeRule.onNodeWithTag("filter_videos").performClick()
+        // 没有视频时画报不再显示「视频」筛选，这里直接切状态，验证空视频档 → 照片档不崩、封面回来。
+        composeRule.onNodeWithTag("filter_videos").assertDoesNotExist()
+        composeRule.runOnIdle { filter = MediaFilter.VIDEOS }
         pumpFrames()
-        composeRule.onNodeWithTag("filter_photos").performClick()
+        composeRule.runOnIdle { filter = MediaFilter.PHOTOS }
         pumpFrames()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
     }
 
@@ -308,6 +366,34 @@ class BookshelfFilterSwitchRobolectricTest {
     }
 
     @Test
+    fun smartCollageCover_isRenderedOnEditorialShelf() {
+        composeRule.mainClock.autoAdvance = false
+
+        val allItems = listOf(
+            sampleItem(1, 2026, 5, isVideo = false),
+            sampleItem(2, 2026, 4, isVideo = false),
+            sampleItem(3, 2026, 3, isVideo = false)
+        )
+
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                BookshelfScreen(
+                    uiState = buildState(allItems, MediaFilter.ALL),
+                    onOpenYearbook = {},
+                    onRequestMediaPermission = {},
+                    onRescanDeviceMedia = {},
+                    onSelectFilter = {},
+                    onLoadDemoArchive = {}
+                )
+            }
+        }
+
+        pumpFrames()
+        composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed()
+        composeRule.onNodeWithTag("yearbook_collage_cover_2026", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
     fun redesignedBookshelfHero_declutteredCoverAndOnDemandLedger_works() {
         composeRule.mainClock.autoAdvance = false
 
@@ -342,9 +428,9 @@ class BookshelfFilterSwitchRobolectricTest {
         pumpFrames()
         assert(openedFlipbookYear == 2026)
 
-        composeRule.onNodeWithTag("open_yearbook_button").assertIsDisplayed().performClick()
-        pumpFrames()
-        assert(startedCleanupYear == 2026)
+        // 整年整理移到了本期目录的「整理」印章，书架上不再有整理入口
+        composeRule.onNodeWithTag("open_yearbook_button").assertDoesNotExist()
+        assert(startedCleanupYear == null)
 
         // Tapping header storage summary opens on-demand ledger sheet
         composeRule.onNodeWithTag("bookshelf_storage_summary").assertIsDisplayed().performClick()

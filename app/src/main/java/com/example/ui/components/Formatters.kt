@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.example.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -10,9 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,10 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.PhotoItemEntity
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.EmeraldSoft
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoMat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -49,7 +47,7 @@ fun formatStorageSize(bytes: Long): String {
 }
 
 fun formatVideoDuration(durationMs: Long): String {
-    val totalSec = (durationMs / 1000L).coerceAtLeast(1L)
+    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
     val mins = totalSec / 60L
     val secs = totalSec % 60L
     return String.format(Locale.US, "%02d:%02d", mins, secs)
@@ -80,6 +78,19 @@ fun formatPhotoDateTime(millis: Long): String {
     return sdf.format(Date(millis))
 }
 
+
+fun formatTreasurePickupStatus(favoritedAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String {
+    if (favoritedAtMillis == null || favoritedAtMillis <= 0L) return "早期珍藏"
+    val favoriteCal = Calendar.getInstance().apply { timeInMillis = favoritedAtMillis }
+    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+    val pattern = if (favoriteCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)) {
+        "M月d日收入"
+    } else {
+        "yyyy年M月d日收入"
+    }
+    return SimpleDateFormat(pattern, Locale.CHINA).format(Date(favoritedAtMillis))
+}
+
 fun formatShortTime(millis: Long): String {
     val sdf = SimpleDateFormat("HH:mm:ss", Locale.US)
     return sdf.format(Date(millis))
@@ -94,7 +105,9 @@ private val MACHINE_FILENAME_REGEX = Regex(
     pattern = "^(?:" +
         "(?:IMG|DSC|PXL|VID|MOV|MVIMG|Screenshot|Screenrecorder|wx_camera|mmexport|RPReplay|DJI)[-_\\d A-Za-z]*|" +
         "\\d{6,8}[_-]\\d{4,6}(?:[_-][A-Za-z0-9]+)*|" +
-        "\\d{10,16}" +
+        "\\d{10,16}|" +
+        // 哈希风格文件名（MD5/SHA 等全小写 hex，无意义标题）
+        "[0-9a-f]{20,64}" +
         ")$",
     option = RegexOption.IGNORE_CASE
 )
@@ -125,7 +138,7 @@ fun formatTimeOfDayLabel(millis: Long): String {
  * Converts raw camera/system filenames (e.g. "20261109_091925", "IMG_20250812_183000")
  * into warm editorial titles while preserving user/curated captions untouched.
  */
-fun formatEditorialPhotoTitle(photo: PhotoItemEntity): String {
+fun formatEditorialPhotoTitle(photo: PhotoItemEntity, includeDateFallback: Boolean = true): String {
     val raw = photo.caption.trim()
     if (raw.isNotEmpty() && !isMachineGeneratedFilename(raw)) {
         return raw
@@ -142,8 +155,10 @@ fun formatEditorialPhotoTitle(photo: PhotoItemEntity): String {
     }
     return if (cleanLoc != null) {
         "$cleanLoc · ${timeMood}${mediaNoun}"
-    } else {
+    } else if (includeDateFallback) {
         "${photo.month}月${photo.day}日 · ${timeMood}${mediaNoun}"
+    } else {
+        "${timeMood}${mediaNoun}"
     }
 }
 
@@ -153,7 +168,8 @@ fun formatVaultStagedLabel(trashedAtMillis: Long?, nowMillis: Long = System.curr
 }
 
 /**
- * Clean, modern emerald completion seal badge for finished months (non-interactive status seal).
+ * 画报金色完成印章（方章画框语法）：整理完成月份的状态章，非交互。
+ * 旧玻璃拟态时代的 emerald 绿章已淘汰——Deco 语法中金色即「完成/珍藏」正向语义。
  */
 @Composable
 fun CleanedCompletionBadge(
@@ -180,15 +196,15 @@ fun CleanedCompletionBadge(
     }
 
     val statusDesc = if (freedBytes > 0L) {
-        "${month}月已整理完成，待释放或已释放 ${formatStorageSize(freedBytes)}"
+        stringResource(R.string.stamp_month_staged, month, formatStorageSize(freedBytes))
     } else {
         "${month}月已整理完成，全部保留"
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = EmeraldSoft,
-        border = BorderStroke(1.2.dp, EmeraldKeep.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(3.dp),
+        color = DecoMat,
+        border = BorderStroke(1.2.dp, DecoGold.copy(alpha = 0.75f)),
         shadowElevation = 2.dp,
         modifier = modifier
             .semantics(mergeDescendants = true) {
@@ -206,26 +222,25 @@ fun CleanedCompletionBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Icon(
-                imageVector = Icons.Filled.Verified,
-                contentDescription = null,
-                tint = EmeraldKeep,
-                modifier = Modifier.size(20.dp)
+            DecoIcon(
+                kind = DecoIconKind.VERIFIED,
+                color = DecoGold,
+                iconSize = 20.dp
             )
             Column {
                 Text(
                     text = if (showMonthPrefix) "${month}月已整理" else "已整理",
-                    fontFamily = OutfitFontFamily,
+                    fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = EmeraldKeep
+                    color = DecoGold
                 )
                 Text(
-                    text = if (freedBytes > 0L) "释放 ${formatStorageSize(freedBytes)}" else "全部保留",
-                    fontFamily = JetBrainsMonoFontFamily,
+                    text = if (freedBytes > 0L) stringResource(R.string.stamp_staged_size, formatStorageSize(freedBytes)) else stringResource(R.string.stamp_cleaned),
+                    fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 10.sp,
-                    color = EmeraldKeep.copy(alpha = 0.85f)
+                    color = DecoGold.copy(alpha = 0.85f)
                 )
             }
         }

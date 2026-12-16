@@ -6,7 +6,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
@@ -16,6 +19,7 @@ import coil.request.videoFrameMillis
 import coil.request.videoFrameOption
 import coil.size.Precision
 import coil.size.Scale
+import com.example.data.privatevault.PrivateVaultImageFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
@@ -148,7 +152,13 @@ object FlipYearImageLoaders {
                 val budget = computeBudget(appCtx)
                 ImageLoader.Builder(appCtx)
                     .components {
+                        add(PrivateVaultImageFetcher.Factory(appCtx))
                         add(VideoFrameDecoder.Factory())
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            add(ImageDecoderDecoder.Factory())
+                        } else {
+                            add(GifDecoder.Factory())
+                        }
                     }
                     .memoryCache {
                         MemoryCache.Builder(appCtx)
@@ -227,6 +237,8 @@ object FlipYearImageLoaders {
     fun buildPhotoImageRequest(
         context: Context,
         contentUri: String,
+        mediaStoreKey: String?,
+        accessEpoch: Long,
         isVideo: Boolean,
         tier: ImageDownsampleTier,
         overrideSizePx: Int? = null,
@@ -235,6 +247,10 @@ object FlipYearImageLoaders {
         val resolvedPx = (overrideSizePx ?: tier.maxSizePx).coerceIn(96, tier.maxSizePx.coerceAtLeast(overrideSizePx ?: 96))
         val cacheKey = buildString(contentUri.length + 20) {
             append(contentUri)
+            append('|')
+            append(mediaStoreKey)
+            append('|')
+            append(accessEpoch)
             append('#')
             append(resolvedPx)
             append(if (isVideo) 'v' else 'i')

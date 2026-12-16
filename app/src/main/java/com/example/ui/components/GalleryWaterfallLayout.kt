@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -35,17 +36,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.BurstMode
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.ViewAgenda
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -65,7 +55,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,19 +65,14 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.PhotoRepository
 import com.example.ui.GalleryEntry
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.ObsidianOverlayBorder
-import com.example.ui.theme.ObsidianOverlayGlass
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoScrimInk
+import com.example.ui.theme.DecoVerm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -98,14 +82,12 @@ import kotlinx.coroutines.launch
  * 4-col compact grid <-> 3-col standard grid <-> justified natural-ratio waterfall <-> immersive 1-col stream.
  */
 enum class GalleryZoomTier(
-    val label: String,
-    val shortChipLabel: String,
     val isWaterfall: Boolean
 ) {
-    COMPACT_4(label = "4列紧凑网格", shortChipLabel = "4列", isWaterfall = false),
-    STANDARD_3(label = "3列标准网格", shortChipLabel = "3列", isWaterfall = false),
-    WATERFALL_2(label = "大图瀑布流", shortChipLabel = "瀑布流", isWaterfall = true),
-    WATERFALL_1(label = "沉浸大图流", shortChipLabel = "大图", isWaterfall = true);
+    COMPACT_4(isWaterfall = false),
+    STANDARD_3(isWaterfall = false),
+    WATERFALL_2(isWaterfall = true),
+    WATERFALL_1(isWaterfall = true);
 
     fun zoomIn(): GalleryZoomTier = when (this) {
         COMPACT_4 -> STANDARD_3
@@ -132,6 +114,16 @@ enum class GalleryZoomTier(
         WATERFALL_1 -> defaultGalleryZoomTier(preferredColumns)
     }
 }
+
+@Composable
+internal fun GalleryZoomTier.displayLabel(): String = stringResource(
+    when (this) {
+        GalleryZoomTier.COMPACT_4 -> R.string.gallery_zoom_compact_4
+        GalleryZoomTier.STANDARD_3 -> R.string.gallery_zoom_standard_3
+        GalleryZoomTier.WATERFALL_2 -> R.string.gallery_zoom_waterfall_2
+        GalleryZoomTier.WATERFALL_1 -> R.string.gallery_zoom_waterfall_1
+    }
+)
 
 fun defaultGalleryZoomTier(preferredColumns: Int): GalleryZoomTier =
     if (preferredColumns >= 4) GalleryZoomTier.COMPACT_4 else GalleryZoomTier.STANDARD_3
@@ -218,6 +210,7 @@ fun buildWaterfallLayout(
         var photoCount = 0
         var videoCount = 0
         var burstGroupCount = 0
+        var favoriteCount = 0
         var totalBytes = 0L
 
         val monthStartIdx = index
@@ -227,12 +220,14 @@ fun buildWaterfallLayout(
             when (val e = entries[index]) {
                 is GalleryEntry.Single -> {
                     if (e.photo.isVideo) videoCount++ else photoCount++
+                    if (e.photo.isFavorite) favoriteCount++
                     totalBytes += e.photo.fileSizeBytes
                 }
                 is GalleryEntry.Burst -> {
                     burstGroupCount++
                     for (m in e.photos) {
                         if (m.isVideo) videoCount++ else photoCount++
+                        if (m.isFavorite) favoriteCount++
                         totalBytes += m.fileSizeBytes
                     }
                 }
@@ -250,6 +245,7 @@ fun buildWaterfallLayout(
                 photoCount = photoCount,
                 videoCount = videoCount,
                 burstGroupCount = burstGroupCount,
+                favoriteCount = favoriteCount,
                 totalBytes = totalBytes,
                 firstGridIndex = firstRowIndex,
                 isCleaned = monthStamps.containsKey(ymKey)
@@ -311,7 +307,7 @@ fun buildWaterfallLayout(
 
                 val ar = when (entry) {
                     is GalleryEntry.Single -> entry.photo.safeWaterfallAspectRatio()
-                    is GalleryEntry.Burst -> entry.bestPhoto.safeWaterfallAspectRatio().coerceIn(0.65f, 1.80f)
+                    is GalleryEntry.Burst -> entry.representativePhoto.safeWaterfallAspectRatio().coerceIn(0.65f, 1.80f)
                 }
 
                 if (singleColumnImmersive) {
@@ -448,11 +444,13 @@ internal fun Modifier.galleryPinchZoomGesture(
     }
 }
 
-private val WaterfallSingleShape = RoundedCornerShape(14.dp)
-private val WaterfallMultiShape = RoundedCornerShape(10.dp)
-private val WaterfallPillShape = RoundedCornerShape(50)
+// 摩登画报造型语法：画片圆角 2~4dp（弃 10~14dp 大圆角），徽签 2dp 小圆角
+private val WaterfallSingleShape = RoundedCornerShape(4.dp)
+private val WaterfallMultiShape = RoundedCornerShape(3.dp)
+private val WaterfallTagShape = RoundedCornerShape(2.dp)
+// 压照片暗 scrim 画刷（DecoScrimInk #0D1814，同 BurstGalleryGrid 底部渐晕语法）
 private val WaterfallBurstScrim = Brush.verticalGradient(
-    colors = listOf(Color.Transparent, Color(0xAD000000))
+    colors = listOf(Color.Transparent, DecoScrimInk.copy(alpha = 0.68f))
 )
 
 @Composable
@@ -474,6 +472,7 @@ internal fun GalleryJustifiedWaterfallList(
     onToggleSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onCleanMonth: ((year: Int, month: Int, isCleaned: Boolean) -> Unit)?,
+    leadingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -484,6 +483,7 @@ internal fun GalleryJustifiedWaterfallList(
             .fillMaxSize()
             .testTag("gallery_waterfall_list")
     ) {
+        if (leadingContent != null) item(key = "gallery_leading_content") { leadingContent() }
         items(
             items = layoutResult.rows,
             key = { it.stableKey },
@@ -526,17 +526,14 @@ internal fun GalleryJustifiedWaterfallList(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (showMonthHeaders) "${row.month}月${row.day}日" else "${row.day}日",
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = InkPrimary
+                            text = if (showMonthHeaders) stringResource(R.string.gallery_day_header_month_day, row.month, row.day) else stringResource(R.string.gallery_day_header_day, row.day),
+                            style = DecoType.Section,
+                            color = DecoInkOnGround
                         )
                         Text(
-                            text = "${row.itemCount} 项",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = InkSecondary
+                            text = stringResource(R.string.gallery_items_count, row.itemCount),
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround.copy(alpha = 0.62f)
                         )
                     }
                 }
@@ -609,7 +606,6 @@ private fun JustifiedWaterfallRow(
     val isSingle = cells.size == 1
     val shape = if (isSingle) WaterfallSingleShape else WaterfallMultiShape
     val totalAr = cells.sumOf { it.aspectRatio.toDouble() }.toFloat().coerceAtLeast(0.45f)
-    val isDark = LocalIsDarkTheme.current
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val totalSpacing = spacing * (cells.size - 1)
@@ -644,12 +640,13 @@ private fun JustifiedWaterfallRow(
                             modifier = Modifier
                                 .weight(cell.aspectRatio)
                                 .fillMaxHeight()
+                                .photoTransitionSource(photo.id)
                                 .then(scaleMod)
                                 .clip(shape)
-                                .background(SurfaceMuted)
+                                .background(DecoMat)
                                 .border(
-                                    width = if (isSelected) 2.5.dp else 0.85.dp,
-                                    color = if (isSelected) CobaltPrimary else HairlineBorder,
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) DecoVerm else DecoGold.copy(alpha = 0.45f),
                                     shape = shape
                                 )
                                 .combinedClickable(
@@ -680,7 +677,7 @@ private fun JustifiedWaterfallRow(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(CobaltPrimary.copy(alpha = 0.16f))
+                                        .background(DecoVerm.copy(alpha = 0.16f))
                                 )
                             }
 
@@ -692,39 +689,42 @@ private fun JustifiedWaterfallRow(
                                         .padding(7.dp)
                                 )
                             } else if (photo.photoStatus == PhotoStatus.KEPT) {
+                                // 已保留 = 金印章（金底 + 内衬字，同 BurstGalleryGrid 语法）
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(7.dp)
                                         .size(20.dp)
                                         .clip(CircleShape)
-                                        .background(EmeraldKeep),
+                                        .background(DecoGold),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = "已保留",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
+                                    DecoIcon(
+                                        kind = DecoIconKind.CHECK_CIRCLE,
+                                        color = DecoMat,
+                                        iconSize = 14.dp,
+                                        contentDescription = stringResource(R.string.gallery_status_kept)
                                     )
                                 }
                             }
 
                             if (photo.isFavorite) {
+                                // 收藏 = 朱红小签章（朱底 + 纸黄星，压照片暗部）
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
                                         .padding(7.dp)
                                         .size(20.dp)
                                         .clip(CircleShape)
-                                        .background(SolarAmber),
+                                        .background(DecoVerm),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Star,
-                                        contentDescription = "收藏",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(13.dp)
+                                    DecoIcon(
+                                        kind = DecoIconKind.STAR,
+                                        color = DecoPaperCream,
+                                        selected = true,
+                                        iconSize = 13.dp,
+                                        contentDescription = stringResource(R.string.action_favorite)
                                     )
                                 }
                             }
@@ -735,7 +735,8 @@ private fun JustifiedWaterfallRow(
                         val selectedCount = if (!isSelectionMode) 0 else entry.photos.count { it.id in selectedPhotoIds }
                         val allSelected = isSelectionMode && selectedCount == entry.photos.size && entry.photos.isNotEmpty()
                         val anySelected = selectedCount > 0
-                        val stackBackColor = if (isDark) Color(0xFF283146) else Color(0xFFE3E7F0)
+                        // 画报纸叠：纸面层色取地面系深纸（主题自适应，同 BurstGalleryGrid 纸叠语法）
+                        val stackBackColor = DecoGroundDeep
                         val scaleMod = if (anySelected) {
                             Modifier.graphicsLayer { scaleX = 0.96f; scaleY = 0.96f }
                         } else {
@@ -749,7 +750,7 @@ private fun JustifiedWaterfallRow(
                                 .drawBehind {
                                     // Subtle top stacked deck rim signaling burst group in waterfall
                                     val insetX = 6.dp.toPx()
-                                    val corner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                                    val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                                     drawRoundRect(
                                         color = stackBackColor,
                                         topLeft = Offset(insetX, 0f),
@@ -759,10 +760,10 @@ private fun JustifiedWaterfallRow(
                                 }
                                 .padding(top = 5.dp)
                                 .clip(shape)
-                                .background(SurfacePure)
+                                .background(DecoMat)
                                 .border(
-                                    width = if (anySelected) 2.5.dp else 1.2.dp,
-                                    color = if (anySelected) CobaltPrimary else HairlineBorder,
+                                    width = if (anySelected) 2.5.dp else 1.dp,
+                                    color = if (anySelected) DecoVerm else DecoGold.copy(alpha = 0.45f),
                                     shape = shape
                                 )
                                 .combinedClickable(
@@ -783,8 +784,8 @@ private fun JustifiedWaterfallRow(
                                 .testTag("burst_collapsed_tile_${entry.groupId}")
                         ) {
                             PhotoArtwork(
-                                photo = entry.bestPhoto,
-                                contentDescription = "连拍组，共 ${entry.photos.size} 张，点击展开或长按多选",
+                                photo = entry.representativePhoto,
+                                contentDescription = stringResource(R.string.burst_group_collapsed_cd, entry.photos.size),
                                 showVideoBadge = false,
                                 downsampleTier = decodeTier,
                                 targetSizePx = decodePx,
@@ -795,7 +796,7 @@ private fun JustifiedWaterfallRow(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(CobaltPrimary.copy(alpha = 0.16f))
+                                        .background(DecoVerm.copy(alpha = 0.16f))
                                 )
                             }
 
@@ -807,29 +808,27 @@ private fun JustifiedWaterfallRow(
                                     .background(WaterfallBurstScrim)
                             )
 
+                            // 朱红小签（连拍 N，压照片暗部，同 BurstGalleryGrid 语法）
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(7.dp)
-                                    .clip(WaterfallPillShape)
-                                    .background(ObsidianOverlayGlass)
-                                    .border(0.85.dp, ObsidianOverlayBorder, WaterfallPillShape)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    .clip(WaterfallTagShape)
+                                    .background(DecoVerm)
+                                    .border(0.75.dp, DecoPaperCream.copy(alpha = 0.25f), WaterfallTagShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.BurstMode,
-                                    contentDescription = null,
-                                    tint = SolarAmber,
-                                    modifier = Modifier.size(12.dp)
+                                DecoIcon(
+                                    kind = DecoIconKind.BURST,
+                                    color = DecoPaperCream,
+                                    iconSize = 11.dp
                                 )
                                 Text(
-                                    text = "${entry.photos.size} 连拍",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    color = Color.White
+                                    text = stringResource(R.string.burst_count_suffix, entry.photos.size),
+                                    style = DecoType.Meta,
+                                    color = DecoPaperCream
                                 )
                             }
 
@@ -853,21 +852,19 @@ private fun JustifiedWaterfallRow(
                             ) {
                                 Text(
                                     text = if (isSelectionMode) {
-                                        if (allSelected) "已选整组" else "点击选整组"
+                                        stringResource(if (allSelected) R.string.burst_selected_group else R.string.burst_select_group)
                                     } else {
-                                        "点击展开对比"
+                                        stringResource(R.string.burst_expand_compare)
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    style = DecoType.Action,
+                                    color = DecoPaperCream
                                 )
                                 if (!isSelectionMode) {
-                                    Icon(
-                                        imageVector = Icons.Filled.ExpandMore,
-                                        contentDescription = stringResource(R.string.burst_expand),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
+                                    DecoIcon(
+                                        kind = DecoIconKind.CHEVRON_DOWN,
+                                        color = DecoPaperCream,
+                                        iconSize = 15.dp,
+                                        contentDescription = stringResource(R.string.burst_expand)
                                     )
                                 }
                             }
@@ -890,55 +887,46 @@ fun GalleryZoomTierIconButton(
     modifier: Modifier = Modifier,
     visualSize: Dp = 36.dp
 ) {
-    val isDark = LocalIsDarkTheme.current
     val isWaterfall = currentTier.isWaterfall
-    val containerColor = when {
-        isWaterfall && isDark -> CobaltPrimary.copy(alpha = 0.24f)
-        isWaterfall -> CobaltPrimary.copy(alpha = 0.12f)
-        isDark -> SurfacePure.copy(alpha = 0.80f)
-        else -> SurfacePure.copy(alpha = 0.94f)
-    }
-    val borderColor = when {
-        isWaterfall -> CobaltPrimary.copy(alpha = if (isDark) 0.56f else 0.42f)
-        isDark -> HairlineBorder
-        else -> HairlineBorder.copy(alpha = 0.90f)
-    }
-    val iconTint = if (isWaterfall) CobaltPrimary else InkPrimary
+    // 摩登画报选中态 = 金底章（同月头「选本月/整理」跳签语法），未选中 = 内衬纸面 + 弱金描边
+    val containerColor = if (isWaterfall) DecoGold else DecoMat
+    val borderColor = if (isWaterfall) DecoGold else DecoGold.copy(alpha = 0.45f)
+    val iconTint = if (isWaterfall) DecoMat else DecoInkOnGround
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(3.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(visualSize)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(3.dp))
                 .background(containerColor)
-                .border(width = 0.95.dp, color = borderColor, shape = CircleShape)
+                .border(width = 0.95.dp, color = borderColor, shape = RoundedCornerShape(3.dp))
         ) {
             AnimatedContent(
                 targetState = currentTier,
                 transitionSpec = {
-                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.82f, animationSpec = tween(140))) togetherWith
-                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.82f, animationSpec = tween(100)))
+                    (fadeIn(tween(MotionTokens.FADE_OUT_MS)) + scaleIn(initialScale = 0.82f, animationSpec = tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                        (fadeOut(tween(MotionTokens.FADE_OUT_MS)) + scaleOut(targetScale = 0.82f, animationSpec = tween(MotionTokens.FADE_OUT_MS)))
                 },
                 label = "gallery_zoom_tier_icon"
             ) { tier ->
-                val icon = when (tier) {
-                    GalleryZoomTier.COMPACT_4 -> Icons.Filled.Apps
-                    GalleryZoomTier.STANDARD_3 -> Icons.Filled.GridView
-                    GalleryZoomTier.WATERFALL_2 -> Icons.Filled.Dashboard
-                    GalleryZoomTier.WATERFALL_1 -> Icons.Filled.ViewAgenda
+                val kind = when (tier) {
+                    GalleryZoomTier.COMPACT_4 -> DecoIconKind.APPS
+                    GalleryZoomTier.STANDARD_3 -> DecoIconKind.GRID
+                    GalleryZoomTier.WATERFALL_2 -> DecoIconKind.DASHBOARD
+                    GalleryZoomTier.WATERFALL_1 -> DecoIconKind.VIEW_AGENDA
                 }
-                Icon(
-                    imageVector = icon,
-                    contentDescription = "当前视图：${tier.label}，点按切换布局",
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+                DecoIcon(
+                    kind = kind,
+                    color = iconTint,
+                    iconSize = 18.dp,
+                    contentDescription = stringResource(R.string.gallery_current_layout_cd, tier.displayLabel())
                 )
             }
         }

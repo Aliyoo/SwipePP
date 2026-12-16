@@ -8,17 +8,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -42,7 +48,9 @@ import com.example.data.CollageBackdropStyle
 import com.example.data.CollageSlotTransform
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
-import com.example.ui.theme.CobaltPrimary
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -411,7 +419,14 @@ object YearbookCollageTemplates {
             count == 3 -> listOf("diag_step_3", "polaroid_trio_3")
             else -> listOf("diag_split_2", "polaroid_duo_2", "inset_pip_2")
         }.mapNotNull { byId[it] }
-        val pool = candidates.ifEmpty { all }
+        val fittingCandidates = candidates.filter { it.slotCount <= count }
+        val pool = fittingCandidates.ifEmpty {
+            all.filter { it.slotCount <= count }.ifEmpty {
+                all.minByOrNull { it.slotCount }?.let { template ->
+                    listOf(template.copy(slots = template.slots.take(count)))
+                } ?: all
+            }
+        }
         val idx = (year.mod(pool.size) + pool.size) % pool.size
         return pool[idx]
     }
@@ -420,11 +435,12 @@ object YearbookCollageTemplates {
      * Resolves a saved or default template ID while guaranteeing that it fits available photos cleanly.
      */
     fun resolveTemplate(templateId: String?, year: Int, availablePhotoCount: Int): CollageTemplate {
+        val count = availablePhotoCount.coerceAtLeast(1)
         val explicit = findById(templateId)
-        if (explicit != null && availablePhotoCount >= 2) {
+        if (explicit != null && explicit.slotCount <= count) {
             return explicit
         }
-        return defaultTemplateFor(year, availablePhotoCount)
+        return defaultTemplateFor(year, count)
     }
 }
 
@@ -631,13 +647,14 @@ fun YearbookCollageCanvas(
         val innerHalfGutterPx = with(density) { (spacingDp * 0.5f).dp.toPx() }
 
         // Render slots in zIndex ascending order
-        val orderedIndices = remember(template.id) {
+        val orderedIndices = remember(template.id, template.slots) {
             template.slots.indices.sortedBy { template.slots[it].zIndex }
         }
 
         orderedIndices.forEach { slotIndex ->
             val slot = template.slots[slotIndex]
-            val photo = photos.getOrNull(slotIndex) ?: photos.firstOrNull()
+            // Leave excess slots empty instead of duplicating the first photo.
+            val photo = photos.getOrNull(slotIndex)
             val transform = slotTransforms.getOrNull(slotIndex) ?: CollageSlotTransform()
             val isSelected = interactive && activeSlotIndex == slotIndex
 
@@ -699,21 +716,22 @@ fun YearbookCollageCanvas(
             ) {
                 when (slot.frameStyle) {
                     CollageSlotFrameStyle.POLAROID -> {
-                        val paperShape = RoundedCornerShape(slot.cornerRadiusDp.dp)
+                        // deco 手账卡：纸面直角 + 金发丝线框，底部题签区改金发线 + 朱章点
+                        val paperShape = RoundedCornerShape(2.dp)
                         val sidePad = (boxW * 0.065f).coerceIn(with(density) { 4.dp.toPx() }, with(density) { 10.dp.toPx() })
-                        val bottomPad = (boxH * 0.16f).coerceIn(with(density) { 12.dp.toPx() }, with(density) { 26.dp.toPx() })
+                        val bottomPad = (boxH * 0.12f).coerceIn(with(density) { 9.dp.toPx() }, with(density) { 20.dp.toPx() })
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .shadow(
-                                    elevation = 9.dp,
+                                    elevation = 6.dp,
                                     shape = paperShape,
-                                    ambientColor = Color.Black.copy(alpha = 0.38f),
-                                    spotColor = Color.Black.copy(alpha = 0.45f)
+                                    ambientColor = Color.Black.copy(alpha = 0.30f),
+                                    spotColor = Color.Black.copy(alpha = 0.36f)
                                 )
                                 .clip(paperShape)
-                                .background(Color(0xFFFAF8F3))
-                                .border(0.75.dp, Color.Black.copy(alpha = 0.08f), paperShape)
+                                .background(DecoPaperCream)
+                                .border(0.8.dp, DecoGold.copy(alpha = 0.5f), paperShape)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -722,13 +740,14 @@ fun YearbookCollageCanvas(
                                         width = with(density) { (boxW - sidePad * 2f).coerceAtLeast(1f).toDp() },
                                         height = with(density) { (boxH - sidePad - bottomPad).coerceAtLeast(1f).toDp() }
                                     )
-                                    .clip(RoundedCornerShape(2.dp))
+                                    .clip(RoundedCornerShape(1.5.dp))
                             ) {
                                 if (photo != null) {
                                     PhotoArtwork(
                                         photo = photo,
                                         contentDescription = photo.caption,
                                         showVideoBadge = false,
+                                        showFormatBadge = false,
                                         downsampleTier = downsampleTier,
                                         targetSizePx = targetSizePx,
                                         modifier = Modifier
@@ -740,6 +759,31 @@ fun YearbookCollageCanvas(
                                                 translationX = transform.offsetX * size.width
                                                 translationY = transform.offsetY * size.height
                                             }
+                                    )
+                                }
+                            }
+                            // 题签区：居中短发线 + 朱章点
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(with(density) { bottomPad.toDp() }),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(with(density) { (boxW * 0.30f).toDp() })
+                                            .height(0.75.dp)
+                                            .background(DecoGold.copy(alpha = 0.55f))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(3.5.dp)
+                                            .background(DecoVerm)
                                     )
                                 }
                             }
@@ -758,13 +802,14 @@ fun YearbookCollageCanvas(
                                     spotColor = Color.Black.copy(alpha = 0.52f)
                                 )
                                 .clip(insetShape)
-                                .border(2.2.dp, Color.White.copy(alpha = 0.92f), insetShape)
+                                .border(1.dp, DecoGold.copy(alpha = 0.65f), insetShape)
                         ) {
                             if (photo != null) {
                                 PhotoArtwork(
                                     photo = photo,
                                     contentDescription = photo.caption,
                                     showVideoBadge = false,
+                                    showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
                                     modifier = Modifier
@@ -792,6 +837,7 @@ fun YearbookCollageCanvas(
                                     photo = photo,
                                     contentDescription = photo.caption,
                                     showVideoBadge = false,
+                                    showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
                                     modifier = Modifier
@@ -809,9 +855,9 @@ fun YearbookCollageCanvas(
                     }
                 }
 
-                // Crisp Cobalt Selection Halo following exact irregular polygon contour
+                // deco 金线选中描边，沿不规则多边形轮廓
                 if (isSelected) {
-                    val selectionAccent = CobaltPrimary
+                    val selectionAccent = DecoGold
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val path = buildRoundedPolygonPath(localPts, cornerPx)
                         drawPath(

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -33,35 +35,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BurstMode
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Label
-import androidx.compose.material.icons.filled.LocationOff
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.UnfoldLess
-import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,41 +63,103 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.modeldist.ModelDistributionManager
+import com.example.data.modeldist.ModelDownloadPhase
 import com.example.ui.DateRangeFilter
 import com.example.ui.DescriptiveTag
 import com.example.ui.LocationCluster
 import com.example.ui.SEARCH_UNLOCATED_TOKEN
 import com.example.ui.TimelineSearchQuery
-import com.example.ui.theme.CobaltDark
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.GlassLightBottom
-import com.example.ui.theme.GlassLightTop
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SolarAmberSoft
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoDataFontFamily
 
-enum class GallerySmartFilter(val label: String) {
-    ALL("全部"),
-    BURSTS("连拍组"),
-    LARGE_PHOTOS("大图省空间"),
-    MISSING_LOCATION("缺定位")
+enum class GallerySmartFilter {
+    ALL,
+    TREASURED,
+    BURSTS,
+    BLURRY_LOW_QUALITY,
+    LARGE_PHOTOS,
+    LARGE_VIDEOS,
+    MISSING_LOCATION,
+    LIVE_PHOTOS,
+    ANIMATED_IMAGES,
+    SCREENSHOTS,
+    CHAT_SAVES,
+    SPECIAL_FORMATS,
+    SIMILAR_PHOTOS
 }
+
+@Composable
+fun GallerySmartFilter.displayLabel(): String = stringResource(
+    when (this) {
+        GallerySmartFilter.ALL -> R.string.gallery_filter_all
+        GallerySmartFilter.TREASURED -> R.string.gallery_filter_treasured
+        GallerySmartFilter.BURSTS -> R.string.gallery_filter_bursts
+        GallerySmartFilter.BLURRY_LOW_QUALITY -> R.string.gallery_filter_blurry_low_quality
+        GallerySmartFilter.LARGE_PHOTOS -> R.string.gallery_filter_large_photos
+        GallerySmartFilter.LARGE_VIDEOS -> R.string.gallery_filter_large_videos
+        GallerySmartFilter.MISSING_LOCATION -> R.string.gallery_filter_missing_location
+        GallerySmartFilter.LIVE_PHOTOS -> R.string.gallery_filter_live_photos
+        GallerySmartFilter.ANIMATED_IMAGES -> R.string.gallery_filter_animated_images
+        GallerySmartFilter.SCREENSHOTS -> R.string.gallery_filter_screenshots
+        GallerySmartFilter.CHAT_SAVES -> R.string.gallery_filter_chat_saves
+        GallerySmartFilter.SPECIAL_FORMATS -> R.string.gallery_filter_special_formats
+        GallerySmartFilter.SIMILAR_PHOTOS -> R.string.gallery_filter_similar_photos
+    }
+)
+
+/* ---- 摩登画报 · 搜索与筛选装饰（design-demos/deco-app.html 金边跳签 / 金双线画框） ---- */
+private val SearchRowShape = RoundedCornerShape(3.dp)
+private val SearchTagShape = RoundedCornerShape(3.dp)
+
+/** 金边跳签：选中金底 + 内衬字，未选中金描边透明底 */
+@Composable
+private fun DecoSearchJumpTag(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    unselectedAccent: Color = DecoGold,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = SearchTagShape,
+        color = if (selected) unselectedAccent else Color.Transparent,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) unselectedAccent else unselectedAccent.copy(alpha = 0.5f)
+        ),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun decoTagContentColor(selected: Boolean, accent: Color = DecoGold): Color =
+    if (selected) {
+        if (accent == DecoVerm) DecoPaperCream else DecoMat
+    } else {
+        DecoInkOnGround.copy(alpha = 0.78f)
+    }
+
+
 
 /**
  * Tactile Frosted-Glass Global Search Bar for the photo timeline.
@@ -123,6 +171,7 @@ fun TimelineGlobalSearchBar(
     rawKeyword: String,
     searchQuery: TimelineSearchQuery,
     resultCount: Int,
+    resultCountIsCurrent: Boolean = true,
     onKeywordChange: (String) -> Unit,
     onOpenDateRangePicker: () -> Unit,
     onOpenFilterSheet: () -> Unit,
@@ -131,55 +180,51 @@ fun TimelineGlobalSearchBar(
     onRemoveTag: (DescriptiveTag) -> Unit,
     onRemoveKeywordTag: (String) -> Unit,
     onResetAll: () -> Unit,
-    activeSmartFilter: GallerySmartFilter = GallerySmartFilter.ALL,
     selectedAlbum: String? = null,
-    onClearSmartFilter: () -> Unit = {},
     onClearAlbum: () -> Unit = {},
+    isIndexingSmartTags: Boolean = false,
+    smartTagAttemptedCount: Int = 0,
+    smartTagRunTotalCount: Int = 0,
+    showResultCount: Boolean = true,
+    belowSearch: @Composable () -> Unit = {},
+    trailingSearchAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkTheme.current
     val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
-    val filterCount = searchQuery.structuredFilterCount +
-        (if (activeSmartFilter != GallerySmartFilter.ALL) 1 else 0) +
-        (if (selectedAlbum != null) 1 else 0)
-    val hasAnyActiveFilter = searchQuery.isActive || activeSmartFilter != GallerySmartFilter.ALL || selectedAlbum != null
+    val filterCount = searchQuery.structuredFilterCount + (if (selectedAlbum != null) 1 else 0)
+    val hasAnyActiveFilter = searchQuery.isActive || selectedAlbum != null
+    val searchAccent = isFocused || searchQuery.isActive
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        FrostedGlassCard(
-            shape = RoundedCornerShape(24.dp),
-            topColor = if (isDark) {
-                if (isFocused) Color(0xF2252C3E) else GlassLightTop
-            } else {
-                if (isFocused) Color(0xFAFFFFFF) else Color(0xECFFFFFF)
-            },
-            bottomColor = if (isDark) {
-                if (isFocused) Color(0xEB1B2130) else GlassLightBottom
-            } else {
-                if (isFocused) Color(0xF5F7F9FF) else Color(0xDEF5F3EC)
-            },
-            borderAccent = if (isFocused || searchQuery.isActive) CobaltPrimary else null,
-            shadowElevation = if (isFocused) 10.dp else 5.dp,
+        // 金边搜索行（deco-app.html 画廊屏：42dp 金描边地槽 + 金色放大镜）
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
+                .clip(SearchRowShape)
+                .background(DecoMat.copy(alpha = 0.72f))
+                .border(
+                    width = 1.dp,
+                    color = if (searchAccent) DecoGold.copy(alpha = 0.72f) else DecoGold.copy(alpha = 0.22f),
+                    shape = SearchRowShape
+                )
                 .testTag("timeline_search_bar")
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(start = 14.dp, end = 6.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(start = 14.dp, end = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Search,
-                    contentDescription = null,
-                    tint = if (isFocused || searchQuery.isActive) CobaltPrimary else InkSecondary,
-                    modifier = Modifier.size(20.dp)
+                DecoIcon(
+                    kind = DecoIconKind.SEARCH,
+                    color = DecoGold,
+                    iconSize = 20.dp
                 )
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -191,8 +236,8 @@ fun TimelineGlobalSearchBar(
                     if (rawKeyword.isEmpty()) {
                         Text(
                             text = stringResource(R.string.timeline_search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = InkTertiary,
+                            style = DecoType.Control,
+                            color = DecoInkOnGround.copy(alpha = 0.55f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -201,12 +246,11 @@ fun TimelineGlobalSearchBar(
                         value = rawKeyword,
                         onValueChange = onKeywordChange,
                         singleLine = true,
-                        textStyle = TextStyle(
-                            color = InkPrimary,
-                            fontSize = 14.5.sp,
+                        textStyle = DecoType.Control.copy(
+                            color = DecoInkOnGround,
                             fontWeight = FontWeight.Medium
                         ),
-                        cursorBrush = SolidColor(CobaltPrimary),
+                        cursorBrush = SolidColor(DecoGold),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                         modifier = Modifier
@@ -224,47 +268,90 @@ fun TimelineGlobalSearchBar(
                             .size(48.dp)
                             .testTag("timeline_search_clear_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.cd_timeline_search_clear),
-                            tint = InkSecondary,
-                            modifier = Modifier.size(18.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.CLOSE,
+                            color = DecoInkOnGround.copy(alpha = 0.66f),
+                            iconSize = 18.dp,
+                            contentDescription = stringResource(R.string.cd_timeline_search_clear)
                         )
                     }
                 }
 
-                // Single Unified Filter Sheet trigger (Smart Views + Albums + Date + Locations + Tags)
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp)
+                    .background(DecoGold.copy(alpha = 0.27f)))
                 Surface(
                     onClick = {
                         focusManager.clearFocus()
                         onOpenFilterSheet()
                     },
-                    shape = RoundedCornerShape(18.dp),
-                    color = if (filterCount > 0) CobaltPrimary else SurfaceMuted.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
+                    shape = SearchRowShape,
+                    color = if (filterCount > 0) DecoGold.copy(alpha = 0.10f) else Color.Transparent,
+                    border = if (filterCount > 0) BorderStroke(1.dp, DecoGold.copy(alpha = 0.42f)) else null,
+                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
                         .testTag("timeline_search_filter_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Tune,
-                            contentDescription = null,
-                            tint = if (filterCount > 0) Color.White else InkPrimary,
-                            modifier = Modifier.size(17.dp)
-                        )
+                        val tint = if (filterCount > 0) DecoGold else DecoInkOnGround
+                        DecoIcon(DecoIconKind.FILTER, tint, iconSize = 17.dp)
                         Text(
-                            text = if (filterCount > 0) "筛选 $filterCount" else "筛选",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (filterCount > 0) Color.White else InkPrimary
+                            text = if (filterCount > 0) stringResource(R.string.timeline_filter_count, filterCount)
+                                else stringResource(R.string.timeline_filter_label),
+                            style = DecoType.Action,
+                            color = tint
                         )
                     }
                 }
+                trailingSearchAction?.invoke()
+            }
+        }
+
+        belowSearch()
+
+        // 首屏信息层级：模型下载与智能索引同属后台索引状态，合并为单行弱 meta，
+        // 不再让两行进度连续占据画廊首屏。
+        val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+        val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+        val showIndexingLine = downloadingModels.isNotEmpty() || (isIndexingSmartTags && smartTagRunTotalCount > 0)
+        AnimatedVisibility(
+            visible = showIndexingLine,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            val statusParts = buildList {
+                if (downloadingModels.isNotEmpty()) {
+                    val downloaded = downloadingModels.sumOf { it.downloadedBytes }
+                    val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                    add(stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()))
+                }
+                if (isIndexingSmartTags && smartTagRunTotalCount > 0) {
+                    add(stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .testTag("timeline_smart_tag_indexing_indicator"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DecoIcon(
+                    kind = DecoIconKind.LABEL,
+                    color = DecoGold.copy(alpha = 0.85f),
+                    iconSize = 13.dp
+                )
+                Text(
+                    text = statusParts.joinToString(" · "),
+                    style = DecoType.Meta,
+                    color = DecoInkOnGround.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("timeline_model_download_indicator")
+                )
             }
         }
 
@@ -282,46 +369,11 @@ fun TimelineGlobalSearchBar(
                     .fillMaxWidth()
                     .testTag("timeline_active_filters_row")
             ) {
-                item(key = "search_result_count") {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = CobaltSoft,
-                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.22f))
-                    ) {
-                        Text(
-                            text = "匹配 $resultCount 项",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = CobaltDark,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                if (activeSmartFilter != GallerySmartFilter.ALL) {
-                    item(key = "active_smart_filter") {
-                        RemovableFilterPill(
-                            icon = when (activeSmartFilter) {
-                                GallerySmartFilter.BURSTS -> Icons.Filled.BurstMode
-                                GallerySmartFilter.LARGE_PHOTOS -> Icons.Filled.Compress
-                                GallerySmartFilter.MISSING_LOCATION -> Icons.Filled.LocationOff
-                                GallerySmartFilter.ALL -> Icons.Filled.Tune
-                            },
-                            iconTint = CobaltPrimary,
-                            label = activeSmartFilter.label,
-                            onClick = onOpenFilterSheet,
-                            onRemove = onClearSmartFilter,
-                            testTag = "active_filter_smart"
-                        )
-                    }
-                }
-
                 selectedAlbum?.let { album ->
                     item(key = "active_album_filter") {
                         RemovableFilterPill(
-                            icon = Icons.Filled.Folder,
-                            iconTint = SolarAmber,
+                            iconKind = DecoIconKind.FOLDER,
+                            iconTint = DecoGold,
                             label = album,
                             onClick = onOpenFilterSheet,
                             onRemove = onClearAlbum,
@@ -333,8 +385,8 @@ fun TimelineGlobalSearchBar(
                 searchQuery.dateRange?.takeIf { it.isActive }?.let { range ->
                     item(key = "active_date_range") {
                         RemovableFilterPill(
-                            icon = Icons.Filled.CalendarMonth,
-                            iconTint = CobaltPrimary,
+                            iconKind = DecoIconKind.CALENDAR,
+                            iconTint = DecoGold,
                             label = range.formatDisplayLabel(),
                             onClick = onOpenDateRangePicker,
                             onRemove = onClearDateRange,
@@ -346,9 +398,9 @@ fun TimelineGlobalSearchBar(
                 items(searchQuery.selectedLocations.toList(), key = { "loc_$it" }) { loc ->
                     val isUnlocated = loc == SEARCH_UNLOCATED_TOKEN
                     RemovableFilterPill(
-                        icon = if (isUnlocated) Icons.Filled.LocationOff else Icons.Filled.LocationOn,
-                        iconTint = if (isUnlocated) CoralDanger else CobaltPrimary,
-                        label = if (isUnlocated) "无定位信息" else loc,
+                        iconKind = if (isUnlocated) DecoIconKind.LOCATION_OFF else DecoIconKind.LOCATION,
+                        iconTint = if (isUnlocated) DecoVerm else DecoGold,
+                        label = if (isUnlocated) stringResource(R.string.timeline_no_location) else loc,
                         onClick = onOpenFilterSheet,
                         onRemove = { onRemoveLocation(loc) },
                         testTag = "active_filter_loc_$loc"
@@ -357,8 +409,8 @@ fun TimelineGlobalSearchBar(
 
                 items(searchQuery.selectedTags.toList(), key = { "tag_${it.name}" }) { tag ->
                     RemovableFilterPill(
-                        icon = Icons.Filled.Label,
-                        iconTint = SolarAmber,
+                        iconKind = DecoIconKind.LABEL,
+                        iconTint = DecoGold,
                         label = tag.label,
                         onClick = onOpenFilterSheet,
                         onRemove = { onRemoveTag(tag) },
@@ -368,8 +420,8 @@ fun TimelineGlobalSearchBar(
 
                 items(searchQuery.selectedKeywordTags.toList(), key = { "kw_$it" }) { kw ->
                     RemovableFilterPill(
-                        icon = Icons.Filled.Label,
-                        iconTint = CobaltPrimary,
+                        iconKind = DecoIconKind.LABEL,
+                        iconTint = DecoGold,
                         label = "#$kw",
                         onClick = onOpenFilterSheet,
                         onRemove = { onRemoveKeywordTag(kw) },
@@ -380,9 +432,8 @@ fun TimelineGlobalSearchBar(
                 item(key = "reset_all") {
                     Surface(
                         onClick = onResetAll,
-                        shape = RoundedCornerShape(50),
-                        color = SurfaceMuted.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, HairlineBorder),
+                        shape = SearchTagShape,
+                        color = Color.Transparent,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("timeline_search_reset_button")
@@ -392,13 +443,25 @@ fun TimelineGlobalSearchBar(
                             modifier = Modifier.padding(horizontal = 12.dp)
                         ) {
                             Text(
-                                text = stringResource(R.string.timeline_search_clear_all),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = InkSecondary
+                                text = stringResource(R.string.gallery_clear_conditions),
+                                style = DecoType.Action,
+                                color = DecoGold
                             )
                         }
+                    }
+                }
+                if (showResultCount) {
+                    item(key = "search_result_count") {
+                        Text(
+                            text = if (resultCountIsCurrent) {
+                                stringResource(R.string.timeline_match_count, resultCount)
+                            } else {
+                                stringResource(R.string.timeline_search_results_updating)
+                            },
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround.copy(alpha = 0.75f),
+                            modifier = Modifier.testTag("timeline_search_result_count")
+                        )
                     }
                 }
             }
@@ -408,7 +471,7 @@ fun TimelineGlobalSearchBar(
 
 @Composable
 private fun RemovableFilterPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconKind: DecoIconKind,
     iconTint: Color,
     label: String,
     onClick: () -> Unit,
@@ -416,10 +479,8 @@ private fun RemovableFilterPill(
     testTag: String
 ) {
     Surface(
-        shape = RoundedCornerShape(50),
-        color = SurfacePure,
-        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.28f)),
-        shadowElevation = 2.dp,
+        shape = SearchTagShape,
+        color = DecoMat.copy(alpha = 0.72f),
         modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag(testTag)
@@ -428,21 +489,18 @@ private fun RemovableFilterPill(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clickable(onClick = onClick)
-                .padding(start = 11.dp, end = 2.dp)
+                .padding(start = 8.dp, end = 0.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(14.dp)
+            DecoIcon(
+                kind = iconKind,
+                color = iconTint,
+                iconSize = 14.dp
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = InkPrimary,
+                style = DecoType.Stamp,
+                color = DecoInkOnGround,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -457,13 +515,13 @@ private fun RemovableFilterPill(
                     modifier = Modifier
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(SurfaceMuted)
+                        .background(DecoGold.copy(alpha = 0.16f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "移除筛选 $label",
-                        tint = InkSecondary,
-                        modifier = Modifier.size(13.dp)
+                    DecoIcon(
+                        kind = DecoIconKind.CLOSE,
+                        color = DecoInkOnGround.copy(alpha = 0.66f),
+                        iconSize = 13.dp,
+                        contentDescription = stringResource(R.string.timeline_remove_filter, label)
                     )
                 }
             }
@@ -492,42 +550,31 @@ fun TimelineSearchFilterSheet(
     currentSmartFilter: GallerySmartFilter = GallerySmartFilter.ALL,
     currentAlbum: String? = null,
     existingAlbums: List<String> = emptyList(),
-    burstCount: Int = 0,
-    largePhotoCount: Int = 0,
-    missingLocationCount: Int = 0,
-    allBurstsExpanded: Boolean = false,
-    onSelectSmartFilter: (GallerySmartFilter) -> Unit = {},
     onSelectAlbum: (String?) -> Unit = {},
-    onToggleExpandAllBursts: (() -> Unit)? = null
+    availableTagCounts: Map<DescriptiveTag, Int>? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
     var draft by remember(currentQuery) { mutableStateOf(currentQuery) }
-    var draftSmartFilter by remember(currentSmartFilter) { mutableStateOf(currentSmartFilter) }
     var draftAlbum by remember(currentAlbum) { mutableStateOf(currentAlbum) }
-    val liveMatchCount = remember(draft, draftSmartFilter, draftAlbum) {
-        previewResultCount(draft, draftSmartFilter, draftAlbum)
+    val liveMatchCount = remember(draft, currentSmartFilter, draftAlbum, previewResultCount) {
+        previewResultCount(draft, currentSmartFilter, draftAlbum)
     }
 
-    val datePresets = remember(availableYears) {
+    val last30DaysLabel = stringResource(R.string.timeline_last_30_days)
+    val last3MonthsLabel = stringResource(R.string.timeline_last_3_months)
+    val datePresets = remember(availableYears, last30DaysLabel, last3MonthsLabel) {
         buildList {
-            add(DateRangeFilter.lastDaysPreset(30, "近 30 天"))
-            add(DateRangeFilter.lastDaysPreset(90, "近 3 个月"))
+            add(DateRangeFilter.lastDaysPreset(30, last30DaysLabel))
+            add(DateRangeFilter.lastDaysPreset(90, last3MonthsLabel))
             availableYears.take(4).forEach { y ->
                 add(DateRangeFilter.yearPreset(y))
             }
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = SurfacePure,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { ModalSheetDragHandle() },
-        modifier = Modifier
-            .modalSheetTopClearance()
-            .testTag("timeline_filter_sheet")
+    DecoBottomDrawer(
+        onDismiss = onDismiss,
+        modifier = Modifier.testTag("timeline_filter_sheet")
     ) {
         Column(
             modifier = Modifier
@@ -538,25 +585,25 @@ fun TimelineSearchFilterSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 12.dp),
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.timeline_search_filter_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = InkPrimary
+                        style = DecoType.Sheet,
+                        color = DecoInkOnGround
                     )
                     Text(
-                        text = "按智能分类、相册、日期、拍摄地点与标签组合查找",
+                        text = stringResource(R.string.timeline_advanced_search_hint),
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkSecondary
+                        color = DecoInkOnGround.copy(alpha = 0.7f)
                     )
                 }
 
-                if (draft.hasStructuredFilters || draftSmartFilter != GallerySmartFilter.ALL || draftAlbum != null) {
+                if (draft.hasStructuredFilters || draftAlbum != null) {
                     TextButton(
                         onClick = {
                             draft = draft.copy(
@@ -565,7 +612,6 @@ fun TimelineSearchFilterSheet(
                                 selectedTags = emptySet(),
                                 selectedKeywordTags = emptySet()
                             )
-                            draftSmartFilter = GallerySmartFilter.ALL
                             draftAlbum = null
                         },
                         modifier = Modifier
@@ -573,9 +619,9 @@ fun TimelineSearchFilterSheet(
                             .testTag("filter_sheet_reset_button")
                     ) {
                         Text(
-                            text = "重置筛选",
-                            color = CoralDanger,
-                            fontWeight = FontWeight.SemiBold
+                            text = stringResource(R.string.timeline_reset_filters),
+                            style = DecoType.Action,
+                            color = DecoVerm
                         )
                     }
                 }
@@ -583,7 +629,7 @@ fun TimelineSearchFilterSheet(
 
             if (scrollState.canScrollBackward) {
                 HorizontalDivider(
-                    color = HairlineBorder,
+                    color = DecoGold.copy(alpha = 0.3f),
                     thickness = 0.8.dp
                 )
             }
@@ -603,92 +649,6 @@ fun TimelineSearchFilterSheet(
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
 
-            // Section 0: Smart Views & Burst Expansion (folded into unified Filter Sheet)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BurstMode,
-                            contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "智能视图",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary
-                        )
-                    }
-                    if (burstCount > 0 && onToggleExpandAllBursts != null) {
-                        Surface(
-                            onClick = onToggleExpandAllBursts,
-                            shape = RoundedCornerShape(50),
-                            color = CobaltSoft,
-                            border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .testTag("gallery_toggle_all_bursts")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (allBurstsExpanded) Icons.Filled.UnfoldLess else Icons.Filled.UnfoldMore,
-                                    contentDescription = null,
-                                    tint = CobaltDark,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (allBurstsExpanded) R.string.burst_collapse_all else R.string.burst_expand_all
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CobaltDark
-                                )
-                            }
-                        }
-                    }
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val smartChoices = buildList {
-                        add(GallerySmartFilter.ALL to "全部")
-                        if (burstCount > 0) add(GallerySmartFilter.BURSTS to "连拍组 ($burstCount)")
-                        if (largePhotoCount > 0) add(GallerySmartFilter.LARGE_PHOTOS to "大图省空间 ($largePhotoCount)")
-                        if (missingLocationCount > 0) add(GallerySmartFilter.MISSING_LOCATION to "缺定位 ($missingLocationCount)")
-                    }
-                    smartChoices.forEach { (filterOption, textLabel) ->
-                        val selected = draftSmartFilter == filterOption
-                        GallerySelectableChip(
-                            selected = selected,
-                            onClick = { draftSmartFilter = filterOption },
-                            modifier = Modifier.testTag("gallery_filter_${filterOption.name.lowercase()}")
-                        ) {
-                            Text(
-                                text = textLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontSize = 12.sp,
-                                color = if (selected) Color.White else InkPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
             // Section 0.5: Albums
             if (existingAlbums.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -696,17 +656,15 @@ fun TimelineSearchFilterSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Folder,
-                            contentDescription = null,
-                            tint = SolarAmber,
-                            modifier = Modifier.size(18.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.FOLDER,
+                            color = DecoGold,
+                            iconSize = 18.dp
                         )
                         Text(
-                            text = "相册分类",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary
+                            text = stringResource(R.string.timeline_album_category),
+                            style = DecoType.Section,
+                            color = DecoInkOnGround
                         )
                     }
                     FlowRow(
@@ -715,24 +673,24 @@ fun TimelineSearchFilterSheet(
                     ) {
                         existingAlbums.take(16).forEach { albumName ->
                             val selected = draftAlbum == albumName
-                            GallerySelectableChip(
+                            DecoSearchJumpTag(
                                 selected = selected,
                                 onClick = {
                                     draftAlbum = if (selected) null else albumName
                                 },
                                 modifier = Modifier.testTag("gallery_album_chip_$albumName")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Folder,
-                                    contentDescription = null,
-                                    tint = if (selected) SolarAmber else InkSecondary,
-                                    modifier = Modifier.size(13.dp)
+                                DecoIcon(
+                                    kind = DecoIconKind.FOLDER,
+                                    color = if (selected) DecoMat else DecoGold.copy(alpha = 0.85f),
+                                    iconSize = 13.dp
                                 )
                                 Text(
                                     text = albumName,
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
-                                    color = if (selected) Color.White else InkPrimary
+                                    color = decoTagContentColor(selected)
                                 )
                             }
                         }
@@ -751,24 +709,22 @@ fun TimelineSearchFilterSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.DateRange,
-                            contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(18.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.CALENDAR,
+                            color = DecoGold,
+                            iconSize = 18.dp
                         )
                         Text(
                             text = stringResource(R.string.timeline_search_date_range),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary
+                            style = DecoType.Section,
+                            color = DecoInkOnGround
                         )
                     }
                     Surface(
-                        onClick = { onOpenCustomDatePicker(draft, draftSmartFilter, draftAlbum) },
-                        shape = RoundedCornerShape(50),
-                        color = CobaltSoft,
-                        border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.28f)),
+                        onClick = { onOpenCustomDatePicker(draft, currentSmartFilter, draftAlbum) },
+                        shape = SearchTagShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
                         modifier = Modifier.testTag("filter_sheet_custom_date_button")
                     ) {
                         Row(
@@ -776,17 +732,18 @@ fun TimelineSearchFilterSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CalendarMonth,
-                                contentDescription = null,
-                                tint = CobaltDark,
-                                modifier = Modifier.size(14.dp)
+                            DecoIcon(
+                                kind = DecoIconKind.CALENDAR,
+                                color = DecoGold,
+                                iconSize = 14.dp
                             )
                             Text(
-                                text = draft.dateRange?.formatDisplayLabel() ?: "自选日期区间",
+                                text = draft.dateRange?.formatDisplayLabel() ?: stringResource(R.string.timeline_custom_date_range),
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = DecoDisplayFontFamily,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = CobaltDark
+                                color = DecoGold
                             )
                         }
                     }
@@ -799,7 +756,7 @@ fun TimelineSearchFilterSheet(
                     datePresets.forEach { preset ->
                         val selected = draft.dateRange?.startDateKey == preset.startDateKey &&
                             draft.dateRange?.endDateKey == preset.endDateKey
-                        GallerySelectableChip(
+                        DecoSearchJumpTag(
                             selected = selected,
                             onClick = {
                                 draft = draft.copy(dateRange = if (selected) null else preset)
@@ -809,8 +766,9 @@ fun TimelineSearchFilterSheet(
                             Text(
                                 text = preset.formatDisplayLabel(),
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
-                                color = if (selected) Color.White else InkPrimary
+                                color = decoTagContentColor(selected)
                             )
                         }
                     }
@@ -824,17 +782,15 @@ fun TimelineSearchFilterSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.LocationOn,
-                            contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(18.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.LOCATION,
+                            color = DecoGold,
+                            iconSize = 18.dp
                         )
                         Text(
                             text = stringResource(R.string.timeline_search_locations),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary
+                            style = DecoType.Section,
+                            color = DecoInkOnGround
                         )
                     }
 
@@ -844,7 +800,7 @@ fun TimelineSearchFilterSheet(
                     ) {
                         locationClusters.take(14).forEach { cluster ->
                             val selected = cluster.locationName in draft.selectedLocations
-                            GallerySelectableChip(
+                            DecoSearchJumpTag(
                                 selected = selected,
                                 onClick = {
                                     val next = if (selected) {
@@ -856,24 +812,24 @@ fun TimelineSearchFilterSheet(
                                 },
                                 modifier = Modifier.testTag("filter_location_${cluster.locationName}")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.LocationOn,
-                                    contentDescription = null,
-                                    tint = if (selected) SolarAmber else CobaltPrimary,
-                                    modifier = Modifier.size(13.dp)
+                                DecoIcon(
+                                    kind = DecoIconKind.LOCATION,
+                                    color = if (selected) DecoMat else DecoGold.copy(alpha = 0.85f),
+                                    iconSize = 13.dp
                                 )
                                 Text(
                                     text = "${cluster.locationName} (${cluster.photos.size})",
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
-                                    color = if (selected) Color.White else InkPrimary
+                                    color = decoTagContentColor(selected)
                                 )
                             }
                         }
 
                         if (hasUnlocatedMedia) {
                             val selected = SEARCH_UNLOCATED_TOKEN in draft.selectedLocations
-                            GallerySelectableChip(
+                            DecoSearchJumpTag(
                                 selected = selected,
                                 onClick = {
                                     val next = if (selected) {
@@ -883,21 +839,20 @@ fun TimelineSearchFilterSheet(
                                     }
                                     draft = draft.copy(selectedLocations = next)
                                 },
-                                unselectedTint = SolarAmberSoft.copy(alpha = 0.65f),
-                                unselectedBorderAccent = SolarAmber,
+                                unselectedAccent = DecoVerm,
                                 modifier = Modifier.testTag("filter_location_unlocated")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.LocationOff,
-                                    contentDescription = null,
-                                    tint = if (selected) SolarAmber else CoralDanger,
-                                    modifier = Modifier.size(13.dp)
+                                DecoIcon(
+                                    kind = DecoIconKind.LOCATION_OFF,
+                                    color = if (selected) DecoPaperCream else DecoVerm,
+                                    iconSize = 13.dp
                                 )
                                 Text(
-                                    text = "无定位信息",
+                                    text = stringResource(R.string.timeline_no_location),
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
-                                    color = if (selected) Color.White else InkPrimary
+                                    color = decoTagContentColor(selected, DecoVerm)
                                 )
                             }
                         }
@@ -911,17 +866,15 @@ fun TimelineSearchFilterSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Label,
-                        contentDescription = null,
-                        tint = SolarAmber,
-                        modifier = Modifier.size(18.dp)
+                    DecoIcon(
+                        kind = DecoIconKind.LABEL,
+                        color = DecoGold,
+                        iconSize = 18.dp
                     )
                     Text(
                         text = stringResource(R.string.timeline_search_tags),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = InkPrimary
+                        style = DecoType.Section,
+                        color = DecoInkOnGround
                     )
                 }
 
@@ -929,9 +882,16 @@ fun TimelineSearchFilterSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    DescriptiveTag.entries.forEach { tag ->
+                    val visibleDescriptiveTags = if (availableTagCounts == null) {
+                        DescriptiveTag.entries
+                    } else {
+                        DescriptiveTag.entries.filter { tag ->
+                            tag in draft.selectedTags || (availableTagCounts[tag] ?: 0) > 0
+                        }
+                    }
+                    visibleDescriptiveTags.forEach { tag ->
                         val selected = tag in draft.selectedTags
-                        GallerySelectableChip(
+                        DecoSearchJumpTag(
                             selected = selected,
                             onClick = {
                                 val next = if (selected) draft.selectedTags - tag else draft.selectedTags + tag
@@ -942,15 +902,16 @@ fun TimelineSearchFilterSheet(
                             Text(
                                 text = tag.label,
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
-                                color = if (selected) Color.White else InkPrimary
+                                color = decoTagContentColor(selected)
                             )
                         }
                     }
 
                     extractedKeywordTags.forEach { kw ->
                         val selected = kw in draft.selectedKeywordTags
-                        GallerySelectableChip(
+                        DecoSearchJumpTag(
                             selected = selected,
                             onClick = {
                                 val next = if (selected) {
@@ -965,8 +926,9 @@ fun TimelineSearchFilterSheet(
                             Text(
                                 text = "#$kw",
                                 style = MaterialTheme.typography.labelLarge,
+                                fontFamily = DecoDisplayFontFamily,
                                 fontSize = 12.sp,
-                                color = if (selected) Color.White else InkPrimary
+                                color = decoTagContentColor(selected)
                             )
                         }
                     }
@@ -982,9 +944,9 @@ fun TimelineSearchFilterSheet(
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0.0f to SurfacePure.copy(alpha = 0f),
-                                    0.30f to SurfacePure.copy(alpha = 0.90f),
-                                    1.0f to SurfacePure
+                                    0.0f to DecoMat.copy(alpha = 0f),
+                                    0.30f to DecoMat.copy(alpha = 0.90f),
+                                    1.0f to DecoMat
                                 )
                             )
                         )
@@ -995,12 +957,13 @@ fun TimelineSearchFilterSheet(
                         .testTag("filter_sheet_floating_footer")
                 ) {
                     GalleryActionButton(
-                        text = "应用筛选 ($liveMatchCount 项)",
-                        leadingIcon = Icons.Filled.Search,
-                        tone = if (liveMatchCount > 0) GalleryButtonTone.OBSIDIAN else GalleryButtonTone.GLASS,
+                        text = stringResource(
+                            if (currentSmartFilter == GallerySmartFilter.SIMILAR_PHOTOS) R.string.gallery_apply_filter_photos
+                            else R.string.timeline_apply_filter_count, liveMatchCount),
+                        leadingIconKind = DecoIconKind.SEARCH,
+                        tone = if (liveMatchCount > 0) GalleryButtonTone.IMMERSIVE else GalleryButtonTone.GLASS,
                         height = 52.dp,
                         onClick = {
-                            onSelectSmartFilter(draftSmartFilter)
                             onSelectAlbum(draftAlbum)
                             onApplyQuery(draft)
                             onDismiss()
@@ -1024,7 +987,8 @@ fun TimelineSearchFilterSheet(
 fun TimelineDateRangePickerDialog(
     initialRange: DateRangeFilter?,
     onConfirm: (DateRangeFilter?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    titleText: String
 ) {
     val pickerState = rememberDateRangePickerState(
         initialSelectedStartDateMillis = initialRange?.startDateKey?.let(DateRangeFilter::dateKeyToUtcMillis),
@@ -1044,7 +1008,11 @@ fun TimelineDateRangePickerDialog(
                 },
                 modifier = Modifier.testTag("date_range_confirm_button")
             ) {
-                Text("确定", fontWeight = FontWeight.Bold, color = CobaltPrimary)
+                Text(
+                    text = stringResource(R.string.action_confirm),
+                    style = DecoType.Action,
+                    color = DecoGold
+                )
             }
         },
         dismissButton = {
@@ -1054,25 +1022,32 @@ fun TimelineDateRangePickerDialog(
                         onClick = { onConfirm(null) },
                         modifier = Modifier.testTag("date_range_clear_button")
                     ) {
-                        Text("清除", color = CoralDanger)
+                        Text(
+                            text = stringResource(R.string.action_clear),
+                            style = DecoType.Action,
+                            color = DecoVerm
+                        )
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("取消", color = InkSecondary)
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = DecoType.Action,
+                        color = DecoInkOnGround.copy(alpha = 0.66f)
+                    )
                 }
             }
         },
-        colors = DatePickerDefaults.colors(containerColor = SurfacePure),
+        colors = DatePickerDefaults.colors(containerColor = DecoMat),
         modifier = Modifier.testTag("timeline_date_range_dialog")
     ) {
         DateRangePicker(
             state = pickerState,
             title = {
                 Text(
-                    text = "选择拍摄日期范围",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = InkPrimary,
+                    text = titleText,
+                    style = DecoType.Heading,
+                    color = DecoInkOnGround,
                     modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp)
                 )
             },
@@ -1080,24 +1055,29 @@ fun TimelineDateRangePickerDialog(
                 val preview = DateRangeFilter.fromUtcMillisRange(
                     pickerState.selectedStartDateMillis,
                     pickerState.selectedEndDateMillis
-                )?.formatDisplayLabel() ?: "点击起止日期"
+                )?.formatDisplayLabel() ?: stringResource(R.string.timeline_tap_start_end)
+                // 预览可能为纯数字区间或带汉字（「全部日期」「… 起」），按内容择族
                 Text(
                     text = preview,
-                    fontFamily = JetBrainsMonoFontFamily,
+                    fontFamily = if (preview.any { it.code in 0x4E00..0x9FFF }) {
+                        DecoDisplayFontFamily
+                    } else {
+                        DecoDataFontFamily
+                    },
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
-                    color = CobaltPrimary,
+                    color = DecoGold,
                     modifier = Modifier.padding(start = 24.dp, bottom = 12.dp, end = 24.dp)
                 )
             },
             showModeToggle = true,
             colors = DatePickerDefaults.colors(
-                containerColor = SurfacePure,
-                selectedDayContainerColor = CobaltPrimary,
-                todayContentColor = CobaltPrimary,
-                todayDateBorderColor = CobaltPrimary,
-                dayInSelectionRangeContainerColor = CobaltSoft,
-                dayInSelectionRangeContentColor = CobaltDark
+                containerColor = DecoMat,
+                selectedDayContainerColor = DecoVerm,
+                todayContentColor = DecoGold,
+                todayDateBorderColor = DecoGold,
+                dayInSelectionRangeContainerColor = DecoVerm.copy(alpha = 0.2f),
+                dayInSelectionRangeContentColor = DecoInkOnGround
             ),
             modifier = Modifier.heightIn(max = 500.dp)
         )

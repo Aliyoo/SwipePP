@@ -9,9 +9,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,25 +36,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,12 +63,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,37 +84,30 @@ import com.example.data.PhotoStatus
 import com.example.data.YearbookCoverMode
 import com.example.ui.YearbookCoverCurator
 import com.example.ui.YearbookSummary
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.EditionCobalt
-import com.example.ui.theme.EditionObsidian
-import com.example.ui.theme.EditionSlatePlum
-import com.example.ui.theme.EditionTeal
-import com.example.ui.theme.EditorialSerifFontFamily
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoScrimInk
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.StudioCanvas
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.DecoGround
 import com.example.ui.theme.YearbookCoverStyle
 import com.example.ui.theme.isReducedMotionEnabled
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class CoverPickerFilter(val label: String) {
     RECOMMENDED("智能推荐"),
-    FAVORITES("我的收藏"),
-    ALL_CHRONOLOGICAL("全部时间线")
+    FAVORITES("珍藏精选"),
+    ALL_CHRONOLOGICAL("全部时间轴")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun YearbookCoverStudioSheet(
     summary: YearbookSummary,
@@ -132,7 +121,8 @@ fun YearbookCoverStudioSheet(
         collageTemplateId: String,
         collageSpacingDp: Float,
         collageBackdrop: CollageBackdropStyle,
-        slotTransforms: List<CollageSlotTransform>
+        slotTransforms: List<CollageSlotTransform>,
+        onCompleted: (Boolean) -> Unit
     ) -> Unit,
     onResetToSmart: () -> Unit,
     onExportCollage: suspend (
@@ -147,7 +137,6 @@ fun YearbookCoverStudioSheet(
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
 
     val visiblePhotos = remember(yearPhotos) {
@@ -170,20 +159,21 @@ fun YearbookCoverStudioSheet(
         YearbookCollageTemplates.defaultTemplateFor(summary.year, smartCuratedSlides.size)
     }
 
+    val savedSelectionIds = remember(summary.year, summary.coverMode, summary.customCoverPhotoIds,
+        summary.coverPhoto?.id, summary.coverSlides, photoById) {
+        summary.customCoverPhotoIds.filter { it in photoById }.ifEmpty {
+            when (summary.coverMode) {
+                YearbookCoverMode.SINGLE_CUSTOM -> listOfNotNull(summary.coverPhoto?.id)
+                YearbookCoverMode.CUSTOM_CAROUSEL,
+                YearbookCoverMode.CUSTOM_COLLAGE -> summary.coverSlides.map { it.id }.take(YearbookCoverCurator.MAX_COVER_SLIDES)
+                YearbookCoverMode.SMART_CAROUSEL -> emptyList()
+            }
+        }
+    }
+
     var selectedMode by remember(summary.year) { mutableStateOf(summary.coverMode) }
     var intervalSeconds by remember(summary.year) { mutableIntStateOf(summary.coverIntervalSeconds) }
-    var selectedIds by remember(summary.year) {
-        mutableStateOf(
-            summary.customCoverPhotoIds.filter { it in photoById }.ifEmpty {
-                when (summary.coverMode) {
-                    YearbookCoverMode.SINGLE_CUSTOM -> listOfNotNull(summary.coverPhoto?.id)
-                    YearbookCoverMode.CUSTOM_CAROUSEL,
-                    YearbookCoverMode.CUSTOM_COLLAGE -> summary.coverSlides.map { it.id }.take(YearbookCoverCurator.MAX_COVER_SLIDES)
-                    YearbookCoverMode.SMART_CAROUSEL -> emptyList()
-                }
-            }
-        )
-    }
+    var selectedIds by remember(summary.year) { mutableStateOf(savedSelectionIds) }
     var selectedTemplateId by remember(summary.year) {
         mutableStateOf(summary.collageTemplateId.ifBlank { smartDefaultTemplate.id })
     }
@@ -195,7 +185,27 @@ fun YearbookCoverStudioSheet(
     var includeYearWatermark by remember(summary.year) { mutableStateOf(true) }
     var isExporting by remember(summary.year) { mutableStateOf(false) }
     var exportStatusNote by remember(summary.year) { mutableStateOf<String?>(null) }
+    var exportStatusSuccess by remember(summary.year) { mutableStateOf<Boolean?>(null) }
+    var exportRetryAction by remember(summary.year) { mutableStateOf<(() -> Unit)?>(null) }
     var pickerFilter by remember(summary.year) { mutableStateOf(CoverPickerFilter.RECOMMENDED) }
+    var isSavingCover by remember(summary.year) { mutableStateOf(false) }
+    var coverSaveFailed by remember(summary.year) { mutableStateOf(false) }
+    var showDiscardConfirmation by remember(summary.year) { mutableStateOf(false) }
+
+    val hasUnsavedChanges = selectedMode != summary.coverMode || selectedIds != savedSelectionIds ||
+        intervalSeconds != summary.coverIntervalSeconds ||
+        selectedTemplateId != summary.collageTemplateId.ifBlank { smartDefaultTemplate.id } ||
+        collageSpacingDp != summary.collageSpacingDp || collageBackdrop != summary.collageBackdrop ||
+        slotTransforms != summary.collageSlotTransforms || !includeYearWatermark
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            if (target == SheetValue.Hidden && (isSavingCover || hasUnsavedChanges)) {
+                if (hasUnsavedChanges && !isSavingCover) showDiscardConfirmation = true
+                false
+            } else true
+        }
+    )
 
     val activeCollageTemplate = remember(selectedTemplateId, summary.year, visiblePhotos.size) {
         YearbookCollageTemplates.resolveTemplate(
@@ -269,12 +279,8 @@ fun YearbookCoverStudioSheet(
         }
     }
 
-    val editionBaseColor = when (summary.editionIndex) {
-        0 -> EditionObsidian
-        1 -> EditionCobalt
-        2 -> EditionTeal
-        else -> EditionSlatePlum
-    }
+    // deco 无版本色体系：拼块衬底与预览书封统一用画框衬纸 mat
+    val editionBaseColor = DecoMat
 
     val canSave = when (selectedMode) {
         YearbookCoverMode.SMART_CAROUSEL -> true
@@ -283,37 +289,81 @@ fun YearbookCoverStudioSheet(
         YearbookCoverMode.CUSTOM_CAROUSEL -> selectedIds.isNotEmpty()
     }
 
+    fun persistCover(
+        mode: YearbookCoverMode,
+        photoIds: List<Long>,
+        templateId: String,
+        spacingDp: Float,
+        backdrop: CollageBackdropStyle,
+        transforms: List<CollageSlotTransform>
+    ) {
+        if (isSavingCover || !canSave) return
+        isSavingCover = true
+        coverSaveFailed = false
+        onSaveCover(mode, photoIds, intervalSeconds, templateId, spacingDp, backdrop, transforms) { saved ->
+            isSavingCover = false
+            if (saved) onDismiss() else coverSaveFailed = true
+        }
+    }
+
+    fun requestDismiss() {
+        if (isSavingCover) return
+        if (hasUnsavedChanges) showDiscardConfirmation = true else onDismiss()
+    }
+
     fun triggerHdExport(
         photos: List<PhotoItemEntity>,
         template: CollageTemplate,
         spacing: Float,
         backdrop: CollageBackdropStyle,
-        transforms: List<CollageSlotTransform>
+        transforms: List<CollageSlotTransform>,
+        editionColorArgb: Int = editionBaseColor.toArgb(),
+        watermark: Boolean = includeYearWatermark
     ) {
         if (isExporting || photos.isEmpty()) return
         scope.launch {
             isExporting = true
             exportStatusNote = null
-            val res = onExportCollage(
-                photos,
-                template,
-                spacing,
-                backdrop,
-                editionBaseColor.toArgb(),
-                transforms,
-                includeYearWatermark
-            )
-            isExporting = false
-            exportStatusNote = res.message
+            try {
+                val res = onExportCollage(
+                    photos,
+                    template,
+                    spacing,
+                    backdrop,
+                    editionColorArgb,
+                    transforms,
+                    watermark
+                )
+                exportStatusSuccess = res.success
+                exportStatusNote = res.message
+                exportRetryAction = if (res.success) null else {
+                    { triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark) }
+                }
+            } catch (cancelled: CancellationException) {
+                exportStatusSuccess = false
+                exportStatusNote = "导出已取消，未确认写入；可重试。"
+                exportRetryAction = {
+                    triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark)
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                exportStatusSuccess = false
+                exportStatusNote = "导出失败：${error.localizedMessage ?: "请重试"}"
+                exportRetryAction = {
+                    triggerHdExport(photos, template, spacing, backdrop, transforms, editionColorArgb, watermark)
+                }
+            } finally {
+                isExporting = false
+            }
         }
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::requestDismiss,
         sheetState = sheetState,
-        containerColor = StudioCanvas,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { ModalSheetDragHandle() },
+        containerColor = DecoGround,
+        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+        dragHandle = { DecoSheetDragHandle() },
         modifier = Modifier.modalSheetTopClearance()
     ) {
         Column(
@@ -336,40 +386,43 @@ fun YearbookCoverStudioSheet(
                 ) {
                     Text(
                         text = "${stringResource(R.string.cover_studio_title)} · ${summary.year}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = InkPrimary
+                        style = DecoType.Page,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        color = DecoInkOnGround
                     )
                     Surface(
-                        shape = CircleShape,
-                        color = CobaltSoft,
-                        border = BorderStroke(0.7.dp, CobaltPrimary.copy(alpha = 0.22f))
+                        shape = RoundedCornerShape(2.dp),
+                        color = DecoMat,
+                        border = BorderStroke(0.7.dp, DecoGold.copy(alpha = 0.22f))
                     ) {
                         Text(
                             text = "全局：${defaultCoverStyle.shortLabel}",
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = CobaltPrimary,
+                            color = DecoGold,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
 
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(50),
-                    shadowElevation = 2.dp,
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = DecoInkOnGround.copy(alpha = 0.05f),
+                    border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    FlowRow(
+                        maxItemsInEachRow = 2,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         CoverModeSegment(
                             label = "默认",
-                            icon = Icons.Filled.AutoAwesome,
+                            iconKind = DecoIconKind.SPARKLE,
                             selected = selectedMode == YearbookCoverMode.SMART_CAROUSEL,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -382,7 +435,7 @@ fun YearbookCoverStudioSheet(
                         )
                         CoverModeSegment(
                             label = "拼图",
-                            icon = Icons.Filled.Dashboard,
+                            iconKind = DecoIconKind.DASHBOARD,
                             selected = selectedMode == YearbookCoverMode.CUSTOM_COLLAGE,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -401,7 +454,7 @@ fun YearbookCoverStudioSheet(
                         )
                         CoverModeSegment(
                             label = "单图",
-                            icon = Icons.Filled.Image,
+                            iconKind = DecoIconKind.PHOTO,
                             selected = selectedMode == YearbookCoverMode.SINGLE_CUSTOM,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -419,7 +472,7 @@ fun YearbookCoverStudioSheet(
                         )
                         CoverModeSegment(
                             label = "轮播",
-                            icon = Icons.Filled.Collections,
+                            iconKind = DecoIconKind.PHOTO_LIBRARY,
                             selected = selectedMode == YearbookCoverMode.CUSTOM_CAROUSEL,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -440,7 +493,7 @@ fun YearbookCoverStudioSheet(
             }
 
             if (scrollState.canScrollBackward) {
-                HorizontalDivider(color = HairlineBorder, thickness = 0.8.dp)
+                HorizontalDivider(color = DecoGold.copy(alpha = 0.45f), thickness = 0.8.dp)
             }
 
             // 2) Scrollable Middle Studio Workbench
@@ -453,12 +506,55 @@ fun YearbookCoverStudioSheet(
                     .padding(top = 6.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                AnimatedVisibility(visible = isSavingCover || coverSaveFailed) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = if (coverSaveFailed) MaterialTheme.colorScheme.errorContainer else DecoGold.copy(alpha = 0.12f),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (coverSaveFailed) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                            else DecoGold.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("cover_save_feedback")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isSavingCover) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = DecoGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                DecoIcon(DecoIconKind.CLOSE, MaterialTheme.colorScheme.error, iconSize = 15.dp)
+                            }
+                            Text(
+                                text = stringResource(if (isSavingCover) R.string.cover_saving else R.string.cover_save_failed),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (coverSaveFailed) MaterialTheme.colorScheme.onErrorContainer else DecoInkOnGround,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
                 // Inline export feedback banner if user just exported HD image
                 AnimatedVisibility(visible = exportStatusNote != null) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = EmeraldKeep.copy(alpha = 0.12f),
-                        border = BorderStroke(0.8.dp, EmeraldKeep.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(3.dp),
+                        color = if (exportStatusSuccess == false) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            DecoGold.copy(alpha = 0.12f)
+                        },
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (exportStatusSuccess == false) MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                            else DecoGold.copy(alpha = 0.35f)
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -466,18 +562,26 @@ fun YearbookCoverStudioSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = EmeraldKeep,
-                                modifier = Modifier.size(15.dp)
+                            DecoIcon(
+                                kind = if (exportStatusSuccess == false) DecoIconKind.CLOSE else DecoIconKind.CHECK,
+                                color = if (exportStatusSuccess == false) MaterialTheme.colorScheme.error else DecoGold,
+                                iconSize = 15.dp
                             )
                             Text(
                                 text = exportStatusNote.orEmpty(),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = InkPrimary,
+                                color = if (exportStatusSuccess == false) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    DecoInkOnGround
+                                },
                                 modifier = Modifier.weight(1f)
                             )
+                            if (exportStatusSuccess == false && !isExporting) {
+                                TextButton(onClick = { exportRetryAction?.invoke() }) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
                         }
                     }
                 }
@@ -636,30 +740,29 @@ fun YearbookCoverStudioSheet(
                                     YearbookCoverMode.CUSTOM_COLLAGE -> stringResource(R.string.cover_mode_collage_desc)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = InkSecondary,
+                                color = DecoInkOnGround.copy(alpha = 0.72f),
                                 lineHeight = 18.sp
                             )
 
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = CobaltSoft,
-                                border = BorderStroke(0.8.dp, CobaltPrimary.copy(alpha = 0.25f))
+                                shape = RoundedCornerShape(3.dp),
+                                color = DecoMat,
+                                border = BorderStroke(0.8.dp, DecoGold.copy(alpha = 0.25f))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = when {
+                                    DecoIcon(
+                                        kind = when {
                                             selectedMode == YearbookCoverMode.SMART_CAROUSEL && smartUsesCollage ->
-                                                Icons.Filled.Dashboard
-                                            previewSlides.size > 1 -> Icons.Filled.PlayArrow
-                                            else -> Icons.Filled.Image
+                                                DecoIconKind.DASHBOARD
+                                            previewSlides.size > 1 -> DecoIconKind.PLAY
+                                            else -> DecoIconKind.PHOTO
                                         },
-                                        contentDescription = null,
-                                        tint = CobaltPrimary,
-                                        modifier = Modifier.size(13.dp)
+                                        color = DecoGold,
+                                        iconSize = 13.dp
                                     )
                                     Text(
                                         text = when (selectedMode) {
@@ -674,10 +777,10 @@ fun YearbookCoverStudioSheet(
                                                 "已选 ${selectedIds.size}/${YearbookCoverCurator.MAX_COVER_SLIDES} 张 · 每${intervalSeconds}秒轮播"
                                             YearbookCoverMode.CUSTOM_COLLAGE -> ""
                                         },
-                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFamily = DecoDataFontFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = CobaltPrimary,
+                                        color = DecoGold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -700,9 +803,9 @@ fun YearbookCoverStudioSheet(
                                             slotTransforms = emptyList()
                                             selectedMode = YearbookCoverMode.CUSTOM_COLLAGE
                                         },
-                                        shape = RoundedCornerShape(11.dp),
-                                        color = SurfacePure,
-                                        border = BorderStroke(0.85.dp, HairlineBorder),
+                                        shape = RoundedCornerShape(3.dp),
+                                        color = DecoMat,
+                                        border = BorderStroke(0.85.dp, DecoGold.copy(alpha = 0.45f)),
                                         modifier = Modifier
                                             .heightIn(min = 36.dp)
                                             .testTag("smart_collage_customize_button")
@@ -712,17 +815,17 @@ fun YearbookCoverStudioSheet(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Tune,
-                                                contentDescription = null,
-                                                tint = InkPrimary,
-                                                modifier = Modifier.size(13.dp)
+                                            DecoIcon(
+    kind = DecoIconKind.EDIT,
+    color = DecoInkOnGround,
+    iconSize = 13.dp,
+    modifier = Modifier
                                             )
                                             Text(
                                                 text = "微调拼图",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = InkPrimary
+                                                color = DecoInkOnGround
                                             )
                                         }
                                     }
@@ -740,8 +843,8 @@ fun YearbookCoverStudioSheet(
                                                 )
                                             }
                                         },
-                                        shape = RoundedCornerShape(11.dp),
-                                        color = CobaltPrimary,
+                                        shape = RoundedCornerShape(3.dp),
+                                        color = DecoGold,
                                         modifier = Modifier
                                             .heightIn(min = 36.dp)
                                             .testTag("smart_collage_export_button")
@@ -753,23 +856,23 @@ fun YearbookCoverStudioSheet(
                                         ) {
                                             if (isExporting) {
                                                 CircularProgressIndicator(
-                                                    color = Color.White,
+                                                    color = DecoInkOnGround,
                                                     strokeWidth = 1.8.dp,
                                                     modifier = Modifier.size(13.dp)
                                                 )
                                             } else {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Download,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(13.dp)
+                                                DecoIcon(
+    kind = DecoIconKind.ARROW_DOWN,
+    color = DecoInkOnGround,
+    iconSize = 13.dp,
+    modifier = Modifier
                                                 )
                                             }
                                             Text(
                                                 text = if (isExporting) "导出中…" else "导出高清图",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = DecoInkOnGround
                                             )
                                         }
                                     }
@@ -790,14 +893,14 @@ fun YearbookCoverStudioSheet(
                             Text(
                                 text = stringResource(R.string.cover_speed_label),
                                 style = MaterialTheme.typography.labelLarge,
-                                color = InkSecondary
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
                             )
                             listOf(
                                 3 to stringResource(R.string.cover_speed_fast),
                                 5 to stringResource(R.string.cover_speed_balanced),
                                 8 to stringResource(R.string.cover_speed_calm)
                             ).forEach { (sec, label) ->
-                                GallerySelectableChip(
+                                CoverStudioChip(
                                     selected = intervalSeconds == sec,
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -812,7 +915,7 @@ fun YearbookCoverStudioSheet(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontSize = 11.sp,
-                                        color = if (intervalSeconds == sec) Color.White else InkPrimary,
+                                        color = if (intervalSeconds == sec) DecoInkOnGround else DecoInkOnGround,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -825,21 +928,22 @@ fun YearbookCoverStudioSheet(
                 // 3) Smart Curated Strip (in SMART_CAROUSEL) OR Interactive Photo Grid Picker (in Custom modes)
                 if (selectedMode == YearbookCoverMode.SMART_CAROUSEL) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
                                 text = "本年度智能精选序列 (${smartCuratedSlides.size} 张)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = InkPrimary
+                                color = DecoInkOnGround,
+                                modifier = Modifier.testTag("cover_smart_sequence_title")
                             )
                             Text(
                                 text = "点任一照片可定格",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = InkTertiary
+                                color = DecoInkOnGround.copy(alpha = 0.72f),
+                                modifier = Modifier.fillMaxWidth().testTag("cover_smart_sequence_hint")
                             )
                         }
 
@@ -880,7 +984,7 @@ fun YearbookCoverStudioSheet(
                                     CoverPickerFilter.FAVORITES -> favoritePhotos.size
                                     CoverPickerFilter.ALL_CHRONOLOGICAL -> visiblePhotos.size
                                 }
-                                GallerySelectableChip(
+                                CoverStudioChip(
                                     selected = pickerFilter == filter,
                                     onClick = { pickerFilter = filter },
                                     modifier = Modifier
@@ -891,7 +995,7 @@ fun YearbookCoverStudioSheet(
                                         text = "${filter.label}($count)",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontSize = 11.sp,
-                                        color = if (pickerFilter == filter) Color.White else InkPrimary,
+                                        color = if (pickerFilter == filter) DecoInkOnGround else DecoInkOnGround,
                                         maxLines = 1
                                     )
                                 }
@@ -903,14 +1007,14 @@ fun YearbookCoverStudioSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(150.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(SurfaceMuted),
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(DecoMat),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "当前分类下暂无可选照片",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = InkSecondary
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
                                 )
                             }
                         } else {
@@ -1008,7 +1112,7 @@ fun YearbookCoverStudioSheet(
             }
 
             // 4) Pinned Bottom Action Row
-            HorizontalDivider(color = HairlineBorder.copy(alpha = 0.7f), thickness = 0.75.dp)
+            HorizontalDivider(color = DecoGold.copy(alpha = 0.7f), thickness = 0.75.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1020,24 +1124,24 @@ fun YearbookCoverStudioSheet(
                 if (summary.coverMode != YearbookCoverMode.SMART_CAROUSEL || selectedMode != YearbookCoverMode.SMART_CAROUSEL) {
                     GalleryActionButton(
                         text = stringResource(R.string.cover_studio_reset_smart),
-                        leadingIcon = Icons.Filled.RestartAlt,
                         tone = GalleryButtonTone.GLASS,
+                        enabled = !isSavingCover,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onResetToSmart()
                             onDismiss()
                         },
                         modifier = Modifier
-                            .weight(0.95f)
+                            .weight(1f)
                             .testTag("cover_reset_smart_button")
                     )
                 }
 
                 GalleryActionButton(
-                    text = stringResource(R.string.cover_studio_save),
-                    leadingIcon = Icons.Filled.Check,
-                    tone = GalleryButtonTone.OBSIDIAN,
-                    enabled = canSave,
+                    text = stringResource(if (isSavingCover) R.string.cover_saving else R.string.cover_studio_save),
+                    leadingIconKind = DecoIconKind.CHECK,
+                    tone = GalleryButtonTone.IMMERSIVE,
+                    enabled = canSave && !isSavingCover,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val effectiveMode = when {
@@ -1047,10 +1151,9 @@ fun YearbookCoverStudioSheet(
                         }
                         when (effectiveMode) {
                             YearbookCoverMode.SMART_CAROUSEL -> {
-                                onSaveCover(
+                                persistCover(
                                     YearbookCoverMode.SMART_CAROUSEL,
                                     emptyList(),
-                                    intervalSeconds,
                                     "",
                                     4f,
                                     CollageBackdropStyle.EDITION,
@@ -1062,10 +1165,9 @@ fun YearbookCoverStudioSheet(
                                 val finalTransforms = List(activeCollageTemplate.slotCount) { idx ->
                                     slotTransforms.getOrNull(idx) ?: CollageSlotTransform()
                                 }
-                                onSaveCover(
+                                persistCover(
                                     YearbookCoverMode.CUSTOM_COLLAGE,
                                     finalIds,
-                                    intervalSeconds,
                                     activeCollageTemplate.id,
                                     collageSpacingDp,
                                     collageBackdrop,
@@ -1074,10 +1176,9 @@ fun YearbookCoverStudioSheet(
                             }
                             YearbookCoverMode.SINGLE_CUSTOM,
                             YearbookCoverMode.CUSTOM_CAROUSEL -> {
-                                onSaveCover(
+                                persistCover(
                                     effectiveMode,
                                     selectedIds.take(YearbookCoverCurator.MAX_COVER_SLIDES),
-                                    intervalSeconds,
                                     "",
                                     4f,
                                     CollageBackdropStyle.EDITION,
@@ -1085,7 +1186,6 @@ fun YearbookCoverStudioSheet(
                                 )
                             }
                         }
-                        onDismiss()
                     },
                     modifier = Modifier
                         .weight(1.25f)
@@ -1094,46 +1194,114 @@ fun YearbookCoverStudioSheet(
             }
         }
     }
+
+    if (showDiscardConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirmation = false },
+            title = { Text(stringResource(R.string.cover_unsaved_title)) },
+            text = { Text(stringResource(R.string.cover_unsaved_body)) },
+            confirmButton = {
+                TextButton(onClick = { showDiscardConfirmation = false }) {
+                    Text(stringResource(R.string.cover_unsaved_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDiscardConfirmation = false
+                    onDismiss()
+                }) {
+                    Text(stringResource(R.string.cover_unsaved_discard), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CoverStudioChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(3.dp),
+        color = if (selected) DecoGold else Color.Transparent,
+        border = BorderStroke(0.85.dp, if (selected) DecoGold else DecoGold.copy(alpha = 0.45f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            content = content
+        )
+    }
 }
 
 @Composable
 private fun CoverModeSegment(
     label: String,
-    icon: ImageVector,
+    iconKind: DecoIconKind,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalFlipYearPalette.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) palette.activeChromeMid else Color.Transparent,
-        border = if (selected) BorderStroke(0.9.dp, palette.activeChromeBorderStart) else null,
-        shadowElevation = if (selected) 3.dp else 0.dp,
-        modifier = modifier.heightIn(min = 48.dp)
+        shape = RoundedCornerShape(3.dp),
+        color = if (selected) DecoGold else Color.Transparent,
+        border = if (selected) BorderStroke(0.9.dp, DecoGold) else null,
+        modifier = modifier.heightIn(min = 48.dp).semantics { this.selected = selected }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) SolarAmber else InkSecondary,
-                modifier = Modifier.size(14.dp)
+            DecoIcon(
+                kind = iconKind,
+                color = if (selected) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.72f),
+                iconSize = 14.dp
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) Color.White else InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (selected) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.72f)
             )
+        }
+    }
+}
+
+@Composable
+private fun DecoMiniCoverFrame(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val frameShape = RoundedCornerShape(4.dp)
+    val photoShape = RoundedCornerShape(2.dp)
+    val miniShadowColor = if (isDark) Color.Black.copy(alpha = 0.56f) else DecoInkOnGround.copy(alpha = 0.28f)
+
+    // 与书架 YearbookMonographCard 同构：金双框衬纸画框
+    Box(
+        modifier = modifier
+            .shadow(10.dp, frameShape, spotColor = miniShadowColor)
+            .clip(frameShape)
+            .background(DecoMat)
+            .border(1.5.dp, DecoGold, frameShape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.5.dp)
+                .clip(photoShape)
+                .border(1.dp, DecoGold.copy(alpha = 0.40f), photoShape)
+        ) {
+            content()
         }
     }
 }
@@ -1146,76 +1314,39 @@ private fun MiniCollageCoverPreview(
     template: CollageTemplate,
     modifier: Modifier = Modifier
 ) {
-    val bookShape = RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp, topEnd = 13.dp, bottomEnd = 13.dp)
-    val isDark = LocalIsDarkTheme.current
-    val miniShadowColor = if (isDark) Color.Black.copy(alpha = 0.56f) else InkPrimary.copy(alpha = 0.28f)
-
-    Box(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 4.dp, bottom = 4.dp, start = 4.dp)
-                .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 13.dp, bottomEnd = 13.dp))
-                .background(if (isDark) Color(0xFF282E3D) else Color(0xFFEBE8E0))
-                .border(0.6.dp, HairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 13.dp, bottomEnd = 13.dp))
+    DecoMiniCoverFrame(modifier = modifier) {
+        YearbookCollageCanvas(
+            photos = photos,
+            template = template,
+            spacingDp = template.defaultSpacingDp * 0.65f,
+            backdrop = CollageBackdropStyle.EDITION,
+            editionColor = editionColor,
+            slotTransforms = emptyList(),
+            interactive = false,
+            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+            targetSizePx = 320,
+            modifier = Modifier.fillMaxSize()
         )
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(end = 4.dp)
-                .shadow(10.dp, bookShape, spotColor = miniShadowColor)
-                .clip(bookShape)
-                .background(editionColor)
-                .border(0.8.dp, Color.White.copy(alpha = 0.22f), bookShape)
-        ) {
-            YearbookCollageCanvas(
-                photos = photos,
-                template = template,
-                spacingDp = template.defaultSpacingDp * 0.65f,
-                backdrop = CollageBackdropStyle.EDITION,
-                editionColor = editionColor,
-                slotTransforms = emptyList(),
-                interactive = false,
-                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                targetSizePx = 320,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.50f to Color.Transparent,
-                            1.0f to editionColor.copy(alpha = 0.84f)
-                        )
+                .background(
+                    Brush.verticalGradient(
+                        0.55f to Color.Transparent,
+                        1.0f to DecoScrimInk.copy(alpha = 0.78f)
                     )
-            )
-            Box(
-                modifier = Modifier
-                    .width(9.dp)
-                    .fillMaxHeight()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.48f),
-                                Color.White.copy(alpha = 0.20f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-            Text(
-                text = year.toString(),
-                fontFamily = EditorialSerifFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 11.dp, bottom = 7.dp)
-            )
-        }
+                )
+        )
+        Text(
+            text = year.toString(),
+            fontFamily = DecoDisplayFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 20.sp,
+            color = DecoPaperCream,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 9.dp, bottom = 6.dp)
+        )
     }
 }
 
@@ -1227,122 +1358,86 @@ private fun MiniBookCoverPreview(
     currentIndex: Int,
     modifier: Modifier = Modifier
 ) {
-    val bookShape = RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp, topEnd = 13.dp, bottomEnd = 13.dp)
     val activePhoto = slides.getOrNull(currentIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))
-    val isDark = LocalIsDarkTheme.current
-    val miniShadowColor = if (isDark) Color.Black.copy(alpha = 0.56f) else InkPrimary.copy(alpha = 0.28f)
 
-    Box(modifier = modifier) {
+    DecoMiniCoverFrame(modifier = modifier) {
+        Crossfade(
+            targetState = activePhoto,
+            animationSpec = tween(durationMillis = 650),
+            label = "mini_cover_preview",
+            modifier = Modifier.fillMaxSize()
+        ) { photo ->
+            if (photo != null) {
+                PhotoArtwork(
+                    photo = photo,
+                    contentDescription = null,
+                    showVideoBadge = false,
+                    showFormatBadge = false,
+                    downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                    targetSizePx = 384,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(DecoGround))
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 4.dp, bottom = 4.dp, start = 4.dp)
-                .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 13.dp, bottomEnd = 13.dp))
-                .background(if (isDark) Color(0xFF282E3D) else Color(0xFFEBE8E0))
-                .border(0.6.dp, HairlineBorder.copy(alpha = 0.7f), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 13.dp, bottomEnd = 13.dp))
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to DecoScrimInk.copy(alpha = 0.30f),
+                        0.42f to Color.Transparent,
+                        1.0f to DecoScrimInk.copy(alpha = 0.78f)
+                    )
+                )
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(end = 4.dp)
-                .shadow(10.dp, bookShape, spotColor = miniShadowColor)
-                .clip(bookShape)
-                .background(editionColor)
-                .border(0.8.dp, Color.White.copy(alpha = 0.20f), bookShape)
-        ) {
-            Crossfade(
-                targetState = activePhoto,
-                animationSpec = tween(durationMillis = 650),
-                label = "mini_cover_preview",
-                modifier = Modifier.fillMaxSize()
-            ) { photo ->
-                if (photo != null) {
-                    PhotoArtwork(
-                        photo = photo,
-                        contentDescription = null,
-                        showVideoBadge = false,
-                        downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                        targetSizePx = 384,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
-
-            Box(
+        if (slides.size > 1) {
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to editionColor.copy(alpha = 0.48f),
-                            0.42f to Color.Transparent,
-                            1.0f to editionColor.copy(alpha = 0.84f)
-                        )
-                    )
-            )
-
-            Box(
-                modifier = Modifier
-                    .width(9.dp)
-                    .fillMaxHeight()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.50f),
-                                Color.Black.copy(alpha = 0.16f),
-                                Color.White.copy(alpha = 0.22f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-
-            if (slides.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 7.dp, top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    slides.indices.forEach { idx ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(2.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (idx == currentIndex) Color.White else Color.White.copy(alpha = 0.34f)
-                                )
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 11.dp, end = 6.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 8.dp, top = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                if (activePhoto != null) {
-                    Text(
-                        text = "${activePhoto.month}月",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SolarAmber
+                slides.indices.forEach { idx ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(1.6.dp)
+                            .background(
+                                if (idx == currentIndex) DecoGold else DecoPaperCream.copy(alpha = 0.34f)
+                            )
                     )
                 }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 9.dp, end = 6.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            if (activePhoto != null) {
                 Text(
-                    text = year.toString(),
-                    fontFamily = EditorialSerifFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 21.sp,
-                    lineHeight = 22.sp,
-                    color = Color.White
+                    text = "${activePhoto.month}月",
+                    fontFamily = DecoDataFontFamily,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DecoGold
                 )
             }
+            Text(
+                text = year.toString(),
+                fontFamily = DecoDisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
+                lineHeight = 22.sp,
+                color = DecoPaperCream
+            )
         }
     }
 }
@@ -1356,7 +1451,7 @@ private fun SmartSlideCard(
 ) {
     val reasonTag = remember(photo) {
         when {
-            photo.isFavorite -> "收藏佳作"
+            photo.isFavorite -> "珍藏佳作"
             !photo.locationName.isNullOrBlank() -> photo.locationName
             photo.isBestInStack -> "连拍优选"
             photo.qualityScore >= 90 -> "高画质"
@@ -1367,12 +1462,12 @@ private fun SmartSlideCard(
     Column(
         modifier = Modifier
             .width(104.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SurfacePure)
+            .clip(RoundedCornerShape(3.dp))
+            .background(DecoMat)
             .border(
                 width = if (isHighlighted) 2.dp else 1.dp,
-                color = if (isHighlighted) CobaltPrimary else HairlineBorder,
-                shape = RoundedCornerShape(16.dp)
+                color = if (isHighlighted) DecoGold else DecoGold.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(3.dp)
             )
             .clickable(onClick = onClick)
             .padding(6.dp)
@@ -1383,7 +1478,7 @@ private fun SmartSlideCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.82f)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(RoundedCornerShape(3.dp))
         ) {
             PhotoArtwork(
                 photo = photo,
@@ -1394,7 +1489,7 @@ private fun SmartSlideCard(
             )
             Surface(
                 shape = CircleShape,
-                color = if (isHighlighted) CobaltPrimary else Color(0xCC12141C),
+                color = if (isHighlighted) DecoGold else Color(0xCC12141C),
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(5.dp)
@@ -1403,7 +1498,7 @@ private fun SmartSlideCard(
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = orderNumber.toString(),
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -1411,14 +1506,13 @@ private fun SmartSlideCard(
                 }
             }
             if (photo.isFavorite) {
-                Icon(
-                    imageVector = Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = SolarAmber,
-                    modifier = Modifier
+                DecoIcon(
+    kind = DecoIconKind.FAVORITE,
+    color = DecoGold,
+    iconSize = 14.dp,
+    modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(5.dp)
-                        .size(14.dp)
                 )
             }
         }
@@ -1427,7 +1521,7 @@ private fun SmartSlideCard(
             style = MaterialTheme.typography.labelSmall,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (isHighlighted) CobaltPrimary else InkPrimary,
+            color = if (isHighlighted) DecoGold else DecoInkOnGround,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp)
@@ -1446,11 +1540,11 @@ private fun CoverPickerGridTile(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(0.78f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(3.dp))
             .border(
                 width = if (isSelected) 2.5.dp else 0.8.dp,
-                color = if (isSelected) CobaltPrimary else HairlineBorder,
-                shape = RoundedCornerShape(14.dp)
+                color = if (isSelected) DecoGold else DecoGold.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(3.dp)
             )
             .clickable(onClick = onClick)
             .testTag("cover_picker_tile_${photo.id}")
@@ -1467,7 +1561,7 @@ private fun CoverPickerGridTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CobaltPrimary.copy(alpha = 0.16f))
+                    .background(DecoGold.copy(alpha = 0.16f))
             )
         }
 
@@ -1477,7 +1571,7 @@ private fun CoverPickerGridTile(
                 .padding(6.dp)
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(if (isSelected) CobaltPrimary else Color(0x7A10131A))
+                .background(if (isSelected) DecoGold else Color(0x7A10131A))
                 .border(1.2.dp, Color.White.copy(alpha = if (isSelected) 0.95f else 0.65f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -1485,17 +1579,17 @@ private fun CoverPickerGridTile(
                 if (selectionBadge != null) {
                     Text(
                         text = selectionBadge,
-                        fontFamily = JetBrainsMonoFontFamily,
+                        fontFamily = DecoDataFontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                    DecoIcon(
+    kind = DecoIconKind.CHECK,
+    color = DecoInkOnGround,
+    iconSize = 14.dp,
+    modifier = Modifier
                     )
                 }
             }
@@ -1516,24 +1610,24 @@ private fun CoverPickerGridTile(
         ) {
             Text(
                 text = "${photo.month}月${photo.day}日",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = DecoDataFontFamily,
                 fontSize = 9.5.sp,
                 color = Color.White.copy(alpha = 0.92f),
                 maxLines = 1
             )
             if (photo.isFavorite) {
-                Icon(
-                    imageVector = Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = SolarAmber,
-                    modifier = Modifier.size(11.dp)
+                DecoIcon(
+    kind = DecoIconKind.FAVORITE,
+    color = DecoGold,
+    iconSize = 11.dp,
+    modifier = Modifier
                 )
             } else if (photo.photoStatus == PhotoStatus.KEPT) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = EmeraldKeep,
-                    modifier = Modifier.size(11.dp)
+                DecoIcon(
+    kind = DecoIconKind.CHECK,
+    color = DecoGold,
+    iconSize = 11.dp,
+    modifier = Modifier
                 )
             }
         }

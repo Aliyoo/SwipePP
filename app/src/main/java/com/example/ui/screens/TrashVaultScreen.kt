@@ -1,12 +1,18 @@
 package com.example.ui.screens
 
+import com.example.ui.screens.issue.ArtText
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import com.example.ui.screens.issue.HairRule
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.screens.issue.pad2
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,13 +20,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,30 +44,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,48 +73,97 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.ImageDownsampleTier
+import com.example.data.MediaAccessLevel
+import com.example.data.canPurge
 import com.example.data.PhotoItemEntity
+import com.example.data.TrashSource
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.FlipYearUiState
+import com.example.ui.domain.VaultPurgeOutcome
+import com.example.ui.domain.vaultPurgeOutcome
 import com.example.ui.LocalFloatingDockInset
-import com.example.ui.components.ArtisticGalleryBackdrop
-import com.example.ui.components.FrostedGlassCard
-import com.example.ui.components.GalleryActionButton
-import com.example.ui.components.GalleryButtonTone
-import com.example.ui.components.GallerySculptedHeroButton
+import com.example.ui.components.DecoBackLink
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.daysStagedInVault
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.formatVaultStagedLabel
+import com.example.ui.components.DecoSheetDragHandle
+import com.example.ui.components.decoPaperGroundBackground
+import com.example.ui.components.modalSheetTopClearance
+import com.example.ui.components.isMachineGeneratedFilename
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoGroundDeep
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.CoralSoft
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.LocalMotion
+
+// ------------------------------------------------------------------
+// 回收站 · 摩登画报 屏内一次性色彩与常数
+// 地面文字一律从主题 deco 令牌（ink/gold）派生；以下硬色仅允许出现在
+// 照片暗部压底 / 朱红底 / 画报错位阴影上（可读性红线）。
+// ------------------------------------------------------------------
+
+// 压照片暗 scrim：线性 0.62 → 透明 → 0.94（deco-app.html 可读性红线）
+internal val VaultPhotoScrimTop = Color.Black.copy(alpha = 0.62f)
+internal val VaultPhotoScrimBottom = Color.Black.copy(alpha = 0.94f)
+// 照片暗部上的深底签（原型 rgba(19,41,31,0.88)）
+internal val VaultSignDarkBg = Color(0xFF13291F).copy(alpha = 0.88f)
+// 美术字错位阴影（原型 artShadow 2/4/6dp）
+internal val VaultArtShadowBlack = Color.Black.copy(alpha = 0.55f)
+internal val VaultArtShadowBlur = Color.Black.copy(alpha = 0.35f)
+
+// 临期示警阈值：暂存 ≥14 天以朱红签示警。
+// 回收站保留期无倒计时（见 vault_retention_note：确认后才清理），
+// 故以「暂存愈久」替代原型「剩 N 天」的临期语义。
+internal const val VaultUrgentStagedDays = 14
+
+// 放射太阳纹 24 扇形（deco 造型语法）
+internal const val VaultSunburstWedges = 24
+
+// 金描边上的字色：主题派生（dark onGold=ground，light onGold=mat）
+internal val VaultOnGold: Color
+    @Composable get() = if (LocalIsDarkTheme.current) DecoGround else DecoMat
+
+internal val VaultDecoShape = RoundedCornerShape(3.dp)
+internal val VaultTileShape = RoundedCornerShape(2.dp)
 
 @Composable
 fun TrashVaultScreen(
@@ -113,13 +171,25 @@ fun TrashVaultScreen(
     onRestorePhoto: (PhotoItemEntity) -> Unit,
     onRestoreAll: (List<PhotoItemEntity>) -> Unit,
     onConfirmPurgeTargets: (List<PhotoItemEntity>) -> Unit,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
     onClearSessionFilter: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onBrowseToOrganize: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    backLabel: String? = null,
+    modifier: Modifier = Modifier,
+    pendingSelectionIds: Set<Long> = emptySet(),
+    recoveryCount: Int = 0,
+    onOpenRecovery: () -> Unit = {},
+    onActionDockHeightChanged: (Dp) -> Unit = {}
 ) {
     var showPurgeDialog by remember { mutableStateOf(false) }
+    var savedPurgeSelectionIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var savedPurgeTargetIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var resumePurgeSheetAfterPreview by remember { mutableStateOf(false) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val haptics = rememberHapticEngine()
+    val motion = LocalMotion.current
 
     val sessionFilterIds = uiState.vaultSessionFilterIds
     val displayedTrashed = remember(uiState.trashedPhotos, sessionFilterIds) {
@@ -134,18 +204,22 @@ fun TrashVaultScreen(
     val targets = remember(displayedTrashed, selectedIds) {
         if (selectedIds.isNotEmpty()) displayedTrashed.filter { it.id in selectedIds } else displayedTrashed
     }
-    val displayedBytes = remember(displayedTrashed) { displayedTrashed.sumOf { it.fileSizeBytes } }
-    val targetBytes = remember(targets) { targets.sumOf { it.fileSizeBytes } }
+    val purgeSheetTargets = remember(targets, savedPurgeTargetIds) {
+        savedPurgeTargetIds?.let { ids -> targets.filter { it.id in ids } } ?: targets
+    }
+    val targetBytes = remember(targets) { targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes } }
+    val targetSampleCount = remember(targets) { targets.count { it.isSample } }
     val isPartialSelection = selectedIds.isNotEmpty()
     val allSelected = displayedTrashed.isNotEmpty() && selectedIds.size == displayedTrashed.size
 
     val floatingDockInset = LocalFloatingDockInset.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val density = LocalDensity.current
+    var actionDockHeightPx by remember { mutableStateOf(0) }
+    val actionDockHeight = if (displayedTrashed.isEmpty()) 0.dp else with(density) { actionDockHeightPx.toDp() }
+    LaunchedEffect(actionDockHeight) { onActionDockHeightChanged(actionDockHeight) }
 
-    ArtisticGalleryBackdrop(
-        warmAccent = true,
-        modifier = modifier
-    ) {
+    VaultDecoGround(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -153,45 +227,78 @@ fun TrashVaultScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
+            // 美术字画报报头：标题 + 金渐隐线 + 保留期说明
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                Text(
-                    text = "清理回收站",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = InkPrimary
+                if (onBack != null) {
+                    // 和年鉴、整理台一样，用「‹ 上一层」文字返回，说清楚回到哪里。
+                    val parent = backLabel ?: stringResource(R.string.cd_back)
+                    DecoBackLink(
+                        parentLabel = parent,
+                        onClick = onBack,
+                        testTag = "vault_back_button",
+                        contentDescriptionText = stringResource(R.string.back_to_cd, parent),
+                        modifier = Modifier.offset(x = (-6).dp)
+                    )
+                }
+                MonoLine("OUTTAKES · 撤稿", DecoGold, Modifier.padding(top = 4.dp))
+                ArtText(
+                    text = stringResource(R.string.vault_title),
+                    style = EditorialText.disp(40.sp, DecoInkOnGround, spacing = 4.sp).copy(lineHeight = 48.sp),
+                    color = DecoInkOnGround,
+                    modifier = Modifier.testTag("vault_title")
                 )
+                DoubleRule(Modifier.padding(top = 6.dp))
                 Text(
                     text = stringResource(R.string.vault_retention_note),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkSecondary
+                    style = EditorialText.disp(13.sp, DecoInkOnGround.copy(alpha = 0.72f)).copy(lineHeight = 19.sp),
+                    modifier = Modifier.padding(top = 8.dp)
                 )
+            }
+
+            if (pendingSelectionIds.isNotEmpty()) {
+                val available = displayedTrashed.filter { it.id in pendingSelectionIds }.mapTo(mutableSetOf()) { it.id }
+                TextButton(enabled = available.isNotEmpty(), onClick = {
+                    selectedIds = available
+                    savedPurgeTargetIds = available
+                    savedPurgeSelectionIds = available
+                    showPurgeDialog = true
+                }) { Text(stringResource(R.string.vault_edit_pending, pendingSelectionIds.size), color = DecoGold) }
+            }
+            if (recoveryCount > 0) {
+                TextButton(
+                    onClick = onOpenRecovery,
+                    modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
+                        .testTag("vault_open_recovery")
+                ) {
+                    Text(stringResource(R.string.vault_recovery_pending, recoveryCount), color = DecoVerm)
+                }
             }
 
             // Session filter banner when arriving from Cleaner completion page
             if (sessionFilterIds != null) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CobaltSoft,
-                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.25f)),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 10.dp)
+                        .clip(VaultDecoShape)
+                        .background(DecoMat.copy(alpha = 0.92f))
+                        .border(1.dp, DecoGold.copy(alpha = 0.45f), VaultDecoShape)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "仅看本次清理（${displayedTrashed.size} 项）",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = CobaltPrimary,
+                            text = stringResource(R.string.vault_session_filter_only, displayedTrashed.size),
+                            style = DecoType.Control.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = DecoInkOnGround,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(
@@ -201,9 +308,9 @@ fun TrashVaultScreen(
                                 .testTag("vault_clear_session_filter")
                         ) {
                             Text(
-                                text = "查看全部 (${uiState.trashedPhotos.size})",
-                                color = CobaltPrimary,
-                                fontWeight = FontWeight.Bold
+                                text = stringResource(R.string.vault_view_all_count, uiState.trashedPhotos.size),
+                                style = DecoType.ActionCompact,
+                                color = DecoGold
                             )
                         }
                     }
@@ -213,9 +320,9 @@ fun TrashVaultScreen(
             AnimatedContent(
                 targetState = displayedTrashed.isEmpty(),
                 transitionSpec = {
-                    (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
-                        scaleIn(initialScale = 0.98f, animationSpec = tween(220, easing = FastOutSlowInEasing))) togetherWith
-                        fadeOut(tween(130))
+                    (fadeIn(animationSpec = motion.fadeInSpec()) +
+                        scaleIn(initialScale = 0.98f, animationSpec = motion.settleSpec())) togetherWith
+                        fadeOut(animationSpec = motion.fadeOutSpec())
                 },
                 label = "vault_empty_content_switch",
                 modifier = Modifier
@@ -223,97 +330,83 @@ fun TrashVaultScreen(
                     .weight(1f)
             ) { isVaultEmpty ->
                 if (isVaultEmpty) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Compact Storage Summary Card (empty state)
-                        FrostedGlassCard(
-                            shape = RoundedCornerShape(22.dp),
-                            borderAccent = null,
-                            shadowElevation = 4.dp,
-                            enableAmbientBlur = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                        ) {
-                            VaultCompactSummaryContent(
-                                isPartialSelection = false,
-                                hasItems = false,
-                                displayBytes = 0L,
-                                targetsCount = 0,
-                                totalPurgedBytes = uiState.stats.totalPurgedBytes,
-                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val emptyViewportHeight = maxHeight
+                        val filterHasHistory = sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
-                                .padding(start = 32.dp, end = 32.dp, top = 32.dp, bottom = 32.dp + floatingDockInset + navBarBottom),
-                            verticalArrangement = Arrangement.Center,
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = emptyViewportHeight)
+                                .padding(
+                                    start = 32.dp,
+                                    end = 32.dp,
+                                    top = 12.dp,
+                                    bottom = 24.dp + floatingDockInset + navBarBottom
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, BiasAlignment.Vertical(-0.45f)),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                    Icon(
-                        imageVector = Icons.Filled.VerifiedUser,
-                        contentDescription = null,
-                        tint = EmeraldKeep,
-                        modifier = Modifier.size(60.dp)
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            "本次清理项已全部处理"
-                        } else {
-                            "回收站很干净"
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = InkPrimary
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (sessionFilterIds != null && uiState.trashedPhotos.isNotEmpty()) {
-                            "回收站中还有 ${uiState.trashedPhotos.size} 项历史暂存项目，可点击上方查看全部。"
-                        } else {
-                            "在清理器中上滑移入回收站的照片和视频会先暂存在这里，您可以随时还原或按需释放空间。"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = InkSecondary,
-                            textAlign = TextAlign.Center
-                        )
+                            DecoIcon(kind = DecoIconKind.SHIELD, color = DecoGold, iconSize = 48.dp)
+                            VaultArtText(
+                                text = stringResource(
+                                    if (filterHasHistory) R.string.vault_session_filter_empty_title
+                                    else R.string.vault_empty_title
+                                ),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (filterHasHistory) {
+                                    stringResource(R.string.vault_session_filter_empty_body, uiState.trashedPhotos.size)
+                                } else {
+                                    stringResource(R.string.vault_empty_body)
+                                },
+                                fontSize = 13.sp,
+                                color = DecoInkOnGround.copy(alpha = 0.66f),
+                                textAlign = TextAlign.Center
+                            )
+                            if (onBrowseToOrganize != null && !filterHasHistory) {
+                                VaultDecoOutlineButton(
+                                    text = stringResource(R.string.vault_empty_organize_cta),
+                                    onClick = onBrowseToOrganize,
+                                    modifier = Modifier.testTag("vault_empty_organize_button")
+                                )
+                            }
+                            VaultHistoryNote(
+                                totalPurgedBytes = uiState.stats.totalPurgedBytes,
+                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
+                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
+                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 148.dp),
+                        columns = GridCells.Fixed(1),
                         contentPadding = PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
+                            start = 16.dp,
+                            end = 16.dp,
                             top = 2.dp,
-                            bottom = 96.dp + floatingDockInset + navBarBottom
+                            bottom = actionDockHeight.coerceAtLeast(68.dp) + 24.dp + floatingDockInset + navBarBottom
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("vault_photo_grid")
                     ) {
-                    // Slim Focused Pending-Storage Card: gives maximum vertical space to photo inspection
+                    // Framed summary panel: art-figure pending space + history metrics
                     item(key = "vault_summary_header", span = { GridItemSpan(maxLineSpan) }) {
-                        FrostedGlassCard(
-                            shape = RoundedCornerShape(20.dp),
-                            borderAccent = CoralDanger,
-                            shadowElevation = 4.dp,
-                            enableAmbientBlur = true,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        VaultGoldFrame(modifier = Modifier.fillMaxWidth()) {
                             VaultCompactSummaryContent(
-                                isPartialSelection = isPartialSelection,
-                                hasItems = true,
-                                displayBytes = if (isPartialSelection) targetBytes else displayedBytes,
+                                deviceBytes = targetBytes,
                                 targetsCount = targets.size,
+                                sampleCount = targetSampleCount,
                                 totalPurgedBytes = uiState.stats.totalPurgedBytes,
-                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes
+                                totalCompressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
+                                pendingSystemTrashBytes = uiState.stats.pendingSystemTrashBytes,
+                                pendingSystemTrashCount = uiState.stats.pendingSystemTrashCount
                             )
                         }
                     }
@@ -328,12 +421,15 @@ fun TrashVaultScreen(
                         ) {
                             Text(
                                 text = if (isPartialSelection) {
-                                    "已勾选 ${selectedIds.size} / ${displayedTrashed.size} 项"
+                                    stringResource(R.string.vault_selection_count, selectedIds.size, displayedTrashed.size)
                                 } else {
-                                    "长按或勾选卡片可批量还原或清理"
+                                    stringResource(R.string.vault_selection_hint)
                                 },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = InkSecondary
+                                fontSize = 12.sp,
+                                color = DecoInkOnGround.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
                             TextButton(
                                 onClick = {
@@ -348,17 +444,17 @@ fun TrashVaultScreen(
                                     .testTag("vault_toggle_select_all")
                             ) {
                                 Text(
-                                    text = if (allSelected) "取消全选" else "全选",
-                                    color = CobaltPrimary,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
+                                    text = stringResource(if (allSelected) R.string.vault_unselect_all else R.string.vault_select_all),
+                                    style = DecoType.Action,
+                                    color = DecoGold)
                             }
                         }
                     }
 
-                    items(displayedTrashed, key = { it.id }) { photo ->
+                    itemsIndexed(displayedTrashed, key = { _, p -> p.id }) { index, photo ->
                         val isSelected = photo.id in selectedIds
-                        ModernVaultMediaCard(
+                        OuttakeRow(
+                            index = index,
                             photo = photo,
                             isSelected = isSelected,
                             onToggleSelect = {
@@ -378,12 +474,7 @@ fun TrashVaultScreen(
                                 selectedIds = selectedIds - photo.id
                                 onRestorePhoto(photo)
                             },
-                            modifier = Modifier.animateItem(
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
+                            modifier = Modifier.animateItem(placementSpec = motion.settleSpec())
                         )
                     }
                     }
@@ -391,13 +482,13 @@ fun TrashVaultScreen(
             }
         }
 
-            // Thumb-friendly Floating Bottom Action Dock (sits cleanly above the main navigation dock)
+        // Thumb-friendly Floating Bottom Action Dock (画报金线坞：还原金边 + 确认清理朱红)
         AnimatedVisibility(
             visible = displayedTrashed.isNotEmpty(),
-            enter = fadeIn(tween(190, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 },
-            exit = fadeOut(tween(135)) +
-                slideOutVertically(tween(150)) { it / 2 },
+            enter = fadeIn(animationSpec = motion.fadeInSpec()) +
+                slideInVertically(animationSpec = motion.settleSpec()) { it / 2 },
+            exit = fadeOut(animationSpec = motion.fadeOutSpec()) +
+                slideOutVertically(animationSpec = motion.fadeOutSpec()) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -408,51 +499,66 @@ fun TrashVaultScreen(
                     bottom = floatingDockInset + navBarBottom + 10.dp
                 )
         ) {
-            Box(
-                contentAlignment = Alignment.BottomCenter,
-                modifier = Modifier.fillMaxWidth()
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { actionDockHeightPx = it.height }
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = VaultDecoShape,
+                        ambientColor = Color.Black.copy(alpha = 0.38f),
+                        spotColor = Color.Black.copy(alpha = 0.38f)
+                    )
+                    .clip(VaultDecoShape)
+                    .background(DecoMat.copy(alpha = 0.97f))
+                    .border(1.dp, DecoGold.copy(alpha = 0.5f), VaultDecoShape)
+                    .padding(8.dp)
+                    .testTag("vault_action_dock")
             ) {
-                FrostedGlassCard(
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 12.dp,
-                    enableAmbientBlur = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GalleryActionButton(
-                            text = if (isPartialSelection) "还原 (${targets.size})" else stringResource(R.string.action_restore_all),
-                            onClick = {
+                val stackActions = maxWidth < 328.dp || (density.fontScale >= 1.25f && maxWidth < 470.dp)
+                val restoreAction: @Composable (Modifier) -> Unit = { actionModifier ->
+                    VaultDecoOutlineButton(
+                        text = if (isPartialSelection) stringResource(R.string.vault_restore_selected_count, targets.size)
+                            else stringResource(R.string.action_restore_all),
+                        leadingIconKind = DecoIconKind.RESTORE,
+                        onClick = {
+                            if (canActOnMedia(targets)) {
                                 haptics.undoPulse()
                                 onRestoreAll(targets)
                                 selectedIds = emptySet()
-                            },
-                            tone = GalleryButtonTone.GLASS,
-                            leadingIcon = Icons.Filled.Restore,
-                            height = 48.dp,
-                            shape = RoundedCornerShape(15.dp),
-                            modifier = Modifier
-                                .weight(0.92f)
-                                .testTag("vault_restore_all_button")
-                        )
-
-                        GallerySculptedHeroButton(
-                            title = if (isPartialSelection) "清理已选" else "确认清理",
-                            badgeText = "${targets.size} 项 · ${formatStorageSize(targetBytes)}",
-                            onClick = { showPurgeDialog = true },
-                            tone = GalleryButtonTone.DANGER,
-                            leadingIcon = Icons.Filled.DeleteForever,
-                            height = 48.dp,
-                            shape = RoundedCornerShape(15.dp),
-                            modifier = Modifier
-                                .weight(1.45f)
-                                .testTag("vault_purge_button")
-                        )
+                            }
+                        },
+                        modifier = actionModifier.testTag("vault_restore_all_button")
+                    )
+                }
+                val reviewAction: @Composable (Modifier) -> Unit = { actionModifier ->
+                    VaultDecoVermilionButton(
+                        title = if (isPartialSelection) stringResource(R.string.vault_review_purge_selected, targets.size) else stringResource(R.string.vault_review_purge_all),
+                        badgeText = vaultTargetBadge(targets.size, targetSampleCount, targetBytes),
+                        leadingIconKind = DecoIconKind.VAULT,
+                        danger = false,
+                        wrapTitle = true,
+                        onClick = {
+                            savedPurgeSelectionIds = null
+                            savedPurgeTargetIds = null
+                            showPurgeDialog = true
+                        },
+                        modifier = actionModifier.testTag("vault_purge_button")
+                    )
+                }
+                if (stackActions) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        restoreAction(Modifier.fillMaxWidth())
+                        reviewAction(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        restoreAction(Modifier.weight(0.92f))
+                        reviewAction(Modifier.weight(1.45f))
                     }
                 }
             }
@@ -460,300 +566,52 @@ fun TrashVaultScreen(
     }
 
     lightboxPhoto?.let { photo ->
-        val startIdx = displayedTrashed.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
+        val lightboxPhotos = savedPurgeTargetIds
+            ?.takeIf { resumePurgeSheetAfterPreview }
+            ?.let { ids -> displayedTrashed.filter { it.id in ids } }
+            ?: displayedTrashed
+        val startIdx = lightboxPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
         PhotoDetailLightbox(
             photo = photo,
-            photos = displayedTrashed,
+            photos = lightboxPhotos,
             initialIndex = startIdx,
-            onDismiss = { lightboxPhoto = null },
+            onDismiss = {
+                lightboxPhoto = null
+                if (resumePurgeSheetAfterPreview) {
+                    resumePurgeSheetAfterPreview = false
+                    showPurgeDialog = true
+                }
+            },
             onRestore = onRestorePhoto
         )
     }
 
-    if (showPurgeDialog && targets.isNotEmpty()) {
-        val isLegacyPermanentDelete = Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
-            targets.any { !it.isSample && !it.contentUri.isNullOrBlank() }
-
-        AlertDialog(
-            onDismissRequest = { showPurgeDialog = false },
-            containerColor = SurfacePure,
-            icon = {
-                Icon(
-                    imageVector = Icons.Filled.CleaningServices,
-                    contentDescription = null,
-                    tint = CoralDanger
-                )
+    if (showPurgeDialog && purgeSheetTargets.isNotEmpty()) {
+        VaultPurgeConfirmationSheet(
+            initialTargets = purgeSheetTargets,
+            initialSelectedIds = savedPurgeSelectionIds,
+            mediaAccess = uiState.mediaAccessLevel,
+            onDismiss = {
+                savedPurgeSelectionIds = null
+                savedPurgeTargetIds = null
+                showPurgeDialog = false
             },
-            title = {
-                Text(
-                    text = if (isLegacyPermanentDelete) {
-                        "永久删除 ${targets.size} 项（${formatStorageSize(targetBytes)}）？"
-                    } else {
-                        "确认释放 ${formatStorageSize(targetBytes)}？"
-                    },
-                    color = InkPrimary
-                )
+            onPreview = { photo, currentTargetIds, currentSelection ->
+                savedPurgeTargetIds = currentTargetIds
+                savedPurgeSelectionIds = currentSelection
+                resumePurgeSheetAfterPreview = true
+                showPurgeDialog = false
+                lightboxPhoto = photo
             },
-            text = {
-                Text(
-                    text = if (isLegacyPermanentDelete) {
-                        "当前系统版本不支持移入系统回收站。确认后这 ${targets.size} 项本地文件将被永久删除，无法恢复；未能删除的文件会留在回收站并提示原因。"
-                    } else {
-                        "即将清理这 ${targets.size} 项照片与视频（系统将请求将真实本地文件移入 Android 系统回收站，30 天内仍可在系统相册恢复）。"
-                    },
-                    color = InkSecondary
-                )
-            },
-            confirmButton = {
-                GalleryActionButton(
-                    text = if (isLegacyPermanentDelete) "永久删除，无法恢复" else stringResource(R.string.action_purge_confirm),
-                    onClick = {
-                        haptics.swipeDeleteConfirm()
-                        showPurgeDialog = false
-                        onConfirmPurgeTargets(targets)
-                        selectedIds = emptySet()
-                    },
-                    tone = GalleryButtonTone.DANGER,
-                    height = 48.dp,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("vault_dialog_confirm_purge")
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showPurgeDialog = false },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("取消", color = InkSecondary)
-                }
+            onConfirm = { confirmedTargets ->
+                if (!canActOnMedia(confirmedTargets)) return@VaultPurgeConfirmationSheet
+                haptics.swipeDeleteConfirm()
+                savedPurgeSelectionIds = null
+                savedPurgeTargetIds = null
+                showPurgeDialog = false
+                onConfirmPurgeTargets(confirmedTargets)
+                selectedIds = confirmedTargets.mapTo(mutableSetOf()) { it.id }
             }
         )
-    }
-}
-
-@Composable
-private fun VaultCompactSummaryContent(
-    isPartialSelection: Boolean,
-    hasItems: Boolean,
-    displayBytes: Long,
-    targetsCount: Int,
-    totalPurgedBytes: Long,
-    totalCompressedSavedBytes: Long
-) {
-    Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (isPartialSelection) "已选待释放空间" else "本次待释放空间",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = InkSecondary
-                )
-                Text(
-                    text = formatStorageSize(displayBytes),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 26.sp,
-                    color = if (hasItems) CoralDanger else EmeraldKeep
-                )
-            }
-            if (hasItems) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = CoralSoft,
-                    border = BorderStroke(0.75.dp, CoralDanger.copy(alpha = 0.28f))
-                ) {
-                    Text(
-                        text = "$targetsCount 项待确认",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = CoralDanger,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(thickness = 0.7.dp, color = HairlineBorder.copy(alpha = 0.7f))
-
-        Text(
-            text = "历史累计已释放 ${formatStorageSize(totalPurgedBytes)} · 压缩节省 ${formatStorageSize(totalCompressedSavedBytes)}",
-            fontFamily = JetBrainsMonoFontFamily,
-            fontSize = 11.sp,
-            color = InkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ModernVaultMediaCard(
-    photo: PhotoItemEntity,
-    isSelected: Boolean,
-    onToggleSelect: () -> Unit,
-    onPreview: () -> Unit,
-    onRestore: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SurfacePure,
-        border = BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) CobaltPrimary else HairlineBorder
-        ),
-        shadowElevation = 2.dp,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.95f)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                    .combinedClickable(
-                        onClick = onPreview,
-                        onLongClick = onToggleSelect
-                    )
-            ) {
-                PhotoArtwork(
-                    photo = photo,
-                    contentDescription = photo.caption.ifBlank { if (photo.isVideo) "待清理视频" else "待清理照片" },
-                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                    targetSizePx = 288,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
-                            )
-                        )
-                )
-
-                // Honest staged duration badge (Stage 1.2)
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = CoralSoft.copy(alpha = 0.94f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = formatVaultStagedLabel(photo.trashedAtMillis),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = CoralDanger,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                }
-
-                // 48dp accessible selection checkbox target
-                Box(
-                    contentAlignment = Alignment.TopEnd,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(48.dp)
-                        .clickable(role = Role.Checkbox, onClick = onToggleSelect)
-                        .semantics {
-                            contentDescription = if (isSelected) "已勾选此项，点击取消勾选" else "未勾选，点击勾选此项"
-                        }
-                        .padding(8.dp)
-                        .testTag("vault_select_${photo.id}")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) CobaltPrimary else Color.Black.copy(alpha = 0.48f))
-                            .border(1.5.dp, Color.White, CircleShape)
-                    ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                }
-
-                Text(
-                    text = formatStorageSize(photo.fileSizeBytes),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp)
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${photo.year}.${photo.month}.${photo.day}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.5.sp,
-                        color = InkTertiary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = photo.caption.ifBlank { if (photo.isVideo) "待清理视频" else "待清理照片" },
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 12.sp,
-                        color = InkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                val restoreLabel = stringResource(R.string.action_restore)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onRestore)
-                        .semantics { contentDescription = restoreLabel }
-                        .testTag("restore_photo_${photo.id}")
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = CobaltSoft,
-                        border = BorderStroke(0.75.dp, CobaltPrimary.copy(alpha = 0.25f)),
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Restore,
-                                contentDescription = null,
-                                tint = CobaltPrimary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

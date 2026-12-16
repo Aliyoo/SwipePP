@@ -14,12 +14,29 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.flipyear.xkqmvz"
+    // 画报版并存安装：后缀 .deco 与主分支应用（无后缀）互不覆盖，配方同 immersiveb 后缀
+    applicationIdSuffix = ".deco"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    ndk {
+      // ONNX Runtime ships native libs for 4 ABIs; legacy 32-bit targets are irrelevant for
+      // this app and dropping them halves the ML footprint in the APK.
+      abiFilters += listOf("arm64-v8a", "x86_64")
+    }
+  }
+
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("arm64-v8a", "x86_64")
+      isUniversalApk = true
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -43,7 +60,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -63,7 +81,29 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.maxHeapSize = "2g"
+        // CI 只能看日志：失败时把断言信息和完整栈打出来。
+        it.testLogging {
+          events("failed")
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+          showStackTraces = true
+        }
+        if (System.getenv("CI") == "true") {
+          // Robolectric downloads android-all outside Gradle repositories; use the same
+          // Maven Central mirror as CI dependency resolution to avoid shared-runner 429s.
+          it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+          it.systemProperty(
+            "robolectric.dependency.repo.url",
+            "https://maven-central.storage-download.googleapis.com/maven2/"
+          )
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -79,6 +119,11 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+// Keep generated Room schemas under version control for future migration testing.
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
@@ -108,8 +153,12 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   implementation(libs.coil.video)
+  implementation(libs.coil.gif)
+  implementation(libs.onnxruntime.android)
+  implementation(libs.mlkit.text.recognition.chinese)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.ui)
+  implementation(libs.androidx.media3.transformer)
   // implementation(libs.maps.compose)
   // implementation(libs.play.services.maps)
   // implementation(libs.converter.moshi)
@@ -125,6 +174,8 @@ dependencies {
   // implementation(libs.googleid)
   // implementation(libs.firebase.appcheck.recaptcha)
   // implementation(libs.firebase.appcheck.debug)
+  implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.biometric)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)

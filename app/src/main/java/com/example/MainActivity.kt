@@ -2,8 +2,8 @@ package com.example
 
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -14,11 +14,13 @@ import com.example.ui.FlipYearApp
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.resolveIsDarkTheme
+import com.example.widget.DecoMemoryWidgetProvider
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val themePreferences = ThemePreferences(applicationContext)
+        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -52,11 +54,13 @@ class MainActivity : ComponentActivity() {
                     userPreferences = userPreferences,
                     onSelectThemeMode = themePreferences::setThemeMode,
                     onSelectTimelineSortOrder = themePreferences::setTimelineSortOrder,
-                    onToggleShowEmptyMonths = themePreferences::setShowEmptyMonths,
-                    onSelectFlipbookDefaultView = themePreferences::setFlipbookDefaultView,
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
-                    onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle
+                    onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,
+                    onToggleShakeUndo = themePreferences::setShakeUndoEnabled,
+                    onToggleCleanupStreak = themePreferences::setShowCleanupStreak,
+                    onToggleSmartTagIndexing = themePreferences::setSmartTagIndexingEnabled,
+                    onToggleOcrTextIndexing = themePreferences::setOcrTextIndexingEnabled
                 )
             }
         }

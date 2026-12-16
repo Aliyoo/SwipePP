@@ -1,31 +1,38 @@
 package com.example.ui.screens
 
+import com.example.ui.theme.MotionTokens
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,33 +41,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Compare
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.SwipeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,14 +65,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,113 +91,253 @@ import com.example.data.PhotoItemEntity
 import com.example.sensor.ShakeDetector
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerEntrySource
+import com.example.ui.CleanerMutationRejection
+import com.example.ui.CleanerSessionUndoNotice
+import com.example.ui.ActiveCleanerSession
 import com.example.ui.CleanupCardItem
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import com.example.ui.components.ArcTimeScaleScrubber
-import com.example.ui.components.ArtisticGalleryBackdrop
-import com.example.ui.components.GalleryActionButton
-import com.example.ui.components.GalleryButtonTone
-import com.example.ui.components.GalleryHeaderOrbButton
-import com.example.ui.components.GalleryTactileOrbButton
-import com.example.ui.components.ModalSheetDragHandle
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
+import com.example.ui.screens.issue.pad2
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
+import com.example.ui.components.DecoOrbTone
+import com.example.ui.components.DecoPaperGround
+import com.example.ui.components.DecoBackLink
+import com.example.ui.components.DecoSealOrb
+import com.example.ui.components.DecoSheetDragHandle
 import com.example.ui.components.PhotoArtwork
-import com.example.ui.components.PhotoDetailLightbox
-import com.example.ui.components.activeChromeSatinBrush
 import com.example.ui.components.formatPhotoDateTime
 import com.example.ui.components.formatStorageSize
-import com.example.ui.components.formatVideoDuration
 import com.example.ui.components.modalSheetTopClearance
-import com.example.ui.theme.GlassSpecularRimStart
-import com.example.ui.theme.LocalFlipYearPalette
-import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.components.formatVideoDuration
 import com.example.ui.screens.cleaner.BurstComparisonSheet
+import com.example.ui.screens.cleaner.CleanerInPlaceView
 import com.example.ui.screens.cleaner.CleanupCompletedCelebration
 import com.example.ui.screens.cleaner.ModernArcSwipeCard
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.CoralSoft
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.EmeraldSoft
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SolarAmberSoft
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.screens.gallery.BulkMoveDestinationSheet
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoVermInk
+import com.example.ui.theme.DecoDataFontFamily
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.TimelineSortOrder
-import com.example.ui.theme.VioletVideo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 
-private fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
+/** 「‹ 上一层名称」里的上一层：整理从哪里进来，就写哪里。 */
+internal fun CleanerEntrySource.parentLabelRes(): Int = when (this) {
+    CleanerEntrySource.FLIPBOOK, CleanerEntrySource.FLIPBOOK_COMPARE -> R.string.back_parent_calendar
+    CleanerEntrySource.BOOKSHELF -> R.string.back_parent_yearbook
+    CleanerEntrySource.MAP -> R.string.back_parent_footprint
+    CleanerEntrySource.GALLERY, CleanerEntrySource.GALLERY_COMPARE -> R.string.back_parent_gallery
+}
+
+internal fun CleanupCardItem.matchesDay(day: Int): Boolean = when (this) {
     is CleanupCardItem.SinglePhoto -> photo.day == day
     is CleanupCardItem.BurstStack -> primaryPhoto.day == day || photos.any { it.day == day }
 }
 
-private data class SessionDecisionRecord(
+data class SessionDecisionRecord(
     val cardKey: String,
     val keptDelta: Int = 0,
-    val favoritedDelta: Int = 0,
+    val treasuredKeptDelta: Int = 0,
     val trashedIds: Set<Long> = emptySet(),
     val trashedBytes: Long = 0L
-)
+) : java.io.Serializable {
+    companion object {
+        private const val serialVersionUID = 1L
+    }
+}
+
+internal data class CleanerSessionRestoredSnapshot(
+    val processedCount: Int,
+    val processedKeys: Set<String>,
+    val totalCount: Int,
+    val keptCount: Int,
+    val favoritedCount: Int,
+    val trashedCount: Int,
+    val trashedBytes: Long,
+    val trashedPhotoIds: Set<Long>
+) : java.io.Serializable {
+    companion object {
+        private const val serialVersionUID = 1L
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 摩登画报 · 屏内一次性构件（design-demos/deco-app.html：PaperGround / SealBtn / 印钮）
+// ---------------------------------------------------------------------------
+
+/** 干支纪年副标：2026丙午 2025乙巳 2024甲辰 2023癸卯 2022壬寅（含通用六十甲子推算） */
+internal fun ganzhiOfYear(year: Int): String {
+    if (year < 1) return ""
+    val stems = arrayOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
+    val branches = arrayOf("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
+    val i = Math.floorMod(year - 4, 10)
+    val j = Math.floorMod(year - 4, 12)
+    return "${stems[i]}${branches[j]}"
+}
+
+// 纸地、方章与决断印钮收敛到共享组件 com.example.ui.components.DecoPaperGround /
+// DecoSealButton / DecoSealOrb（纸纹 alpha 统一 0.016；方章衬线金墨字 + 48dp 命中区；
+// 印钮金环/朱红实印三态，弧形清理与灯箱共用）
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArcCleanerScreen(
     title: String,
     monthNumber: Int?,
+    yearNumber: Int? = null,
     queue: List<CleanupCardItem>,
     undoStackDepth: Int,
     onBack: () -> Unit,
-    onKeepPhoto: (PhotoItemEntity, Boolean) -> Unit,
-    onTrashPhoto: (PhotoItemEntity) -> Unit,
-    onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit,
-    onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit,
-    onTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit,
+    onKeepPhoto: (PhotoItemEntity, Boolean, (Boolean) -> Unit) -> Unit,
+    onTrashPhoto: (PhotoItemEntity, (Boolean) -> Unit) -> Unit,
+    onKeepEntireStack: (CleanupCardItem.BurstStack, Boolean, (Boolean) -> Unit) -> Unit,
+    onKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, (Boolean) -> Unit) -> Unit,
+    onKeepBestInStackSelection: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>, (Boolean) -> Unit) -> Unit = { stack, chosen, _, done ->
+        onKeepBestInStack(stack, chosen, done)
+    },
+    onTrashEntireStack: (CleanupCardItem.BurstStack, (Boolean) -> Unit) -> Unit,
+    onAssignPhotosToAlbum: (List<PhotoItemEntity>, String, String?, Int?, Int?, (Boolean) -> Unit) -> Unit = { _, _, _, _, _, done -> done(false) },
+    existingAlbums: List<String> = emptyList(),
+    availableYears: List<Int> = emptyList(),
     onSelectBestInStack: (String, Long) -> Unit,
     onUndoSession: (Boolean) -> String?,
     onOpenVaultForSession: (Set<Long>) -> Unit = {},
+    onOpenTreasureGallery: (year: Int, month: Int) -> Unit = { _, _ -> },
+    cleanerMutationRejection: CleanerMutationRejection? = null,
+    onConsumeCleanerMutationRejection: () -> Unit = {},
+    cleanerSessionUndoNotice: CleanerSessionUndoNotice? = null,
+    onConsumeCleanerSessionUndoNotice: () -> Unit = {},
+    cleanerSessionId: String = "",
     includeReviewed: Boolean = false,
     entrySource: CleanerEntrySource = CleanerEntrySource.BOOKSHELF,
     initialFocusDay: Int? = null,
     timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
-    onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
+    onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) {} },
+    lightboxPhotoStateSource: List<PhotoItemEntity> = emptyList(),
+    restoredSession: ActiveCleanerSession? = null,
+    canPersistCompletion: Boolean = true,
+    waitingForMedia: Boolean = false,
+    canActOnMedia: (List<PhotoItemEntity>) -> Boolean = { true },
+    onSessionDecision: (SessionDecisionRecord) -> Unit = {},
+    onSessionDecisionRollback: (SessionDecisionRecord) -> Unit = {},
+    onSessionDecisionReplace: (SessionDecisionRecord, SessionDecisionRecord) -> Unit = { _, _ -> },
+    onSessionCompleted: () -> Unit = {},
+    yearCoverCandidates: List<PhotoItemEntity> = emptyList(),
+    onSelectYearbookCover: (PhotoItemEntity) -> Unit = {},
+    shakeUndoEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val compactLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 430
+    val largeActionText = LocalDensity.current.fontScale >= 1.25f
+    val burstBestHeight = if (largeActionText) 60.dp else 54.dp
     val haptics = rememberHapticEngine()
     val scope = rememberCoroutineScope()
 
-    var processedCardKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var sessionHistory by remember { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
-    val sessionKeptCount = remember(sessionHistory) { sessionHistory.sumOf { it.keptDelta } }
-    val sessionFavoritedCount = remember(sessionHistory) { sessionHistory.sumOf { it.favoritedDelta } }
-    val sessionTrashedIds = remember(sessionHistory) {
-        sessionHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
+    BackHandler { onBack() }
+
+    var processedCardKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var sessionHistory by rememberSaveable { mutableStateOf<List<SessionDecisionRecord>>(emptyList()) }
+    var restoredSnapshot by rememberSaveable { mutableStateOf<CleanerSessionRestoredSnapshot?>(null) }
+    LaunchedEffect(restoredSession) {
+        val session = restoredSession
+        if (session != null) {
+            restoredSnapshot = CleanerSessionRestoredSnapshot(
+                processedCount = session.processedCount,
+                processedKeys = session.cards.filter { it.processed }.mapTo(HashSet()) { it.cardKey },
+                totalCount = session.totalCount,
+                keptCount = session.entity.keptCount,
+                favoritedCount = session.entity.favoritedCount,
+                trashedCount = session.entity.trashedCount,
+                trashedBytes = session.entity.trashedBytes,
+                trashedPhotoIds = session.entity.trashedPhotoIds
+            )
+        }
     }
-    val sessionTrashedBytes = remember(sessionHistory) { sessionHistory.sumOf { it.trashedBytes } }
+    val restoredProcessedCount = restoredSnapshot?.processedCount ?: 0
+    val restoredProcessedKeys = restoredSnapshot?.processedKeys ?: emptySet()
+    val restoredTotalCount = restoredSnapshot?.totalCount ?: 0
+    val restoredKeptCount = restoredSnapshot?.keptCount ?: 0
+    val restoredFavoritedCount = restoredSnapshot?.favoritedCount ?: 0
+    val restoredTrashedCount = restoredSnapshot?.trashedCount ?: 0
+    val restoredTrashedBytes = restoredSnapshot?.trashedBytes ?: 0L
+    val restoredTrashedPhotoIds = restoredSnapshot?.trashedPhotoIds ?: emptySet()
+    // The most recent Room snapshot includes decisions from before and after re-entry.
+    // Only bridge successful writes that the snapshot has not emitted yet.
+    val pendingHistory = remember(sessionHistory, restoredProcessedKeys) {
+        sessionHistory.filterNot { it.cardKey in restoredProcessedKeys }
+    }
+    val localKeptCount = pendingHistory.sumOf { it.keptDelta }
+    val localFavoritedCount = pendingHistory.sumOf { it.treasuredKeptDelta }
+    val localTrashedIds = remember(pendingHistory) {
+        pendingHistory.flatMapTo(LinkedHashSet()) { it.trashedIds }
+    }
+    val sessionTrashedIds = restoredTrashedPhotoIds + localTrashedIds
+    val localTrashedBytes = pendingHistory.sumOf { it.trashedBytes }
+    val sessionKeptCount = restoredKeptCount + localKeptCount
+    val sessionFavoritedCount = restoredFavoritedCount + localFavoritedCount
+    val sessionTrashedCount = restoredTrashedCount + localTrashedIds.count { it !in restoredTrashedPhotoIds }
+    val sessionTrashedBytes = restoredTrashedBytes + localTrashedBytes
 
     fun recordDecision(record: SessionDecisionRecord) {
+        val supersededRecord = sessionHistory.lastOrNull { it.cardKey == record.cardKey }
+        if (supersededRecord != null) {
+            sessionHistory = sessionHistory.filterNot { it.cardKey == record.cardKey }
+        }
         processedCardKeys = processedCardKeys + record.cardKey
         sessionHistory = sessionHistory + record
+        if (supersededRecord != null) {
+            onSessionDecisionReplace(supersededRecord, record)
+        } else {
+            onSessionDecision(record)
+        }
+    }
+
+    LaunchedEffect(cleanerMutationRejection) {
+        val rejection = cleanerMutationRejection ?: return@LaunchedEffect
+        if (rejection.cardKey in processedCardKeys) {
+            processedCardKeys = processedCardKeys - rejection.cardKey
+            val rejectedRecord = sessionHistory.lastOrNull { it.cardKey == rejection.cardKey }
+            sessionHistory = sessionHistory.filterNot { it.cardKey == rejection.cardKey }
+            rejectedRecord?.let(onSessionDecisionRollback)
+        }
+        onConsumeCleanerMutationRejection()
+    }
+
+    var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(cleanerSessionUndoNotice) {
+        val notice = cleanerSessionUndoNotice ?: return@LaunchedEffect
+        if (notice.sessionId == cleanerSessionId) {
+            processedCardKeys = processedCardKeys - notice.cardKey
+            // The DAO has already restored rows and reversed the session summary atomically.
+            sessionHistory = sessionHistory.filterNot { it.cardKey == notice.cardKey }
+            pendingRestoreFocusKey = notice.cardKey
+        }
+        onConsumeCleanerSessionUndoNotice()
     }
 
     var onlyFocusedDay by rememberSaveable(initialFocusDay) { mutableStateOf(false) }
 
-    val activeSessionQueue = remember(queue, processedCardKeys) {
-        if (processedCardKeys.isEmpty()) queue
-        else queue.filter { it.stableKey !in processedCardKeys }
+    val liveProcessedSessionKeys = restoredSession?.cards
+        ?.filter { it.processed }
+        ?.mapTo(HashSet()) { it.cardKey }
+        ?: emptySet()
+    val activeSessionQueue = remember(queue, processedCardKeys, restoredProcessedKeys, liveProcessedSessionKeys) {
+        val hiddenKeys = processedCardKeys + restoredProcessedKeys + liveProcessedSessionKeys
+        if (hiddenKeys.isEmpty()) queue
+        else queue.filter { it.stableKey !in hiddenKeys }
     }
 
     val focusedDayCount = remember(activeSessionQueue, initialFocusDay) {
@@ -210,86 +352,142 @@ fun ArcCleanerScreen(
     }
 
     var inspectingStack by remember { mutableStateOf<CleanupCardItem.BurstStack?>(null) }
-    var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
-    var lightboxContextPhotos by remember { mutableStateOf<List<PhotoItemEntity>>(emptyList()) }
-    var resumeBurstGroupIdAfterLightbox by remember { mutableStateOf<String?>(null) }
+    var burstSelectionOverrides by remember { mutableStateOf(emptyMap<String, Long>()) }
+    var burstTargetOverrides by remember { mutableStateOf(emptyMap<String, Map<Long, Boolean>>()) }
+    var assignmentTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
+    // 单击 = 原地展开（整理流程里不再进入查看器）；收起后若来自连拍对比则回到对比单。
+    var inPlacePhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
+    var resumeBurstGroupIdAfterInPlace by remember { mutableStateOf<String?>(null) }
+    // 长按 = 更多（归入相册 / 跳过 / 逐帧对比），取代原来常驻在决断钮下面的次级按钮行。
+    var moreTarget by remember { mutableStateOf<CleanupCardItem?>(null) }
+    // 每次决断后 4 秒的撤销条；serial 让连续两次同类决断也会重新计时。
+    var undoChip by remember { mutableStateOf<CleanerUndoChip?>(null) }
+    var undoChipSerial by remember { mutableStateOf(0L) }
     var shakeVisualPulse by remember { mutableStateOf(false) }
+    val pagerStateHolder = remember { mutableStateOf<PagerState?>(null) }
     var previousQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
-    var pendingRestoreFocusKey by remember { mutableStateOf<String?>(null) }
     var awaitingUndoRestore by remember { mutableStateOf(false) }
-    val initialQueueCount = remember(onlyFocusedDay, queue.isNotEmpty()) {
-        (displayedQueue.size + processedCardKeys.size).coerceAtLeast(1)
-    }
+    val initialQueueCount = maxOf(
+        restoredTotalCount,
+        displayedQueue.size + restoredProcessedCount + pendingHistory.size,
+        1
+    )
 
     fun performSessionUndo(triggeredByShake: Boolean): Boolean {
         val restoredKey = onUndoSession(triggeredByShake) ?: return false
+        // A persisted session receives CleanerSessionUndoNotice only after a successful
+        // restore (including any system consent). Keep its UI intact until then.
+        if (cleanerSessionId.isNotEmpty()) return true
         awaitingUndoRestore = true
         processedCardKeys = processedCardKeys - restoredKey
         val lastIdx = sessionHistory.indexOfLast { it.cardKey == restoredKey }
-        if (lastIdx >= 0) {
-            sessionHistory = sessionHistory.toMutableList().also { it.removeAt(lastIdx) }
-        } else if (sessionHistory.isNotEmpty()) {
-            sessionHistory = sessionHistory.dropLast(1)
+        val rolledBackRecord = if (lastIdx >= 0) {
+            sessionHistory[lastIdx].also {
+                sessionHistory = sessionHistory.toMutableList().also { mutable -> mutable.removeAt(lastIdx) }
+            }
+        } else {
+            null
         }
+        rolledBackRecord?.let(onSessionDecisionRollback)
         pendingRestoreFocusKey = restoredKey
         return true
     }
 
-    val handleTrashSingle: (PhotoItemEntity) -> Unit = { photo ->
-        recordDecision(
+    val committingCards = remember { mutableSetOf<String>() }
+    fun commitDecision(
+        record: SessionDecisionRecord,
+        chipKind: CleanerUndoChipKind = CleanerUndoChipKind.GENERIC,
+        apply: ((Boolean) -> Unit) -> Unit
+    ) {
+        if (!committingCards.add(record.cardKey)) return
+        apply { success ->
+            committingCards.remove(record.cardKey)
+            if (success) {
+                recordDecision(record)
+                undoChipSerial += 1
+                undoChip = CleanerUndoChip(
+                    kind = chipKind,
+                    count = when (chipKind) {
+                        CleanerUndoChipKind.TRASH -> record.trashedIds.size
+                        else -> record.keptDelta
+                    }.coerceAtLeast(1),
+                    serial = undoChipSerial
+                )
+            }
+        }
+    }
+    val handleTrashSingle: (PhotoItemEntity) -> Unit = trashSingle@{ photo ->
+        if (!canActOnMedia(listOf(photo))) return@trashSingle
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
                 trashedIds = setOf(photo.id),
-                trashedBytes = photo.fileSizeBytes
-            )
-        )
-        onTrashPhoto(photo)
+                trashedBytes = if (photo.isSample) 0 else photo.fileSizeBytes
+            ),
+            CleanerUndoChipKind.TRASH
+        ) { done -> onTrashPhoto(photo, done) }
     }
-    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = { photo, favorite ->
-        recordDecision(
+    val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = keepSingle@{ photo, favorite ->
+        if (!canActOnMedia(listOf(photo))) return@keepSingle
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = "single_${photo.id}",
                 keptDelta = 1,
-                favoritedDelta = if (favorite) 1 else 0
-            )
-        )
-        onKeepPhoto(photo, favorite)
+                treasuredKeptDelta = if (favorite || photo.isFavorite) 1 else 0
+            ),
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
+        ) { done -> onKeepPhoto(photo, favorite, done) }
     }
-    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = { stack, favorite ->
-        recordDecision(
+    val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = keepStack@{ stack, favorite ->
+        if (!canActOnMedia(stack.photos)) return@keepStack
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
                 keptDelta = stack.photos.size,
-                favoritedDelta = if (favorite) 1 else 0
-            )
-        )
-        onKeepEntireStack(stack, favorite)
+                treasuredKeptDelta = stack.photos.count { it.isFavorite } +
+                    if (favorite && !stack.bestPhoto.isFavorite) 1 else 0
+            ),
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
+        ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
-    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity) -> Unit = { stack, chosen ->
-        val others = stack.photos.filter { it.id != chosen.id }
-        recordDecision(
+    val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>?) -> Unit = keepBest@{ stack, chosen, explicitTargetIds ->
+        if (!canActOnMedia(stack.photos)) return@keepBest
+        val others = if (explicitTargetIds != null) {
+            stack.photos.filter { it.id in explicitTargetIds && it.id != chosen.id }
+        } else {
+            stack.photos.filter { it.id != chosen.id && !it.isFavorite }
+        }
+        val trashedIdSet = others.mapTo(HashSet()) { it.id }
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
-                keptDelta = 1,
-                trashedIds = others.mapTo(HashSet()) { it.id },
-                trashedBytes = others.sumOf { it.fileSizeBytes }
-            )
-        )
-        onKeepBestInStack(stack, chosen)
+                keptDelta = stack.photos.size - others.size,
+                treasuredKeptDelta = stack.photos.count { it.id !in trashedIdSet && it.isFavorite },
+                trashedIds = trashedIdSet,
+                trashedBytes = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
+            ),
+            if (trashedIdSet.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
+        ) { done -> onKeepBestInStackSelection(stack, chosen, trashedIdSet, done) }
     }
-    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = { stack ->
-        recordDecision(
+    val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
+        if (!canActOnMedia(stack.photos)) return@trashStack
+        // 整组快速舍弃仍是批量动作：已珍藏帧默认留在原处，避免在未见逐帧列表时被连带移走。
+        val targets = stack.photos.filter { !it.isFavorite }
+        commitDecision(
             SessionDecisionRecord(
                 cardKey = stack.stableKey,
-                trashedIds = stack.photos.mapTo(HashSet()) { it.id },
-                trashedBytes = stack.totalBytes
-            )
-        )
-        onTrashEntireStack(stack)
+                keptDelta = stack.photos.size - targets.size,
+                treasuredKeptDelta = stack.photos.count { it.isFavorite },
+                trashedIds = targets.mapTo(HashSet()) { it.id },
+                trashedBytes = targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
+            ),
+            if (targets.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
+        ) { done -> onTrashEntireStack(stack, done) }
     }
 
     val shakeDetector = remember(context) { ShakeDetector(context) }
-    LaunchedEffect(shakeDetector) {
+    LaunchedEffect(shakeDetector, shakeUndoEnabled) {
+        if (!shakeUndoEnabled) return@LaunchedEffect
         shakeDetector.shakeEvents.collect {
             val undone = performSessionUndo(triggeredByShake = true)
             if (undone) {
@@ -299,6 +497,12 @@ fun ArcCleanerScreen(
                 shakeVisualPulse = false
             }
         }
+    }
+
+    LaunchedEffect(undoChip?.serial) {
+        if (undoChip == null) return@LaunchedEffect
+        delay(MotionTokens.UNDO_WINDOW_MS)
+        undoChip = null
     }
 
     LaunchedEffect(displayedQueue) {
@@ -319,9 +523,7 @@ fun ArcCleanerScreen(
         inspectingStack = updated
     }
 
-    ArtisticGalleryBackdrop(
-        modifier = modifier
-    ) {
+    DecoPaperGround(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -331,65 +533,65 @@ fun ArcCleanerScreen(
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Top Bar — unified frosted glass orbs + glowing coral telemetry pill
+            // Top Bar — 方章返回/撤销 + 画报题名 + 已释放空间朱红计费章
             val isDarkHeader = LocalIsDarkTheme.current
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    GalleryHeaderOrbButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("cleaner_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = InkPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when {
-                                displayedQueue.isEmpty() -> "本次整理完毕"
-                                onlyFocusedDay && initialFocusDay != null -> "${initialFocusDay}日 · 剩余 ${displayedQueue.size} 项"
-                                includeReviewed -> "重温模式 · 剩余 ${displayedQueue.size} 项"
-                                else -> "剩余 ${displayedQueue.size} 项待整理"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkSecondary,
-                            modifier = Modifier.semantics {
-                                liveRegion = LiveRegionMode.Polite
-                            }
-                        )
-                    }
+            val vermInk = DecoVermInk
+            // Exact-set tasks should keep the month and count readable, not squeeze them between seals.
+            val stackedHeader = !compactLandscape &&
+                (entrySource.perPhoto || configuration.screenWidthDp <= 360 || largeActionText)
+            @Composable fun headerTitle(modifier: Modifier) {
+                Column(modifier = modifier) {
+                    // 审稿台刊头：等宽小字报「第几张 / 共几张」，题名用画报展示体。
+                    val total = initialQueueCount.coerceAtLeast(displayedQueue.size)
+                    val reviewed = (total - displayedQueue.size).coerceAtLeast(0)
+                    MonoLine(
+                        text = if (total > 0) "审稿台 · REVIEW DESK · ${pad2(reviewed)} / ${pad2(total)}" else "审稿台 · REVIEW DESK",
+                        color = DecoGold,
+                        modifier = Modifier.testTag("cleaner_desk_kicker")
+                    )
+                    Text(
+                        text = title,
+                        modifier = Modifier.testTag("cleaner_header_title"),
+                        style = EditorialText.disp(if (stackedHeader) 28.sp else 22.sp, spacing = 1.sp),
+                        color = DecoInkOnGround,
+                        maxLines = if (stackedHeader) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            displayedQueue.isEmpty() -> stringResource(R.string.cleaner_finished)
+                            onlyFocusedDay && initialFocusDay != null -> stringResource(R.string.cleaner_remaining_day, initialFocusDay, displayedQueue.size)
+                            includeReviewed && restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_remaining, displayedQueue.size)
+                            includeReviewed -> stringResource(R.string.cleaner_revisit_remaining, displayedQueue.size)
+                            restoredProcessedCount > 0 -> stringResource(R.string.cleaner_restored_pending, displayedQueue.size)
+                            else -> stringResource(R.string.cleaner_remaining_pending, displayedQueue.size)
+                        },
+                        style = DecoType.Meta,
+                        color = DecoGold,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                    )
                 }
-
-                // Dynamic Session Reclaimable Storage Micro-Pill (aligned with Bookshelf ledger pill)
+            }
+            @Composable fun backSeal() {
+                val parent = stringResource(entrySource.parentLabelRes())
+                DecoBackLink(
+                    parentLabel = parent,
+                    onClick = onBack,
+                    testTag = "cleaner_back_button",
+                    contentDescriptionText = stringResource(R.string.back_to_cd, parent)
+                )
+            }
+            @Composable fun storageCounter() {
+                // Dynamic Session Reclaimable Storage Chip (deco 画片章 · 等价迁移)
                 val hasTrashedInSession = sessionTrashedBytes > 0L
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (isDarkHeader) SurfacePure.copy(alpha = 0.78f) else SurfacePure.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(3.dp),
+                    color = DecoMat.copy(alpha = 0.9f),
                     border = BorderStroke(
-                        0.85.dp,
-                        if (hasTrashedInSession) CoralDanger.copy(alpha = 0.42f)
-                        else if (isDarkHeader) HairlineBorder else GlassSpecularRimStart
+                        1.dp,
+                        if (hasTrashedInSession) DecoVerm.copy(alpha = 0.6f) else DecoGold.copy(alpha = 0.55f)
                     ),
                     shadowElevation = 0.dp,
                     modifier = Modifier.testTag("dynamic_storage_counter")
@@ -403,62 +605,88 @@ fun ArcCleanerScreen(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (hasTrashedInSession) CoralDanger else InkTertiary.copy(alpha = 0.45f))
+                                .background(if (hasTrashedInSession) DecoVerm else DecoGold.copy(alpha = 0.45f))
                         )
                         Text(
                             text = formatStorageSize(sessionTrashedBytes),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            fontFamily = DecoDataFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = if (hasTrashedInSession) CoralDanger else InkSecondary
+                            color = if (hasTrashedInSession) vermInk else DecoInkOnGround.copy(alpha = 0.72f)
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                GalleryHeaderOrbButton(
-                    onClick = {
-                        if (performSessionUndo(triggeredByShake = false)) {
-                            haptics.undoPulse()
-                        }
-                    },
-                    enabled = undoStackDepth > 0,
-                    modifier = Modifier.testTag("cleaner_undo_button")
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Undo,
-                        contentDescription = stringResource(R.string.cd_undo),
-                        tint = if (undoStackDepth > 0) CobaltPrimary else InkTertiary.copy(alpha = 0.45f),
-                        modifier = Modifier.size(19.dp)
-                    )
+                    backSeal()
+                    if (stackedHeader) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        headerTitle(Modifier.weight(1f))
+                    }
+                    storageCounter()
+                }
+                if (stackedHeader) {
+                    headerTitle(Modifier.fillMaxWidth().padding(horizontal = 4.dp))
                 }
             }
 
-            // Razor-thin animated cleanup progress indicator
+            // 金刻度进度：24 格金尺（已决=实金 / 未决=弱金）
             if (initialQueueCount > 0) {
                 val progressTarget = (1f - (displayedQueue.size.toFloat() / initialQueueCount.toFloat())).coerceIn(0.04f, 1f)
-                val animatedProgress by animateFloatAsState(
+                // State<Float> 不解构：动画值只在 Canvas 绘制期读取，弹簧推进期间 0 重组
+                // （此前 24 个 Box 随 animateFloatAsState 每帧整体重组）
+                val animatedProgressState = animateFloatAsState(
                     targetValue = if (displayedQueue.isEmpty()) 1f else progressTarget,
                     animationSpec = spring(stiffness = Spring.StiffnessLow),
                     label = "cleaner_progress"
                 )
-                Box(
+                val rulerGold = DecoGold
+                val queueDrained = displayedQueue.isEmpty()
+                val rulerVerm = DecoVerm
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 4.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(SurfaceMuted)
+                        .padding(bottom = 6.dp)
+                        .height(10.dp)
+                        .testTag("cleaner_tick_ruler")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animatedProgress)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(if (displayedQueue.isEmpty()) EmeraldKeep else CobaltPrimary)
-                    )
+                    // 审稿台刻度尺：48 根细刻度，每 6 根一长；已审为实金，未审弱金，朱红游标标出当前位置。
+                    val tickCount = 48
+                    val stroke = 1.5.dp.toPx()
+                    val step = (size.width - stroke) / (tickCount - 1)
+                    val progress = if (queueDrained) 1f else animatedProgressState.value
+                    val filled = (progress * tickCount).roundToInt().coerceIn(0, tickCount)
+                    val dimGold = rulerGold.copy(alpha = 0.26f)
+                    for (index in 0 until tickCount) {
+                        val long = index % 6 == 0
+                        val h = if (long) size.height else size.height * 0.55f
+                        val x = stroke / 2f + index * step
+                        drawLine(
+                            color = if (index < filled) rulerGold else dimGold,
+                            start = Offset(x, size.height),
+                            end = Offset(x, size.height - h),
+                            strokeWidth = stroke
+                        )
+                    }
+                    if (!queueDrained) {
+                        val cx = stroke / 2f + (progress * (tickCount - 1)).coerceIn(0f, (tickCount - 1).toFloat()) * step
+                        drawLine(
+                            color = rulerVerm,
+                            start = Offset(cx, size.height),
+                            end = Offset(cx, 0f),
+                            strokeWidth = 2.5.dp.toPx()
+                        )
+                    }
                 }
             }
 
@@ -467,9 +695,11 @@ fun ArcCleanerScreen(
                 enter = fadeIn() + slideInVertically(),
                 exit = fadeOut() + slideOutVertically()
             ) {
+                // 摇一摇撤销 · 朱红通栏脉冲 toast（纸黄字压朱红底）
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = CobaltPrimary,
+                    shape = RoundedCornerShape(3.dp),
+                    color = DecoVerm,
+                    border = BorderStroke(1.dp, DecoPaperCream.copy(alpha = 0.22f)),
                     modifier = Modifier.padding(bottom = 6.dp)
                 ) {
                     Row(
@@ -477,22 +707,42 @@ fun ArcCleanerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.PhoneAndroid,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.PHONE,
+                            color = DecoPaperCream,
+                            iconSize = 15.dp
                         )
                         Text(
                             text = stringResource(R.string.shake_undo_toast),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            style = DecoType.Reading,
+                            color = DecoPaperCream
                         )
                     }
                 }
             }
 
-            if (displayedQueue.isEmpty()) {
+            var completionPersisted by rememberSaveable { mutableStateOf(false) }
+            val queueKeys = remember(queue) { queue.mapTo(HashSet()) { it.stableKey } }
+            val waitingForAccess = restoredSession?.cards.orEmpty().any {
+                !it.processed && it.cardKey !in processedCardKeys && it.cardKey !in queueKeys
+            }
+            val completionBlocked = waitingForAccess || waitingForMedia
+            LaunchedEffect(activeSessionQueue.isEmpty(), canPersistCompletion, completionBlocked) {
+                if (!completionBlocked && !completionPersisted && canPersistCompletion && activeSessionQueue.isEmpty() &&
+                    (processedCardKeys.isNotEmpty() || restoredTotalCount > 0)
+                ) {
+                    completionPersisted = true
+                    onSessionCompleted()
+                }
+            }
+
+            if (displayedQueue.isEmpty() && activeSessionQueue.isEmpty() && waitingForMedia) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.scan_cleaner_waiting_for_media), color = DecoInkOnGround)
+                }
+            } else if (displayedQueue.isEmpty() && waitingForAccess) {
+                Text(stringResource(R.string.cleaner_access_paused), color = DecoInkOnGround, modifier = Modifier.padding(20.dp))
+            } else if (displayedQueue.isEmpty()) {
                 CleanupCompletedCelebration(
                     title = title,
                     monthNumber = monthNumber,
@@ -500,11 +750,33 @@ fun ArcCleanerScreen(
                     remainingInFullQueue = if (onlyFocusedDay) activeSessionQueue.size else 0,
                     sessionKeptCount = sessionKeptCount,
                     sessionFavoritedCount = sessionFavoritedCount,
-                    sessionTrashedCount = sessionTrashedIds.size,
+                    sessionTrashedCount = sessionTrashedCount,
                     sessionTrashedBytes = sessionTrashedBytes,
                     entrySource = entrySource,
                     onContinueFullMonth = { onlyFocusedDay = false },
                     onOpenVault = { onOpenVaultForSession(sessionTrashedIds) },
+                    onOpenMonthlyTreasures = if (yearNumber != null && monthNumber != null) {
+                        { onOpenTreasureGallery(yearNumber, monthNumber) }
+                    } else {
+                        null
+                    },
+                    onUndoLast = if (undoStackDepth > 0) {
+                        {
+                            if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                        }
+                    } else {
+                        null
+                    },
+                    coverYear = yearNumber,
+                    yearCoverCandidates = yearCoverCandidates,
+                    onSelectYearbookCover = if (yearCoverCandidates.isNotEmpty()) {
+                        { photo ->
+                            haptics.swipeKeepConfirm()
+                            onSelectYearbookCover(photo)
+                        }
+                    } else {
+                        null
+                    },
                     onDone = onBack,
                     modifier = Modifier.weight(1f)
                 )
@@ -520,6 +792,7 @@ fun ArcCleanerScreen(
                     initialPage = initialFocusIndex.coerceIn(0, displayedQueue.lastIndex),
                     pageCount = { displayedQueue.size }
                 )
+                SideEffect { pagerStateHolder.value = pagerState }
                 var hasAppliedInitialFocus by remember(initialFocusDay) {
                     mutableStateOf(initialFocusDay == null || displayedQueue.isNotEmpty())
                 }
@@ -528,12 +801,12 @@ fun ArcCleanerScreen(
                 val safePage = pagerState.currentPage.coerceIn(0, displayedQueue.lastIndex)
                 val activeItem = displayedQueue[safePage]
 
-                LaunchedEffect(displayedQueue.size, pendingRestoreFocusKey, onlyFocusedDay) {
+                LaunchedEffect(displayedQueue, pendingRestoreFocusKey, onlyFocusedDay) {
                     if (displayedQueue.isEmpty()) return@LaunchedEffect
                     val restoreKey = pendingRestoreFocusKey
                     if (restoreKey != null) {
                         val restoreIdx = displayedQueue.indexOfFirst { it.stableKey == restoreKey }
-                        pendingRestoreFocusKey = null
+                        if (restoreIdx >= 0) pendingRestoreFocusKey = null
                         if (restoreIdx in displayedQueue.indices && restoreIdx != pagerState.currentPage) {
                             runCatching { pagerState.scrollToPage(restoreIdx) }
                         }
@@ -567,11 +840,13 @@ fun ArcCleanerScreen(
                         }
                 }
 
+                @Composable
+                fun cleanerDateStrip() {
                 // Frameless Live Date Status Strip & Optional Single-Day Isolation Toggle
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
+                        .padding(horizontal = if (compactLandscape) 4.dp else 20.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -579,30 +854,32 @@ fun ArcCleanerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(DecoGround.copy(alpha = 0.42f))
+                            .border(1.dp, DecoInkOnGround.copy(alpha = 0.12f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                             .semantics(mergeDescendants = true) {}
                             .testTag("cleaner_active_date_pill")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.CalendarToday,
-                            contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(12.dp)
+                        DecoIcon(
+                            kind = DecoIconKind.CALENDAR,
+                            color = DecoInkOnGround.copy(alpha = 0.72f),
+                            iconSize = 12.dp
                         )
                         Text(
-                            text = "${activeItem.primaryPhoto.month}月${activeItem.primaryPhoto.day}日 · ${safePage + 1}/${displayedQueue.size}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
-                            color = InkSecondary
+                            text = stringResource(R.string.cleaner_active_date_progress, activeItem.primaryPhoto.month, activeItem.primaryPhoto.day, safePage + 1, displayedQueue.size),
+                            style = DecoType.Meta,
+                            color = DecoInkOnGround
                         )
                     }
 
                     if (initialFocusDay != null && (focusedDayCount > 0 || onlyFocusedDay)) {
+                        val onGold = if (isDarkHeader) DecoGround else DecoMat
                         Surface(
                             onClick = { onlyFocusedDay = !onlyFocusedDay },
-                            shape = RoundedCornerShape(50),
-                            color = if (onlyFocusedDay) CobaltPrimary else CobaltSoft.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(3.dp),
+                            color = if (onlyFocusedDay) DecoGold else Color.Transparent,
+                            border = BorderStroke(1.dp, if (onlyFocusedDay) DecoGold else DecoInkOnGround.copy(alpha = 0.12f)),
                             modifier = Modifier.testTag("cleaner_day_filter_toggle")
                         ) {
                             Row(
@@ -610,35 +887,40 @@ fun ArcCleanerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.FilterList,
-                                    contentDescription = null,
-                                    tint = if (onlyFocusedDay) Color.White else CobaltPrimary,
-                                    modifier = Modifier.size(12.dp)
+                                DecoIcon(
+                                    kind = DecoIconKind.FILTER,
+                                    color = if (onlyFocusedDay) onGold else DecoGold,
+                                    iconSize = 12.dp
                                 )
                                 Text(
                                     text = if (onlyFocusedDay) {
-                                        "仅看 ${initialFocusDay}日 · 切回整月"
+                                        stringResource(R.string.cleaner_only_day_active, initialFocusDay)
                                     } else {
-                                        "仅看 ${initialFocusDay}日 ($focusedDayCount)"
+                                        stringResource(R.string.cleaner_only_day_enable, initialFocusDay, focusedDayCount)
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (onlyFocusedDay) Color.White else CobaltPrimary
-                                )
+                                    style = DecoType.ActionCompact,
+                                    color = if (onlyFocusedDay) onGold else DecoInkOnGround
+                                    )
                             }
                         }
                     }
                 }
 
+                }
+
+                @Composable
+                fun cleanerMediaStage(modifier: Modifier = Modifier) {
                 // Curved Chronological Arc Stage
                 BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val cardWidth = (maxWidth * 0.75f).coerceIn(244.dp, 326.dp)
+                    // 卡宽同时受宽与高约束：卡比例 0.75（宽:高），纵向溢出会压住日期 pill 与金刻度
+                    val widthShare = if (compactLandscape) 0.82f else 0.75f
+                    val cardWidth = minOf(
+                        (maxWidth * widthShare).coerceAtMost(326.dp),
+                        (maxHeight * 0.92f) * 0.75f
+                    ).coerceAtLeast(96.dp)
                     val sidePad = ((maxWidth - cardWidth) / 2f).coerceAtLeast(24.dp)
 
                     HorizontalPager(
@@ -654,425 +936,466 @@ fun ArcCleanerScreen(
                         val isFocused = index == safePage
 
                         key(item.stableKey) {
-                            ModernArcSwipeCard(
-                                item = item,
-                                pageOffsetProvider = {
-                                    val raw = pagerState.currentPageOffsetFraction
-                                    val safeFrac = if (raw.isFinite()) raw else 0f
-                                    (pagerState.currentPage - index) + safeFrac
-                                },
-                                isFocused = isFocused,
-                                isVideoPlaybackActive = isFocused && lightboxPhoto == null,
-                                haptics = haptics,
-                                onSwipeUpTrash = {
-                                    haptics.swipeDeleteConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
-                                        is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
-                                    }
-                                },
-                                onSwipeDownKeep = {
-                                    haptics.swipeKeepConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
-                                        is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
-                                    }
-                                },
-                                onFavoriteAction = {
-                                    haptics.swipeKeepConfirm()
-                                    when (item) {
-                                        is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, true)
-                                        is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, true)
-                                    }
-                                },
-                                onTapCard = {
-                                    when {
-                                        !isFocused -> scope.launch {
-                                            if (index in displayedQueue.indices) {
-                                                runCatching { pagerState.animateScrollToPage(index) }
+                            Box(
+                                contentAlignment = if (compactLandscape) Alignment.Center else Alignment.BottomCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = if (compactLandscape) 0.dp else 4.dp)
+                            ) {
+                                ModernArcSwipeCard(
+                                    item = item,
+                                    pageOffsetProvider = {
+                                        val raw = pagerState.currentPageOffsetFraction
+                                        val safeFrac = if (raw.isFinite()) raw else 0f
+                                        (pagerState.currentPage - index) + safeFrac
+                                    },
+                                    isFocused = isFocused,
+                                    isVideoPlaybackActive = isFocused && inPlacePhoto == null && moreTarget == null,
+                                    haptics = haptics,
+                                    onSwipeUpTrash = {
+                                        haptics.swipeDeleteConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
+                                            is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
+                                        }
+                                    },
+                                    onSwipeDownKeep = {
+                                        haptics.swipeKeepConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
+                                            is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
+                                        }
+                                    },
+                                    onFavoriteAction = {
+                                        haptics.swipeKeepConfirm()
+                                        when (item) {
+                                            is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, true)
+                                            is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, true)
+                                        }
+                                    },
+                                    onTapCard = {
+                                        when {
+                                            !isFocused -> scope.launch {
+                                                if (index in displayedQueue.indices) {
+                                                    runCatching { pagerState.animateScrollToPage(index) }
+                                                }
+                                            }
+                                            // 连拍的「原地展开」就是把整组摊开逐帧看。
+                                            item is CleanupCardItem.BurstStack -> inspectingStack = item
+                                            item is CleanupCardItem.SinglePhoto -> {
+                                                resumeBurstGroupIdAfterInPlace = null
+                                                inPlacePhoto = item.photo
                                             }
                                         }
-                                        item is CleanupCardItem.BurstStack -> inspectingStack = item
-                                        item is CleanupCardItem.SinglePhoto -> {
-                                            resumeBurstGroupIdAfterLightbox = null
-                                            lightboxContextPhotos = displayedQueue.map { it.primaryPhoto }
-                                            lightboxPhoto = item.photo
-                                        }
-                                    }
-                                },
-                                onOpenFullscreen = { photo ->
-                                    resumeBurstGroupIdAfterLightbox = null
-                                    lightboxContextPhotos = if (item is CleanupCardItem.BurstStack) {
-                                        item.photos
-                                    } else {
-                                        displayedQueue.map { it.primaryPhoto }
-                                    }
-                                    lightboxPhoto = photo
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                // Interactive "Arc as Time Scale" scrubber with Burst markers
-                ArcTimeScaleScrubber(
-                    queue = displayedQueue,
-                    currentIndex = safePage,
-                    sortOrder = timelineSortOrder,
-                    onJumpToIndex = { targetIdx ->
-                        if (targetIdx in displayedQueue.indices && targetIdx != pagerState.currentPage) {
-                            scope.launch {
-                                runCatching { pagerState.scrollToPage(targetIdx) }
+                                    },
+                                    onOpenFullscreen = { photo ->
+                                        resumeBurstGroupIdAfterInPlace = null
+                                        inPlacePhoto = photo
+                                    },
+                                    onLongPress = {
+                                        if (isFocused) moreTarget = item
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
-                )
+                    }
 
-                // Crisp Date & Metadata Stamp below the Arc
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                ) {
-                    Text(
-                        text = formatPhotoDateTime(activeItem.primaryPhoto.takenAtMillis),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = InkPrimary
+                    CleanerUndoChipBar(
+                        chip = undoChip,
+                        canUndo = undoStackDepth > 0,
+                        onUndo = {
+                            if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                            undoChip = null
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                }
+
+                }
+
+                @Composable
+                fun cleanerMetadataRow() {
+                    val photo = activeItem.primaryPhoto
+                    val location = photo.locationName.orEmpty()
+                    val showDuration = !compactLandscape && photo.isVideo
+                    val size = formatStorageSize(activeItem.totalBytes).replace(' ', '\u00a0')
+                    val metadataLine = buildString {
+                        append(formatPhotoDateTime(photo.takenAtMillis))
+                        if (location.isNotEmpty()) {
+                            append(" · ")
+                            append(location)
+                        }
+                        if (showDuration) {
+                            append(" · ")
+                            append(formatVideoDuration(photo.durationMs))
+                        }
+                    }
                     Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = if (compactLandscape) 4.dp else 24.dp)
+                            .testTag("cleaner_metadata"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        activeItem.primaryPhoto.locationName?.let { loc ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Filled.LocationOn,
-                                    contentDescription = null,
-                                    tint = CobaltPrimary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = loc,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = InkSecondary
-                                )
-                            }
-                        }
-                        if (activeItem.primaryPhoto.isVideo) {
-                            Text(
-                                text = "视频 ${formatVideoDuration(activeItem.primaryPhoto.durationMs)}",
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = VioletVideo
-                            )
-                        }
                         Text(
-                            text = formatStorageSize(activeItem.totalBytes),
-                            fontFamily = JetBrainsMonoFontFamily,
+                            text = metadataLine,
+                            style = DecoType.Data,
+                            color = DecoInkOnGround,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).testTag("cleaner_metadata_datetime")
+                        )
+                        Text(
+                            text = size,
+                            fontFamily = DecoDataFontFamily,
                             fontSize = 12.sp,
-                            color = InkSecondary
+                            color = DecoInkOnGround.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("cleaner_metadata_size")
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                @Composable
+                fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
+                    // 主 CTA 明确说出将保留哪一帧。朱红只给「移出」，这一条是保留，用纸面加金线；
+                    // 会一并移出的其余帧，只在说明里用朱红点出数量。
+                    val bestFrameNumber = current.photos.indexOfFirst { it.id == current.bestPhoto.id }
+                        .takeIf { it >= 0 }?.plus(1) ?: 1
+                    val keepBestTitle = stringResource(R.string.cleaner_keep_best_only, bestFrameNumber)
+                    val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(burstBestHeight)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(DecoMat.copy(alpha = 0.94f))
+                            .border(1.dp, DecoGold.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "$keepBestTitle。$keepBestDetail"
+                            }
+                            .clickable(role = Role.Button) {
+                                haptics.swipeDeleteConfirm()
+                                handleKeepBestInStack(current, current.bestPhoto, null)
+                            }
+                            .padding(horizontal = 10.dp)
+                            .testTag("keep_best_burst_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .border(1.2.dp, DecoGold, RoundedCornerShape(2.dp))
+                                    .clickable {
+                                        resumeBurstGroupIdAfterInPlace = null
+                                        inPlacePhoto = current.bestPhoto
+                                    }
+                                    .testTag("burst_best_thumb_preview")
+                            ) {
+                                PhotoArtwork(
+                                    photo = current.bestPhoto,
+                                    contentDescription = stringResource(R.string.cleaner_open_best_preview_cd),
+                                    showVideoBadge = false,
+                                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
+                                    targetSizePx = 128,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = keepBestTitle,
+                                    style = DecoType.Action.copy(
+                                        fontSize = if (largeActionText) 15.sp else 18.sp,
+                                        lineHeight = if (largeActionText) 20.sp else 24.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = DecoInkOnGround,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = keepBestDetail,
+                                    style = DecoType.Meta,
+                                    color = DecoVermInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!largeActionText) Surface(
+                                shape = RoundedCornerShape(2.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_save_size, formatStorageSize(current.nonBestBytes)),
+                                    style = DecoType.Meta,
+                                    color = DecoGold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
-                // Fixed-height Action Deck: eliminates vertical layout shift when swiping between
-                // SinglePhoto and BurstStack items!
-                Box(
-                    contentAlignment = Alignment.Center,
+                @Composable
+                fun cleanerGestureHint() {
+                    // 原来的「手势决断区」是一块可以拖的假卡片：两套拖拽、两种语义。
+                    // 现在卡片本身就是唯一的拖拽对象，这里只留一行说明。
+                    Text(
+                        text = stringResource(R.string.cleaner_gesture_hint),
+                        style = DecoType.Meta,
+                        color = DecoInkOnGround.copy(alpha = 0.62f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cleaner_gesture_hint")
+                    )
+                }
+
+                @Composable
+                fun cleanerAdaptiveAccessory() {
+                    if (compactLandscape && activeItem !is CleanupCardItem.BurstStack) return
+                    // 单张与连拍共用同一高度的槽位：连拍放「保留第 N 张」，单张放手势说明。
+                    // 这样切换卡片时，卡片、元数据和三枚印都不会上下跳。
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
+                            .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
+                            .then(if (compactLandscape) Modifier else Modifier.height(burstBestHeight))
+                    ) {
+                        when (val current = activeItem) {
+                            is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
+                            is CleanupCardItem.SinglePhoto -> cleanerGestureHint()
+                        }
+                    }
+                }
+
+                @Composable
+                fun cleanerActionDeck() {
+                // 审稿台三枚印：移出（朱红实印）· 留下（金环主印，最大）· 珍藏（金环小章）。
+                // 次级动作（归入相册 / 跳过 / 逐帧对比）都收进长按「更多」。
+                val sideOrb = if (compactLandscape) 48.dp else 56.dp
+                val mainOrb = if (compactLandscape) 60.dp else 72.dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(114.dp)
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = if (compactLandscape) 4.dp else 10.dp)
                 ) {
                     AnimatedContent(
                         targetState = activeItem,
                         contentKey = { it is CleanupCardItem.BurstStack },
                         transitionSpec = {
-                            fadeIn(tween(170)) togetherWith fadeOut(tween(130))
+                            fadeIn(tween(MotionTokens.FADE_IN_MS)) togetherWith fadeOut(tween(MotionTokens.FADE_OUT_MS))
                         },
                         label = "arc_action_deck"
                     ) { current ->
-                        when (current) {
-                            is CleanupCardItem.BurstStack -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    // Sculpted Satin Obsidian primary CTA with best-frame preview & savings pill
-                                    val palette = LocalFlipYearPalette.current
-                                    val satinBrush = activeChromeSatinBrush()
-                                    val burstShape = RoundedCornerShape(18.dp)
-                                    val burstBorder = remember(palette) {
-                                        Brush.linearGradient(
-                                            listOf(
-                                                palette.activeChromeBorderStart,
-                                                Color.White.copy(alpha = 0.14f),
-                                                palette.activeChromeBorderEnd
-                                            )
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(54.dp)
-                                            .shadow(10.dp, burstShape, spotColor = InkPrimary.copy(alpha = 0.30f))
-                                            .clip(burstShape)
-                                            .drawBehind {
-                                                drawRect(brush = satinBrush)
-                                                drawLine(
-                                                    color = Color.White.copy(alpha = 0.26f),
-                                                    start = Offset(0f, 0.8.dp.toPx()),
-                                                    end = Offset(size.width, 0.8.dp.toPx()),
-                                                    strokeWidth = 1.dp.toPx()
-                                                )
-                                            }
-                                            .border(1.dp, burstBorder, burstShape)
-                                            .clickable {
-                                                haptics.swipeDeleteConfirm()
-                                                handleKeepBestInStack(current, current.bestPhoto)
-                                            }
-                                            .padding(horizontal = 10.dp)
-                                            .testTag("keep_best_burst_button")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .clip(RoundedCornerShape(9.dp))
-                                                    .border(1.2.dp, SolarAmber, RoundedCornerShape(9.dp))
-                                                    .clickable {
-                                                        resumeBurstGroupIdAfterLightbox = null
-                                                        lightboxContextPhotos = current.photos
-                                                        lightboxPhoto = current.bestPhoto
-                                                    }
-                                                    .testTag("burst_best_thumb_preview")
-                                            ) {
-                                                PhotoArtwork(
-                                                    photo = current.bestPhoto,
-                                                    contentDescription = "点击查看大图预览最佳帧",
-                                                    showVideoBadge = false,
-                                                    downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                                                    targetSizePx = 128,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = "仅保留最佳帧",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "画质 ${current.bestPhoto.qualityScore} · 其余 ${current.photos.size - 1} 张进回收站",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White.copy(alpha = 0.74f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = Color.White.copy(alpha = 0.14f),
-                                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f))
-                                            ) {
-                                                Text(
-                                                    text = "省 ${formatStorageSize(current.nonBestBytes)}",
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 11.sp,
-                                                    color = Color(0xFFFDE68A),
-                                                    maxLines = 1,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        GalleryActionButton(
-                                            text = "全部保留",
-                                            onClick = {
-                                                haptics.swipeKeepConfirm()
-                                                handleKeepEntireStack(current, false)
-                                            },
-                                            tone = GalleryButtonTone.GLASS,
-                                            leadingIcon = Icons.Filled.Check,
-                                            height = 48.dp,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("keep_all_burst_button")
-                                        )
-                                        GalleryActionButton(
-                                            text = "对比(${current.photos.size})",
-                                            onClick = { inspectingStack = current },
-                                            tone = GalleryButtonTone.GLASS,
-                                            leadingIcon = Icons.Filled.Compare,
-                                            height = 48.dp,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("compare_burst_button")
-                                        )
-                                        GalleryActionButton(
-                                            text = "整组回收",
-                                            onClick = {
-                                                haptics.swipeDeleteConfirm()
-                                                handleTrashEntireStack(current)
-                                            },
-                                            tone = GalleryButtonTone.DANGER_GLASS,
-                                            leadingIcon = Icons.Filled.DeleteOutline,
-                                            height = 48.dp,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("trash_burst_button")
-                                        )
-                                    }
+                        val isBurst = current is CleanupCardItem.BurstStack
+                        CleanerDecisionOrbs(
+                            sideOrbSize = sideOrb,
+                            mainOrbSize = mainOrb,
+                            trashTag = if (isBurst) "trash_burst_button" else "arc_trash_button",
+                            keepTag = if (isBurst) "keep_all_burst_button" else "arc_keep_button",
+                            treasureTag = if (isBurst) "favorite_burst_button" else "arc_favorite_button",
+                            trashLabel = when {
+                                current is CleanupCardItem.BurstStack && current.photos.any { it.isFavorite } ->
+                                    stringResource(R.string.cleaner_trash_untreasured_stack)
+                                isBurst -> stringResource(R.string.cleaner_trash_stack)
+                                else -> stringResource(R.string.cleaner_deck_trash_cd)
+                            },
+                            keepLabel = if (isBurst) stringResource(R.string.cleaner_keep_all) else stringResource(R.string.cleaner_deck_keep_cd),
+                            onTrash = {
+                                haptics.swipeDeleteConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleTrashSingle(current.photo)
+                                    is CleanupCardItem.BurstStack -> handleTrashEntireStack(current)
+                                }
+                            },
+                            onKeep = {
+                                haptics.swipeKeepConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, false)
+                                    is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, false)
+                                }
+                            },
+                            onTreasure = {
+                                haptics.swipeKeepConfirm()
+                                when (current) {
+                                    is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, true)
+                                    is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, true)
                                 }
                             }
-
-                            is CleanupCardItem.SinglePhoto -> {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 28.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    GalleryTactileOrbButton(
-                                        icon = Icons.Filled.DeleteOutline,
-                                        label = "回收",
-                                        accentColor = CoralDanger,
-                                        tintSurface = CoralSoft,
-                                        orbSize = 64.dp,
-                                        iconSize = 27.dp,
-                                        onClick = {
-                                            haptics.swipeDeleteConfirm()
-                                            handleTrashSingle(current.photo)
-                                        },
-                                        modifier = Modifier.testTag("arc_trash_button")
-                                    )
-
-                                    GalleryTactileOrbButton(
-                                        icon = if (current.photo.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                        label = "收藏",
-                                        accentColor = SolarAmber,
-                                        tintSurface = SolarAmberSoft,
-                                        orbSize = 54.dp,
-                                        iconSize = 23.dp,
-                                        onClick = {
-                                            haptics.swipeKeepConfirm()
-                                            handleKeepSingle(current.photo, true)
-                                        },
-                                        modifier = Modifier.testTag("arc_favorite_button")
-                                    )
-
-                                    GalleryTactileOrbButton(
-                                        icon = Icons.Filled.Check,
-                                        label = "保留",
-                                        accentColor = EmeraldKeep,
-                                        tintSurface = EmeraldSoft,
-                                        orbSize = 64.dp,
-                                        iconSize = 27.dp,
-                                        onClick = {
-                                            haptics.swipeKeepConfirm()
-                                            handleKeepSingle(current.photo, false)
-                                        },
-                                        modifier = Modifier.testTag("arc_keep_button")
-                                    )
-                                }
+                        )
+                    }
+                    // 三枚印下方的一行也固定高度：连拍是「逐帧对比」，单张是点按与长按的说明。
+                    val burst = activeItem as? CleanupCardItem.BurstStack
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (compactLandscape) Modifier else Modifier.height(48.dp))
+                    ) {
+                        if (burst != null) {
+                            TextButton(
+                                onClick = { inspectingStack = burst },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("compare_burst_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cleaner_compare_count, burst.photos.size),
+                                    style = DecoType.Control,
+                                    color = DecoInkOnGround.copy(alpha = 0.72f)
+                                )
                             }
+                        } else if (!compactLandscape) {
+                            Text(
+                                text = stringResource(R.string.cleaner_gesture_hint_more),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.5f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("cleaner_gesture_hint_more")
+                            )
                         }
                     }
                 }
+                }
 
-                // Auto-fading gesture hint: smoothly retracts after 2 decisions to give the card stage maximum room
-                AnimatedVisibility(
-                    visible = sessionHistory.size < 2,
-                    enter = fadeIn(tween(220)),
-                    exit = fadeOut(tween(260)) + shrinkVertically(tween(260))
-                ) {
+                if (compactLandscape) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.SwipeUp,
-                            contentDescription = null,
-                            tint = InkTertiary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "上滑回收 · 下滑保留 · 摇一摇撤销",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkTertiary
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            cleanerDateStrip()
+                            cleanerMediaStage(Modifier.weight(1f))
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                                .padding(end = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            cleanerMetadataRow()
+                            Spacer(modifier = Modifier.height(6.dp))
+                            cleanerAdaptiveAccessory()
+                            cleanerActionDeck()
+                        }
                     }
+                } else {
+                    cleanerDateStrip()
+                    cleanerMediaStage(Modifier.weight(1f))
+                    cleanerMetadataRow()
+                    cleanerAdaptiveAccessory()
+                    cleanerActionDeck()
                 }
-                if (sessionHistory.size >= 2) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
+            }
+        }
+
+        inPlacePhoto?.let { photo ->
+            key(photo.id) {
+                CleanerInPlaceView(
+                    photo = photo,
+                    onCollapse = {
+                        inPlacePhoto = null
+                        val resumeId = resumeBurstGroupIdAfterInPlace
+                        resumeBurstGroupIdAfterInPlace = null
+                        if (resumeId != null) {
+                            inspectingStack = displayedQueue.filterIsInstance<CleanupCardItem.BurstStack>()
+                                .firstOrNull { it.groupId == resumeId }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }
 
-    lightboxPhoto?.let { photo ->
-        val flatPhotos = remember(lightboxContextPhotos, displayedQueue) {
-            lightboxContextPhotos.ifEmpty { displayedQueue.map { it.primaryPhoto } }
+    assignmentTarget?.let { target ->
+        val photos = when (target) {
+            is CleanupCardItem.SinglePhoto -> listOf(target.photo)
+            is CleanupCardItem.BurstStack -> target.photos
         }
-        val startIdx = remember(photo, flatPhotos) {
-            flatPhotos.indexOfFirst { it.id == photo.id }.coerceAtLeast(0)
-        }
-        val isFromBurstStack = resumeBurstGroupIdAfterLightbox != null ||
-            displayedQueue.any { it is CleanupCardItem.BurstStack && it.photos.any { p -> p.id == photo.id } }
-        PhotoDetailLightbox(
-            photo = photo,
-            photos = flatPhotos,
-            initialIndex = startIdx,
-            onDismiss = {
-                lightboxPhoto = null
-                val resumeId = resumeBurstGroupIdAfterLightbox
-                resumeBurstGroupIdAfterLightbox = null
-                if (resumeId != null) {
-                    inspectingStack = displayedQueue.filterIsInstance<CleanupCardItem.BurstStack>()
-                        .firstOrNull { it.groupId == resumeId }
+        BulkMoveDestinationSheet(
+            selectedCount = photos.size,
+            selectedBytes = photos.sumOf { it.fileSizeBytes },
+            existingAlbums = existingAlbums,
+            availableYears = availableYears.ifEmpty { listOf(target.primaryPhoto.year) },
+            defaultYear = target.primaryPhoto.year,
+            defaultMonth = target.primaryPhoto.month,
+            title = stringResource(R.string.cleaner_assign_sheet_title),
+            confirmText = stringResource(R.string.cleaner_assign_confirm_count, photos.size),
+            requireAlbum = true,
+            allowDateRetarget = false,
+            onDismiss = { assignmentTarget = null },
+            onConfirmMove = { albumName, targetYear, targetMonth ->
+                assignmentTarget = null
+                if (!canActOnMedia(photos)) return@BulkMoveDestinationSheet
+                haptics.swipeKeepConfirm()
+                commitDecision(
+                    SessionDecisionRecord(
+                        cardKey = target.stableKey,
+                        keptDelta = photos.size,
+                        treasuredKeptDelta = photos.count { it.isFavorite }
+                    ),
+                    CleanerUndoChipKind.KEEP
+                ) { done ->
+                    onAssignPhotosToAlbum(photos, target.stableKey, albumName, targetYear, targetMonth, done)
+                }
+            }
+        )
+    }
+
+    moreTarget?.let { target ->
+        CleanerMoreSheet(
+            target = target,
+            canSkip = displayedQueue.size > 1,
+            onDismiss = { moreTarget = null },
+            onAssignAlbum = {
+                moreTarget = null
+                assignmentTarget = target
+            },
+            onSkip = {
+                moreTarget = null
+                val currentIdx = displayedQueue.indexOfFirst { it.stableKey == target.stableKey }
+                if (currentIdx >= 0 && displayedQueue.size > 1) {
+                    val nextPage = (currentIdx + 1) % displayedQueue.size
+                    scope.launch { runCatching { pagerStateHolder.value?.animateScrollToPage(nextPage) } }
                 }
             },
-            onKeep = { target, fav ->
-                if (isFromBurstStack) {
-                    onKeepPhoto(target, fav)
-                } else {
-                    handleKeepSingle(target, fav)
+            onCompare = (target as? CleanupCardItem.BurstStack)?.let { stack ->
+                {
+                    moreTarget = null
+                    inspectingStack = stack
                 }
-            },
-            onTrash = { target ->
-                if (isFromBurstStack) {
-                    onTrashPhoto(target)
-                } else {
-                    handleTrashSingle(target)
-                }
-            },
-            onToggleFavorite = onToggleFavorite
+            }
         )
     }
 
@@ -1080,24 +1403,32 @@ fun ArcCleanerScreen(
         ModalBottomSheet(
             onDismissRequest = { inspectingStack = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SurfacePure.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dragHandle = { ModalSheetDragHandle() },
+            containerColor = DecoMat,
+            // 画片语法：全 App BottomSheet 统一 3dp 微圆角（此前漏传回落 M3 默认 28dp）
+            shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+            dragHandle = { DecoSheetDragHandle() },
             modifier = Modifier.modalSheetTopClearance()
         ) {
             BurstComparisonSheet(
                 stack = stack,
-                onConfirmKeepBest = { chosen ->
+                selectedPhotoId = burstSelectionOverrides[stack.groupId],
+                initialTargetOverrides = burstTargetOverrides[stack.groupId].orEmpty(),
+                onTargetOverrideChanged = { photoId, targeted ->
+                    val current = burstTargetOverrides[stack.groupId].orEmpty()
+                    burstTargetOverrides = burstTargetOverrides + (stack.groupId to (current + (photoId to targeted)))
+                },
+                onConfirmKeepSelection = { chosen, targetIds ->
                     inspectingStack = null
-                    handleKeepBestInStack(stack, chosen)
+                    handleKeepBestInStack(stack, chosen, targetIds)
+                },
+                onPhotoSelected = { chosen ->
+                    burstSelectionOverrides = burstSelectionOverrides + (stack.groupId to chosen.id)
                 },
                 onInspectPhoto = { targetPhoto ->
-                    // Dismiss sheet window temporarily so FullScreenOverlayHost Lightbox renders cleanly on top,
-                    // then restore BurstComparisonSheet upon Lightbox dismissal
-                    resumeBurstGroupIdAfterLightbox = stack.groupId
+                    // 关掉对比单再原地展开，收起后回到对比单（选择与勾选都保留在 overrides 里）。
+                    resumeBurstGroupIdAfterInPlace = stack.groupId
                     inspectingStack = null
-                    lightboxContextPhotos = stack.photos
-                    lightboxPhoto = targetPhoto
+                    inPlacePhoto = targetPhoto
                 }
             )
         }

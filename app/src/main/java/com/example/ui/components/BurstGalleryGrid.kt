@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -27,9 +31,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -40,16 +46,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BurstMode
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.UnfoldLess
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,12 +72,19 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -91,44 +94,59 @@ import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.ui.GalleryEntry
 import kotlinx.coroutines.launch
-import com.example.ui.theme.CobaltDark
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.CoralSoft
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.GlassLightBottom
-import com.example.ui.theme.GlassLightTop
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoDataFontFamily
+import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.ObsidianOverlayBorder
-import com.example.ui.theme.ObsidianOverlayGlass
-import com.example.ui.theme.ObsidianOverlayOrb
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.monoNumericDataAnnotatedString
 
 // Hoisted static shapes & invariant overlay colors to guarantee zero per-tile allocations during high-FPS scrolling
-private val TileShape = RoundedCornerShape(14.dp)
-private val FrameCardShape = RoundedCornerShape(16.dp)
-private val FrameImageShape = RoundedCornerShape(11.dp)
-private val TrayShape = RoundedCornerShape(22.dp)
-private val SmallButtonShape = RoundedCornerShape(10.dp)
-private val PillShape = RoundedCornerShape(50)
+// 摩登画报造型语法：画片圆角 2~4dp（弃 10~22dp 大圆角）
+internal val TileShape = RoundedCornerShape(3.dp)
+internal val FrameCardShape = RoundedCornerShape(4.dp)
+internal val FrameImageShape = RoundedCornerShape(2.dp)
+internal val TrayShape = RoundedCornerShape(4.dp)
+internal val SmallButtonShape = RoundedCornerShape(3.dp)
+internal val PillShape = RoundedCornerShape(50)
 
-private val BurstBottomScrimBrush = Brush.verticalGradient(
+internal val LocalReadingAnchor = compositionLocalOf<Long?> { null }
+
+internal val BurstBottomScrimBrush = Brush.verticalGradient(
     colors = listOf(Color.Transparent, Color(0xAD000000))
 )
-private val ObsidianPillBg = ObsidianOverlayGlass
-private val ObsidianPillBorder = ObsidianOverlayBorder
-private val SequencePillBg = ObsidianOverlayOrb
-private val UnselectedCheckBg = Color(0x47000000)
-private val UnselectedCheckBorder = Color(0xEBFFFFFF)
-private val BestActiveBorder = Color(0x3DFFFFFF)
+// 朱红小签边（纸黄 25%）与深墨序号签底：纸黄只压照片暗部 / 朱红底（可读性红线）
+internal val DecoBadgeBorder = Color(0x40EFE3C8)
+internal val SequencePillBg = Color(0x8C000000)
+internal val UnselectedCheckBg = Color(0x47000000)
+internal val UnselectedCheckBorder = Color(0xEBEFE3C8)
+// 最优签边框：主题金高置信描边，避免选中态在深绿纸面上发灰
+internal val BestActiveBorder: Color
+    @Composable get() = DecoGold.copy(alpha = 0.78f)
+
+// 干支纪年（2026 丙午 / 2025 乙巳 / 2024 甲辰 / 2023 癸卯 / 2022 壬寅 —— 通式推算）
+internal val DecoStems = listOf("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸")
+internal val DecoBranches = listOf("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
+
+internal fun decoGanZhi(year: Int): String =
+    DecoStems[(year - 4).mod(10)] + DecoBranches[(year - 4).mod(12)]
+
+internal fun decoChineseMonth(month: Int): String = when (month) {
+    1 -> "一月"
+    2 -> "二月"
+    3 -> "三月"
+    4 -> "四月"
+    5 -> "五月"
+    6 -> "六月"
+    7 -> "七月"
+    8 -> "八月"
+    9 -> "九月"
+    10 -> "十月"
+    11 -> "十一月"
+    else -> "十二月"
+}
 
 /**
  * High-FPS interactive Gallery Grid supporting collapsible/expandable Burst Stacks.
@@ -162,11 +180,16 @@ fun BurstGalleryGrid(
     zoomTier: GalleryZoomTier? = null,
     onZoomTierChanged: ((GalleryZoomTier) -> Unit)? = null,
     enablePinchZoom: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
+    readingAnchor: Long? = null,
+    contactSheet: Boolean = false,
+    trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
-) {
+) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val leadingCount = if (leadingContent == null) 0 else 1
     val gridState = rememberLazyGridState()
     val waterfallListState = rememberLazyListState()
 
@@ -197,6 +220,14 @@ fun BurstGalleryGrid(
         null
     }
 
+    val sheetItems = if (contactSheet && clusterLayout != null && !activeZoomTier.isWaterfall) {
+        remember(clusterLayout, effectiveGridColumns, expandedBurstIds) {
+            buildContactSheet(clusterLayout.gridItems, effectiveGridColumns, expandedBurstIds)
+        }
+    } else {
+        null
+    }
+
     val waterfallLayout = remember(
         entries,
         expandedBurstIds,
@@ -220,7 +251,7 @@ fun BurstGalleryGrid(
     fun captureCurrentAnchorKey(): String? {
         return if (activeZoomTier.isWaterfall) {
             val rows = waterfallLayout?.rows.orEmpty()
-            val startIdx = waterfallListState.firstVisibleItemIndex.coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
+            val startIdx = (waterfallListState.firstVisibleItemIndex - leadingCount).coerceIn(0, (rows.lastIndex).coerceAtLeast(0))
             for (i in startIdx until rows.size) {
                 when (val r = rows[i]) {
                     is WaterfallRowItem.JustifiedPhotos -> return r.cells.firstOrNull()?.entry?.stableKey
@@ -229,16 +260,23 @@ fun BurstGalleryGrid(
                 }
             }
             null
+        } else if (sheetItems != null) {
+            val startIdx = (gridState.firstVisibleItemIndex - leadingCount).coerceIn(0, (sheetItems.lastIndex).coerceAtLeast(0))
+            for (i in startIdx until sheetItems.size) {
+                val it = sheetItems[i]
+                if (it is SheetItem.Frame) return it.item.entry.stableKey
+            }
+            null
         } else if (clusterLayout != null) {
             val items = clusterLayout.gridItems
-            val startIdx = gridState.firstVisibleItemIndex.coerceIn(0, (items.lastIndex).coerceAtLeast(0))
+            val startIdx = (gridState.firstVisibleItemIndex - leadingCount).coerceIn(0, (items.lastIndex).coerceAtLeast(0))
             for (i in startIdx until items.size) {
                 val it = items[i]
                 if (it is TimelineGridItem.MediaEntry) return it.entry.stableKey
             }
             null
         } else {
-            entries.getOrNull(gridState.firstVisibleItemIndex)?.stableKey
+            entries.getOrNull((gridState.firstVisibleItemIndex - leadingCount).coerceAtLeast(0))?.stableKey
         }
     }
 
@@ -254,6 +292,23 @@ fun BurstGalleryGrid(
         zoomHudPulseToken++
     }
 
+    // Drive the existing layout-aware anchor only for a real item. A visible source
+    // keeps its exact offset. Missing IDs must never jump to the first row.
+    val sources = LocalPhotoTransitionRegistry.current
+    val sourceOwner = LocalLifecycleOwner.current
+    LaunchedEffect(readingAnchor) {
+        val id = readingAnchor ?: return@LaunchedEffect
+        if (sources?.boundsFor(PhotoSource(sourceOwner, id)) != null) return@LaunchedEffect
+        val entry = entries.firstOrNull { item ->
+            when (item) {
+                is GalleryEntry.Single -> item.photo.id == id
+                is GalleryEntry.Burst -> item.photos.any { it.id == id }
+            }
+        } ?: return@LaunchedEffect
+        if (entry is GalleryEntry.Burst && entry.groupId !in expandedBurstIds) onToggleBurst(entry.groupId)
+        pendingAnchorEntryKey = entry.stableKey
+    }
+
     // Preserve visual scroll anchor cleanly across Grid <-> Waterfall transitions
     LaunchedEffect(activeZoomTier.isWaterfall, pendingAnchorEntryKey) {
         val anchorKey = pendingAnchorEntryKey ?: return@LaunchedEffect
@@ -267,16 +322,18 @@ fun BurstGalleryGrid(
                 }
             }
             if (targetRowIdx >= 0) {
-                runCatching { waterfallListState.scrollToItem(targetRowIdx) }
+                runCatching { waterfallListState.scrollToItem(targetRowIdx + leadingCount) }
             }
         } else {
-            val targetGridIdx = if (clusterLayout != null) {
+            val targetGridIdx = if (sheetItems != null) {
+                sheetItems.indexOfFirst { it is SheetItem.Frame && it.item.entry.stableKey == anchorKey }
+            } else if (clusterLayout != null) {
                 clusterLayout.gridItems.indexOfFirst { it is TimelineGridItem.MediaEntry && it.entry.stableKey == anchorKey }
             } else {
                 entries.indexOfFirst { it.stableKey == anchorKey }
             }
             if (targetGridIdx >= 0) {
-                runCatching { gridState.scrollToItem(targetGridIdx) }
+                runCatching { gridState.scrollToItem(targetGridIdx + leadingCount) }
             }
         }
         pendingAnchorEntryKey = null
@@ -329,9 +386,9 @@ fun BurstGalleryGrid(
         AnimatedContent(
             targetState = activeZoomTier.isWaterfall,
             transitionSpec = {
-                (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                    scaleIn(initialScale = 0.97f, animationSpec = tween(190, easing = FastOutSlowInEasing))) togetherWith
-                    fadeOut(tween(120))
+                (fadeIn(tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.97f, animationSpec = tween(MotionTokens.FADE_IN_MS, easing = FastOutSlowInEasing))) togetherWith
+                    fadeOut(tween(MotionTokens.FADE_OUT_MS))
             },
             label = "gallery_grid_waterfall_mode",
             modifier = Modifier.fillMaxSize()
@@ -355,15 +412,114 @@ fun BurstGalleryGrid(
                         onPhotoClick = onPhotoClick,
                         onToggleSelectPhotos = onToggleSelectPhotos,
                         onLongPressSelectPhotos = onLongPressSelectPhotos,
-                        onCleanMonth = onCleanMonth
+                        onCleanMonth = onCleanMonth,
+                        leadingContent = leadingContent
                     )
 
                     if (showMonthStampOverlay) {
                         TimelineMonthStampOverlay(
                             listState = waterfallListState,
                             clusterLayout = waterfallLayout.clusterLayout,
+                            leadingItemCount = leadingCount,
                             modifier = Modifier.fillMaxSize()
                         )
+                    }
+                }
+            } else if (sheetItems != null) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(effectiveGridColumns),
+                    contentPadding = PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding()
+                    ),
+                    modifier = Modifier.fillMaxSize().testTag("contact_sheet")
+                ) {
+                    if (leadingContent != null) {
+                        item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                            leadingContent()
+                        }
+                    }
+                    items(
+                        items = sheetItems,
+                        key = { it.key },
+                        contentType = { item ->
+                            when (item) {
+                                is SheetItem.Roll -> "roll"
+                                is SheetItem.Frame -> if (item.fullSpan) "frame_full" else "frame"
+                                is SheetItem.Blank -> "blank"
+                                is SheetItem.Tail -> "tail"
+                            }
+                        },
+                        span = { item ->
+                            val full = when (item) {
+                                is SheetItem.Roll, is SheetItem.Tail -> true
+                                is SheetItem.Frame -> item.fullSpan
+                                is SheetItem.Blank -> false
+                            }
+                            GridItemSpan(if (full) maxLineSpan else 1)
+                        }
+                    ) { item ->
+                        when (item) {
+                            is SheetItem.Roll -> {
+                                val cluster = item.divider.cluster
+                                val monthPhotos = monthPhotosMap[cluster.yearMonthKey].orEmpty()
+                                ContactRollHeader(
+                                    roll = item,
+                                    trailing = when {
+                                        isSelectionMode && monthPhotos.isNotEmpty() -> {
+                                            {
+                                                val all = monthPhotos.all { it.id in selectedPhotoIds }
+                                                ContactRollAction(
+                                                    label = if (all) "取消全选" else "全选",
+                                                    filled = all,
+                                                    tag = "gallery_select_month_${cluster.yearMonthKey}",
+                                                    onClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onToggleSelectPhotos(monthPhotos)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        !isSelectionMode && onCleanMonth != null -> {
+                                            {
+                                                ContactRollAction(
+                                                    label = if (cluster.isCleaned) "再看" else "整理",
+                                                    filled = cluster.isCleaned,
+                                                    tag = "timeline_clean_month_${cluster.yearMonthKey}",
+                                                    onClick = { onCleanMonth(cluster.year, cluster.month, cluster.isCleaned) }
+                                                )
+                                            }
+                                        }
+                                        else -> null
+                                    }
+                                )
+                            }
+                            is SheetItem.Frame -> FilmFrame(label = item.label) {
+                                GalleryEntryGridCell(
+                                    entry = item.item.entry,
+                                    thumbSizePx = gridThumbPx,
+                                    expandedBurstIds = expandedBurstIds,
+                                    isSelectionMode = isSelectionMode,
+                                    selectedPhotoIds = selectedPhotoIds,
+                                    haptic = haptic,
+                                    onToggleBurst = onToggleBurst,
+                                    onSelectBestInBurst = onSelectBestInBurst,
+                                    onKeepBestInBurst = onKeepBestInBurst,
+                                    onTrashSinglePhoto = onTrashSinglePhoto,
+                                    onPhotoClick = onPhotoClick,
+                                    onToggleSelectPhotos = onToggleSelectPhotos,
+                                    onLongPressSelectPhotos = onLongPressSelectPhotos
+                                )
+                            }
+                            is SheetItem.Blank -> FilmBlank()
+                            is SheetItem.Tail -> FilmSprockets(top = false)
+                        }
+                    }
+                    if (trailingContent != null) {
+                        item(key = "gallery_trailing_content", span = { GridItemSpan(maxLineSpan) }) {
+                            trailingContent()
+                        }
                     }
                 }
             } else if (showMonthStampOverlay && clusterLayout != null) {
@@ -376,6 +532,11 @@ fun BurstGalleryGrid(
                         verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        if (leadingContent != null) {
+                            item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                                leadingContent()
+                            }
+                        }
                         items(
                             items = clusterLayout.gridItems,
                             key = { it.stableKey },
@@ -402,7 +563,7 @@ fun BurstGalleryGrid(
                                     val monthPhotos = monthPhotosMap[item.cluster.yearMonthKey].orEmpty()
                                     val isMonthAllSelected = isSelectionMode && monthPhotos.isNotEmpty() &&
                                         monthPhotos.all { it.id in selectedPhotoIds }
-                                    MonthlyClusterHeaderStamp(
+                                    DecoMonthClusterHeader(
                                         cluster = item.cluster,
                                         isSelectionMode = isSelectionMode,
                                         isMonthAllSelected = isMonthAllSelected,
@@ -442,6 +603,7 @@ fun BurstGalleryGrid(
                     TimelineMonthStampOverlay(
                         gridState = gridState,
                         clusterLayout = clusterLayout,
+                        leadingItemCount = leadingCount,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -454,6 +616,11 @@ fun BurstGalleryGrid(
                     verticalArrangement = Arrangement.spacedBy(if (effectiveGridColumns >= 4) 8.dp else 12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                    if (leadingContent != null) {
+                        item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
+                            leadingContent()
+                        }
+                    }
                     items(
                         items = entries,
                         key = { it.stableKey },
@@ -488,11 +655,11 @@ fun BurstGalleryGrid(
             }
         }
 
-        // Ephemeral floating zoom-tier HUD pill when pinch-zooming
+        // Ephemeral floating zoom-tier HUD pill when pinch-zooming（摩登画报：深墨签底 + 纸黄字 + 金点）
         AnimatedVisibility(
             visible = showZoomHud,
-            enter = fadeIn(tween(150)) + slideInVertically(tween(170)) { -it / 2 },
-            exit = fadeOut(tween(220)) + slideOutVertically(tween(180)) { -it / 3 },
+            enter = fadeIn(tween(MotionTokens.FADE_OUT_MS)) + slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 2 },
+            exit = fadeOut(tween(MotionTokens.PAGE_OUT_MS)) + slideOutVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 3 },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 12.dp)
@@ -502,8 +669,8 @@ fun BurstGalleryGrid(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .clip(PillShape)
-                    .background(ObsidianPillBg)
-                    .border(0.9.dp, ObsidianPillBorder, PillShape)
+                    .background(SequencePillBg)
+                    .border(0.9.dp, DecoBadgeBorder, PillShape)
                     .padding(horizontal = 13.dp, vertical = 6.dp)
                     .testTag("gallery_zoom_tier_hud")
             ) {
@@ -511,923 +678,17 @@ fun BurstGalleryGrid(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(SolarAmber)
+                        .background(DecoGold)
                 )
                 Text(
-                    text = activeZoomTier.label,
+                    text = activeZoomTier.displayLabel(),
                     style = MaterialTheme.typography.labelMedium,
+                    fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    letterSpacing = 0.8.sp,
+                    color = DecoPaperCream
                 )
-            }
-        }
-    }
-}
 
-@Composable
-private fun GalleryEntryGridCell(
-    entry: GalleryEntry,
-    thumbSizePx: Int,
-    expandedBurstIds: Set<String>,
-    isSelectionMode: Boolean,
-    selectedPhotoIds: Set<Long>,
-    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
-    onToggleBurst: (String) -> Unit,
-    onSelectBestInBurst: (groupId: String, photoId: Long) -> Unit,
-    onKeepBestInBurst: (GalleryEntry.Burst, PhotoItemEntity) -> Unit,
-    onTrashSinglePhoto: (PhotoItemEntity) -> Unit,
-    onPhotoClick: (PhotoItemEntity) -> Unit,
-    onToggleSelectPhotos: (List<PhotoItemEntity>) -> Unit,
-    onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit
-) {
-    when (entry) {
-        is GalleryEntry.Single -> {
-            val isSelected = isSelectionMode && (entry.photo.id in selectedPhotoIds)
-            SingleGalleryTile(
-                photo = entry.photo,
-                thumbSizePx = thumbSizePx,
-                isSelectionMode = isSelectionMode,
-                isSelected = isSelected,
-                onClick = {
-                    if (isSelectionMode) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSelectPhotos(listOf(entry.photo))
-                    } else {
-                        onPhotoClick(entry.photo)
-                    }
-                },
-                onLongClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongPressSelectPhotos(listOf(entry.photo))
-                },
-                modifier = Modifier.testTag("gallery_single_${entry.photo.id}")
-            )
-        }
-
-        is GalleryEntry.Burst -> {
-            val isExpanded = entry.groupId in expandedBurstIds
-            AnimatedBurstGalleryItem(
-                burst = entry,
-                thumbSizePx = thumbSizePx,
-                isExpanded = isExpanded,
-                isSelectionMode = isSelectionMode,
-                selectedPhotoIds = selectedPhotoIds,
-                onToggleExpand = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleBurst(entry.groupId)
-                },
-                onSelectBest = { photo ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelectBestInBurst(entry.groupId, photo.id)
-                },
-                onKeepBest = { chosen ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onKeepBestInBurst(entry, chosen)
-                },
-                onTrashPhoto = { photo ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onTrashSinglePhoto(photo)
-                },
-                onPhotoClick = onPhotoClick,
-                onToggleSelectPhotos = { photos ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleSelectPhotos(photos)
-                },
-                onLongPressSelectPhotos = { photos ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongPressSelectPhotos(photos)
-                },
-                modifier = Modifier.testTag("gallery_burst_${entry.groupId}")
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SingleGalleryTile(
-    photo: PhotoItemEntity,
-    thumbSizePx: Int,
-    isSelectionMode: Boolean,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // Only allocate a RenderNode graphicsLayer when actually scaled down in selection mode
-    val selectionScaleModifier = if (isSelected) {
-        Modifier.graphicsLayer {
-            scaleX = 0.92f
-            scaleY = 0.92f
-        }
-    } else {
-        Modifier
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(0.92f)
-            .then(selectionScaleModifier)
-            .clip(TileShape)
-            .background(SurfaceMuted)
-            .border(
-                width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) CobaltPrimary else HairlineBorder,
-                shape = TileShape
-            )
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        PhotoArtwork(
-            photo = photo,
-            contentDescription = photo.caption,
-            downsampleTier = ImageDownsampleTier.GRID_THUMB,
-            targetSizePx = thumbSizePx,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(CobaltPrimary.copy(alpha = 0.18f))
-            )
-        }
-
-        if (isSelectionMode) {
-            SelectionCheckIndicator(
-                isSelected = isSelected,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-            )
-        } else if (photo.photoStatus == PhotoStatus.KEPT) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(EmeraldKeep),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = "已保留",
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-
-        if (photo.isFavorite) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(SolarAmber),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Star,
-                    contentDescription = "收藏",
-                    tint = Color.White,
-                    modifier = Modifier.size(12.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SelectionCheckIndicator(
-    isSelected: Boolean,
-    partialCountText: String? = null,
-    modifier: Modifier = Modifier
-) {
-    when {
-        isSelected -> {
-            Box(
-                modifier = modifier
-                    .size(23.dp)
-                    .clip(CircleShape)
-                    .background(CobaltPrimary)
-                    .border(1.8.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = "已选中",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-
-        partialCountText != null -> {
-            Box(
-                modifier = modifier
-                    .clip(PillShape)
-                    .background(CobaltPrimary)
-                    .border(1.5.dp, Color.White, PillShape)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = partialCountText,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.5.sp,
-                    color = Color.White
-                )
-            }
-        }
-
-        else -> {
-            Box(
-                modifier = modifier
-                    .size(23.dp)
-                    .clip(CircleShape)
-                    .background(UnselectedCheckBg)
-                    .border(1.8.dp, UnselectedCheckBorder, CircleShape)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AnimatedBurstGalleryItem(
-    burst: GalleryEntry.Burst,
-    thumbSizePx: Int,
-    isExpanded: Boolean,
-    isSelectionMode: Boolean,
-    selectedPhotoIds: Set<Long>,
-    onToggleExpand: () -> Unit,
-    onSelectBest: (PhotoItemEntity) -> Unit,
-    onKeepBest: (PhotoItemEntity) -> Unit,
-    onTrashPhoto: (PhotoItemEntity) -> Unit,
-    onPhotoClick: (PhotoItemEntity) -> Unit,
-    onToggleSelectPhotos: (List<PhotoItemEntity>) -> Unit,
-    onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (!isExpanded) {
-        CollapsedBurstStackTile(
-            burst = burst,
-            thumbSizePx = thumbSizePx,
-            isSelectionMode = isSelectionMode,
-            selectedPhotoIds = selectedPhotoIds,
-            onClick = {
-                if (isSelectionMode) {
-                    onToggleSelectPhotos(burst.photos)
-                } else {
-                    onToggleExpand()
-                }
-            },
-            onLongClick = {
-                onLongPressSelectPhotos(burst.photos)
-            },
-            modifier = modifier
-        )
-    } else {
-        ExpandedBurstStackTray(
-            burst = burst,
-            isSelectionMode = isSelectionMode,
-            selectedPhotoIds = selectedPhotoIds,
-            onCollapse = onToggleExpand,
-            onSelectBest = onSelectBest,
-            onKeepBest = onKeepBest,
-            onTrashPhoto = onTrashPhoto,
-            onPhotoClick = onPhotoClick,
-            onToggleSelectPhoto = { photo -> onToggleSelectPhotos(listOf(photo)) },
-            onLongPressSelectPhoto = { photo -> onLongPressSelectPhotos(listOf(photo)) },
-            modifier = modifier
-        )
-    }
-}
-
-/**
- * High-FPS 3D Stacked Deck representation of a collapsed burst group in the gallery grid.
- * Draws the fanned peeking gallery-print edges in a single GPU-cheap `drawBehind` pass
- * (zero extra image decodes, zero offscreen layers, zero per-tile hardware shadows) while
- * rendering the crisp best-shot cover print on top.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun CollapsedBurstStackTile(
-    burst: GalleryEntry.Burst,
-    thumbSizePx: Int,
-    isSelectionMode: Boolean,
-    selectedPhotoIds: Set<Long>,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val selectedCount = if (!isSelectionMode) {
-        0
-    } else {
-        burst.photos.count { it.id in selectedPhotoIds }
-    }
-    val allSelected = isSelectionMode && selectedCount == burst.photos.size && burst.photos.isNotEmpty()
-    val anySelected = selectedCount > 0
-    val hasThreePlus = burst.photos.size >= 3
-
-    val selectionScaleModifier = if (anySelected) {
-        Modifier.graphicsLayer {
-            scaleX = 0.93f
-            scaleY = 0.93f
-        }
-    } else {
-        Modifier
-    }
-
-    val isDark = LocalIsDarkTheme.current
-    val backCardDeepFill = if (isDark) Color(0xFF1C2230) else Color(0xFFD6DAE3)
-    val backCardMidFill = if (isDark) Color(0xFF242B3D) else Color(0xFFE4E7EE)
-    val backCardShadowTint = if (isDark) Color(0x45000000) else Color(0x1612141B)
-    val frontCardShadowTint = if (isDark) Color(0x58000000) else Color(0x1C12141B)
-    val backCardRimBorder = if (isDark) Color(0xFF36405A) else Color(0xFFFDFCF9)
-    val frontIdleBorder = if (isDark) Color(0xFF3F4A66) else Color.White
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(0.92f)
-            .then(selectionScaleModifier)
-            .drawBehind {
-                val corner = CornerRadius(13.dp.toPx(), 13.dp.toPx())
-                val rimStroke = Stroke(width = 1.6.dp.toPx())
-                val padX3 = 6.dp.toPx()
-                val padX2 = 3.5.dp.toPx()
-                val topFront = 8.dp.toPx()
-
-                // 3rd Layer: Deepest fanned gallery-print edge (drawn directly on canvas)
-                if (hasThreePlus) {
-                    val cardW3 = size.width - padX3 * 2f
-                    val cardH3 = size.height - 10.dp.toPx()
-                    val left3 = padX3 + 3.dp.toPx()
-                    val top3 = 0.5.dp.toPx()
-                    withTransform({
-                        rotate(
-                            degrees = 4.6f,
-                            pivot = Offset(left3 + cardW3 * 0.5f, top3 + cardH3 * 0.55f)
-                        )
-                    }) {
-                        drawRoundRect(
-                            color = backCardShadowTint,
-                            topLeft = Offset(left3, top3 + 1.5.dp.toPx()),
-                            size = Size(cardW3, cardH3),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            color = backCardDeepFill,
-                            topLeft = Offset(left3, top3),
-                            size = Size(cardW3, cardH3),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            color = backCardRimBorder,
-                            topLeft = Offset(left3, top3),
-                            size = Size(cardW3, cardH3),
-                            cornerRadius = corner,
-                            style = rimStroke
-                        )
-                    }
-                }
-
-                // 2nd Layer: Mid fanned gallery-print edge
-                val cardW2 = size.width - padX2 * 2f
-                val cardH2 = size.height - 9.dp.toPx()
-                val left2 = padX2 - 2.5.dp.toPx()
-                val top2 = 3.dp.toPx()
-                withTransform({
-                    rotate(
-                        degrees = -4.8f,
-                        pivot = Offset(left2 + cardW2 * 0.5f, top2 + cardH2 * 0.55f)
-                    )
-                }) {
-                    drawRoundRect(
-                        color = backCardShadowTint,
-                        topLeft = Offset(left2, top2 + 1.5.dp.toPx()),
-                        size = Size(cardW2, cardH2),
-                        cornerRadius = corner
-                    )
-                    drawRoundRect(
-                        color = backCardMidFill,
-                        topLeft = Offset(left2, top2),
-                        size = Size(cardW2, cardH2),
-                        cornerRadius = corner
-                    )
-                    drawRoundRect(
-                        color = backCardRimBorder,
-                        topLeft = Offset(left2, top2),
-                        size = Size(cardW2, cardH2),
-                        cornerRadius = corner,
-                        style = rimStroke
-                    )
-                }
-
-                // Soft grounded shadow halo behind front print (zero RenderNode elevation cost)
-                drawRoundRect(
-                    color = frontCardShadowTint,
-                    topLeft = Offset(1.dp.toPx(), topFront + 2.5.dp.toPx()),
-                    size = Size(size.width - 2.dp.toPx(), size.height - topFront),
-                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                )
-            }
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .testTag("burst_collapsed_tile_${burst.groupId}")
-    ) {
-        // Front Top Card (Gallery Print Cover with Crisp Rim or Cobalt Selection Rim)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 8.dp)
-                .clip(TileShape)
-                .background(SurfacePure)
-                .border(
-                    width = if (anySelected) 2.5.dp else 1.8.dp,
-                    color = if (anySelected) CobaltPrimary else frontIdleBorder,
-                    shape = TileShape
-                )
-        ) {
-            PhotoArtwork(
-                photo = burst.bestPhoto,
-                contentDescription = "连拍组，共 ${burst.photos.size} 张，点击展开或长按多选",
-                showVideoBadge = false,
-                downsampleTier = ImageDownsampleTier.GRID_THUMB,
-                targetSizePx = thumbSizePx,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (anySelected) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(CobaltPrimary.copy(alpha = 0.18f))
-                )
-            }
-
-            // Bottom subtle gallery vignette for badge legibility (hoisted static Brush)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(BurstBottomScrimBrush)
-            )
-
-            // Lightweight Obsidian Burst Indicator Badge (Top-Left, no Material Surface overhead)
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(PillShape)
-                    .background(ObsidianPillBg)
-                    .border(0.85.dp, ObsidianPillBorder, PillShape)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.BurstMode,
-                    contentDescription = null,
-                    tint = SolarAmber,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = "${burst.photos.size}",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    color = Color.White
-                )
-            }
-
-            // Top-Right: Selection Check Badge in multi-select mode, else Best Shot Star Micro-Badge
-            if (isSelectionMode) {
-                SelectionCheckIndicator(
-                    isSelected = allSelected,
-                    partialCountText = if (anySelected && !allSelected) "$selectedCount/${burst.photos.size}" else null,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(19.dp)
-                        .clip(CircleShape)
-                        .background(SolarAmber),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = "最佳连拍",
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-            }
-
-            // Bottom "Expand Burst" or "Select Burst" visual cue
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isSelectionMode) {
-                        if (allSelected) "已选整组" else "点击选整组"
-                    } else {
-                        "连拍 · 展开"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                if (!isSelectionMode) {
-                    Icon(
-                        imageVector = Icons.Filled.ExpandMore,
-                        contentDescription = stringResource(R.string.burst_expand),
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Full-width inline Expanded Burst Tray optimized for zero-jank vertical & horizontal scrolling.
- */
-@Composable
-internal fun ExpandedBurstStackTray(
-    burst: GalleryEntry.Burst,
-    isSelectionMode: Boolean,
-    selectedPhotoIds: Set<Long>,
-    onCollapse: () -> Unit,
-    onSelectBest: (PhotoItemEntity) -> Unit,
-    onKeepBest: (PhotoItemEntity) -> Unit,
-    onTrashPhoto: (PhotoItemEntity) -> Unit,
-    onPhotoClick: (PhotoItemEntity) -> Unit,
-    onToggleSelectPhoto: (PhotoItemEntity) -> Unit,
-    onLongPressSelectPhoto: (PhotoItemEntity) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val firstTimestamp = remember(burst.photos) { burst.photos.minOf { it.takenAtMillis } }
-    val headerSubtitle = remember(firstTimestamp, burst.spanSeconds, burst.totalBytes) {
-        "${formatPhotoDateTime(firstTimestamp)} · ${burst.spanSeconds}秒内连拍 · ${formatStorageSize(burst.totalBytes)}"
-    }
-    val keepBestLabel = remember(burst.photos.size, burst.nonBestBytes) {
-        "仅保留最佳 · 清理其余 ${burst.photos.size - 1} 张 (${formatStorageSize(burst.nonBestBytes)})"
-    }
-
-    // Keep enableAmbientBlur = false and minimal shadowElevation inside scrolling LazyGrid items
-    FrostedGlassCard(
-        shape = TrayShape,
-        borderAccent = CobaltPrimary,
-        shadowElevation = 2.dp,
-        enableAmbientBlur = false,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("burst_expanded_tray_${burst.groupId}")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header Row: Burst Group Indicator + Capture Span + Collapse Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(SmallButtonShape)
-                            .background(CobaltSoft)
-                            .padding(7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BurstMode,
-                            contentDescription = null,
-                            tint = CobaltPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "快速连拍组 · ${burst.photos.size} 张",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = headerSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Prominent Collapse Action Pill
-                Surface(
-                    onClick = onCollapse,
-                    shape = PillShape,
-                    color = SurfaceMuted,
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier.testTag("burst_collapse_button_${burst.groupId}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.UnfoldLess,
-                            contentDescription = stringResource(R.string.burst_collapse),
-                            tint = InkPrimary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "收起",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 12.sp,
-                            color = InkPrimary
-                        )
-                    }
-                }
-            }
-
-            // Horizontal Strip of Individual Burst Shots (instantaneous recycling, zero stagger lag)
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                itemsIndexed(
-                    items = burst.photos,
-                    key = { _, p -> p.id },
-                    contentType = { _, _ -> "burst_frame" }
-                ) { idx, photo ->
-                    val isBest = photo.id == burst.bestPhoto.id
-                    val isSelected = isSelectionMode && (photo.id in selectedPhotoIds)
-                    val deltaSeconds = ((photo.takenAtMillis - firstTimestamp) / 1000L).coerceAtLeast(0L)
-
-                    BurstFrameCard(
-                        index = idx,
-                        photo = photo,
-                        isBest = isBest,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = isSelected,
-                        deltaSeconds = deltaSeconds,
-                        onSelectBest = { onSelectBest(photo) },
-                        onTrash = { onTrashPhoto(photo) },
-                        onClick = {
-                            if (isSelectionMode) onToggleSelectPhoto(photo) else onPhotoClick(photo)
-                        },
-                        onLongClick = { onLongPressSelectPhoto(photo) }
-                    )
-                }
-            }
-
-            // Bottom One-Tap Smart Cleanup Footer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GalleryActionButton(
-                    text = keepBestLabel,
-                    leadingIcon = Icons.Filled.AutoAwesome,
-                    tone = GalleryButtonTone.OBSIDIAN,
-                    height = 44.dp,
-                    shape = TileShape,
-                    onClick = { onKeepBest(burst.bestPhoto) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("burst_keep_best_inline_${burst.groupId}")
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BurstFrameCard(
-    index: Int,
-    photo: PhotoItemEntity,
-    isBest: Boolean,
-    isSelectionMode: Boolean,
-    isSelected: Boolean,
-    deltaSeconds: Long,
-    onSelectBest: () -> Unit,
-    onTrash: () -> Unit,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    val highlight = isSelected || isBest
-    val containerColor = when {
-        isSelected -> CobaltSoft.copy(alpha = 0.78f)
-        isBest -> CobaltSoft.copy(alpha = 0.55f)
-        else -> SurfaceMuted.copy(alpha = 0.65f)
-    }
-
-    Column(
-        modifier = Modifier
-            .width(146.dp)
-            .clip(FrameCardShape)
-            .background(containerColor)
-            .border(
-                width = if (highlight) 2.2.dp else 1.dp,
-                color = if (highlight) CobaltPrimary else HairlineBorder,
-                shape = FrameCardShape
-            )
-            .padding(6.dp)
-            .testTag("burst_frame_card_${photo.id}")
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.86f)
-                .clip(FrameImageShape)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick
-                )
-        ) {
-            PhotoArtwork(
-                photo = photo,
-                contentDescription = photo.caption,
-                showVideoBadge = false,
-                downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                targetSizePx = 320,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(CobaltPrimary.copy(alpha = 0.18f))
-                )
-            }
-
-            // Sequence + Time Delta Pill (Top-Left)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(5.dp)
-                    .clip(PillShape)
-                    .background(SequencePillBg)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "#${index + 1} +${deltaSeconds}s",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 9.sp,
-                    color = Color.White
-                )
-            }
-
-            // Selection Indicator (Top-Right) in selection mode, else Best Star Badge
-            if (isSelectionMode) {
-                SelectionCheckIndicator(
-                    isSelected = isSelected,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                )
-            } else if (isBest) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .clip(PillShape)
-                        .background(SolarAmber)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Star,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(10.dp)
-                    )
-                    Text(
-                        text = "最佳",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "画质 ${photo.qualityScore}",
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isBest) CobaltDark else InkSecondary
-            )
-            Text(
-                text = formatStorageSize(photo.fileSizeBytes),
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 10.sp,
-                color = InkTertiary
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        val bestActiveBrush = activeChromeSatinBrush()
-        val glassTop = GlassLightTop
-        val glassBottom = GlassLightBottom
-        val bestIdleBrush = remember(glassTop, glassBottom) {
-            Brush.verticalGradient(colors = listOf(glassTop, glassBottom))
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clip(SmallButtonShape)
-                    .background(if (isBest) bestActiveBrush else bestIdleBrush)
-                    .border(
-                        1.dp,
-                        if (isBest) BestActiveBorder else HairlineBorder,
-                        SmallButtonShape
-                    )
-                    .clickable(onClick = onSelectBest)
-            ) {
-                Text(
-                    text = if (isBest) "已选最佳" else "设为最佳",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isBest) Color.White else InkPrimary
-                )
-            }
-
-            if (!isBest && !isSelectionMode) {
-                Surface(
-                    onClick = onTrash,
-                    shape = SmallButtonShape,
-                    color = CoralSoft,
-                    border = BorderStroke(1.dp, CoralDanger.copy(alpha = 0.28f)),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = "移入回收站",
-                            tint = CoralDanger,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
             }
         }
     }

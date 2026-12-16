@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -35,9 +33,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,10 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.CobaltDark
 import com.example.ui.theme.CobaltPrimary
 import com.example.ui.theme.CoralDanger
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoInkDeep
+import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.GlassLightBottom
 import com.example.ui.theme.GlassLightTop
 import com.example.ui.theme.GlassSpecularRimEnd
@@ -70,7 +76,15 @@ enum class GalleryButtonTone {
     GLASS,
 
     /** Soft rose-tinted frosted glass for non-primary destructive actions */
-    DANGER_GLASS
+    DANGER_GLASS,
+
+    /**
+     * 摩登画报 Deco paper button: 浅象牙底 + 深墨字，浅暗主题同值（design-demos/deco-app.html 纸材）
+     */
+    IMMERSIVE,
+
+    /** 摩登画报朱红通栏：决定性/舍弃类动作使用，纸黄字与弱金边 */
+    DECO_VERMILION
 }
 
 /**
@@ -83,10 +97,10 @@ fun GalleryActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tone: GalleryButtonTone = GalleryButtonTone.OBSIDIAN,
-    leadingIcon: ImageVector? = null,
+    leadingIconKind: DecoIconKind? = null,
     iconTint: Color? = null,
     height: Dp = 50.dp,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape? = null,
     enabled: Boolean = true
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -102,6 +116,11 @@ fun GalleryActionButton(
     val coral = CoralDanger
     val inkPrimary = InkPrimary
 
+    // 未显式传 shape 时按分支取默认：IMMERSIVE 画报纸面 / GLASS 玻璃面 = 3dp（画片圆角语法），
+    // 其余 satin 分支维持旧 16dp 胶囊
+    val resolvedShape = shape
+        ?: if (tone == GalleryButtonTone.IMMERSIVE || tone == GalleryButtonTone.GLASS || tone == GalleryButtonTone.DECO_VERMILION) RoundedCornerShape(3.dp) else RoundedCornerShape(16.dp)
+
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScaleState = animateFloatAsState(
@@ -113,7 +132,7 @@ fun GalleryActionButton(
         label = "gallery_btn_scale"
     )
 
-    val fillBrush = remember(tone, isDark, activeBrush, glassTop, glassBottom, cobalt, cobaltDark, coral) {
+    val fillBrush = remember(tone, isDark, activeBrush, glassTop, glassBottom, cobalt, cobaltDark, coral, palette) {
         when (tone) {
             GalleryButtonTone.OBSIDIAN -> activeBrush
             GalleryButtonTone.SAPPHIRE -> if (isDark) {
@@ -132,6 +151,10 @@ fun GalleryActionButton(
             } else {
                 Brush.verticalGradient(colors = listOf(Color(0xE8FFF2F4), Color(0xD4FDE5E9)))
             }
+            // 画报纸面：浅象牙平涂，浅暗主题同值
+            GalleryButtonTone.IMMERSIVE -> SolidColor(DecoPaperCream)
+            // 画报朱红通栏：主题朱红平涂，避免亮纸面在暗房中喧宾夺主
+            GalleryButtonTone.DECO_VERMILION -> SolidColor(palette.decoVerm)
         }
     }
 
@@ -156,6 +179,13 @@ fun GalleryActionButton(
                     listOf(Color.White.copy(alpha = 0.85f), coral.copy(alpha = 0.34f), coral.copy(alpha = 0.22f))
                 }
             )
+            // 画报金描边（主题金，呼应金双线画框）
+            GalleryButtonTone.IMMERSIVE -> Brush.linearGradient(
+                colors = listOf(palette.decoGold.copy(alpha = 0.92f), palette.decoGold, palette.decoGold.copy(alpha = 0.72f))
+            )
+            GalleryButtonTone.DECO_VERMILION -> Brush.linearGradient(
+                colors = listOf(DecoPaperCream.copy(alpha = 0.30f), palette.decoGold.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.18f))
+            )
         }
     }
 
@@ -163,13 +193,18 @@ fun GalleryActionButton(
         GalleryButtonTone.OBSIDIAN, GalleryButtonTone.SAPPHIRE, GalleryButtonTone.DANGER -> Color.White
         GalleryButtonTone.GLASS -> inkPrimary
         GalleryButtonTone.DANGER_GLASS -> coral
+        // 画报深墨字，浅暗主题同值
+        GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream
     }
 
     val resolvedIconTint = iconTint ?: when (tone) {
         GalleryButtonTone.OBSIDIAN -> SolarAmber
         GalleryButtonTone.SAPPHIRE, GalleryButtonTone.DANGER -> Color.White
-        GalleryButtonTone.GLASS -> cobalt
+        GalleryButtonTone.GLASS -> DecoGold
         GalleryButtonTone.DANGER_GLASS -> coral
+        GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream
     }
 
     val shadowColor = when (tone) {
@@ -178,11 +213,15 @@ fun GalleryActionButton(
         GalleryButtonTone.DANGER -> coral.copy(alpha = 0.34f)
         GalleryButtonTone.GLASS -> (if (isDark) Color.Black else inkPrimary).copy(alpha = if (isDark) 0.42f else 0.12f)
         GalleryButtonTone.DANGER_GLASS -> coral.copy(alpha = 0.18f)
+        GalleryButtonTone.IMMERSIVE -> DecoInkDeep.copy(alpha = 0.22f)
+        GalleryButtonTone.DECO_VERMILION -> Color.Black.copy(alpha = if (isDark) 0.38f else 0.24f)
     }
 
     val topSheenColor = when (tone) {
         GalleryButtonTone.GLASS, GalleryButtonTone.DANGER_GLASS ->
             Color.White.copy(alpha = if (isDark) 0.16f else 0.72f)
+        GalleryButtonTone.IMMERSIVE -> Color.Transparent // 画报纸面无高光
+        GalleryButtonTone.DECO_VERMILION -> DecoPaperCream.copy(alpha = 0.18f)
         else -> Color.White.copy(alpha = 0.24f)
     }
 
@@ -203,11 +242,11 @@ fun GalleryActionButton(
             }
             .shadow(
                 elevation = if (pressed) elevation * 0.5f else elevation,
-                shape = shape,
+                shape = resolvedShape,
                 ambientColor = shadowColor,
                 spotColor = shadowColor
             )
-            .clip(shape)
+            .clip(resolvedShape)
             .drawBehind {
                 drawRect(brush = fillBrush)
                 drawLine(
@@ -217,11 +256,19 @@ fun GalleryActionButton(
                     strokeWidth = 1.dp.toPx()
                 )
             }
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
+            .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
+            .semantics(mergeDescendants = true) { contentDescription = text }
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interactionSource,
-                indication = ripple(color = if (tone == GalleryButtonTone.GLASS) inkPrimary else Color.White),
+                indication = ripple(
+                    color = when (tone) {
+                        GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+                        GalleryButtonTone.GLASS -> inkPrimary
+                        else -> Color.White
+                    }
+                ),
                 onClick = onClick
             )
             .padding(horizontal = 18.dp, vertical = 10.dp)
@@ -230,22 +277,22 @@ fun GalleryActionButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = resolvedIconTint,
-                    modifier = Modifier.size(18.dp)
+            if (leadingIconKind != null) {
+                DecoIcon(
+                    kind = leadingIconKind,
+                    color = resolvedIconTint,
+                    modifier = Modifier.size(18.dp),
+                    iconSize = 18.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = DecoType.Action,
                 color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -328,6 +375,7 @@ fun GallerySelectableChip(
             }
             .border(width = 1.dp, brush = borderBrush, shape = shape)
             .clickable(
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(color = if (selected) Color.White else inkPrimary),
                 onClick = onClick
@@ -347,12 +395,12 @@ fun GallerySelectableChip(
  */
 @Composable
 fun GalleryTactileOrbButton(
-    icon: ImageVector,
     label: String,
     accentColor: Color,
     tintSurface: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    iconKind: DecoIconKind? = null,
     orbSize: Dp = 62.dp,
     iconSize: Dp = 26.dp
 ) {
@@ -420,107 +468,27 @@ fun GalleryTactileOrbButton(
                 }
                 .border(width = 1.25.dp, brush = rimBrush, shape = CircleShape)
                 .clickable(
+                    role = Role.Button,
                     interactionSource = interactionSource,
                     indication = ripple(color = accentColor),
                     onClick = onClick
                 )
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = accentColor,
-                modifier = Modifier.size(iconSize)
-            )
+            if (iconKind != null) {
+                DecoIcon(
+                    kind = iconKind,
+                    color = accentColor,
+                    modifier = Modifier.size(iconSize),
+                    iconSize = iconSize,
+                    contentDescription = label
+                )
+            }
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
+            style = DecoType.Action,
             color = InkSecondary
         )
-    }
-}
-
-/**
- * Tactile 38dp frosted circular glass orb wrapped in a 48dp accessible hit area for top header
- * navigation and utility controls across SwipePP.
- */
-@Composable
-fun GalleryHeaderOrbButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val isDark = LocalIsDarkTheme.current
-    val surfacePure = com.example.ui.theme.SurfacePure
-    val hairline = com.example.ui.theme.HairlineBorder
-    val rimStart = GlassSpecularRimStart
-    val shadowTint = if (isDark) Color.Black else InkPrimary
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.91f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "header_orb_scale"
-    )
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(48.dp)
-            .graphicsLayer {
-                val s = pressScaleState.value
-                scaleX = s
-                scaleY = s
-            }
-            .drawBehind {
-                if (enabled) {
-                    // Pure circular radial soft shadow (avoids Android HWUI tessellated polygon
-                    // bleed-through that occurs when shadowElevation is placed on translucent circles)
-                    val radiusPx = 22.dp.toPx()
-                    val shadowCenter = Offset(center.x, center.y + 1.5.dp.toPx())
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            0.0f to shadowTint.copy(alpha = if (isDark) 0.34f else 0.14f),
-                            0.68f to shadowTint.copy(alpha = if (isDark) 0.16f else 0.06f),
-                            1.0f to Color.Transparent,
-                            center = shadowCenter,
-                            radius = radiusPx
-                        ),
-                        radius = radiusPx,
-                        center = shadowCenter
-                    )
-                }
-            }
-            .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = ripple(color = if (isDark) Color.White else InkPrimary),
-                onClick = onClick
-            )
-    ) {
-        androidx.compose.material3.Surface(
-            shape = CircleShape,
-            color = if (isDark) surfacePure.copy(alpha = if (enabled) 0.78f else 0.42f)
-            else surfacePure.copy(alpha = if (enabled) 0.94f else 0.58f),
-            border = androidx.compose.foundation.BorderStroke(
-                0.9.dp,
-                if (isDark) hairline.copy(alpha = if (enabled) 1f else 0.45f)
-                else rimStart.copy(alpha = if (enabled) 1f else 0.55f)
-            ),
-            shadowElevation = 0.dp,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                content()
-            }
-        }
     }
 }
 
@@ -533,11 +501,11 @@ fun GallerySculptedHeroButton(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null,
+    leadingIconKind: DecoIconKind? = null,
     badgeText: String? = null,
     tone: GalleryButtonTone = GalleryButtonTone.OBSIDIAN,
     height: Dp = 54.dp,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape? = null,
     enabled: Boolean = true
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -547,6 +515,11 @@ fun GallerySculptedHeroButton(
     val cobaltDark = CobaltDark
     val coral = CoralDanger
     val inkPrimary = InkPrimary
+
+    // 未显式传 shape 时按分支取默认：IMMERSIVE 画报纸面 = 3dp（画片圆角语法），
+    // 其余 satin 分支维持旧 18dp 胶囊
+    val resolvedShape = shape
+        ?: if (tone == GalleryButtonTone.IMMERSIVE) RoundedCornerShape(3.dp) else RoundedCornerShape(18.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -569,6 +542,8 @@ fun GallerySculptedHeroButton(
             } else {
                 Brush.linearGradient(colors = listOf(Color(0xFF395EF2), cobalt, cobaltDark))
             }
+            // 画报纸面：浅象牙平涂，浅暗主题同值
+            GalleryButtonTone.IMMERSIVE -> SolidColor(DecoPaperCream)
             else -> activeBrush
         }
     }
@@ -576,6 +551,10 @@ fun GallerySculptedHeroButton(
         when (tone) {
             GalleryButtonTone.DANGER -> Brush.linearGradient(
                 colors = listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.12f), Color(0xFFFFA5B1).copy(alpha = 0.34f))
+            )
+            // 画报金描边（主题金，呼应金双线画框）
+            GalleryButtonTone.IMMERSIVE -> Brush.linearGradient(
+                colors = listOf(palette.decoGold.copy(alpha = 0.92f), palette.decoGold, palette.decoGold.copy(alpha = 0.72f))
             )
             else -> Brush.linearGradient(
                 colors = listOf(
@@ -588,10 +567,13 @@ fun GallerySculptedHeroButton(
     }
     val shadowColor = when (tone) {
         GalleryButtonTone.DANGER -> coral.copy(alpha = 0.36f)
+        GalleryButtonTone.IMMERSIVE -> DecoInkDeep.copy(alpha = 0.22f)
         else -> (if (isDark) cobalt else inkPrimary).copy(alpha = if (isDark) 0.40f else 0.30f)
     }
+    val contentColor = if (tone == GalleryButtonTone.IMMERSIVE) DecoInkDeep else Color.White
     val iconTint = when (tone) {
         GalleryButtonTone.OBSIDIAN -> SolarAmber
+        GalleryButtonTone.IMMERSIVE -> DecoInkDeep
         else -> Color.White
     }
 
@@ -607,25 +589,29 @@ fun GallerySculptedHeroButton(
             }
             .shadow(
                 elevation = if (pressed) 5.dp else 11.dp,
-                shape = shape,
+                shape = resolvedShape,
                 ambientColor = shadowColor,
                 spotColor = shadowColor
             )
-            .clip(shape)
+            .clip(resolvedShape)
             .drawBehind {
                 drawRect(brush = fillBrush)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.26f),
+                    color = if (tone == GalleryButtonTone.IMMERSIVE) Color.Transparent else Color.White.copy(alpha = 0.26f),
                     start = Offset(0f, 0.8.dp.toPx()),
                     end = Offset(size.width, 0.8.dp.toPx()),
                     strokeWidth = 1.dp.toPx()
                 )
             }
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
+            .border(width = 1.dp, brush = borderBrush, shape = resolvedShape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (badgeText.isNullOrBlank()) title else "$title，$badgeText"
+            }
             .clickable(
                 enabled = enabled,
+                role = Role.Button,
                 interactionSource = interactionSource,
-                indication = ripple(color = Color.White),
+                indication = ripple(color = contentColor),
                 onClick = onClick
             )
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -634,20 +620,18 @@ fun GallerySculptedHeroButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
+            if (leadingIconKind != null) {
+                DecoIcon(
+                    kind = leadingIconKind,
+                    color = iconTint,
+                    modifier = Modifier.size(18.dp),
+                    iconSize = 18.dp
                 )
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-                color = Color.White,
+                style = DecoType.Section,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = badgeText != null)
@@ -655,18 +639,24 @@ fun GallerySculptedHeroButton(
             if (!badgeText.isNullOrBlank()) {
                 androidx.compose.material3.Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = if (tone == GalleryButtonTone.DANGER) 0.18f else 0.14f),
+                    color = if (tone == GalleryButtonTone.IMMERSIVE) DecoInkDeep.copy(alpha = 0.10f)
+                    else Color.White.copy(alpha = if (tone == GalleryButtonTone.DANGER) 0.18f else 0.14f),
                     border = androidx.compose.foundation.BorderStroke(
                         0.75.dp,
-                        Color.White.copy(alpha = 0.24f)
+                        if (tone == GalleryButtonTone.IMMERSIVE) DecoInkDeep.copy(alpha = 0.24f)
+                        else Color.White.copy(alpha = 0.24f)
                     )
                 ) {
                     Text(
                         text = badgeText,
-                        fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily,
+                        fontFamily = com.example.ui.theme.DecoDataFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp,
-                        color = if (tone == GalleryButtonTone.OBSIDIAN) Color(0xFFFDE68A) else Color.White,
+                        color = when (tone) {
+                            GalleryButtonTone.IMMERSIVE -> DecoInkDeep
+                            GalleryButtonTone.OBSIDIAN -> Color(0xFFFDE68A)
+                            else -> Color.White
+                        },
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )

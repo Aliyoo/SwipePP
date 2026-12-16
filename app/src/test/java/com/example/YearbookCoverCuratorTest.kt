@@ -83,6 +83,54 @@ class YearbookCoverCuratorTest {
     }
 
     @Test
+    fun coverRankingPrioritizesExplicitTreasureOverHeuristicQuality() {
+        val treasured = photo(
+            id = 1,
+            qualityScore = 55,
+            isFavorite = true,
+            status = PhotoStatus.KEPT,
+            locationName = null
+        )
+        val highQuality = photo(
+            id = 2,
+            qualityScore = 98,
+            isFavorite = false,
+            status = PhotoStatus.KEPT,
+            locationName = "京都"
+        )
+
+        val ranked = YearbookCoverCurator.rankPhotosForCoverPicker(listOf(highQuality, treasured))
+
+        assertEquals(1L, ranked.first().id)
+    }
+
+    @Test
+    fun coverRankingDoesNotLetTreasuredScreenshotsDisplacePhotography() {
+        val treasuredScreenshot = photo(
+            id = 1,
+            widthPx = 1080,
+            heightPx = 3200,
+            qualityScore = 95,
+            isFavorite = true,
+            status = PhotoStatus.KEPT,
+            bucketName = "Screenshots",
+            caption = "Screenshot_20251128"
+        )
+        val cameraPhoto = photo(
+            id = 2,
+            qualityScore = 90,
+            isFavorite = false,
+            status = PhotoStatus.KEPT,
+            bucketName = "Camera",
+            locationName = "京都"
+        )
+
+        val ranked = YearbookCoverCurator.rankPhotosForCoverPicker(listOf(treasuredScreenshot, cameraPhoto))
+
+        assertEquals(2L, ranked.first().id)
+    }
+
+    @Test
     fun smartCuration_enforcesMonthDiversityAndBurstDeduplication() {
         val photos = listOf(
             // Burst stack in May — should pick at most 1
@@ -102,6 +150,54 @@ class YearbookCoverCuratorTest {
         // All 4 distinct months represented and only 1 from burst_may
         assertEquals(setOf(1, 5, 8, 10), slides.map { it.month }.toSet())
         assertEquals(1, slides.count { it.burstGroupId == "burst_may" })
+    }
+
+    @Test
+    fun smartCurationExhaustsTreasurePoolBeforeNonTreasureDiversity() {
+        val treasured = (1..6).map { index ->
+            photo(
+                id = index.toLong(),
+                month = if (index <= 3) 4 else 9,
+                day = index,
+                qualityScore = 80 + index,
+                isFavorite = true,
+                status = PhotoStatus.KEPT,
+                bucketName = "Camera"
+            )
+        }
+        val diverseNonTreasures = listOf(
+            photo(id = 101, month = 1, qualityScore = 99, status = PhotoStatus.KEPT, locationName = "北海道"),
+            photo(id = 102, month = 2, qualityScore = 98, status = PhotoStatus.KEPT, locationName = "青岛"),
+            photo(id = 103, month = 3, qualityScore = 97, status = PhotoStatus.KEPT, locationName = "京都"),
+            photo(id = 104, month = 5, qualityScore = 96, status = PhotoStatus.KEPT, locationName = "厦门")
+        )
+
+        val slides = YearbookCoverCurator.curateSmartCoverSlides(treasured + diverseNonTreasures)
+
+        assertEquals(6, slides.size)
+        assertEquals(treasured.map { it.id }.toSet(), slides.map { it.id }.toSet())
+        assertTrue(slides.all { it.isFavorite })
+    }
+
+    @Test
+    fun smartCurationBackfillsNonTreasuresOnlyWhenTreasurePoolIsInsufficient() {
+        val treasured = listOf(
+            photo(id = 1, month = 4, day = 1, qualityScore = 88, isFavorite = true, status = PhotoStatus.KEPT),
+            photo(id = 2, month = 9, day = 2, qualityScore = 86, isFavorite = true, status = PhotoStatus.KEPT)
+        )
+        val nonTreasures = listOf(
+            photo(id = 101, month = 1, qualityScore = 99, status = PhotoStatus.KEPT, locationName = "北海道"),
+            photo(id = 102, month = 2, qualityScore = 98, status = PhotoStatus.KEPT, locationName = "青岛"),
+            photo(id = 103, month = 3, qualityScore = 97, status = PhotoStatus.KEPT, locationName = "京都"),
+            photo(id = 104, month = 5, qualityScore = 96, status = PhotoStatus.KEPT, locationName = "厦门")
+        )
+
+        val slides = YearbookCoverCurator.curateSmartCoverSlides(treasured + nonTreasures, maxSlides = 4)
+
+        assertEquals(4, slides.size)
+        assertEquals(listOf(1L, 2L), slides.take(2).map { it.id })
+        assertEquals(2, slides.count { it.isFavorite })
+        assertEquals(setOf(4, 9), slides.filter { it.isFavorite }.map { it.month }.toSet())
     }
 
     @Test

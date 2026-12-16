@@ -4,6 +4,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -16,13 +19,14 @@ import com.example.ui.CleanupCardItem
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocationCluster
 import com.example.ui.MediaFilter
-import com.example.ui.components.ArcTimeScaleScrubber
 import com.example.ui.components.CHINA_DEFAULT_LAT
 import com.example.ui.components.CHINA_DEFAULT_LON
 import com.example.ui.components.CHINA_DEFAULT_ZOOM
 import com.example.ui.components.ProjectedClusterMeta
 import com.example.ui.components.buildVisibleAggregatedPins
 import com.example.ui.components.computeChinaFocusTarget
+import com.example.ui.components.footprintPinBudget
+import com.example.ui.components.footprintPinSpacing
 import com.example.ui.components.formatEditorialPhotoTitle
 import com.example.ui.components.isInsideChinaMainland
 import com.example.ui.components.isMachineGeneratedFilename
@@ -35,7 +39,6 @@ import kotlin.math.hypot
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.theme.DefaultStartTab
 import com.example.ui.theme.FlipYearTheme
-import com.example.ui.theme.FlipbookDefaultView
 import com.example.ui.theme.GalleryGridDensity
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
@@ -90,6 +93,7 @@ class RefactoringVerificationTest {
         assertTrue(isMachineGeneratedFilename("20261109_091925"))
         assertTrue(isMachineGeneratedFilename("IMG_20261018_091500"))
         assertTrue(isMachineGeneratedFilename("Screenshot_20251228_102200"))
+        assertTrue(isMachineGeneratedFilename("03fff229ff10c39e4a39875705b54f"))
         assertFalse(isMachineGeneratedFilename("清水寺石阶晚霞"))
 
         val cameraPhoto = photo(1L, caption = "20261109_091925", locationName = "京都")
@@ -102,6 +106,10 @@ class RefactoringVerificationTest {
 
         val curatedPhoto = photo(3L, caption = "清水寺石阶晚霞")
         assertEquals("清水寺石阶晚霞", formatEditorialPhotoTitle(curatedPhoto))
+
+        val captionLinkedPhoto = photo(4L, caption = "20261109_091925", locationName = null)
+        val captionLinkedTitle = formatEditorialPhotoTitle(captionLinkedPhoto, includeDateFallback = false)
+        assertFalse("Caption-linked reader title should not repeat the day link: $captionLinkedTitle", captionLinkedTitle.contains("10月18日"))
     }
 
     @Test
@@ -187,55 +195,13 @@ class RefactoringVerificationTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val prefs = ThemePreferences(context)
         prefs.setTimelineSortOrder(TimelineSortOrder.OLDEST_FIRST)
-        prefs.setShowEmptyMonths(true)
-        prefs.setFlipbookDefaultView(FlipbookDefaultView.GALLERY)
         prefs.setDefaultStartTab(DefaultStartTab.GALLERY)
         prefs.setGalleryGridDensity(GalleryGridDensity.COMPACT)
 
         val reloaded = ThemePreferences(context).userPreferences.value
         assertEquals(TimelineSortOrder.OLDEST_FIRST, reloaded.timelineSortOrder)
-        assertTrue(reloaded.showEmptyMonths)
-        assertEquals(FlipbookDefaultView.GALLERY, reloaded.flipbookDefaultView)
         assertEquals(DefaultStartTab.GALLERY, reloaded.defaultStartTab)
         assertEquals(GalleryGridDensity.COMPACT, reloaded.galleryGridDensity)
-    }
-
-    @Test
-    fun arcTimeScaleScrubber_followsGlobalSortOrderEndpointsAndProgress() {
-        val marMillis = java.util.Calendar.getInstance().apply { set(2026, 2, 10, 10, 0, 0) }.timeInMillis
-        val novMillis = java.util.Calendar.getInstance().apply { set(2026, 10, 20, 18, 0, 0) }.timeInMillis
-        val pMar = photo(201L, year = 2026, month = 3, day = 10).copy(takenAtMillis = marMillis)
-        val pNov = photo(202L, year = 2026, month = 11, day = 20).copy(takenAtMillis = novMillis)
-
-        val sortOrderState = mutableStateOf(TimelineSortOrder.NEWEST_FIRST)
-        composeRule.setContent {
-            val order = sortOrderState.value
-            val queue = LibraryDerivationEngine.buildArcQueue(
-                allPhotos = listOf(pMar, pNov),
-                sortOrder = order
-            )
-            FlipYearTheme {
-                ArcTimeScaleScrubber(
-                    queue = queue,
-                    currentIndex = 0,
-                    sortOrder = order,
-                    onJumpToIndex = {}
-                )
-            }
-        }
-
-        // NEWEST_FIRST: index 0 is Nov -> left label = 11月, right label = 3月, progress starts at 0f (left)
-        composeRule.onNodeWithTag("arc_scrubber_start_label").assertTextEquals("11月")
-        composeRule.onNodeWithTag("arc_scrubber_end_label").assertTextEquals("3月")
-        composeRule.onNodeWithTag("arc_time_scale_scrubber")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
-
-        // Switch to OLDEST_FIRST: index 0 is Mar -> left label = 3月, right label = 11月, progress starts at 0f (left)
-        composeRule.runOnIdle { sortOrderState.value = TimelineSortOrder.OLDEST_FIRST }
-        composeRule.onNodeWithTag("arc_scrubber_start_label").assertTextEquals("3月")
-        composeRule.onNodeWithTag("arc_scrubber_end_label").assertTextEquals("11月")
-        composeRule.onNodeWithTag("arc_time_scale_scrubber")
-            .assertRangeInfoEquals(ProgressBarRangeInfo(0f, 0f..1f))
     }
 
     @Test
@@ -282,13 +248,18 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
         assertTrue(resetGlobalFilterCalled)
 
-        // Quick smart filter strip lets user jump to Bursts in 1 tap
-        composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
-        composeRule.onNodeWithTag("gallery_quick_bursts").performClick()
+        // Every category is in the same horizontal strip, not in a More popup.
+        composeRule.onNodeWithTag("gallery_more_views_button").assertDoesNotExist()
+        val tabs = composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
+        tabs.performScrollToNode(hasTestTag("gallery_quick_special_formats"))
+        composeRule.onNodeWithTag("gallery_quick_special_formats").assertIsDisplayed()
+        tabs.performScrollToNode(hasTestTag("gallery_quick_bursts"))
+        composeRule.onNodeWithTag("gallery_quick_bursts").performClick().assertIsSelected()
         composeRule.waitForIdle()
 
-        // Swipe-clean button sends the filtered burst photos straight into ArcCleaner
+        // Frozen scope confirmation sends only the filtered burst photos into ArcCleaner
         composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
+        composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
         composeRule.waitForIdle()
         assertEquals("整理 · 连拍组", launchedCustomTitle)
         assertEquals(setOf(1L, 2L), launchedCustomIds)
@@ -327,13 +298,13 @@ class RefactoringVerificationTest {
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_flipbook_button").assertDoesNotExist()
+        // 画报版年鉴：点中间那期封面直接进本期目录；整理入口移到目录页的「整理」章。
         composeRule.onNodeWithTag("yearbook_card_2026").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("open_yearbook_button").assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(250L)
         composeRule.waitForIdle()
 
         assertEquals(2026, openedFlipbookYear)
-        assertEquals(2026, startedCleanupYear)
+        assertEquals(-1, startedCleanupYear)
     }
 
     @Test
@@ -434,4 +405,37 @@ class RefactoringVerificationTest {
             }
         }
     }
+    @Test
+    fun footprintMap_densityLeavesNearbyGroupsButNeverFoldsDistantPins() {
+        fun fixture(name: String, x: Double): ProjectedClusterMeta {
+            val img = photo(name.hashCode().toLong(), locationName = name)
+            return ProjectedClusterMeta(LocationCluster(name, 31.0, 121.0, listOf(img), img, 1, 1024), x, 100.0)
+        }
+        fun pins(entries: List<ProjectedClusterMeta>, cap: Int, size: Float) =
+            buildVisibleAggregatedPins(
+                metas = entries, selectedLocationName = null,
+                viewportWidthPx = 400f, viewportHeightPx = 500f,
+                minSeparationPx = size, maxVisiblePins = cap,
+                project = { x, y -> Offset(x.toFloat(), y.toFloat()) }
+            )
+
+        val spacing = footprintPinSpacing(3.9f, 1f)
+        assertTrue(spacing < 42f)
+        assertTrue(footprintPinSpacing(3.9f, 1.5f) > spacing)
+        assertTrue(footprintPinBudget(3.9f) > 18)
+        val places = listOf(fixture("A", 80.0), fixture("B", 85.0), fixture("C", 125.0))
+        assertEquals(1, pins(places, 18, 48f).size)
+        assertEquals(listOf(2, 1), pins(places, 18, spacing).map { it.mergedClustersCount })
+        assertEquals(2, pins(places, 1, spacing).single().mergedClustersCount)
+        // Just outside the new threshold: keep both real places at default zoom.
+        val neighbors = listOf(fixture("A", 80.0), fixture("B", 85.0), fixture("C", 120.0))
+        assertEquals(1, pins(neighbors, 18, 42f).size)
+        assertEquals(listOf(2, 1), pins(neighbors, footprintPinBudget(3.9f), spacing).map { it.mergedClustersCount })
+        assertEquals(listOf(2, 1), pins(neighbors, footprintPinBudget(3.9f), footprintPinSpacing(3.9f, 1.5f))
+            .map { it.mergedClustersCount })
+        val edge = pins(listOf(fixture("A outside", -4.0), fixture("B visible", 16.0)), 18, spacing).single()
+        assertEquals("B visible", edge.stableKey)
+        assertEquals(2, edge.mergedClustersCount)
+    }
+
 }

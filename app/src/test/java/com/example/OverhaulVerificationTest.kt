@@ -6,8 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +18,7 @@ import com.example.data.CompressionPreset
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.ui.CleanerEntrySource
+import com.example.ui.CleanerMutationRejection
 import com.example.ui.CleanupCardItem
 import com.example.ui.GalleryEntry
 import com.example.ui.TimelineSearchQuery
@@ -22,6 +26,7 @@ import com.example.ui.components.GallerySmartFilter
 import com.example.ui.components.TimelineSearchFilterSheet
 import com.example.ui.components.daysStagedInVault
 import com.example.ui.components.formatVaultStagedLabel
+import com.example.ui.components.formatVideoDuration
 import com.example.ui.components.monthEnglishName
 import com.example.ui.filterGalleryEntriesBySearch
 import com.example.ui.screens.ArcCleanerScreen
@@ -81,6 +86,8 @@ class OverhaulVerificationTest {
         assertTrue(CompressionPreset.COMPACT.subtitle.contains("1920px"))
         assertEquals("一月", monthEnglishName(1))
         assertEquals("十二月", monthEnglishName(12))
+        assertEquals("00:00", formatVideoDuration(0L))
+        assertEquals("00:01", formatVideoDuration(1_000L))
         assertEquals("日光画廊", AppThemeMode.LIGHT.label)
         assertEquals("暗夜暗房", AppThemeMode.DARK.label)
 
@@ -114,11 +121,11 @@ class OverhaulVerificationTest {
                     queue = queue,
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> },
-                    onKeepBestInStack = { _, _ -> },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null },
                     onOpenVaultForSession = { openedVaultIds = it },
@@ -138,15 +145,141 @@ class OverhaulVerificationTest {
 
         // Completion screen displays 3-column session-scoped telemetry dashboard and Footprint-specific back label
         composeRule.onNodeWithTag("completion_session_stats")
-            .assertTextContains("保留", substring = true)
-            .assertTextContains("移入回收站", substring = true)
-            .assertTextContains("1 项待清", substring = true)
+            .assertTextContains("留下", substring = true)
+            .assertTextContains("移出", substring = true)
+            .assertTextContains("1", substring = true)
         composeRule.onNodeWithText("返回足迹", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
         composeRule.onNodeWithTag("completion_open_vault_button").performClick()
         composeRule.waitForIdle()
 
         assertEquals(setOf(2L), openedVaultIds)
+    }
+
+
+    @Test
+    fun completionStateSurvivesSaveableRecreation() {
+        val p1 = samplePhoto(21L, 1_000L, status = PhotoStatus.UNREVIEWED)
+        val p2 = samplePhoto(22L, 2_000L, status = PhotoStatus.UNREVIEWED)
+        val queue = listOf(
+            CleanupCardItem.SinglePhoto(p1),
+            CleanupCardItem.SinglePhoto(p2)
+        )
+        var openedVaultIds by mutableStateOf<Set<Long>?>(null)
+        val restorationTester = StateRestorationTester(composeRule)
+
+        restorationTester.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年八月",
+                    monthNumber = 8,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null },
+                    onOpenVaultForSession = { openedVaultIds = it },
+                    includeReviewed = false
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("arc_keep_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_trash_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("completion_open_vault_button").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+
+        composeRule.onNodeWithTag("completion_session_stats")
+            .assertTextContains("移出", substring = true)
+            .assertTextContains("1", substring = true)
+        composeRule.onNodeWithTag("completion_open_vault_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(22L), openedVaultIds)
+    }
+
+    @Test
+    fun stage3_completionTreasureEntryOpensRequestedMonth() {
+        val treasured = samplePhoto(3L, 3_000L, status = PhotoStatus.UNREVIEWED).copy(isFavorite = true)
+        val queue = listOf(CleanupCardItem.SinglePhoto(treasured))
+        var treasureTarget by mutableStateOf<Pair<Int, Int>?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年八月",
+                    monthNumber = 8,
+                    yearNumber = 2025,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null },
+                    onOpenTreasureGallery = { year, month -> treasureTarget = year to month }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_keep_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("completion_open_treasures_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("completion_open_treasures_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2025 to 8, treasureTarget)
+    }
+
+    @Test
+    fun stage3_rejectedFavoriteConsentRestoresCleanupCard() {
+        val photo = samplePhoto(4L, 4_000L)
+        val queue = listOf(CleanupCardItem.SinglePhoto(photo))
+        var rejection by mutableStateOf<CleanerMutationRejection?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年八月",
+                    monthNumber = 8,
+                    yearNumber = 2025,
+                    queue = queue,
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null },
+                    cleanerMutationRejection = rejection,
+                    onConsumeCleanerMutationRejection = { rejection = null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arc_favorite_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("completion_session_stats").assertIsDisplayed()
+
+        rejection = CleanerMutationRejection(cardKey = "single_4", requestId = 1L)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("arc_favorite_button").assertIsDisplayed()
+        assertEquals(null, rejection)
     }
 
     @Test
@@ -165,11 +298,17 @@ class OverhaulVerificationTest {
                     queue = listOf(burst),
                     undoStackDepth = 0,
                     onBack = {},
-                    onKeepPhoto = { _, _ -> },
-                    onTrashPhoto = {},
-                    onKeepEntireStack = { _, _ -> keptEntireStack = true },
-                    onKeepBestInStack = { _, _ -> keptBestOnly = true },
-                    onTrashEntireStack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done ->
+                        keptEntireStack = true
+                        done(true)
+                    },
+                    onKeepBestInStack = { _, _, done ->
+                        keptBestOnly = true
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
                     onSelectBestInStack = { _, _ -> },
                     onUndoSession = { null }
                 )
@@ -177,9 +316,11 @@ class OverhaulVerificationTest {
         }
 
         composeRule.waitForIdle()
-        // Explicit "全部保留" and "仅保留最佳" buttons exist for burst stacks
+        // Explicit "全部留下" and dynamic frame-specific keep-best buttons exist for burst stacks
         composeRule.onNodeWithTag("keep_all_burst_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("keep_best_burst_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("keep_best_burst_button")
+            .assertIsDisplayed()
+            .assertTextContains("留下第 1 张", substring = true)
         composeRule.onNodeWithTag("keep_best_burst_button").performClick()
         composeRule.waitForIdle()
         assertTrue(keptBestOnly)
@@ -187,7 +328,111 @@ class OverhaulVerificationTest {
     }
 
     @Test
-    fun galleryFilterSheet_smartViewAndAlbumUpdateFloatingApplyButtonCountLive() {
+    fun burstComparison_keepsManualFrameAfterInspectRoundTrip() {
+        val b1 = samplePhoto(11L, 1_000L, burstGroupId = "g1")
+        val b2 = samplePhoto(12L, 1_200L, burstGroupId = "g1")
+        val burst = CleanupCardItem.BurstStack("g1", listOf(b1, b2), b1)
+        var confirmedSelection by mutableStateOf<Pair<Long, Set<Long>>?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年8月",
+                    monthNumber = 8,
+                    queue = listOf(burst),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onKeepBestInStackSelection = { _, chosen, targetIds, done ->
+                        confirmedSelection = chosen.id to targetIds
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compare_burst_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("burst_choice_1").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("留下第 1 张", substring = true)
+        composeRule.onNodeWithTag("burst_choose_1").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("留下第 2 张", substring = true)
+        composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 0 张移出", substring = true)
+
+        composeRule.onNodeWithTag("burst_inspect_detail_1").performClick()
+        composeRule.waitForIdle()
+        // 整理流程里看单帧是「原地展开」，不进入查看器；收起后回到对比单。
+        composeRule.onNodeWithTag("cleaner_inplace_view").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("photo_detail_lightbox").assertCountEquals(0)
+        composeRule.onNodeWithTag("cleaner_inplace_collapse").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("留下第 2 张", substring = true)
+            .assertTextContains("其余 0 张移出", substring = true)
+        composeRule.onNodeWithTag("burst_toggle_target_0").performClick()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 1 张移出", substring = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(12L to setOf(11L), confirmedSelection)
+    }
+
+    @Test
+    fun burstComparison_keepsTreasuredFramesOutOfDefaultTrashTargets() {
+        val best = samplePhoto(21L, 1_000L, burstGroupId = "g2")
+        val ordinary = samplePhoto(22L, 1_100L, burstGroupId = "g2")
+        val treasured = samplePhoto(23L, 1_200L, burstGroupId = "g2").copy(isFavorite = true)
+        val burst = CleanupCardItem.BurstStack("g2", listOf(best, ordinary, treasured), best)
+        var confirmedTargetIds by mutableStateOf<Set<Long>?>(null)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                ArcCleanerScreen(
+                    title = "整理 2025年8月",
+                    monthNumber = 8,
+                    queue = listOf(burst),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onKeepBestInStackSelection = { _, _, targetIds, done ->
+                        confirmedTargetIds = targetIds
+                        done(true)
+                    },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("compare_burst_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("已珍藏 · 默认留在原处", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_burst_selection_button")
+            .assertTextContains("其余 1 张移出", substring = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(22L), confirmedTargetIds)
+    }
+
+    @Test
+    fun galleryFilterSheet_keepsSelectedViewWhileAlbumChangesLiveCount() {
         val burstPhoto1 = samplePhoto(101L, 1_000L, burstGroupId = "b1").copy(
             bucketName = "旅行日记",
             fileSizeBytes = 5_000_000L,
@@ -223,7 +468,6 @@ class OverhaulVerificationTest {
             GalleryEntry.Single(travelSingle)
         )
 
-        var appliedSmartFilter by mutableStateOf(GallerySmartFilter.ALL)
         var appliedAlbum by mutableStateOf<String?>(null)
 
         composeRule.setContent {
@@ -245,29 +489,20 @@ class OverhaulVerificationTest {
                     onApplyQuery = {},
                     onOpenCustomDatePicker = { _, _, _ -> },
                     onDismiss = {},
-                    currentSmartFilter = GallerySmartFilter.ALL,
+                    currentSmartFilter = GallerySmartFilter.BURSTS,
                     currentAlbum = null,
                     existingAlbums = listOf("旅行日记", "Camera"),
-                    burstCount = 1,
-                    largePhotoCount = 1,
-                    missingLocationCount = 1,
-                    onSelectSmartFilter = { appliedSmartFilter = it },
                     onSelectAlbum = { appliedAlbum = it }
                 )
             }
         }
 
         composeRule.waitForIdle()
-        // Floating footer & apply button start with all 3 entries
+        // The drawer inherits Bursts; it can refine the view, but not silently change it.
         composeRule.onNodeWithTag("filter_sheet_floating_footer").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_filter_bursts").assertDoesNotExist()
         composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertIsDisplayed()
-            .assertTextContains("应用筛选 (3 项)", substring = true)
-
-        // Select Smart View "连拍组" -> live count updates from 3 to 1
-        composeRule.onNodeWithTag("gallery_filter_bursts").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertTextContains("应用筛选 (1 项)", substring = true)
 
         // Also select album "Camera" (has no bursts) -> live count updates from 1 to 0
@@ -282,16 +517,9 @@ class OverhaulVerificationTest {
         composeRule.onNodeWithTag("filter_sheet_apply_button")
             .assertTextContains("应用筛选 (1 项)", substring = true)
 
-        // Switch Smart View back to "全部" while keeping "旅行日记" -> live count updates to 2
-        composeRule.onNodeWithTag("gallery_filter_all").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("filter_sheet_apply_button")
-            .assertTextContains("应用筛选 (2 项)", substring = true)
-
-        // Tap Apply -> commits smart filter & album
+        // Applying commits only the independent album condition.
         composeRule.onNodeWithTag("filter_sheet_apply_button").performClick()
         composeRule.waitForIdle()
-        assertEquals(GallerySmartFilter.ALL, appliedSmartFilter)
         assertEquals("旅行日记", appliedAlbum)
     }
 }

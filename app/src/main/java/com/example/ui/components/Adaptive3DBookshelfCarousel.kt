@@ -26,13 +26,12 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,11 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.data.PhotoItemEntity
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.SkylightChampagneGlow
-import com.example.ui.theme.SkylightSapphireGlow
-import com.example.ui.theme.StudioCanvas
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
@@ -79,7 +79,8 @@ fun <T> Adaptive3DBookshelfCarousel(
     pagerState: PagerState,
     settledCoverPhoto: PhotoItemEntity?,
     itemKey: (T) -> Any,
-    itemShape: Shape = RoundedCornerShape(topStart = 7.dp, bottomStart = 7.dp, topEnd = 22.dp, bottomEnd = 22.dp),
+    // 摩登画报画片圆角 2~4dp（design-demos/deco-app.html GoldFrame radius=2）
+    itemShape: Shape = RoundedCornerShape(4.dp),
     pagerTestTag: String = "bookshelf_3d_pager",
     modifier: Modifier = Modifier,
     itemContent: @Composable (item: T, index: Int, kinematics: CarouselItemKinematics, cardModifier: Modifier) -> Unit
@@ -88,7 +89,6 @@ fun <T> Adaptive3DBookshelfCarousel(
     // IMPORTANT: Never read `.value` in composition scope — read ONLY inside Canvas & graphicsLayer!
     val animatedSpeedFactor = remember { Animatable(0f) }
     val animatedSignedVelocity = remember { Animatable(0f) }
-    var lastVelocitySampleNanos by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(pagerState) {
         val initFrac = pagerState.currentPageOffsetFraction.let { if (it.isFinite()) it else 0f }
@@ -96,6 +96,7 @@ fun <T> Adaptive3DBookshelfCarousel(
         var prevTimeNanos = System.nanoTime()
         var smoothedSpeed = 0f
         var smoothedSigned = 0f
+        var idleSettleJob: Job? = null
 
         snapshotFlow {
             val frac = pagerState.currentPageOffsetFraction
@@ -115,18 +116,27 @@ fun <T> Adaptive3DBookshelfCarousel(
                 // Low-pass filter to eliminate pointer jitter while staying super responsive
                 smoothedSpeed = lerp(smoothedSpeed, normalizedSpeed, 0.42f)
                 smoothedSigned = lerp(smoothedSigned, normalizedSigned, 0.38f)
-                lastVelocitySampleNanos = now.toFloat()
 
                 launch {
                     animatedSpeedFactor.snapTo(smoothedSpeed)
                     animatedSignedVelocity.snapTo(smoothedSigned)
+                }
+
+                // 用户按住不动（无滚动事件）时，90ms 防抖后让速度自然衰减归零；
+                // 防抖 Job 挂在父作用域随 LaunchedEffect 消亡，避免此前 mutableState key
+                // 每帧触发整个轮播重组 + 反复取消重启 LaunchedEffect
+                idleSettleJob?.cancel()
+                idleSettleJob = launch {
+                    delay(90L)
+                    animatedSpeedFactor.animateTo(0f, spring(stiffness = Spring.StiffnessLow))
+                    animatedSignedVelocity.animateTo(0f, spring(stiffness = Spring.StiffnessLow))
                 }
             }
         }
     }
 
     // Spring-decay perspective & depth-of-field gracefully back to calm gallery rest when scrolling stops
-    LaunchedEffect(pagerState.isScrollInProgress, lastVelocitySampleNanos) {
+    LaunchedEffect(pagerState.isScrollInProgress) {
         if (!pagerState.isScrollInProgress) {
             launch {
                 animatedSpeedFactor.animateTo(
@@ -146,38 +156,30 @@ fun <T> Adaptive3DBookshelfCarousel(
                     )
                 )
             }
-        } else {
-            // If user holds finger still mid-drag, smoothly settle velocity after 90ms idle
-            delay(90L)
-            launch {
-                animatedSpeedFactor.animateTo(0f, spring(stiffness = Spring.StiffnessLow))
-            }
-            launch {
-                animatedSignedVelocity.animateTo(0f, spring(stiffness = Spring.StiffnessLow))
-            }
         }
     }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
         // Adaptive book dimensions respecting both container width AND available height
         val isWideScreen = maxWidth >= 520.dp
-        val maxCardWidthByHeight = ((maxHeight - 20.dp).coerceAtLeast(180.dp) * 0.70f)
-        val widthFraction = if (isWideScreen) 0.46f else 0.72f
-        val bookCardWidth = (maxWidth * widthFraction)
-            .coerceAtMost(maxCardWidthByHeight)
-            .coerceIn(210.dp, 312.dp)
-        val horizontalPad = ((maxWidth - bookCardWidth) / 2f).coerceAtLeast(22.dp)
-        val adaptiveSpacing = if (isWideScreen) 22.dp else 14.dp
+        val aspect = 0.70f
+        val maxCardWidthByHeight = (maxHeight - 28.dp).coerceAtLeast(1.dp) * aspect
+        val widthFraction = if (isWideScreen) 0.46f else 0.70f
+        val bookCardWidth = minOf(maxWidth * widthFraction, maxCardWidthByHeight, 312.dp).coerceAtLeast(1.dp)
+        val horizontalPad = ((maxWidth - bookCardWidth) / 2f).coerceAtLeast(0.dp)
+        val adaptiveSpacing = if (isWideScreen) 24.dp else 18.dp
 
-        // 1) Whisper-soft full-bleed radial ambient spotlight (draw-phase only)
+        // 1) Whisper-soft full-bleed radial ambient spotlight (no hard circular edge)
+        // 摩登画报：金色舞台光晕（主题金派生，明暗两套地面通用），替代旧香槟/宝石蓝 skylight wash
         val isDark = LocalIsDarkTheme.current
-        val haloChampagne = SkylightChampagneGlow
-        val haloSapphire = SkylightSapphireGlow
+        val haloGold = DecoGold
+        val haloVerm = DecoVerm
         val pedestalShadowInk = if (isDark) Color.Black else InkPrimary
-        val veilColor = StudioCanvas
+        // 摩登画报：虚化蒙版取地面纸色（DecoGround），让侧卡自然沉入画报纸底
+        val veilColor = DecoGround
         val groundingBrush = remember(pedestalShadowInk, isDark) {
             Brush.radialGradient(
                 colors = listOf(
@@ -198,8 +200,8 @@ fun <T> Adaptive3DBookshelfCarousel(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        haloChampagne.copy(alpha = lerp(0.16f, 0.24f, speedFactor)),
-                        haloSapphire.copy(alpha = lerp(0.07f, 0.14f, speedFactor)),
+                        haloGold.copy(alpha = lerp(0.13f, 0.20f, speedFactor)),
+                        haloVerm.copy(alpha = lerp(0.04f, 0.08f, speedFactor)),
                         Color.Transparent
                     ),
                     center = centerPt,
@@ -233,6 +235,7 @@ fun <T> Adaptive3DBookshelfCarousel(
             pageSize = PageSize.Fixed(bookCardWidth),
             contentPadding = PaddingValues(horizontal = horizontalPad),
             pageSpacing = adaptiveSpacing,
+            verticalAlignment = Alignment.CenterVertically,
             beyondViewportPageCount = safeBeyondViewport,
             modifier = Modifier
                 .fillMaxWidth()
@@ -259,7 +262,7 @@ fun <T> Adaptive3DBookshelfCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(0.70f)
+                        .aspectRatio(aspect)
                         .zIndex(if (isCurrentPage) 2f else 1f)
                         .graphicsLayer {
                             val rawOffsetFraction = pagerState.currentPageOffsetFraction
@@ -278,7 +281,7 @@ fun <T> Adaptive3DBookshelfCarousel(
 
                             val flankingScaleTarget = lerp(0.86f, 0.77f, speedFactor)
                             val dynamicScale = lerp(1f, flankingScaleTarget, clampedOffset) * (1f - speedFactor * 0.025f * clampedOffset)
-                            val dynamicTranslationY = lerp(-speedFactor * 10f, lerp(20f, 38f, speedFactor), clampedOffset)
+                            val dynamicTranslationY = lerp(-speedFactor * 10f, lerp(11f, 29f, speedFactor), clampedOffset)
                             val dynamicTranslationX = (-pageOffset.sign) * clampedOffset * speedFactor * 14f
 
                             val spatialDefocus = ((absOffset - 0.08f) / 0.92f).coerceIn(0f, 1f)

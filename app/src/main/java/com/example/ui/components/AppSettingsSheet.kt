@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.MotionTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -29,36 +30,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -69,34 +70,46 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.MediaAccessLevel
+import com.example.data.PrivacyIndexSnapshot
+import com.example.data.modeldist.ModelDistributionManager
+import com.example.data.modeldist.ModelDownloadPhase
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.AppThemeMode
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CoralDanger
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DefaultStartTab
-import com.example.ui.theme.FlipbookDefaultView
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.GalleryGridDensity
-import com.example.ui.theme.GlassSpecularRimStart
-import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.StudioCanvas
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
-import com.example.ui.theme.SurfaceSubtle
+import com.example.ui.theme.DecoDataFontFamily
+import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
+import com.example.work.LibraryIndexingWorker
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+
+private enum class PrivacyClearTarget { SMART_TAGS, OCR_TEXT }
 
 /**
- * Unified editorial preferences drawer:
+ * 摩登画报 editorial preferences drawer（deco-app.html 造型语法）：
  * 1. Global chronological sort order, empty-month visibility, default views, and gallery density
  * 2. Appearance theme switcher (shared preview artwork)
  * 3. Library maintenance (rescan, permissions, demo archive removal)
+ *
+ * 造型语法：纸地面（decoGround）+ 纸面分区卡（DecoMat + 1dp 金细线，3dp 小圆角）；
+ * 分区标题 = 衬线小标 + 金发丝分隔线；分段控件 = 金描边跳签（选中金底）；
+ * 开关 = 金底滑块；图标圆钮 = 金描边小方章。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,8 +121,14 @@ fun AppSettingsSheet(
     isScanningDevice: Boolean,
     hasSamplePhotos: Boolean,
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit,
-    onToggleShowEmptyMonths: (Boolean) -> Unit,
-    onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit,
+    onToggleShakeUndo: (Boolean) -> Unit = {},
+    onToggleCleanupStreak: (Boolean) -> Unit = {},
+    onToggleSmartTagIndexing: (Boolean) -> Unit = {},
+    onToggleOcrTextIndexing: (Boolean) -> Unit = {},
+    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0, 0) },
+    onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onOpenPrivateAlbum: () -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit,
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
@@ -117,18 +136,48 @@ fun AppSettingsSheet(
     onRescanDeviceMedia: () -> Unit,
     onRequestMediaPermission: () -> Unit,
     onRemoveDemoArchive: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenSystemAppSettings: () -> Unit = {},
+    onOpenRecovery: () -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    recoveryCount: Int = 0,
+    deviceImageCount: Int = totalImageCount,
+    deviceVideoCount: Int = totalVideoCount
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+    val workManager = remember(context) { WorkManager.getInstance(context) }
+    val backstopWorkInfos by remember(workManager) {
+        workManager.getWorkInfosForUniqueWorkFlow(LibraryIndexingWorker.BACKSTOP_WORK_NAME)
+    }.collectAsState(initial = emptyList())
+    val periodicWorkInfos by remember(workManager) {
+        workManager.getWorkInfosForUniqueWorkFlow(LibraryIndexingWorker.PERIODIC_WORK_NAME)
+    }.collectAsState(initial = emptyList())
+    val settingsScope = rememberCoroutineScope()
+    val modelManager = remember(context) { ModelDistributionManager(context) }
+    var modelStateRefresh by remember { mutableStateOf(0) }
+    val installedModels by produceState<Pair<Boolean, Boolean>?>(initialValue = null, modelStatuses, modelStateRefresh) {
+        value = withContext(Dispatchers.IO) {
+            (modelManager.installedFileOrNull(ModelDistributionManager.CN_CLIP_VISION) != null) to
+                (modelManager.installedFileOrNull(ModelDistributionManager.CN_CLIP_TEXT) != null)
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
+    var privacyRefreshKey by remember { mutableStateOf(0) }
+    val privacySnapshot by produceState<PrivacyIndexSnapshot?>(initialValue = null, privacyRefreshKey) {
+        value = loadPrivacyIndexSnapshot()
+    }
+    var pendingPrivacyClear by remember { mutableStateOf<PrivacyClearTarget?>(null) }
+    var clearingPrivacyTarget by remember { mutableStateOf<PrivacyClearTarget?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = StudioCanvas,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { ModalSheetDragHandle() },
+        containerColor = LocalFlipYearPalette.current.decoGround,
+        shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+        dragHandle = { DecoSheetDragHandle() },
         modifier = Modifier.modalSheetTopClearance()
     ) {
         Column(
@@ -142,23 +191,18 @@ fun AppSettingsSheet(
                     .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.settings_sheet_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = InkPrimary
-                )
+                DecoSheetHeading(stringResource(R.string.settings_sheet_title), InkPrimary, onDismiss)
                 Text(
                     text = stringResource(R.string.settings_sheet_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = DecoType.Meta,
                     color = InkSecondary
                 )
             }
 
             if (scrollState.canScrollBackward) {
                 HorizontalDivider(
-                    color = HairlineBorder,
-                    thickness = 0.8.dp
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f)
                 )
             }
 
@@ -174,77 +218,75 @@ fun AppSettingsSheet(
             ) {
 
             // Section 1: Chronology & Default Views
-            SettingsSectionGroup(title = "浏览与时间轴") {
+            SettingsSectionGroup(title = stringResource(R.string.settings_section_browse_timeline)) {
                 Column(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "全局时间顺序",
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.settings_timeline_order),
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
-                            text = "年度 · 月历 · 画廊 · 整理",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
-                            color = InkTertiary
+                            text = stringResource(R.string.settings_timeline_order_subtitle),
+                            fontSize = 12.sp,
+                            color = InkSecondary
                         )
                     }
 
-                    SettingsSegmentedCapsule(
-                        items = listOf(
-                            SegmentedOption(
-                                value = TimelineSortOrder.NEWEST_FIRST,
-                                label = "最新优先（倒序）",
-                                icon = Icons.Filled.ArrowDownward,
-                                testTag = "settings_sort_newest"
-                            ),
-                            SegmentedOption(
-                                value = TimelineSortOrder.OLDEST_FIRST,
-                                label = "最早优先（正序）",
-                                icon = Icons.Filled.ArrowUpward,
-                                testTag = "settings_sort_oldest"
-                            )
+                    val sortOptions = listOf(
+                        SegmentedOption(
+                            value = TimelineSortOrder.NEWEST_FIRST,
+                            label = stringResource(R.string.settings_sort_latest_first_short),
+                            iconKind = DecoIconKind.ARROW_DOWN,
+                            testTag = "settings_sort_newest"
                         ),
-                        selectedValue = preferences.timelineSortOrder,
-                        onSelect = { order ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectTimelineSortOrder(order)
-                        },
-                        modifier = Modifier.testTag("settings_sort_order_toggle")
+                        SegmentedOption(
+                            value = TimelineSortOrder.OLDEST_FIRST,
+                            label = stringResource(R.string.settings_sort_earliest_first_short),
+                            iconKind = DecoIconKind.ARROW_UP,
+                            testTag = "settings_sort_oldest"
+                        )
                     )
+                    val selectOrder: (TimelineSortOrder) -> Unit = { order ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectTimelineSortOrder(order)
+                    }
+                    if (LocalDensity.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp <= 360) {
+                        SettingsTimelineOrderChoices(sortOptions, preferences.timelineSortOrder, selectOrder)
+                    } else {
+                        SettingsSegmentedCapsule(
+                            items = sortOptions,
+                            selectedValue = preferences.timelineSortOrder,
+                            onSelect = selectOrder,
+                            modifier = Modifier.testTag("settings_sort_order_toggle")
+                        )
+                    }
 
-                    // Live directional preview pill
+                    // Live directional preview slip（金染纸面小签）
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SurfaceSubtle.copy(alpha = 0.72f),
-                        border = BorderStroke(0.75.dp, HairlineBorder.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(3.dp),
+                        color = DecoGold.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = preferences.timelineSortOrder.previewSummary,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
                             color = InkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("settings_sort_preview")
                         )
                     }
                 }
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
@@ -253,24 +295,36 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "首页年度封面默认样式",
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = "单年可独立定制",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
-                            color = InkTertiary
-                        )
+                    if (LocalDensity.current.fontScale >= 1.25f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_title),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_title),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_cover_style_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
                     }
 
                     SettingsSegmentedCapsule(
@@ -278,13 +332,13 @@ fun AppSettingsSheet(
                             SegmentedOption(
                                 value = YearbookCoverStyle.COLLAGE,
                                 label = YearbookCoverStyle.COLLAGE.shortLabel,
-                                icon = Icons.Filled.Dashboard,
+                                iconKind = DecoIconKind.DASHBOARD,
                                 testTag = "settings_cover_collage"
                             ),
                             SegmentedOption(
                                 value = YearbookCoverStyle.CAROUSEL,
                                 label = YearbookCoverStyle.CAROUSEL.shortLabel,
-                                icon = Icons.Filled.Collections,
+                                iconKind = DecoIconKind.PHOTO_LIBRARY,
                                 testTag = "settings_cover_carousel"
                             )
                         ),
@@ -297,9 +351,9 @@ fun AppSettingsSheet(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SurfaceSubtle.copy(alpha = 0.72f),
-                        border = BorderStroke(0.75.dp, HairlineBorder.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(3.dp),
+                        color = DecoMat,
+                        border = BorderStroke(0.75.dp, DecoGold.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -315,22 +369,22 @@ fun AppSettingsSheet(
                 }
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
-                // Show Empty Months toggle
+                // Shake undo remains an optional shortcut; the visible undo button is always available.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 58.dp)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShowEmptyMonths(!preferences.showEmptyMonths)
+                            onToggleShakeUndo(!preferences.shakeUndoEnabled)
                         }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("settings_show_empty_months_row"),
+                        .testTag("settings_shake_undo_row"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -339,79 +393,92 @@ fun AppSettingsSheet(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "月历显示空白月份",
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(R.string.settings_shake_undo_title),
+                            style = DecoType.Section,
                             color = InkPrimary
                         )
                         Text(
-                            text = "关闭时仅展示含照片或视频的月份",
+                            text = stringResource(R.string.settings_shake_undo_subtitle),
                             style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.sp,
                             color = InkSecondary
                         )
                     }
                     Switch(
-                        checked = preferences.showEmptyMonths,
+                        checked = preferences.shakeUndoEnabled,
                         onCheckedChange = { enabled ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShowEmptyMonths(enabled)
+                            onToggleShakeUndo(enabled)
                         },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = CobaltPrimary,
-                            uncheckedThumbColor = InkSecondary,
-                            uncheckedTrackColor = SurfaceSubtle,
-                            uncheckedBorderColor = HairlineBorder
+                            checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                            checkedTrackColor = DecoGold,
+                            uncheckedThumbColor = DecoGold,
+                            uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                            uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
                         ),
-                        modifier = Modifier.testTag("settings_show_empty_months_switch")
+                        modifier = Modifier.testTag("settings_shake_undo_switch")
                     )
                 }
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
-                // Flipbook default view
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "月历默认视图",
-                        fontFamily = OutfitFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkPrimary
-                    )
-                    SettingsSegmentedCapsule(
-                        items = listOf(
-                            SegmentedOption(
-                                value = FlipbookDefaultView.CALENDAR,
-                                label = FlipbookDefaultView.CALENDAR.label,
-                                testTag = "settings_flipbook_calendar"
-                            ),
-                            SegmentedOption(
-                                value = FlipbookDefaultView.GALLERY,
-                                label = FlipbookDefaultView.GALLERY.label,
-                                testTag = "settings_flipbook_gallery"
-                            )
-                        ),
-                        selectedValue = preferences.flipbookDefaultView,
-                        onSelect = { view ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectFlipbookDefaultView(view)
+                            onToggleCleanupStreak(!preferences.showCleanupStreak)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("settings_cleanup_streak_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_cleanup_streak_title),
+                            style = DecoType.Section,
+                            color = InkPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_cleanup_streak_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.sp,
+                            color = InkSecondary
+                        )
+                    }
+                    Switch(
+                        checked = preferences.showCleanupStreak,
+                        onCheckedChange = { enabled ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleCleanupStreak(enabled)
                         },
-                        modifier = Modifier.testTag("settings_flipbook_default_view")
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                            checkedTrackColor = DecoGold,
+                            uncheckedThumbColor = DecoGold,
+                            uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                            uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.testTag("settings_cleanup_streak_switch")
                     )
                 }
 
+
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
@@ -420,40 +487,52 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "App 默认启动页",
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = "下次启动生效",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.5.sp,
-                            color = InkTertiary
-                        )
+                    if (LocalDensity.current.fontScale >= 1.25f) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab),
+                                style = DecoType.Section,
+                                color = InkPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_default_start_tab_subtitle),
+                                style = DecoType.Meta,
+                                color = InkTertiary
+                            )
+                        }
                     }
                     SettingsSegmentedCapsule(
                         items = listOf(
                             SegmentedOption(
                                 value = DefaultStartTab.BOOKSHELF,
-                                label = DefaultStartTab.BOOKSHELF.label,
+                                label = stringResource(R.string.nav_bookshelf),
                                 testTag = "settings_start_tab_bookshelf"
                             ),
                             SegmentedOption(
                                 value = DefaultStartTab.GALLERY,
-                                label = DefaultStartTab.GALLERY.label,
+                                label = stringResource(R.string.nav_gallery),
                                 testTag = "settings_start_tab_gallery"
                             ),
                             SegmentedOption(
                                 value = DefaultStartTab.MAP,
-                                label = DefaultStartTab.MAP.label,
+                                label = stringResource(R.string.nav_map),
                                 testTag = "settings_start_tab_map"
                             )
                         ),
@@ -467,8 +546,8 @@ fun AppSettingsSheet(
                 }
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
@@ -478,10 +557,8 @@ fun AppSettingsSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "画廊网格密度",
-                        fontFamily = OutfitFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = stringResource(R.string.settings_gallery_density),
+                        style = DecoType.Section,
                         color = InkPrimary
                     )
                     SettingsSegmentedCapsule(
@@ -509,14 +586,7 @@ fun AppSettingsSheet(
 
             // Section 2: Appearance Theme (shares preview artwork with standalone ThemeAppearanceSheet)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "外观与主题",
-                    fontFamily = OutfitFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = InkSecondary,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+                DecoSectionHeader(title = stringResource(R.string.settings_section_appearance))
                 ThemePreviewCardsRow(
                     currentMode = preferences.themeMode,
                     onSelectMode = { mode ->
@@ -526,17 +596,230 @@ fun AppSettingsSheet(
                 )
             }
 
-            // Section 3: Library & Maintenance
-            SettingsSectionGroup(title = "相册与维护") {
-                val scanSubtitle = when {
-                    isScanningDevice -> "正在增量扫描本地媒体…"
-                    totalImageCount + totalVideoCount > 0 ->
-                        "已索引 $totalImageCount 张照片 · $totalVideoCount 个视频"
-                    else -> "扫描设备相册以构建年度影集"
+            // Section 3: Privacy Center
+            SettingsSectionGroup(title = stringResource(R.string.privacy_center_title)) {
+                SettingsActionRow(
+                    iconKind = DecoIconKind.SHIELD,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_local_processing_title),
+                    subtitle = stringResource(R.string.privacy_local_processing_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.INFO,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_network_exposure_title),
+                    subtitle = stringResource(R.string.privacy_network_exposure_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.SHARE,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_share_title),
+                    subtitle = stringResource(R.string.privacy_share_subtitle),
+                    onClick = null
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.LOCK,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.private_album_entry_title),
+                    subtitle = stringResource(R.string.private_album_entry_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                        onOpenPrivateAlbum()
+                    },
+                    modifier = Modifier.testTag("privacy_open_private_album")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                Text(
+                    text = privacySnapshot?.let {
+                        stringResource(
+                            R.string.privacy_index_inventory,
+                            it.smartTaggedMediaCount,
+                            it.embeddingCount,
+                            it.subjectClusterCount,
+                            it.ocrIndexedMediaCount,
+                            it.locatedMediaCount
+                        )
+                    } ?: stringResource(R.string.privacy_index_loading),
+                    fontFamily = DecoDataFontFamily,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = InkSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_index_inventory")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                val allIndexingWork = backstopWorkInfos + periodicWorkInfos
+                val indexingWork = allIndexingWork.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    ?: allIndexingWork.firstOrNull { it.state == WorkInfo.State.FAILED }
+                    ?: allIndexingWork.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                val indexingStatusText = when {
+                    indexingWork == null -> stringResource(R.string.privacy_background_index_idle)
+                    indexingWork.state == WorkInfo.State.FAILED -> stringResource(R.string.privacy_background_index_failed)
+                    indexingWork.state != WorkInfo.State.RUNNING -> stringResource(R.string.privacy_background_index_waiting)
+                    else -> {
+                        val phaseLabel = when (indexingWork.progress.getString(LibraryIndexingWorker.KEY_PROGRESS_PHASE)) {
+                            "MEDIA_SYNC" -> stringResource(R.string.index_phase_media_sync)
+                            "MEDIA_PROBE" -> stringResource(R.string.index_phase_media_probe)
+                            "GPS" -> stringResource(R.string.index_phase_gps)
+                            "SMART_TAGS" -> stringResource(R.string.index_phase_smart_tags)
+                            "SUBJECT_CLUSTERS" -> stringResource(R.string.index_phase_subject_clusters)
+                            "OCR_TEXT" -> stringResource(R.string.index_phase_ocr_text)
+                            else -> stringResource(R.string.index_phase_media_sync)
+                        }
+                        val processed = indexingWork.progress.getInt(LibraryIndexingWorker.KEY_PROGRESS_PROCESSED, 0)
+                        val total = indexingWork.progress.getInt(LibraryIndexingWorker.KEY_PROGRESS_TOTAL, 0)
+                        stringResource(R.string.privacy_background_index_running, phaseLabel, processed, total)
+                    }
                 }
                 SettingsActionRow(
-                    icon = Icons.Filled.Refresh,
-                    iconTint = CobaltPrimary,
+                    iconKind = DecoIconKind.REFRESH,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.privacy_background_index_retry),
+                    subtitle = indexingStatusText,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        LibraryIndexingWorker.enqueueIndexingNow(context)
+                    },
+                    enabled = indexingWork?.state != WorkInfo.State.RUNNING,
+                    modifier = Modifier.testTag("privacy_continue_background_index")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsSwitchRow(
+                    title = stringResource(R.string.privacy_index_smart_title),
+                    subtitle = stringResource(R.string.privacy_index_smart_subtitle),
+                    checked = preferences.smartTagIndexingEnabled,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSmartTagIndexing(it)
+                    },
+                    modifier = Modifier.testTag("privacy_smart_index_switch")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                val visionStatus = modelStatuses[ModelDistributionManager.CN_CLIP_VISION.id]
+                val textStatus = modelStatuses[ModelDistributionManager.CN_CLIP_TEXT.id]
+                val activeStatuses = listOfNotNull(visionStatus, textStatus)
+                val modelStatusText = when {
+                    activeStatuses.any { it.phase == ModelDownloadPhase.DOWNLOADING } -> {
+                        val downloading = activeStatuses.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+                        val downloaded = downloading.sumOf { it.downloadedBytes }
+                        val total = downloading.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                        stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt())
+                    }
+                    activeStatuses.any { it.phase == ModelDownloadPhase.FAILED } ->
+                        stringResource(R.string.privacy_model_download_failed)
+                    (visionStatus?.phase == ModelDownloadPhase.READY || installedModels?.first == true) &&
+                        (textStatus?.phase == ModelDownloadPhase.READY || installedModels?.second == true) ->
+                        stringResource(R.string.privacy_model_download_ready)
+                    else -> stringResource(R.string.privacy_model_download_on_demand)
+                }
+                Text(
+                    text = modelStatusText,
+                    style = DecoType.Meta,
+                    color = InkSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).testTag("privacy_model_download_status")
+                )
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_model_delete_title),
+                    subtitle = stringResource(R.string.privacy_model_delete_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleSmartTagIndexing(false)
+                        settingsScope.launch {
+                            withContext(Dispatchers.IO) { modelManager.deleteCnClipModels() }
+                            modelStateRefresh++
+                        }
+                    },
+                    modifier = Modifier.testTag("privacy_delete_semantic_models")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_index_smart_clear),
+                    subtitle = if (clearingPrivacyTarget == PrivacyClearTarget.SMART_TAGS) {
+                        stringResource(R.string.privacy_index_clearing)
+                    } else if (preferences.smartTagIndexingEnabled) {
+                        stringResource(R.string.privacy_index_clear_rebuild_subtitle)
+                    } else {
+                        stringResource(R.string.privacy_index_clear_disabled_subtitle)
+                    },
+                    onClick = { pendingPrivacyClear = PrivacyClearTarget.SMART_TAGS },
+                    enabled = clearingPrivacyTarget == null,
+                    modifier = Modifier.testTag("privacy_clear_smart_index")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsSwitchRow(
+                    title = stringResource(R.string.privacy_index_ocr_title),
+                    subtitle = stringResource(R.string.privacy_index_ocr_subtitle),
+                    checked = preferences.ocrTextIndexingEnabled,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleOcrTextIndexing(it)
+                    },
+                    modifier = Modifier.testTag("privacy_ocr_index_switch")
+                )
+                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
+                SettingsActionRow(
+                    iconKind = DecoIconKind.DELETE,
+                    iconTint = DecoVermInk,
+                    sealTint = DecoVerm,
+                    titleColor = DecoVermInk,
+                    title = stringResource(R.string.privacy_index_ocr_clear),
+                    subtitle = if (clearingPrivacyTarget == PrivacyClearTarget.OCR_TEXT) {
+                        stringResource(R.string.privacy_index_clearing)
+                    } else if (preferences.ocrTextIndexingEnabled) {
+                        stringResource(R.string.privacy_index_clear_rebuild_subtitle)
+                    } else {
+                        stringResource(R.string.privacy_index_clear_disabled_subtitle)
+                    },
+                    onClick = { pendingPrivacyClear = PrivacyClearTarget.OCR_TEXT },
+                    enabled = clearingPrivacyTarget == null,
+                    modifier = Modifier.testTag("privacy_clear_ocr_index")
+                )
+            }
+
+            // Section 4: Library & Maintenance
+            SettingsSectionGroup(title = stringResource(R.string.settings_section_library)) {
+                SettingsActionRow(
+                    iconKind = DecoIconKind.VAULT,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.nav_vault),
+                    subtitle = stringResource(R.string.settings_open_vault_subtitle),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDismiss()
+                        onOpenVault()
+                    },
+                    modifier = Modifier.testTag("settings_open_vault")
+                )
+
+                HorizontalDivider(
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
+
+                val scanSubtitle = when {
+                    isScanningDevice -> stringResource(R.string.settings_scanning_media)
+                    deviceImageCount + deviceVideoCount > 0 ->
+                        stringResource(R.string.settings_media_counts, deviceImageCount, deviceVideoCount)
+                    else -> stringResource(R.string.settings_scan_empty_subtitle)
+                }
+                SettingsActionRow(
+                    iconKind = DecoIconKind.REFRESH,
+                    iconTint = DecoGold,
                     title = stringResource(R.string.action_scan_media),
                     subtitle = scanSubtitle,
                     onClick = {
@@ -548,45 +831,74 @@ fun AppSettingsSheet(
                             onRescanDeviceMedia()
                         }
                     },
+                    enabled = !isScanningDevice,
                     modifier = Modifier.testTag("scan_media_button")
                 )
 
                 HorizontalDivider(
-                    thickness = 0.75.dp,
-                    color = HairlineBorder.copy(alpha = 0.75f),
+                    thickness = 0.8.dp,
+                    color = DecoGold.copy(alpha = 0.30f),
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
                 val permissionStatus = when (mediaAccessLevel) {
-                    MediaAccessLevel.FULL -> "已授权访问全部照片与视频"
-                    MediaAccessLevel.PARTIAL -> "当前仅授权部分媒体 · 点此扩展范围"
-                    MediaAccessLevel.NONE -> "尚未授予相册访问权限"
+                    MediaAccessLevel.FULL -> stringResource(R.string.settings_permission_full)
+                    MediaAccessLevel.PARTIAL -> stringResource(R.string.settings_permission_partial)
+                    MediaAccessLevel.NONE -> stringResource(R.string.settings_permission_none)
                 }
                 SettingsActionRow(
-                    icon = Icons.Filled.FolderOpen,
-                    iconTint = CobaltPrimary,
-                    title = "管理相册访问权限",
+                    iconKind = DecoIconKind.FOLDER_OPEN,
+                    iconTint = DecoGold,
+                    title = stringResource(R.string.settings_manage_media_permission),
                     subtitle = permissionStatus,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onDismiss()
-                        onRequestMediaPermission()
+                        if (mediaAccessLevel == MediaAccessLevel.FULL) onOpenSystemAppSettings()
+                        else onRequestMediaPermission()
                     },
                     modifier = Modifier.testTag("settings_manage_permissions")
                 )
 
+                if (mediaAccessLevel != MediaAccessLevel.FULL) {
+                    HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f),
+                        modifier = Modifier.padding(horizontal = 14.dp))
+                    SettingsActionRow(
+                        iconKind = DecoIconKind.SETTINGS,
+                        iconTint = DecoGold,
+                        title = stringResource(R.string.settings_open_android),
+                        subtitle = stringResource(R.string.settings_open_android_hint),
+                        onClick = { onDismiss(); onOpenSystemAppSettings() },
+                        modifier = Modifier.testTag("settings_android_app")
+                    )
+                }
+
+                if (recoveryCount > 0) {
+                    HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f),
+                        modifier = Modifier.padding(horizontal = 14.dp))
+                    SettingsActionRow(
+                        iconKind = DecoIconKind.RESTORE,
+                        iconTint = DecoGold,
+                        title = stringResource(R.string.settings_recovery_title),
+                        subtitle = stringResource(R.string.settings_recovery_pending, recoveryCount),
+                        onClick = { onDismiss(); onOpenRecovery() },
+                        modifier = Modifier.testTag("settings_recovery")
+                    )
+                }
+
                 if (hasSamplePhotos) {
                     HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = HairlineBorder.copy(alpha = 0.75f),
+                        thickness = 0.8.dp,
+                        color = DecoGold.copy(alpha = 0.30f),
                         modifier = Modifier.padding(horizontal = 14.dp)
                     )
                     SettingsActionRow(
-                        icon = Icons.Outlined.RestartAlt,
-                        iconTint = CoralDanger,
-                        titleColor = CoralDanger,
-                        title = "移除示例影集",
-                        subtitle = "清除内置体验照片，仅保留设备真实相册",
+                        iconKind = DecoIconKind.RESTART,
+                        iconTint = DecoVermInk,
+                        sealTint = DecoVerm,
+                        titleColor = DecoVermInk,
+                        title = stringResource(R.string.settings_remove_demo_title),
+                        subtitle = stringResource(R.string.settings_remove_demo_subtitle),
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onDismiss()
@@ -598,6 +910,71 @@ fun AppSettingsSheet(
             }
             }
         }
+
+        pendingPrivacyClear?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingPrivacyClear = null },
+                title = { Text(stringResource(R.string.privacy_index_clear_confirm_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            if (target == PrivacyClearTarget.SMART_TAGS) {
+                                R.string.privacy_index_clear_confirm_smart
+                            } else {
+                                R.string.privacy_index_clear_confirm_ocr
+                            }
+                        )
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingPrivacyClear = null
+                            clearingPrivacyTarget = target
+                            val complete = {
+                                clearingPrivacyTarget = null
+                                privacyRefreshKey = privacyRefreshKey + 1
+                            }
+                            if (target == PrivacyClearTarget.SMART_TAGS) onClearSmartTagIndex(complete) else onClearOcrTextIndex(complete)
+                        }
+                    ) { Text(stringResource(R.string.privacy_index_clear_confirm_action)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingPrivacyClear = null }) {
+                        Text(stringResource(R.string.privacy_index_keep_action))
+                    }
+                }
+            )
+        }
+    }
+}
+
+/**
+ * 摩登画报分区标题：衬线小标（金、加字距）+ 右侧金发丝分隔线（0.8dp gold 0.35）。
+ */
+@Composable
+private fun DecoSectionHeader(title: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = title,
+            fontFamily = DecoDisplayFontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp,
+            color = DecoGold
+        )
+        Spacer(
+            modifier = Modifier
+                .weight(1f)
+                .height(0.8.dp)
+                .background(DecoGold.copy(alpha = 0.35f))
+        )
     }
 }
 
@@ -607,18 +984,12 @@ private fun SettingsSectionGroup(
     content: @Composable () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            fontFamily = OutfitFontFamily,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = InkSecondary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        DecoSectionHeader(title = title)
+        // 纸面分区卡：DecoMat 内衬 + 1dp 金细线 + 3dp 小圆角
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SurfacePure,
-            border = BorderStroke(0.85.dp, HairlineBorder),
+            shape = RoundedCornerShape(3.dp),
+            color = DecoMat,
+            border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.40f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -631,12 +1002,53 @@ private fun SettingsSectionGroup(
 private data class SegmentedOption<T>(
     val value: T,
     val label: String,
-    val icon: ImageVector? = null,
+    val iconKind: DecoIconKind? = null,
     val testTag: String
 )
 
+@Composable
+private fun SettingsTimelineOrderChoices(
+    options: List<SegmentedOption<TimelineSortOrder>>,
+    current: TimelineSortOrder,
+    onSelect: (TimelineSortOrder) -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().testTag("settings_sort_order_toggle")
+    ) {
+        options.forEach { option ->
+            val active = option.value == current
+            Surface(
+                onClick = { onSelect(option.value) },
+                color = if (active) DecoGold.copy(alpha = 0.16f) else Color.Transparent,
+                shape = RoundedCornerShape(3.dp),
+                border = BorderStroke(1.dp, DecoGold.copy(alpha = if (active) 0.82f else 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics { role = Role.RadioButton; selected = active }
+                    .testTag(option.testTag)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    option.iconKind?.let { DecoIcon(kind = it, color = DecoGold, iconSize = 16.dp) }
+                    Text(
+                        text = option.label,
+                        fontSize = 14.sp,
+                        color = InkPrimary,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
- * Tactile spring-sliding satin segmented pill matching FlipbookViewModeSwitch aesthetics.
+ * 摩登画报跳签分段控件：金描边纸面轨 + 弹性滑动的金底跳签（选中金底、纸面墨字）。
  */
 @Composable
 private fun <T> SettingsSegmentedCapsule(
@@ -645,18 +1057,15 @@ private fun <T> SettingsSegmentedCapsule(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkTheme.current
     val selectedIndex = items.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
-    val trackBg = if (isDark) SurfaceMuted.copy(alpha = 0.90f) else SurfaceSubtle.copy(alpha = 0.88f)
-    val trackBorder = if (isDark) HairlineBorder else GlassSpecularRimStart
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(trackBg)
-            .border(0.85.dp, trackBorder, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(3.dp))
+            .background(InkPrimary.copy(alpha = 0.05f))
+            .border(1.dp, DecoGold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
             .padding(3.dp)
     ) {
         val segmentWidth = maxWidth / items.size.coerceAtLeast(1)
@@ -674,26 +1083,21 @@ private fun <T> SettingsSegmentedCapsule(
                 .offset(x = thumbOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(11.dp))
-                .background(activeChromeSatinBrush())
-                .border(
-                    width = 0.75.dp,
-                    color = Color.White.copy(alpha = if (isDark) 0.16f else 0.24f),
-                    shape = RoundedCornerShape(11.dp)
-                )
+                .clip(RoundedCornerShape(2.dp))
+                .background(DecoGold)
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
             items.forEach { option ->
                 val isSelected = option.value == selectedValue
                 val textColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else InkSecondary,
-                    animationSpec = tween(160),
+                    targetValue = if (isSelected) LocalFlipYearPalette.current.decoMat else InkSecondary,
+                    animationSpec = tween(MotionTokens.FADE_IN_MS),
                     label = "seg_text_${option.testTag}"
                 )
                 val iconColor by animateColorAsState(
-                    targetValue = if (isSelected) SolarAmber else InkTertiary,
-                    animationSpec = tween(160),
+                    targetValue = if (isSelected) LocalFlipYearPalette.current.decoMat else DecoGold.copy(alpha = 0.72f),
+                    animationSpec = tween(MotionTokens.FADE_IN_MS),
                     label = "seg_icon_${option.testTag}"
                 )
                 Box(
@@ -701,7 +1105,7 @@ private fun <T> SettingsSegmentedCapsule(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(2.dp))
                         .semantics {
                             role = Role.Tab
                             selected = isSelected
@@ -714,18 +1118,16 @@ private fun <T> SettingsSegmentedCapsule(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier.padding(horizontal = 6.dp)
                     ) {
-                        if (option.icon != null) {
-                            Icon(
-                                imageVector = option.icon,
-                                contentDescription = null,
-                                tint = iconColor,
-                                modifier = Modifier.size(14.dp)
+                        if (option.iconKind != null) {
+                            DecoIcon(
+                                kind = option.iconKind,
+                                color = iconColor,
+                                iconSize = 14.dp
                             )
                         }
                         Text(
                             text = option.label,
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 12.5.sp,
+                            style = DecoType.Control.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = textColor,
                             maxLines = 1,
@@ -739,36 +1141,82 @@ private fun <T> SettingsSegmentedCapsule(
 }
 
 @Composable
-private fun SettingsActionRow(
-    icon: ImageVector,
-    iconTint: Color,
+private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
-    onClick: () -> Unit,
-    titleColor: Color = InkPrimary,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(text = title, style = DecoType.Section, color = InkPrimary)
+            Text(text = subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = InkSecondary)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = LocalFlipYearPalette.current.decoMat,
+                checkedTrackColor = DecoGold,
+                uncheckedThumbColor = DecoGold,
+                uncheckedTrackColor = InkPrimary.copy(alpha = 0.06f),
+                uncheckedBorderColor = DecoGold.copy(alpha = 0.45f)
+            )
+        )
+    }
+}
+
+/**
+ * 维护动作行：图标圆钮方章化（金描边小方章 3dp；警示行朱红方章）。
+ */
+@Composable
+private fun SettingsActionRow(
+    iconKind: DecoIconKind,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)?,
+    sealTint: Color = DecoGold,
+    titleColor: Color = InkPrimary,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .then(
+                if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, onClick = onClick)
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 金描边小方章（3dp 圆角，1dp 描边）
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(36.dp)
-                .clip(CircleShape)
-                .background(iconTint.copy(alpha = 0.12f))
+                .clip(RoundedCornerShape(3.dp))
+                .background(sealTint.copy(alpha = 0.10f))
+                .border(1.dp, sealTint.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(18.dp)
+            DecoIcon(
+                kind = iconKind,
+                color = iconTint,
+                iconSize = 18.dp
             )
         }
         Column(
@@ -777,25 +1225,21 @@ private fun SettingsActionRow(
         ) {
             Text(
                 text = title,
-                fontFamily = OutfitFontFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = DecoType.Action,
                 color = titleColor
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 11.5.sp,
-                color = InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = DecoType.Meta,
+                color = InkSecondary
             )
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = InkTertiary,
-            modifier = Modifier.size(18.dp)
-        )
+        if (onClick != null) {
+            DecoIcon(
+                kind = DecoIconKind.CHEVRON_RIGHT,
+                color = InkTertiary,
+                iconSize = 18.dp
+            )
+        }
     }
 }

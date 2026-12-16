@@ -1,23 +1,19 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,28 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,21 +47,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -86,43 +62,60 @@ import com.example.data.CollageExportResult
 import com.example.data.CollageSlotTransform
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
+import com.example.data.PrivacyIndexSnapshot
 import com.example.data.YearbookCoverMode
 import com.example.sensor.rememberHapticEngine
+import com.example.ui.BackgroundWorkKind
 import com.example.ui.FlipYearUiState
+import com.example.ui.ScanErrorKind
+import com.example.ui.ScanErrorState
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MediaFilter
+import com.example.ui.resumableCleanup
 import com.example.ui.components.Adaptive3DBookshelfCarousel
 import com.example.ui.components.AppSettingsSheet
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
+import com.example.ui.components.DecoEditorialStrip
 import com.example.ui.components.ArtisticGalleryBackdrop
 import com.example.ui.components.CollageTemplate
-import com.example.ui.components.GalleryHeaderOrbButton
+import com.example.ui.components.ContinueCleanupCard
+import com.example.ui.components.DecoEditorialTab
+import com.example.ui.components.DecoEditorialTabDivider
+import com.example.ui.components.GalleryActionButton
+import com.example.ui.components.GalleryButtonTone
+import com.example.ui.components.formatStorageSize
 import com.example.ui.components.ThemeAppearanceSheet
 import com.example.ui.components.YearbookCoverStudioSheet
-import com.example.ui.components.activeChromeSatinBrush
-import com.example.ui.components.formatStorageSize
+import com.example.ui.components.decoPaperGroundBackground
 import com.example.ui.screens.bookshelf.BookshelfStorageLedgerSheet
 import com.example.ui.screens.bookshelf.EmptyLibraryPermissionCard
 import com.example.ui.screens.bookshelf.ModernYearbook3DCard
+import com.example.ui.screens.bookshelf.decoGanzhiOfYear
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.IssueCoverCarousel
+import com.example.ui.screens.issue.IssuePageDots
+import com.example.ui.screens.issue.IssueShelfHeader
+import com.example.ui.screens.issue.buildIssueCover
+import com.example.ui.screens.issue.distinctPlaceCount
+import com.example.ui.screens.issue.isLive
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.wrapContentHeight
 import com.example.ui.theme.AppThemeMode
-import com.example.ui.theme.CobaltDark
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CobaltSoft
-import com.example.ui.theme.CoralDanger
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGround
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoType
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.DefaultStartTab
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.FlipbookDefaultView
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.GalleryGridDensity
-import com.example.ui.theme.GlassSpecularRimStart
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.InkTertiary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
 import com.example.ui.theme.YearbookCoverStyle
@@ -131,6 +124,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
+/**
+ * 摩登画报 · 影集首屏：画报纸纹地面 + 编辑式顶部（品牌字标/可点存储账本 pill/主题·设置圆钮）
+ * + 全部·照片·视频文本 tab 条 + 沉浸画册（3D 年度影集轮播 × 金双框画片 × 美术字大年份）
+ * + 底部年历格年份选择（5 格、选中朱点）+ 朱红通栏双动作条（翻阅月历 / 进入整理）。
+ *
+ * 功能基线与主分支 87a2cd3 对齐：扫描、授权、部分授权提示、示例加载/移除、换封面工作室、
+ * 存储账本、主题与设置 sheets、翻页触感、中央卡点击进 Flipbook 全部保留。
+ */
 @Composable
 fun BookshelfScreen(
     uiState: FlipYearUiState,
@@ -138,16 +139,29 @@ fun BookshelfScreen(
     userPreferences: UserPreferences = UserPreferences(themeMode = themeMode),
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit = {},
-    onToggleShowEmptyMonths: (Boolean) -> Unit = {},
-    onSelectFlipbookDefaultView: (FlipbookDefaultView) -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
+    onToggleShakeUndo: (Boolean) -> Unit = {},
+    onToggleCleanupStreak: (Boolean) -> Unit = {},
+    onToggleSmartTagIndexing: (Boolean) -> Unit = {},
+    onToggleOcrTextIndexing: (Boolean) -> Unit = {},
+    loadPrivacyIndexSnapshot: suspend () -> PrivacyIndexSnapshot = { PrivacyIndexSnapshot(0, 0, 0, 0, 0) },
+    onClearSmartTagIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onClearOcrTextIndex: (onComplete: () -> Unit) -> Unit = { it() },
+    onOpenPrivateAlbum: () -> Unit = {},
     onOpenYearbook: (Int) -> Unit,
     onStartYearCleanup: (year: Int, includeReviewed: Boolean) -> Unit = { _, _ -> },
+    onReviewYear: ((Int) -> Unit)? = null,
+    onContinueCleanup: () -> Unit = {},
+    expandContinueCleanup: Boolean = true,
     onOpenVault: () -> Unit = {},
     onRequestMediaPermission: () -> Unit,
+    onOpenSystemAppSettings: () -> Unit = {},
+    recoveryCount: Int = 0,
+    onOpenRecovery: () -> Unit = {},
     onRescanDeviceMedia: () -> Unit,
+    onRetryBackgroundWork: () -> Unit = {},
     onSelectFilter: (MediaFilter) -> Unit,
     onLoadDemoArchive: () -> Unit,
     onRemoveDemoArchive: () -> Unit = {},
@@ -159,8 +173,9 @@ fun BookshelfScreen(
         collageTemplateId: String,
         collageSpacingDp: Float,
         collageBackdrop: CollageBackdropStyle,
-        slotTransforms: List<CollageSlotTransform>
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        slotTransforms: List<CollageSlotTransform>,
+        onCompleted: (Boolean) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, completed -> completed(false) },
     onResetYearbookCover: (year: Int) -> Unit = {},
     onExportYearbookCollage: suspend (
         year: Int,
@@ -172,7 +187,7 @@ fun BookshelfScreen(
         slotTransforms: List<CollageSlotTransform>,
         includeYearWatermark: Boolean
     ) -> CollageExportResult = { _, _, _, _, _, _, _, _ ->
-        CollageExportResult(false, "", "导出服务未就绪")
+        CollageExportResult(false, "", "导出服务未就绪") // hardcoded-string-ok
     },
     modifier: Modifier = Modifier
 ) {
@@ -181,18 +196,30 @@ fun BookshelfScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val reducedMotion = remember(context) { isReducedMotionEnabled(context) }
-    val isDark = LocalIsDarkTheme.current
+    val palette = LocalFlipYearPalette.current
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showStorageLedger by remember { mutableStateOf(false) }
     var customizingYear by remember { mutableStateOf<Int?>(null) }
 
+    val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val floatingDockInset = LocalFloatingDockInset.current
     val totalMediaCount = uiState.totalImageCount + uiState.totalVideoCount
-    val totalFreedBytes = uiState.stats.totalPurgedBytes + uiState.stats.totalCompressedSavedBytes
+    val totalFreedBytes = uiState.stats.totalPurgedBytes
+    val scanError = uiState.scanError?.takeUnless {
+        it.kind == ScanErrorKind.PERMISSION_NONE || it.kind == ScanErrorKind.PERMISSION_PARTIAL
+    }
 
-    ArtisticGalleryBackdrop(
+    val groundInk = DecoInkOnGround
+    val gold = DecoGold
+    val verm = DecoVerm
+    val mat = DecoMat
+
+    // 摩登画报纸底：地面渐层（decoGround → decoGroundDeep）+ 极淡纸纹横丝
+    Box(
         modifier = modifier
+            .fillMaxSize()
+            .decoPaperGroundBackground(palette.decoGround, palette.decoGroundDeep, groundInk)
     ) {
         Column(
             modifier = Modifier
@@ -204,142 +231,158 @@ fun BookshelfScreen(
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Crafted Editorial Top Header (Brand Wordmark + Tinted Storage Ledger Pill | Frosted Glass Orbs)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // 刊头：翻年画报 + VOL / 张数地数（点开存储账本）+ 双金线；右上一排小方章保留续整理、主题与设置
+            val shelfPhotoCount = remember(uiState.allPhotos) { uiState.allPhotos.count { it.isLive() } }
+            val shelfPlaceCount = remember(uiState.allPhotos) { distinctPlaceCount(uiState.allPhotos.filter { it.isLive() }) }
+            IssueShelfHeader(
+                issueCount = books.size,
+                meta = "$shelfPhotoCount 张 · $shelfPlaceCount 地",
+                onMetaClick = { showStorageLedger = true },
+                showBrowsingHints = books.isNotEmpty(),
+                modifier = Modifier.padding(top = 4.dp)
             ) {
-                val summaryText = when {
-                    uiState.pendingTrashBytes > 0L ->
-                        "待释放 ${formatStorageSize(uiState.pendingTrashBytes)}"
-                    totalFreedBytes > 0L ->
-                        "已释放 ${formatStorageSize(totalFreedBytes)}"
-                    totalMediaCount > 0 ->
-                        "$totalMediaCount 项回忆 · 账本"
-                    else ->
-                        "空间账本"
-                }
-                val dotAccent = when {
-                    uiState.pendingTrashBytes > 0L -> CoralDanger
-                    totalFreedBytes > 0L -> EmeraldKeep
-                    else -> CobaltPrimary
-                }
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp,
-                        color = InkPrimary
+                if (uiState.isScanningDevice) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = gold,
+                        modifier = Modifier.padding(end = 10.dp).size(16.dp)
                     )
-
-                    // Tactile hairline micro-pill for the on-demand storage ledger
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 32.dp)
-                            .clip(CircleShape)
-                            .clickable { showStorageLedger = true }
-                            .testTag("bookshelf_storage_summary"),
-                        contentAlignment = Alignment.CenterStart
+                }
+                if (resumableCleanup != null && !expandContinueCleanup) {
+                    DecoHeaderSquareSeal(
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.testTag("continue_cleanup_icon"),
+                        targetSize = 44.dp
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (isDark) SurfacePure.copy(alpha = 0.78f) else SurfacePure.copy(alpha = 0.92f),
-                            border = BorderStroke(
-                                0.85.dp,
-                                if (isDark) HairlineBorder else GlassSpecularRimStart
-                            ),
-                            shadowElevation = 0.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(dotAccent)
-                                )
-                                Text(
-                                    text = summaryText,
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = InkSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = InkTertiary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
+                        DecoIcon(
+                            kind = DecoIconKind.SWIPE_CLEANUP,
+                            color = groundInk,
+                            iconSize = 18.dp,
+                            contentDescription = stringResource(R.string.cleanup_resume_action)
+                        )
                     }
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                DecoHeaderSquareSeal(
+                    onClick = { showThemeSheet = true },
+                    modifier = Modifier.testTag("bookshelf_theme_button")
                 ) {
-                    if (uiState.isScanningDevice) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = CobaltPrimary,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(18.dp)
-                        )
-                    }
-
-                    GalleryHeaderOrbButton(
-                        onClick = { showThemeSheet = true },
-                        modifier = Modifier.testTag("bookshelf_theme_button")
-                    ) {
-                        Icon(
-                            imageVector = when (themeMode) {
-                                AppThemeMode.SYSTEM -> Icons.Filled.Contrast
-                                AppThemeMode.LIGHT -> Icons.Filled.LightMode
-                                AppThemeMode.DARK -> Icons.Filled.DarkMode
-                            },
-                            contentDescription = stringResource(R.string.cd_theme_switcher),
-                            tint = if (isDark) SolarAmber else InkPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    GalleryHeaderOrbButton(
-                        onClick = { showSettingsSheet = true },
-                        modifier = Modifier.testTag("bookshelf_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.cd_open_settings),
-                            tint = InkPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    DecoIcon(
+                        kind = when (themeMode) {
+                            AppThemeMode.SYSTEM -> DecoIconKind.CONTRAST
+                            AppThemeMode.LIGHT -> DecoIconKind.SUN
+                            AppThemeMode.DARK -> DecoIconKind.MOON
+                        },
+                        color = groundInk,
+                        iconSize = 16.dp,
+                        contentDescription = stringResource(R.string.cd_theme_switcher)
+                    )
+                }
+                DecoHeaderSquareSeal(
+                    onClick = { showSettingsSheet = true },
+                    modifier = Modifier.testTag("bookshelf_settings_button")
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.SETTINGS,
+                        color = groundInk,
+                        iconSize = 16.dp,
+                        contentDescription = stringResource(R.string.cd_open_settings)
+                    )
                 }
             }
 
-            if (uiState.hasSamplePhotos) {
+
+            // 示例影集提示的信息层级：当「仅有示例 + 未授权」两条提示同时成立时合并为单条横条，
+            // 授权为主线动作（金），移除示例降级为文字链，封面不再被两条连续卡片压缩。
+            val showSamplePermissionHint = books.isNotEmpty() && uiState.mediaAccessLevel == MediaAccessLevel.NONE
+            if (uiState.hasSamplePhotos && showSamplePermissionHint) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CobaltSoft,
-                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.22f)),
+                    onClick = onRequestMediaPermission,
+                    shape = RoundedCornerShape(3.dp),
+                    color = gold.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp, bottom = 2.dp)
+                        .testTag("bookshelf_sample_only_permission_hint")
+                ) {
+                    val stackPermissionHint = LocalDensity.current.fontScale >= 1.25f
+                    if (stackPermissionHint) {
+                        Column(
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bookshelf_sample_only_permission),
+                                style = DecoType.Meta,
+                                color = groundInk.copy(alpha = 0.88f),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_remove_sample),
+                                    style = DecoType.Control,
+                                    color = groundInk.copy(alpha = 0.62f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = ripple(color = verm)
+                                        ) { onRemoveDemoArchive() }
+                                        .testTag("bookshelf_remove_demo_button")
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.action_grant_media),
+                                    style = DecoType.Action,
+                                    color = gold,
+                                    modifier = Modifier.padding(start = 8.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.bookshelf_sample_only_permission),
+                                style = DecoType.Meta,
+                                color = groundInk.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_remove_sample),
+                                style = DecoType.Control,
+                                color = groundInk.copy(alpha = 0.62f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = ripple(color = verm)
+                                    ) { onRemoveDemoArchive() }
+                                    .testTag("bookshelf_remove_demo_button")
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.action_grant_media),
+                                style = DecoType.Action,
+                                color = gold,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
+                    }
+                }
+            } else if (uiState.hasSamplePhotos) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = mat.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, verm.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -353,154 +396,176 @@ fun BookshelfScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "当前包含内置示例影集",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CobaltDark,
+                            text = stringResource(R.string.bookshelf_sample_notice),
+                            style = DecoType.Meta,
+                            color = groundInk,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(
-                            onClick = onRemoveDemoArchive,
+                        // 朱红实底方章：纸黄字压朱红底（可读性红线允许组合；此前漏画底色导致浅底隐形）
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(verm)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = DecoPaperCream)
+                                ) { onRemoveDemoArchive() }
                                 .testTag("bookshelf_remove_demo_button")
+                                .padding(horizontal = 12.dp)
                         ) {
                             Text(
-                                text = "移除示例",
-                                color = CoralDanger,
-                                fontWeight = FontWeight.Bold
+                                text = stringResource(R.string.action_remove_sample),
+                                style = DecoType.Action,
+                                color = DecoPaperCream
                             )
                         }
                     }
                 }
+            } else if (showSamplePermissionHint) {
+                Surface(
+                    onClick = onRequestMediaPermission,
+                    shape = RoundedCornerShape(3.dp),
+                    color = gold.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 20.dp).padding(top = 4.dp)
+                        .testTag("bookshelf_sample_only_permission_hint")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.bookshelf_sample_only_permission),
+                            style = DecoType.Meta,
+                            color = groundInk.copy(alpha = 0.88f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(R.string.action_grant_media),
+                            style = DecoType.Action,
+                            color = gold
+                        )
+                    }
+                }
             }
 
-            // Partial access hint on Android 14+
+            // Partial access hint on Android 14+（入口基线不变，画报金线重绘）
             if (uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL) {
                 Surface(
                     onClick = onRequestMediaPermission,
-                    shape = RoundedCornerShape(14.dp),
-                    color = CobaltSoft,
-                    border = BorderStroke(1.dp, CobaltPrimary.copy(alpha = 0.22f)),
+                    shape = RoundedCornerShape(3.dp),
+                    color = gold.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, gold.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(top = 4.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "当前仅授权部分媒体，点击开放全部本地相册",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = if (uiState.inaccessibleMediaCount > 0) {
+                                stringResource(R.string.bookshelf_partial_access_hidden, uiState.inaccessibleMediaCount)
+                            } else {
+                                stringResource(R.string.bookshelf_partial_access)
+                            },
                             fontSize = 12.sp,
-                            color = CobaltDark,
+                            letterSpacing = 0.2.sp,
+                            color = groundInk.copy(alpha = 0.88f),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "去授权",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontSize = 12.sp,
-                            color = CobaltPrimary
+                            text = stringResource(R.string.action_grant_access_short),
+                            style = DecoType.ActionCompact,
+                            color = gold
                         )
                     }
                 }
             }
 
-            // Frameless Minimalist Text Tab Strip anchored on an architectural hairline baseline
-            if (totalMediaCount > 0) {
-                Column(
+            scanError?.let { scanError ->
+                ScanRecoveryCard(
+                    scanError = scanError,
+                    onRetry = onRescanDeviceMedia,
+                    onRequestPermission = onRequestMediaPermission,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        MediaFilter.entries.forEach { filter ->
-                            val isSelected = uiState.mediaFilter == filter
-                            val countSuffix = when (filter) {
-                                MediaFilter.ALL -> "$totalMediaCount"
-                                MediaFilter.PHOTOS -> "${uiState.totalImageCount}"
-                                MediaFilter.VIDEOS -> "${uiState.totalVideoCount}"
-                            }
-                            val labelColor by animateColorAsState(
-                                targetValue = if (isSelected) InkPrimary else InkTertiary,
-                                animationSpec = tween(180),
-                                label = "media_tab_color"
-                            )
-                            val indicatorAlpha by animateFloatAsState(
-                                targetValue = if (isSelected) 1f else 0f,
-                                animationSpec = tween(180),
-                                label = "media_tab_indicator_alpha"
-                            )
+                        .padding(top = 4.dp)
+                )
+            }
 
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Tab
-                                        selected = isSelected
-                                    }
-                                    .clickable(role = Role.Tab) { onSelectFilter(filter) }
-                                    .testTag("filter_${filter.name.lowercase()}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(bottom = 9.dp)
-                                ) {
-                                    Text(
-                                        text = filter.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontSize = if (isSelected) 14.5.sp else 13.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = labelColor
-                                    )
-                                    Text(
-                                        text = countSuffix,
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) {
-                                            if (isDark) SolarAmber else CobaltPrimary
-                                        } else {
-                                            InkTertiary.copy(alpha = 0.72f)
-                                        }
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .width(28.dp)
-                                        .height(2.5.dp)
-                                        .graphicsLayer { alpha = indicatorAlpha }
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isDark) {
-                                                Brush.horizontalGradient(listOf(SolarAmber, Color(0xFFFFD580)))
-                                            } else {
-                                                Brush.horizontalGradient(listOf(CobaltPrimary, Color(0xFF60A5FA)))
-                                            }
-                                        )
-                                )
-                            }
+            val backgroundIssueLines = buildList {
+                uiState.backgroundWorkFailures[BackgroundWorkKind.GPS]?.let {
+                    add(stringResource(R.string.background_issue_gps, it.failedCount, it.lastError))
+                }
+                uiState.backgroundWorkFailures[BackgroundWorkKind.MEDIA_PROBE]?.let {
+                    add(stringResource(R.string.background_issue_media_probe, it.failedCount, it.lastError))
+                }
+                uiState.backgroundWorkFailures[BackgroundWorkKind.OCR_TEXT]?.let {
+                    add(stringResource(R.string.background_issue_ocr_text, it.failedCount, it.lastError))
+                }
+            }
+            if (backgroundIssueLines.isNotEmpty()) {
+                BackgroundWorkRecoveryCard(
+                    lines = backgroundIssueLines,
+                    onRetry = onRetryBackgroundWork,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 4.dp)
+                )
+            }
+
+            // 有视频时才给一行等宽小字筛选：全部 · 照片 · 视频（画报里不再占一整排页签）
+            if (uiState.totalVideoCount > 0 || uiState.mediaFilter != MediaFilter.ALL) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MediaFilter.entries.forEach { filter ->
+                        val count = when (filter) {
+                            MediaFilter.ALL -> totalMediaCount
+                            MediaFilter.PHOTOS -> uiState.totalImageCount
+                            MediaFilter.VIDEOS -> uiState.totalVideoCount
                         }
+                        val selected = uiState.mediaFilter == filter
+                        Text(
+                            text = "${filter.label} $count",
+                            style = EditorialText.data(10.sp, if (selected) gold else groundInk.copy(alpha = 0.6f)),
+                            textDecoration = if (selected) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .selectable(selected = selected, onClick = { onSelectFilter(filter) }, role = androidx.compose.ui.semantics.Role.Tab)
+                                .testTag("filter_${filter.name.lowercase()}")
+                                .wrapContentHeight()
+                                .padding(horizontal = 6.dp)
+                        )
                     }
-                    HorizontalDivider(
-                        thickness = 0.75.dp,
-                        color = HairlineBorder.copy(alpha = if (isDark) 0.55f else 0.72f)
+                }
+            }
+
+
+            resumableCleanup?.let { session ->
+                AnimatedVisibility(visible = expandContinueCleanup, exit = shrinkVertically() + fadeOut()) {
+                    ContinueCleanupCard(
+                        session = session,
+                        onClick = onContinueCleanup,
+                        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp)
                     )
                 }
             }
 
-            if (books.isEmpty()) {
+            if (books.isEmpty() && scanError == null) {
                 EmptyLibraryPermissionCard(
                     accessLevel = uiState.mediaAccessLevel,
                     isScanning = uiState.isScanningDevice,
@@ -509,9 +574,10 @@ fun BookshelfScreen(
                     onRescan = onRescanDeviceMedia,
                     onResetFilter = { onSelectFilter(MediaFilter.ALL) },
                     onLoadDemo = onLoadDemoArchive,
+                    onOpenSystemSettings = onOpenSystemAppSettings,
                     modifier = Modifier.weight(1f)
                 )
-            } else {
+            } else if (books.isNotEmpty()) {
                 // Scope PagerState cleanly per MediaFilter and global TimelineSortOrder so switching
                 // filters or reversing chronology cleanly anchors to index 0 without stale offsets.
                 key(uiState.mediaFilter, uiState.timelineSortOrder) {
@@ -526,75 +592,30 @@ fun BookshelfScreen(
                             }
                     }
 
-                    val safeSettledIndex = pagerState.settledPage.coerceIn(0, books.lastIndex)
-                    val settledBook = books[safeSettledIndex]
-                    val bookYears = remember(books) { books.map { it.year } }
-
-                    Adaptive3DBookshelfCarousel(
-                        items = books,
+                    val covers = remember(books, uiState.allPhotos, uiState.timelineSortOrder) {
+                        val byYear = uiState.allPhotos.groupBy { it.year }
+                        books.map { buildIssueCover(it, byYear[it.year].orEmpty(), uiState.timelineSortOrder) }
+                    }
+                    IssueCoverCarousel(
+                        covers = covers,
                         pagerState = pagerState,
-                        settledCoverPhoto = settledBook.coverPhoto,
-                        itemKey = { it.year },
-                        pagerTestTag = "bookshelf_3d_pager",
-                        modifier = Modifier.weight(1f)
-                    ) { book, page, kinematics, cardModifier ->
-                        val isBookSettledCenter = kinematics.isCentered && safeSettledIndex == page
-                        ModernYearbook3DCard(
-                            summary = book,
-                            isFocused = isBookSettledCenter,
-                            isCarouselPaused = pagerState.isScrollInProgress || customizingYear != null || reducedMotion,
-                            onCustomizeCover = {
-                                haptics.pageFlipLift()
-                                customizingYear = book.year
-                            },
-                            onActiveSlideChanged = {},
-                            onClick = {
-                                if (pagerState.currentPage == page) {
-                                    haptics.pageFlipLift()
-                                    onOpenYearbook(book.year)
-                                } else if (page in books.indices) {
-                                    scope.launch { pagerState.animateScrollToPage(page) }
-                                }
-                            },
-                            modifier = cardModifier.testTag("yearbook_card_${book.year}")
-                        )
-                    }
-
-                    // Precision Analog Year Dial + Single Sculpted Annual Cleanup CTA (Cover Tap = Flipbook)
-                    val safeCurrentIndex = pagerState.currentPage.coerceIn(0, books.lastIndex)
-                    val activeBook = books[safeCurrentIndex]
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 2.dp, bottom = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        ModernYearWheel(
-                            years = bookYears,
-                            selectedIndex = safeCurrentIndex,
-                            onSelectIndex = { idx ->
-                                if (idx in books.indices) {
-                                    scope.launch { pagerState.animateScrollToPage(idx) }
-                                }
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        AnnualCleanupHeroButton(
-                            year = activeBook.year,
-                            unreviewedCount = activeBook.unreviewedCount,
-                            totalPhotos = activeBook.totalPhotos,
-                            onClick = {
-                                haptics.pageFlipLift()
-                                onStartYearCleanup(activeBook.year, activeBook.unreviewedCount == 0)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("open_yearbook_button")
-                        )
-                    }
+                        onOpen = { year ->
+                            haptics.pageFlipLift()
+                            onOpenYearbook(year)
+                        },
+                        onLongPress = { year ->
+                            haptics.pageFlipLift()
+                            customizingYear = year
+                        },
+                        onFocusPage = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+                        modifier = Modifier.weight(1f).padding(top = 10.dp)
+                    )
+                    IssuePageDots(
+                        years = covers.map { it.year },
+                        current = pagerState.currentPage.coerceIn(0, books.lastIndex),
+                        onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                        modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)
+                    )
                 }
             }
         }
@@ -607,7 +628,12 @@ fun BookshelfScreen(
             compressedSavedBytes = uiState.stats.totalCompressedSavedBytes,
             compressedCount = uiState.stats.totalCompressedCount,
             pendingTrashBytes = uiState.pendingTrashBytes,
-            pendingTrashCount = uiState.trashedPhotos.size,
+            pendingTrashCount = uiState.trashedPhotos.count { !it.isSample },
+            systemPendingBytes = uiState.stats.pendingSystemTrashBytes,
+            legacyUnverifiedBytes = uiState.stats.legacyUnverifiedBytes,
+            hasSamples = uiState.hasSamplePhotos,
+            cleanupStreakDays = uiState.stats.cleanedStreakDays,
+            showCleanupStreak = userPreferences.showCleanupStreak,
             onOpenVault = onOpenVault,
             onDismiss = { showStorageLedger = false }
         )
@@ -623,7 +649,7 @@ fun BookshelfScreen(
             yearPhotos = yearPhotos,
             defaultCoverStyle = userPreferences.yearbookCoverStyle,
             onDismiss = { customizingYear = null },
-            onSaveCover = { mode, ids, interval, templateId, spacingDp, backdrop, slotTransforms ->
+            onSaveCover = { mode, ids, interval, templateId, spacingDp, backdrop, slotTransforms, onCompleted ->
                 onSaveYearbookCover(
                     targetBook.year,
                     mode,
@@ -632,7 +658,8 @@ fun BookshelfScreen(
                     templateId,
                     spacingDp,
                     backdrop,
-                    slotTransforms
+                    slotTransforms,
+                    onCompleted
                 )
             },
             onResetToSmart = {
@@ -670,8 +697,14 @@ fun BookshelfScreen(
             isScanningDevice = uiState.isScanningDevice,
             hasSamplePhotos = uiState.hasSamplePhotos,
             onSelectTimelineSortOrder = onSelectTimelineSortOrder,
-            onToggleShowEmptyMonths = onToggleShowEmptyMonths,
-            onSelectFlipbookDefaultView = onSelectFlipbookDefaultView,
+            onToggleShakeUndo = onToggleShakeUndo,
+            onToggleCleanupStreak = onToggleCleanupStreak,
+            onToggleSmartTagIndexing = onToggleSmartTagIndexing,
+            onToggleOcrTextIndexing = onToggleOcrTextIndexing,
+            loadPrivacyIndexSnapshot = loadPrivacyIndexSnapshot,
+            onClearSmartTagIndex = onClearSmartTagIndex,
+            onClearOcrTextIndex = onClearOcrTextIndex,
+            onOpenPrivateAlbum = onOpenPrivateAlbum,
             onSelectDefaultStartTab = onSelectDefaultStartTab,
             onSelectGalleryGridDensity = onSelectGalleryGridDensity,
             onSelectYearbookCoverStyle = onSelectYearbookCoverStyle,
@@ -679,245 +712,311 @@ fun BookshelfScreen(
             onRescanDeviceMedia = onRescanDeviceMedia,
             onRequestMediaPermission = onRequestMediaPermission,
             onRemoveDemoArchive = onRemoveDemoArchive,
+            onOpenSystemAppSettings = onOpenSystemAppSettings,
+            onOpenRecovery = onOpenRecovery,
+            onOpenVault = onOpenVault,
+            recoveryCount = recoveryCount,
+            deviceImageCount = uiState.allAccessiblePhotos.count { !it.isSample && !it.isVideo },
+            deviceVideoCount = uiState.allAccessiblePhotos.count { !it.isSample && it.isVideo },
             onDismiss = { showSettingsSheet = false }
         )
     }
 }
 
-/**
- * Flagship sculpted full-width CTA dedicated solely to launching the selected year's swipe cleanup
- * (or annual review when already cleaned), pairing satin obsidian craftsmanship with an embedded
- * monospace count badge.
- */
 @Composable
-private fun AnnualCleanupHeroButton(
-    year: Int,
-    unreviewedCount: Int,
-    totalPhotos: Int,
-    onClick: () -> Unit,
+private fun ScanRecoveryCard(
+    scanError: ScanErrorState,
+    onRetry: () -> Unit,
+    onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkTheme.current
     val palette = LocalFlipYearPalette.current
-    val activeBrush = activeChromeSatinBrush()
-    val isCleanupMode = unreviewedCount > 0
-    val shape = RoundedCornerShape(18.dp)
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "hero_cleanup_scale"
-    )
-
-    val borderBrush = remember(palette) {
-        Brush.linearGradient(
-            colors = listOf(
-                palette.activeChromeBorderStart,
-                Color.White.copy(alpha = 0.14f),
-                palette.activeChromeBorderEnd
-            )
-        )
+    val ink = palette.decoInkOnGround
+    val verm = palette.decoVerm
+    val mat = palette.decoMat
+    val title = when (scanError.kind) {
+        ScanErrorKind.PERMISSION_NONE -> stringResource(R.string.scan_error_permission_none)
+        ScanErrorKind.PERMISSION_PARTIAL -> stringResource(R.string.scan_error_permission_partial)
+        ScanErrorKind.IMAGE_QUERY_FAILED -> stringResource(R.string.scan_error_images)
+        ScanErrorKind.VIDEO_QUERY_FAILED -> stringResource(R.string.scan_error_videos)
+        ScanErrorKind.QUERY_FAILED -> stringResource(R.string.scan_error_query_failed)
+        ScanErrorKind.IO_FAILED -> stringResource(R.string.scan_error_io_failed)
+        ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> stringResource(R.string.scan_error_compression_recovery)
+        ScanErrorKind.TRASH_RECONCILIATION_FAILED -> stringResource(R.string.scan_error_trash_reconciliation)
+        ScanErrorKind.UNKNOWN -> stringResource(R.string.scan_error_unknown)
     }
-    val shadowColor = (if (isDark) CobaltPrimary else InkPrimary).copy(alpha = if (isDark) 0.42f else 0.32f)
-
-    Box(
-        modifier = modifier
-            .heightIn(min = 54.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .shadow(
-                elevation = if (pressed) 5.dp else 12.dp,
-                shape = shape,
-                ambientColor = shadowColor,
-                spotColor = shadowColor
+    val detail = scanError.detail ?: when (scanError.kind) {
+        ScanErrorKind.PERMISSION_PARTIAL, ScanErrorKind.PERMISSION_NONE ->
+            stringResource(R.string.scan_recovery_detail_permission)
+        else -> stringResource(R.string.scan_recovery_detail_generic)
+    }
+    val retryLabel = when (scanError.kind) {
+        ScanErrorKind.COMPRESSION_RECOVERY_FAILED -> R.string.action_retry_compression_recovery
+        ScanErrorKind.TRASH_RECONCILIATION_FAILED -> R.string.action_retry_trash_reconciliation
+        else -> R.string.action_retry_scan
+    }
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = mat.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, verm.copy(alpha = 0.55f)),
+        modifier = modifier.testTag("scan_recovery_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontFamily = DecoDisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                color = ink
             )
-            .clip(shape)
-            .drawBehind {
-                drawRect(brush = activeBrush)
-                // Sculpted champagne-tinted specular top highlight
-                drawLine(
-                    color = Color.White.copy(alpha = 0.28f),
-                    start = Offset(0f, 0.8.dp.toPx()),
-                    end = Offset(size.width, 0.8.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
+            Text(
+                text = detail,
+                fontSize = 12.sp,
+                color = ink.copy(alpha = 0.72f)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                GalleryActionButton(
+                    text = stringResource(retryLabel),
+                    onClick = onRetry,
+                    tone = GalleryButtonTone.IMMERSIVE,
+                    height = 34.dp,
+                    shape = RoundedCornerShape(3.dp),
+                    modifier = Modifier.testTag("scan_retry_button")
                 )
+                if (scanError.kind == ScanErrorKind.PERMISSION_NONE || scanError.kind == ScanErrorKind.PERMISSION_PARTIAL) {
+                    GalleryActionButton(
+                        text = stringResource(R.string.action_reauthorize_media),
+                        onClick = onRequestPermission,
+                        tone = GalleryButtonTone.GLASS,
+                        height = 34.dp,
+                        shape = RoundedCornerShape(3.dp),
+                        modifier = Modifier.testTag("scan_repermission_button")
+                    )
+                }
             }
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = Color.White),
-                onClick = onClick
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        }
+    }
+}
+
+@Composable
+private fun BackgroundWorkRecoveryCard(
+    lines: List<String>,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFlipYearPalette.current
+    val ink = palette.decoInkOnGround
+    val mat = palette.decoMat
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = mat.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, palette.decoGold.copy(alpha = 0.48f)),
+        modifier = modifier.testTag("background_work_recovery_card")
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(SolarAmber.copy(alpha = 0.18f))
-                        .border(0.75.dp, SolarAmber.copy(alpha = 0.36f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (isCleanupMode) Icons.Filled.CleaningServices else Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = SolarAmber,
-                        modifier = Modifier.size(16.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = stringResource(R.string.background_work_recovery_title),
+                    fontSize = 13.sp,
+                    fontFamily = DecoDisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = ink
+                )
+                lines.take(2).forEach { line ->
+                    Text(
+                        text = line,
+                        fontSize = 11.5.sp,
+                        color = ink.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            GalleryActionButton(
+                text = stringResource(R.string.action_retry),
+                onClick = onRetry,
+                tone = GalleryButtonTone.IMMERSIVE,
+                height = 34.dp,
+                shape = RoundedCornerShape(3.dp),
+                modifier = Modifier.testTag("background_work_retry_button")
+            )
+        }
+    }
+}
 
-                Text(
-                    text = if (isCleanupMode) {
-                        "直接开始 $year 年度清理"
-                    } else {
-                        "重温 $year 年度回忆"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+/**
+ * 摩登画报年历格年份选择：5 格横排（年份 + 干支副标），选中格金框金晕 + 右上朱点。
+ * 超过 5 年时自动转为可横滑格带并锚定选中项。testTag 沿用基线 year_wheel_$year。
+ */
+@Composable
+private fun DecoYearGrid(
+    years: List<Int>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit
+) {
+    val cellShape = RoundedCornerShape(3.dp)
+
+    if (years.size <= 5) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            years.forEachIndexed { idx, year ->
+                DecoYearCell(
+                    year = year,
+                    isSelected = idx == selectedIndex,
+                    onSelect = { onSelectIndex(idx) },
+                    shape = cellShape,
+                    modifier = Modifier.weight(1f)
                 )
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Embedded precision monospace count pill + forward arrow
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.13f),
-                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f))
-                ) {
-                    Text(
-                        text = if (isCleanupMode) "待清 $unreviewedCount" else "$totalPhotos 项",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isCleanupMode) Color(0xFFFFDF9E) else Color.White.copy(alpha = 0.90f),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.82f),
-                    modifier = Modifier.size(16.dp)
+        }
+    } else {
+        val listState = rememberLazyListState()
+        LaunchedEffect(selectedIndex, years.size) {
+            if (selectedIndex in years.indices) {
+                listState.animateScrollToItem(index = (selectedIndex - 1).coerceAtLeast(0))
+            }
+        }
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(years) { idx, year ->
+                DecoYearCell(
+                    year = year,
+                    isSelected = idx == selectedIndex,
+                    onSelect = { onSelectIndex(idx) },
+                    shape = cellShape,
+                    modifier = Modifier.width(72.dp)
                 )
             }
         }
     }
 }
 
+@Composable
+private fun DecoYearCell(
+    year: Int,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier
+) {
+    val gold = DecoGold
+    val verm = DecoVerm
+    val mat = DecoMat
+    val groundInk = DecoInkOnGround
+
+    Box(modifier = modifier) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 58.dp)
+                .clip(shape)
+                .background(if (isSelected) gold.copy(alpha = 0.16f) else mat.copy(alpha = 0.50f))
+                .border(1.dp, if (isSelected) gold else gold.copy(alpha = 0.45f), shape)
+                .clickable { onSelect() }
+                .testTag("year_wheel_$year")
+        ) {
+            Text(
+                text = year.toString(),
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                letterSpacing = 0.4.sp,
+                color = if (isSelected) groundInk else groundInk.copy(alpha = 0.62f)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = decoGanzhiOfYear(year),
+                fontSize = 12.sp,
+                fontFamily = DecoDisplayFontFamily,
+                letterSpacing = 0.2.sp,
+                color = if (isSelected) groundInk.copy(alpha = 0.88f) else groundInk.copy(alpha = 0.55f)
+            )
+        }
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(verm)
+            )
+        }
+    }
+}
+
+/** 画报金线圆钮：38dp 正圆、地面透底、1.5dp 金描边 + 48dp 命中区（替换旧磨砂玻璃圆钮） */
+@Composable
+private fun DecoHeaderSquareSeal(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    targetSize: Dp = 44.dp,
+    content: @Composable () -> Unit
+) {
+    val gold = DecoGold
+    val mat = DecoMat
+    val sealShape = RoundedCornerShape(3.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(targetSize)
+            .clip(sealShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = gold),
+                onClick = onClick
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(sealShape)
+                .background(mat.copy(alpha = 0.72f))
+                .border(1.dp, gold.copy(alpha = 0.75f), sealShape)
+        ) {
+            content()
+        }
+    }
+}
+
 /**
- * Frameless precision watchmaker/camera-aperture year dial with graduated calibration ticks
- * and a luminous active index needle.
+ * 摩登画报纸面通栏双动作条：主动作「翻阅月历」（20sp 纸黄，进 Flipbook）+
+ * 中缝 1dp 金渐变 + 次动作（17sp，未清「进入整理」/已清「重温回忆」，启动年度清理）。
+ * testTag open_yearbook_button 落在次动作上，与基线 CTA 的清理语义一致。
  */
 @Composable
-private fun ModernYearWheel(
-    years: List<Int>,
-    selectedIndex: Int,
-    onSelectIndex: (Int) -> Unit
+private fun DecoEditorialActionStrip(
+    unreviewedCount: Int,
+    onBrowseMonths: () -> Unit,
+    onStartCleanup: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkTheme.current
-    val listState = rememberLazyListState()
-    LaunchedEffect(selectedIndex, years.size) {
-        if (selectedIndex in years.indices) {
-            listState.animateScrollToItem(index = (selectedIndex - 1).coerceAtLeast(0))
-        }
-    }
-
-    LazyRow(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 4.dp),
-        horizontalArrangement = if (years.size <= 5) Arrangement.SpaceEvenly else Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        itemsIndexed(years) { idx, year ->
-            val isSelected = idx == selectedIndex
-            val textColor by animateColorAsState(
-                targetValue = if (isSelected) InkPrimary else InkTertiary,
-                animationSpec = tween(180),
-                label = "year_wheel_color"
-            )
-            val tickColor by animateColorAsState(
-                targetValue = if (isSelected) {
-                    if (isDark) SolarAmber else CobaltPrimary
-                } else {
-                    HairlineBorder.copy(alpha = if (isDark) 0.55f else 0.85f)
-                },
-                animationSpec = tween(180),
-                label = "year_wheel_tick"
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .widthIn(min = 56.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSelectIndex(idx) }
-                    .padding(horizontal = 8.dp)
-                    .testTag("year_wheel_$year")
-            ) {
-                Text(
-                    text = year.toString(),
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = if (isSelected) 16.sp else 12.5.sp,
-                    letterSpacing = if (isSelected) 0.4.sp else 0.sp,
-                    color = textColor
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(HairlineBorder.copy(alpha = 0.55f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(if (isSelected) 2.5.dp else 1.dp)
-                            .height(if (isSelected) 9.dp else 5.dp)
-                            .clip(CircleShape)
-                            .background(tickColor)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(HairlineBorder.copy(alpha = 0.55f))
-                    )
-                }
-            }
-        }
-    }
+    val isCleanupMode = unreviewedCount > 0
+    // 统一走纸面通栏（金中缝 + 墨色文字），首页仅放大高度与主动作占比；朱红只留给真正移走/删除动作
+    DecoEditorialStrip(
+        leftLabel = stringResource(R.string.action_browse_calendar),
+        rightLabel = stringResource(if (isCleanupMode) R.string.action_enter_cleanup else R.string.action_revisit_memories),
+        onLeft = onBrowseMonths,
+        onRight = onStartCleanup,
+        modifier = modifier,
+        height = 58.dp,
+        leftFlex = 1.35f,
+        rightTestTag = "open_yearbook_button"
+    )
 }

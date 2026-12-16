@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.content.Context
+import com.example.data.LibraryPrivacyPreferences
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,29 +61,15 @@ enum class TimelineSortOrder(
 
 enum class DefaultStartTab(
     val storageKey: String,
-    val label: String,
     val route: String
 ) {
-    BOOKSHELF(storageKey = "bookshelf", label = "影集", route = "bookshelf"),
-    GALLERY(storageKey = "gallery", label = "画廊", route = "gallery"),
-    MAP(storageKey = "map", label = "足迹", route = "map");
+    BOOKSHELF(storageKey = "bookshelf", route = "bookshelf"),
+    GALLERY(storageKey = "gallery", route = "gallery"),
+    MAP(storageKey = "map", route = "map");
 
     companion object {
         fun fromStorageKey(key: String?): DefaultStartTab =
             entries.firstOrNull { it.storageKey == key } ?: BOOKSHELF
-    }
-}
-
-enum class FlipbookDefaultView(
-    val storageKey: String,
-    val label: String
-) {
-    CALENDAR(storageKey = "calendar", label = "月历网格"),
-    GALLERY(storageKey = "gallery", label = "月内画廊");
-
-    companion object {
-        fun fromStorageKey(key: String?): FlipbookDefaultView =
-            entries.firstOrNull { it.storageKey == key } ?: CALENDAR
     }
 }
 
@@ -130,10 +117,12 @@ data class UserPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     val defaultStartTab: DefaultStartTab = DefaultStartTab.BOOKSHELF,
-    val flipbookDefaultView: FlipbookDefaultView = FlipbookDefaultView.CALENDAR,
-    val showEmptyMonths: Boolean = false,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
-    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE
+    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+    val shakeUndoEnabled: Boolean = false,
+    val showCleanupStreak: Boolean = true,
+    val smartTagIndexingEnabled: Boolean = true,
+    val ocrTextIndexingEnabled: Boolean = true
 )
 
 fun resolveIsDarkTheme(mode: AppThemeMode, isSystemInDarkTheme: Boolean): Boolean =
@@ -164,6 +153,7 @@ fun isReducedMotionEnabled(context: Context): Boolean {
  * before frame 1 with zero white flash or layout jump on cold launch.
  */
 class ThemePreferences(context: Context) {
+    private val privacyPreferences = LibraryPrivacyPreferences(context)
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val initialThemeMode =
@@ -181,16 +171,16 @@ class ThemePreferences(context: Context) {
             defaultStartTab = DefaultStartTab.fromStorageKey(
                 prefs.getString(KEY_DEFAULT_START_TAB, DefaultStartTab.BOOKSHELF.storageKey)
             ),
-            flipbookDefaultView = FlipbookDefaultView.fromStorageKey(
-                prefs.getString(KEY_FLIPBOOK_DEFAULT_VIEW, FlipbookDefaultView.CALENDAR.storageKey)
-            ),
-            showEmptyMonths = prefs.getBoolean(KEY_SHOW_EMPTY_MONTHS, false),
             galleryGridDensity = GalleryGridDensity.fromStorageKey(
                 prefs.getString(KEY_GALLERY_GRID_DENSITY, GalleryGridDensity.STANDARD.storageKey)
             ),
             yearbookCoverStyle = YearbookCoverStyle.fromStorageKey(
                 prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
-            )
+            ),
+            shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, false),
+            showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true),
+            smartTagIndexingEnabled = privacyPreferences.isSmartTagIndexingEnabled(),
+            ocrTextIndexingEnabled = privacyPreferences.isOcrTextIndexingEnabled()
         )
     )
     val userPreferences: StateFlow<UserPreferences> = _userPreferences.asStateFlow()
@@ -219,18 +209,6 @@ class ThemePreferences(context: Context) {
         prefs.edit().putString(KEY_DEFAULT_START_TAB, tab.storageKey).apply()
     }
 
-    fun setFlipbookDefaultView(view: FlipbookDefaultView) {
-        if (_userPreferences.value.flipbookDefaultView == view) return
-        _userPreferences.value = _userPreferences.value.copy(flipbookDefaultView = view)
-        prefs.edit().putString(KEY_FLIPBOOK_DEFAULT_VIEW, view.storageKey).apply()
-    }
-
-    fun setShowEmptyMonths(show: Boolean) {
-        if (_userPreferences.value.showEmptyMonths == show) return
-        _userPreferences.value = _userPreferences.value.copy(showEmptyMonths = show)
-        prefs.edit().putBoolean(KEY_SHOW_EMPTY_MONTHS, show).apply()
-    }
-
     fun setGalleryGridDensity(density: GalleryGridDensity) {
         if (_userPreferences.value.galleryGridDensity == density) return
         _userPreferences.value = _userPreferences.value.copy(galleryGridDensity = density)
@@ -241,6 +219,30 @@ class ThemePreferences(context: Context) {
         if (_userPreferences.value.yearbookCoverStyle == style) return
         _userPreferences.value = _userPreferences.value.copy(yearbookCoverStyle = style)
         prefs.edit().putString(KEY_YEARBOOK_COVER_STYLE, style.storageKey).apply()
+    }
+
+    fun setShakeUndoEnabled(enabled: Boolean) {
+        if (_userPreferences.value.shakeUndoEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(shakeUndoEnabled = enabled)
+        prefs.edit().putBoolean(KEY_SHAKE_UNDO_ENABLED, enabled).apply()
+    }
+
+    fun setShowCleanupStreak(enabled: Boolean) {
+        if (_userPreferences.value.showCleanupStreak == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(showCleanupStreak = enabled)
+        prefs.edit().putBoolean(KEY_SHOW_CLEANUP_STREAK, enabled).apply()
+    }
+
+    fun setSmartTagIndexingEnabled(enabled: Boolean) {
+        if (_userPreferences.value.smartTagIndexingEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(smartTagIndexingEnabled = enabled)
+        privacyPreferences.setSmartTagIndexingEnabled(enabled)
+    }
+
+    fun setOcrTextIndexingEnabled(enabled: Boolean) {
+        if (_userPreferences.value.ocrTextIndexingEnabled == enabled) return
+        _userPreferences.value = _userPreferences.value.copy(ocrTextIndexingEnabled = enabled)
+        privacyPreferences.setOcrTextIndexingEnabled(enabled)
     }
 
     fun markOnboardingGuideSeen() {
@@ -254,10 +256,10 @@ class ThemePreferences(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_TIMELINE_SORT_ORDER = "timeline_sort_order"
         private const val KEY_DEFAULT_START_TAB = "default_start_tab"
-        private const val KEY_FLIPBOOK_DEFAULT_VIEW = "flipbook_default_view"
-        private const val KEY_SHOW_EMPTY_MONTHS = "show_empty_months"
         private const val KEY_GALLERY_GRID_DENSITY = "gallery_grid_density"
         private const val KEY_YEARBOOK_COVER_STYLE = "yearbook_cover_style"
+        private const val KEY_SHAKE_UNDO_ENABLED = "shake_undo_enabled"
+        private const val KEY_SHOW_CLEANUP_STREAK = "show_cleanup_streak"
         private const val KEY_ONBOARDING_SEEN = "has_seen_onboarding_guide_v1"
     }
 }

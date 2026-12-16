@@ -2,8 +2,12 @@ package com.example.ui.screens.gallery
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,21 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.EditLocationAlt
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,35 +29,35 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.FrostedGlassCard
-import com.example.ui.components.GallerySelectableChip
-import com.example.ui.components.ModalSheetDragHandle
-import com.example.ui.components.ObsidianGlassCard
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconKind
+import com.example.ui.components.DecoSheetDragHandle
 import com.example.ui.components.formatStorageSize
 import com.example.ui.components.modalSheetTopClearance
-import com.example.ui.theme.CobaltPrimary
-import com.example.ui.theme.CoralDanger
-import com.example.ui.theme.EmeraldKeep
-import com.example.ui.theme.HairlineBorder
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ObsidianSatinBottom
-import com.example.ui.theme.ObsidianSatinTop
-import com.example.ui.theme.SolarAmber
-import com.example.ui.theme.SurfaceMuted
-import com.example.ui.theme.SurfacePure
+import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoInkOnGround
+import com.example.ui.theme.DecoMat
+import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoType
+
+/* ---- 摩登画报 · 多选工具：纸色底，朱红只标记回收动作 ---- */
+private val SelectionBarShape = RoundedCornerShape(3.dp)
+private val SelectionSheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private val VermStripShape = RoundedCornerShape(4.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,9 +74,9 @@ internal fun GalleryMoreBatchActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SurfacePure,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = { ModalSheetDragHandle() },
+        containerColor = DecoMat,
+        shape = SelectionSheetShape,
+        dragHandle = { DecoSheetDragHandle() },
         modifier = Modifier
             .modalSheetTopClearance()
             .testTag("gallery_more_actions_sheet")
@@ -95,34 +85,34 @@ internal fun GalleryMoreBatchActionsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = "更多批量操作（已选 $selectedCount 项）",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = InkPrimary
+                style = DecoType.Heading,
+                color = DecoInkOnGround
             )
 
             BatchActionSheetRow(
-                icon = Icons.Filled.Compress,
-                accentColor = EmeraldKeep,
+                iconKind = DecoIconKind.COMPRESS,
+                accentColor = DecoGold,
                 title = if (compressibleCount > 0) {
                     "${stringResource(R.string.action_batch_compress)}（$compressibleCount 张照片）"
                 } else {
                     "批量压缩（当前所选无照片）"
                 },
-                subtitle = "另存压缩新图，原图安全暂存回收站",
+                subtitle = "另存压缩新图，原图安全暂存到最近移出",
                 enabled = compressibleCount > 0,
                 onClick = onCompress,
                 modifier = Modifier.testTag("bulk_compress_button")
             )
 
             BatchActionSheetRow(
-                icon = Icons.Filled.EditLocationAlt,
-                accentColor = SolarAmber,
+                iconKind = DecoIconKind.EDIT_LOCATION,
+                accentColor = DecoGold,
                 title = if (missingLocationCount > 0) {
                     "${stringResource(R.string.action_batch_location)}（含 $missingLocationCount 项缺定位）"
                 } else {
@@ -135,8 +125,8 @@ internal fun GalleryMoreBatchActionsSheet(
             )
 
             BatchActionSheetRow(
-                icon = Icons.AutoMirrored.Filled.DriveFileMove,
-                accentColor = CobaltPrimary,
+                iconKind = DecoIconKind.FOLDER_MOVE,
+                accentColor = DecoGold,
                 title = "移动至相册 / 归档年月",
                 subtitle = "归类到自定义相册或重新指定年度月份",
                 enabled = true,
@@ -149,7 +139,7 @@ internal fun GalleryMoreBatchActionsSheet(
 
 @Composable
 private fun BatchActionSheetRow(
-    icon: ImageVector,
+    iconKind: DecoIconKind,
     accentColor: Color,
     title: String,
     subtitle: String,
@@ -159,9 +149,9 @@ private fun BatchActionSheetRow(
 ) {
     Surface(
         onClick = { if (enabled) onClick() },
-        shape = RoundedCornerShape(18.dp),
-        color = SurfaceMuted.copy(alpha = if (enabled) 0.62f else 0.32f),
-        border = BorderStroke(0.85.dp, HairlineBorder),
+        shape = SelectionBarShape,
+        color = DecoGold.copy(alpha = if (enabled) 0.08f else 0.04f),
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = if (enabled) 0.45f else 0.2f)),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 60.dp)
@@ -171,43 +161,39 @@ private fun BatchActionSheetRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 方章图标座（正方、弱金描边）
             Surface(
-                shape = CircleShape,
-                color = if (enabled) accentColor.copy(alpha = 0.14f) else SurfaceMuted,
-                border = BorderStroke(0.75.dp, if (enabled) accentColor.copy(alpha = 0.28f) else HairlineBorder),
+                shape = SelectionBarShape,
+                color = accentColor.copy(alpha = if (enabled) 0.14f else 0.06f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = if (enabled) 0.35f else 0.16f)),
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (enabled) accentColor else InkSecondary,
-                        modifier = Modifier.size(20.dp)
+                    DecoIcon(
+                        kind = iconKind,
+                        color = if (enabled) accentColor else DecoInkOnGround.copy(alpha = 0.4f),
+                        iconSize = 20.dp
                     )
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = DecoType.RowTitle,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) InkPrimary else InkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = if (enabled) DecoInkOnGround else DecoInkOnGround.copy(alpha = 0.5f)
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    color = DecoInkOnGround.copy(alpha = 0.72f),
+                    modifier = Modifier.padding(top = 3.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = InkSecondary.copy(alpha = if (enabled) 0.72f else 0.30f),
-                modifier = Modifier.size(20.dp)
+            DecoIcon(
+                kind = DecoIconKind.CHEVRON_RIGHT,
+                color = DecoInkOnGround.copy(alpha = if (enabled) 0.72f else 0.3f),
+                iconSize = 20.dp
             )
         }
     }
@@ -221,14 +207,27 @@ internal fun GallerySelectionTopBar(
     onCancel: () -> Unit,
     onToggleSelectAll: () -> Unit
 ) {
-    FrostedGlassCard(
-        shape = RoundedCornerShape(20.dp),
-        borderAccent = CobaltPrimary,
-        shadowElevation = 4.dp,
-        enableAmbientBlur = true,
+    // 金双线画框：外 1.5dp 金 + 底色内衬 + 1dp 弱金（deco-app.html GoldFrame）
+    val frameGold = DecoGold
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
+            .clip(SelectionBarShape)
+            .background(DecoMat.copy(alpha = 0.82f))
+            .drawBehind {
+                drawRoundRect(
+                    color = frameGold.copy(alpha = 0.4f),
+                    topLeft = Offset(3.5.dp.toPx(), 3.5.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width - 7.dp.toPx(),
+                        size.height - 7.dp.toPx()
+                    ),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+                )
+            }
+            .border(1.5.dp, DecoGold, SelectionBarShape)
             .testTag("gallery_selection_top_bar")
     ) {
         Row(
@@ -238,58 +237,76 @@ internal fun GallerySelectionTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            com.example.ui.components.GalleryHeaderOrbButton(
+            // 方章取消钮
+            IconButton(
                 onClick = onCancel,
-                modifier = Modifier.testTag("gallery_selection_cancel")
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("gallery_selection_cancel")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.cd_exit_selection),
-                    tint = InkPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(SelectionBarShape)
+                        .border(1.5.dp, DecoGold.copy(alpha = 0.85f), SelectionBarShape)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.CLOSE,
+                        color = DecoGold,
+                        iconSize = 17.dp,
+                        contentDescription = stringResource(R.string.cd_exit_selection)
+                    )
+                }
             }
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "已选 $selectedCount 项",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = DecoType.RowTitle,
                     fontWeight = FontWeight.Bold,
-                    color = InkPrimary,
+                    fontSize = 16.sp,
+                    color = DecoInkOnGround,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "合计 ${formatStorageSize(selectedBytes)} · 点击可增减项目",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    color = InkSecondary,
+                    style = DecoType.Meta,
+                    color = DecoInkOnGround.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            GallerySelectableChip(
-                selected = allSelected,
+            // 金边跳签（全选 / 取消全选）
+            Surface(
                 onClick = onToggleSelectAll,
+                shape = RoundedCornerShape(3.dp),
+                color = if (allSelected) DecoGold else Color.Transparent,
+                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("gallery_selection_toggle_all")
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SelectAll,
-                    contentDescription = null,
-                    tint = if (allSelected) SolarAmber else CobaltPrimary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = stringResource(
-                        if (allSelected) R.string.action_deselect_all else R.string.action_select_all
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 12.sp,
-                    color = if (allSelected) Color.White else InkPrimary
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.SELECT_ALL,
+                        color = if (allSelected) DecoMat else DecoGold,
+                        iconSize = 15.dp
+                    )
+                    Text(
+                        text = stringResource(
+                            if (allSelected) R.string.action_deselect_all else R.string.action_select_all
+                        ),
+                        style = DecoType.Action,
+                        color = if (allSelected) DecoMat else DecoInkOnGround.copy(alpha = 0.78f)
+                    )
+                }
             }
         }
     }
@@ -304,28 +321,25 @@ internal fun FloatingBulkActionBar(
     onMore: () -> Unit
 ) {
     val actionsEnabled = selectedCount > 0
-    ObsidianGlassCard(
-        shape = RoundedCornerShape(22.dp),
-        topColor = ObsidianSatinTop,
-        bottomColor = ObsidianSatinBottom,
-        shadowElevation = 18.dp,
+    Box(
         modifier = Modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .alpha(if (actionsEnabled) 1f else 0.56f)
+            .clip(VermStripShape)
+            .background(DecoMat)
+            .border(1.dp, DecoGold.copy(alpha = 0.55f), VermStripShape)
             .testTag("gallery_bulk_action_bar")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BulkActionPillItem(
-                icon = Icons.Filled.CheckCircle,
+                iconKind = DecoIconKind.CHECK_CIRCLE,
                 label = stringResource(R.string.action_bulk_keep),
-                iconTint = EmeraldKeep,
                 enabled = actionsEnabled,
                 onClick = onKeep,
                 modifier = Modifier
@@ -334,9 +348,9 @@ internal fun FloatingBulkActionBar(
             )
 
             BulkActionPillItem(
-                icon = Icons.Filled.Favorite,
+                iconKind = DecoIconKind.FAVORITE,
+                favoriteSelected = true,
                 label = stringResource(R.string.action_bulk_favorite),
-                iconTint = SolarAmber,
                 enabled = actionsEnabled,
                 onClick = onFavorite,
                 modifier = Modifier
@@ -345,21 +359,19 @@ internal fun FloatingBulkActionBar(
             )
 
             BulkActionPillItem(
-                icon = Icons.Filled.DeleteOutline,
-                label = if (selectedCount > 0) "回收站($selectedCount)" else stringResource(R.string.action_bulk_delete),
-                iconTint = Color(0xFFFF7A8A),
-                containerHighlight = CoralDanger.copy(alpha = 0.24f),
+                iconKind = DecoIconKind.DELETE,
+                label = stringResource(R.string.action_bulk_delete),
+                destructive = true,
                 enabled = actionsEnabled,
                 onClick = onTrash,
                 modifier = Modifier
-                    .weight(1.22f)
+                    .weight(1.45f)
                     .testTag("bulk_delete_button")
             )
 
             BulkActionPillItem(
-                icon = Icons.Filled.MoreHoriz,
-                label = "更多",
-                iconTint = Color(0xFF8FB0FF),
+                iconKind = DecoIconKind.MORE_HORIZ,
+                label = stringResource(R.string.action_bulk_more),
                 enabled = actionsEnabled,
                 onClick = onMore,
                 modifier = Modifier
@@ -372,38 +384,42 @@ internal fun FloatingBulkActionBar(
 
 @Composable
 private fun BulkActionPillItem(
-    icon: ImageVector,
+    iconKind: DecoIconKind,
     label: String,
-    iconTint: Color,
     enabled: Boolean,
     onClick: () -> Unit,
-    containerHighlight: Color = Color.Transparent,
+    destructive: Boolean = false,
+    favoriteSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val contentColor = when {
+        !enabled -> DecoInkOnGround.copy(alpha = 0.48f)
+        destructive -> DecoPaperCream
+        else -> DecoInkOnGround
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(containerHighlight)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (destructive && enabled) DecoVerm else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(21.dp)
+        DecoIcon(
+            kind = iconKind,
+            color = contentColor,
+            selected = favoriteSelected,
+            iconSize = 21.dp
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
+            style = DecoType.ActionCompact,
+            textAlign = TextAlign.Center,
+            color = contentColor,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
