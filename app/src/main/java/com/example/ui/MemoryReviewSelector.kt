@@ -71,7 +71,12 @@ fun selectMemoryReviewCandidates(
         }
     }
     if (pool.isEmpty()) return emptyList()
-    return pool.shuffled(Random(randomSeed)).take(targetCount.coerceIn(1, 30))
+    val selected = pool.shuffled(Random(randomSeed)).take(targetCount.coerceIn(1, 30))
+    // New annual rounds read as a timeline; keep the diverse sample. Stored rounds
+    // retain their original order, current ID, and undo history.
+    return if (reviewYear == null) selected else selected.sortedWith(
+        compareBy({ it.month }, { it.day }, { it.takenAtMillis }, { it.id })
+    )
 }
 
 /** Keep the pre-scope session key for the global entry only. */

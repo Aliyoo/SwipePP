@@ -121,4 +121,17 @@ class MemoryReviewSelectorTest {
         assertEquals(setOf(20L), acted)
     }
 
+
+    @Test
+    fun sampledAnnualRoundPutsTheSameDatedItemsInReadingOrder() {
+        val library = listOf(photo(1, month = 12), photo(2, month = 1, day = 10),
+            photo(3, month = 1, day = 2), photo(4, month = 2), photo(9, year = 2025))
+        val global = selectMemoryReviewCandidates(library.dropLast(1), MemoryReviewMode.RANDOM, targetCount = 3, randomSeed = 5L)
+        val annual = selectMemoryReviewCandidates(library, MemoryReviewMode.RANDOM, targetCount = 3, randomSeed = 5L, reviewYear = 2024)
+        assertEquals(global.map { it.id }.toSet(), annual.map { it.id }.toSet())
+        assertEquals(annual.sortedWith(compareBy({ it.month }, { it.day })).map { it.id }, annual.map { it.id })
+        assertEquals(listOf(3L, 2L, 4L, 1L), selectMemoryReviewCandidates(
+            library, MemoryReviewMode.RANDOM, randomSeed = 5L, reviewYear = 2024
+        ).map { it.id })
+    }
 }
