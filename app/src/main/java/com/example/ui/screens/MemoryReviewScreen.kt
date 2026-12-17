@@ -1,55 +1,43 @@
 package com.example.ui.screens
 
-import androidx.compose.ui.res.stringResource
-import com.example.R
 import android.content.Context
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,12 +52,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.MediaType
 import com.example.data.MotionPhotoPlaybackResolver
 import com.example.data.PhotoItemEntity
@@ -78,27 +69,34 @@ import com.example.ui.DateRangeFilter
 import com.example.ui.FlipYearUiState
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.MemoryReviewMode
+import com.example.ui.ReviewDragAxis
+import com.example.ui.components.DecoBottomDrawer
+import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconControl
+import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.InlineVideoPlayer
-import com.example.ui.components.ReviewCardPlayCue
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.ReviewCardPlayCue
 import com.example.ui.components.TimelineDateRangePickerDialog
-import com.example.ui.ReviewDragAxis
-import com.example.ui.reviewDragAxis
-import com.example.ui.reviewPageDirection
+import com.example.ui.components.formatVideoDuration
 import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.memoryReviewNeighbor
 import com.example.ui.memoryReviewSessionPreferenceName
+import com.example.ui.reviewDragAxis
+import com.example.ui.reviewPageDirection
+import com.example.ui.screens.issue.DoubleRule
+import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.MonoLine
 import com.example.ui.selectMemoryReviewCandidates
-import com.example.ui.components.DecoIconControl
-import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.DecoDisplayFontFamily
-import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVerm
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -157,8 +155,6 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
         treasured = prefs.getInt(KEY_TREASURED, 0),
         trashed = prefs.getInt(KEY_TRASHED, 0),
         currentPhotoId = prefs.getLong(KEY_CURRENT_ID, -1L).takeIf { it > 0L },
-        // Legacy entries only recorded action kinds; preserve their round and position,
-        // but they cannot safely identify which photo should be restored by undo.
         actions = prefs.getString(KEY_IDENTIFIED_ACTIONS, null)
             ?.split(',')
             ?.mapNotNull { record ->
@@ -225,10 +221,10 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
 }
 
 /**
- * Low-pressure memory review flow. The queue is persisted as photo IDs so process death quietly
- * restores the current round, but the UI never presents it as a task or shows a remaining count.
+ * Low-pressure editorial memory review flow.
+ * Year-scoped review auto-starts directly on the card stage (no redundant single-choice interstitial);
+ * global review shows curated edition cards with live counts for Random and On This Day.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
@@ -252,15 +248,30 @@ fun MemoryReviewScreen(
     val scopedPhotos = remember(uiState.allAccessiblePhotos, reviewYear) {
         uiState.allAccessiblePhotos.filter { reviewYear == null || it.year == reviewYear }
     }
-    val byId = remember(scopedPhotos, exclusions) {
-        scopedPhotos.filterNot { it.isMemoryReviewBlocked(exclusions) }.associateBy { it.id }
+    val eligiblePhotos = remember(scopedPhotos, exclusions) {
+        scopedPhotos.filterNot { it.isMemoryReviewBlocked(exclusions) }
     }
+    val byId = remember(eligiblePhotos) { eligiblePhotos.associateBy { it.id } }
+    val onThisDayPreviewPool = remember(eligiblePhotos, reviewYear) {
+        if (reviewYear != null) emptyList()
+        else selectMemoryReviewCandidates(
+            photos = eligiblePhotos,
+            mode = MemoryReviewMode.ON_THIS_DAY,
+            exclusions = MemoryReviewExclusions(),
+            targetCount = 30,
+            randomSeed = 17L,
+            reviewYear = null
+        )
+    }
+
     var showSettings by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showEmptyStartNotice by remember { mutableStateOf(false) }
     var actionInProgress by remember(prefs) { mutableStateOf(false) }
     var actionFailed by remember(prefs) { mutableStateOf(false) }
     var pendingUndoPhotoId by remember(prefs) { mutableStateOf<Long?>(null) }
+    var exiting by remember(prefs) { mutableStateOf(false) }
+    var fullscreenPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     val haptics = rememberHapticEngine()
 
     fun persist(session: StoredMemorySession?) {
@@ -296,6 +307,13 @@ fun MemoryReviewScreen(
         }
     }
 
+    // Annual review has only one mode (Random within that year): enter directly into the card stage.
+    LaunchedEffect(reviewYear, storedSession, eligiblePhotos.size, uiState.isLoading, exiting) {
+        if (reviewYear != null && storedSession == null && !uiState.isLoading && !exiting && eligiblePhotos.isNotEmpty()) {
+            startSession(MemoryReviewMode.RANDOM)
+        }
+    }
+
     fun updateExclusions(next: MemoryReviewExclusions) {
         exclusions = next
         storeExclusions(rulePrefs, next)
@@ -328,125 +346,220 @@ fun MemoryReviewScreen(
     val finished = session != null && session.index >= session.ids.size
     val canUndo = session?.let { it.roundId in undoableRoundIds && it.actions.isNotEmpty() } == true &&
         !actionInProgress && pendingUndoPhotoId == null
+    val hasActiveRules = exclusions.hasAnyRule()
 
     DecoPaperGround(modifier = modifier.testTag("memory_review_screen")) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            @Composable fun backControl() {
-                DecoIconControl(DecoIconKind.ARROW_BACK, stringResource(R.string.cd_back), DecoInkOnGround, onBack,
-                    modifier = Modifier.testTag("memory_review_back_button"))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            // Editorial Masthead Top Bar
+            val titleText = if (reviewYear != null) {
+                stringResource(R.string.memory_review_year_title, reviewYear)
+            } else when (session?.mode) {
+                MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
+                MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
+                null -> stringResource(R.string.memory_review_title)
             }
-            @Composable fun reviewTitle() {
-                Text(
-                    text = if (reviewYear != null) {
-                        stringResource(R.string.memory_review_year_title, reviewYear)
-                    } else when (session?.mode) {
-                        MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
-                        MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
-                        null -> stringResource(R.string.memory_review_title)
+            val rulesCd = stringResource(
+                if (hasActiveRules) R.string.memory_review_rules_active_cd else R.string.memory_review_block_rules
+            )
+            val roomyHeader = LocalDensity.current.fontScale >= 1.25f
+
+            @Composable fun backControl() {
+                DecoIconControl(
+                    kind = DecoIconKind.ARROW_BACK,
+                    contentDescription = stringResource(R.string.cd_back),
+                    tint = DecoInkOnGround,
+                    onClick = {
+                        exiting = true
+                        onBack()
                     },
-                    style = DecoType.Page,
-                    color = DecoInkOnGround,
-                    modifier = Modifier.testTag("memory_review_scope_title")
+                    modifier = Modifier.testTag("memory_review_back_button")
                 )
             }
-            @Composable fun reviewTools() {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
+
+            @Composable fun titleHeader(modifier: Modifier = Modifier) {
+                Column(
+                    modifier = modifier,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = titleText,
+                        style = EditorialText.disp(20.sp, DecoInkOnGround),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("memory_review_scope_title")
+                    )
+                }
+            }
+
+            @Composable fun toolSeals() {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    DecoIconControl(
+                        kind = DecoIconKind.UNDO,
+                        contentDescription = stringResource(R.string.action_undo),
+                        tint = if (canUndo) DecoGold else DecoInkOnGround.copy(alpha = 0.34f),
+                        enabled = canUndo,
                         onClick = {
-                            val current = storedSession ?: return@TextButton
-                            val record = current.actions.lastOrNull() ?: return@TextButton
+                            val current = storedSession ?: return@DecoIconControl
+                            val record = current.actions.lastOrNull() ?: return@DecoIconControl
                             val index = current.ids.indexOf(record.photoId)
-                            if (index < 0 || !canUndo) return@TextButton
+                            if (index < 0 || !canUndo) return@DecoIconControl
                             actionInProgress = true
                             actionFailed = false
                             onUndoLastAction(current.roundId, record.photoId) { success ->
                                 actionInProgress = false
                                 actionFailed = !success
                                 if (success) {
+                                    haptics.undoPulse()
                                     pendingUndoPhotoId = record.photoId.takeIf { it !in byId }
-                                    persist(current.copy(
-                                        index = index,
-                                        kept = (current.kept - if (record.action == MemoryAction.KEEP) 1 else 0).coerceAtLeast(0),
-                                        treasured = (current.treasured - if (record.action == MemoryAction.TREASURE) 1 else 0).coerceAtLeast(0),
-                                        trashed = (current.trashed - if (record.action == MemoryAction.TRASH) 1 else 0).coerceAtLeast(0),
-                                        currentPhotoId = record.photoId,
-                                        actions = current.actions.dropLast(1)
-                                    ))
+                                    persist(
+                                        current.copy(
+                                            index = index,
+                                            kept = (current.kept - if (record.action == MemoryAction.KEEP) 1 else 0).coerceAtLeast(0),
+                                            treasured = (current.treasured - if (record.action == MemoryAction.TREASURE) 1 else 0).coerceAtLeast(0),
+                                            trashed = (current.trashed - if (record.action == MemoryAction.TRASH) 1 else 0).coerceAtLeast(0),
+                                            currentPhotoId = record.photoId,
+                                            actions = current.actions.dropLast(1)
+                                        )
+                                    )
                                 }
                             }
                         },
-                        enabled = canUndo,
                         modifier = Modifier.testTag("memory_review_undo_button")
-                    ) {
-                        Text(stringResource(R.string.action_undo), style = DecoType.Action, color = if (canUndo) DecoGold else DecoInkOnGround.copy(alpha = 0.36f))
-                    }
-                    TextButton(
-                        onClick = { showSettings = !showSettings },
-                        modifier = Modifier.testTag("memory_review_settings_button")
-                    ) {
-                        Text(stringResource(R.string.memory_review_block_rules), style = DecoType.Action, color = DecoGold)
+                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        DecoIconControl(
+                            kind = DecoIconKind.FILTER,
+                            contentDescription = rulesCd,
+                            tint = if (hasActiveRules) DecoGold else DecoInkOnGround.copy(alpha = 0.82f),
+                            onClick = { showSettings = !showSettings },
+                            modifier = Modifier.testTag("memory_review_settings_button")
+                        )
+                        if (hasActiveRules) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 10.dp, end = 10.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(DecoGold)
+                            )
+                        }
                     }
                 }
             }
-            val roomyReviewHeader = LocalDensity.current.fontScale >= 1.25f
-            val headerPadding = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            if (roomyReviewHeader) {
-                Column(headerPadding, horizontalAlignment = Alignment.CenterHorizontally) {
+
+            if (roomyHeader) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         backControl()
                         Spacer(Modifier.weight(1f))
-                        reviewTools()
+                        toolSeals()
                     }
-                    reviewTitle()
+                    titleHeader(Modifier.padding(bottom = 4.dp))
                 }
             } else {
-                Row(headerPadding, verticalAlignment = Alignment.CenterVertically) {
-                    backControl()
-                    Spacer(Modifier.weight(1f))
-                    reviewTitle()
-                    Spacer(Modifier.weight(1f))
-                    reviewTools()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Box(Modifier.align(Alignment.CenterStart)) { backControl() }
+                    titleHeader(
+                        Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 96.dp)
+                    )
+                    Box(Modifier.align(Alignment.CenterEnd)) { toolSeals() }
                 }
             }
 
+            DoubleRule(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                color = DecoGold.copy(alpha = 0.55f)
+            )
 
             if (actionFailed) {
                 Text(
-                    stringResource(R.string.memory_review_action_not_saved),
+                    text = stringResource(R.string.memory_review_action_not_saved),
+                    style = DecoType.Meta,
                     color = DecoVerm,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
+
             when {
                 session == null -> MemoryReviewModeSelection(
                     reviewYear = reviewYear,
                     hasPhotos = scopedPhotos.isNotEmpty(),
+                    eligibleRandomCount = eligiblePhotos.size,
+                    onThisDayCount = onThisDayPreviewPool.size,
+                    randomPreviewPhoto = eligiblePhotos.firstOrNull { it.isFavorite } ?: eligiblePhotos.firstOrNull(),
+                    onThisDayPreviewPhoto = onThisDayPreviewPool.firstOrNull(),
                     showEmptyStartNotice = showEmptyStartNotice,
+                    hasActiveRules = hasActiveRules,
+                    onOpenRules = { showSettings = true },
                     onStart = ::startSession
                 )
-                finished -> MemoryReviewCompletion(
-                    kept = session.kept,
-                    treasured = session.treasured,
-                    trashed = session.trashed,
-                    onNextRound = {
-                        persist(null)
-                    },
-                    onOpenVault = {
-                        persist(null)
-                        onOpenVault()
-                    },
-                    onBack = {
-                        persist(null)
-                        onBack()
+                finished -> {
+                    val treasuredInRound = remember(session.actions, scopedPhotos) {
+                        val photoLookup = scopedPhotos.associateBy { it.id }
+                        session.actions
+                            .filter { it.action == MemoryAction.TREASURE }
+                            .mapNotNull { photoLookup[it.photoId] }
                     }
-                )
+                    MemoryReviewCompletion(
+                        reviewYear = reviewYear,
+                        kept = session.kept,
+                        treasured = session.treasured,
+                        trashed = session.trashed,
+                        treasuredPhotos = treasuredInRound,
+                        onNextRound = {
+                            if (reviewYear != null) startSession(MemoryReviewMode.RANDOM)
+                            else persist(null)
+                        },
+                        onOpenVault = {
+                            exiting = true
+                            persist(null)
+                            onOpenVault()
+                        },
+                        onBack = {
+                            exiting = true
+                            persist(null)
+                            onBack()
+                        }
+                    )
+                }
                 else -> {
                     val current = byId[session.ids.getOrNull(session.index)]
                     if (current == null) {
-                        if (session.ids.getOrNull(session.index) in uiState.inaccessibleMediaIds || pendingUndoPhotoId != null || uiState.isLoading) {
+                        if (session.ids.getOrNull(session.index) in uiState.inaccessibleMediaIds ||
+                            pendingUndoPhotoId != null || uiState.isLoading
+                        ) {
                             MemoryReviewWaitingForMedia()
                         } else {
-                            MemoryReviewEmptySession(onRestart = { persist(null) })
+                            MemoryReviewEmptySession(
+                                onRestart = {
+                                    if (reviewYear != null) startSession(MemoryReviewMode.RANDOM)
+                                    else persist(null)
+                                }
+                            )
                         }
                     } else {
                         val displayedPhoto = current
@@ -461,6 +574,7 @@ fun MemoryReviewScreen(
                                 onPrevious = previous?.let { index -> { goTo(session, index) } },
                                 onNext = next?.let { index -> { goTo(session, index) } },
                                 onFinish = { goTo(session, session.ids.size) },
+                                onInspectFullscreen = { photoToView -> fullscreenPhoto = photoToView },
                                 onAction = { action ->
                                     if (!actionInProgress && pendingUndoPhotoId == null && canActOnMedia(listOf(displayedPhoto))) {
                                         actionInProgress = true
@@ -472,21 +586,21 @@ fun MemoryReviewScreen(
                                             if (action == MemoryAction.TRASH) haptics.swipeDeleteConfirm()
                                             else haptics.swipeKeepConfirm()
                                             val nextIndex = next ?: previous ?: session.ids.size
-                                            persist(session.copy(
-                                                index = nextIndex,
-                                                kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
-                                                treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
-                                                trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
-                                                currentPhotoId = session.ids.getOrNull(nextIndex),
-                                                actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action)
-                                            ))
+                                            persist(
+                                                session.copy(
+                                                    index = nextIndex,
+                                                    kept = session.kept + if (action == MemoryAction.KEEP) 1 else 0,
+                                                    treasured = session.treasured + if (action == MemoryAction.TREASURE) 1 else 0,
+                                                    trashed = session.trashed + if (action == MemoryAction.TRASH) 1 else 0,
+                                                    currentPhotoId = session.ids.getOrNull(nextIndex),
+                                                    actions = session.actions + RecordedMemoryAction(displayedPhoto.id, action)
+                                                )
+                                            )
                                         }
                                         when (action) {
-                                            MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId) { success -> completeAction(success) }
-                                            MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId) { success -> completeAction(success) }
-                                            MemoryAction.TRASH -> {
-                                                onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
-                                            }
+                                            MemoryAction.KEEP -> onKeepPhoto(displayedPhoto, false, session.roundId, ::completeAction)
+                                            MemoryAction.TREASURE -> onKeepPhoto(displayedPhoto, true, session.roundId, ::completeAction)
+                                            MemoryAction.TRASH -> onTrashPhoto(displayedPhoto, session.roundId, ::completeAction)
                                         }
                                     }
                                 }
@@ -498,19 +612,25 @@ fun MemoryReviewScreen(
         }
     }
 
+    fullscreenPhoto?.let { photo ->
+        PhotoDetailLightbox(
+            photo = photo,
+            photos = listOf(photo),
+            initialIndex = 0,
+            onDismiss = { fullscreenPhoto = null }
+        )
+    }
+
     if (showSettings) {
-        ModalBottomSheet(
-            onDismissRequest = { showSettings = false },
-            containerColor = DecoMat,
-            contentColor = DecoInkOnGround
-        ) {
+        DecoBottomDrawer(onDismiss = { showSettings = false }) {
             MemoryReviewExclusionPanel(
                 exclusions = exclusions,
                 onChange = ::updateExclusions,
                 onOpenDatePicker = {
                     showSettings = false
                     showDatePicker = true
-                }
+                },
+                onDismiss = { showSettings = false }
             )
         }
     }
@@ -536,105 +656,6 @@ fun MemoryReviewScreen(
 }
 
 @Composable
-private fun MemoryReviewModeSelection(
-    reviewYear: Int?,
-    hasPhotos: Boolean,
-    showEmptyStartNotice: Boolean,
-    onStart: (MemoryReviewMode) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = stringResource(R.string.memory_review_intro_title),
-            style = DecoType.Hero,
-            color = DecoInkOnGround,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = stringResource(R.string.memory_review_intro_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = DecoInkOnGround.copy(alpha = 0.70f),
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        MemoryReviewModeButton(
-            title = stringResource(R.string.memory_review_random_title),
-            subtitle = if (reviewYear == null) stringResource(R.string.memory_review_random_subtitle)
-            else stringResource(R.string.memory_review_year_random_subtitle, reviewYear),
-            enabled = hasPhotos,
-            testTag = "memory_review_random_button",
-            onClick = { onStart(MemoryReviewMode.RANDOM) }
-        )
-        if (reviewYear == null) {
-            Spacer(modifier = Modifier.height(12.dp))
-            MemoryReviewModeButton(
-                title = stringResource(R.string.memory_review_on_this_day_title),
-                subtitle = stringResource(R.string.memory_review_on_this_day_subtitle),
-                enabled = hasPhotos,
-                testTag = "memory_review_on_this_day_button",
-                onClick = { onStart(MemoryReviewMode.ON_THIS_DAY) }
-            )
-        }
-        if (!hasPhotos) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = if (reviewYear == null) stringResource(R.string.memory_review_empty)
-                else stringResource(R.string.memory_review_year_empty, reviewYear),
-                color = DecoInkOnGround.copy(alpha = 0.62f),
-                fontFamily = DecoDisplayFontFamily
-            )
-        } else if (showEmptyStartNotice) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = stringResource(R.string.memory_review_empty_filtered),
-                color = DecoInkOnGround.copy(alpha = 0.62f),
-                fontFamily = DecoDisplayFontFamily,
-                modifier = Modifier.testTag("memory_review_no_candidates_notice")
-            )
-        }
-    }
-}
-
-@Composable
-private fun MemoryReviewModeButton(
-    title: String,
-    subtitle: String,
-    enabled: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(3.dp),
-        color = DecoMat.copy(alpha = if (enabled) 0.72f else 0.36f),
-        border = BorderStroke(1.dp, DecoGold.copy(alpha = if (enabled) 0.72f else 0.28f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .testTag(testTag)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(title, style = DecoType.Heading, color = DecoInkOnGround)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(subtitle, fontSize = 12.sp, color = DecoInkOnGround.copy(alpha = 0.64f), textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun MemoryReviewCard(
     photo: PhotoItemEntity,
     previousPhoto: PhotoItemEntity?,
@@ -643,6 +664,7 @@ private fun MemoryReviewCard(
     onPrevious: (() -> Unit)?,
     onNext: (() -> Unit)?,
     onFinish: () -> Unit,
+    onInspectFullscreen: (PhotoItemEntity) -> Unit,
     onAction: (MemoryAction) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -660,7 +682,7 @@ private fun MemoryReviewCard(
     val pageThreshold = with(density) { 66.dp.toPx() }
     val flickMinDistance = with(density) { 30.dp.toPx() }
     val flickVelocity = with(density) { 900.dp.toPx() }
-    val cardInset = with(density) { 24.dp.toPx() }
+    val cardInset = with(density) { 16.dp.toPx() }
     var stageWidth by remember { mutableIntStateOf(0) }
     val pageStep = (stageWidth - cardInset).coerceAtLeast(1f)
 
@@ -674,8 +696,6 @@ private fun MemoryReviewCard(
             var pageChanged = false
             try {
                 val target = -direction * pageStep
-                // A page docks before the cursor or playback changes. Quiet spring
-                // return for cancelled swipes; no artificial bounce on a full turn.
                 animate(
                     initialValue = startX,
                     targetValue = target,
@@ -701,8 +721,6 @@ private fun MemoryReviewCard(
                     } else if (verticalAction != null) action(verticalAction)
                 }
             } finally {
-                // Do not re-center the outgoing card before the keyed composition
-                // is replaced. A cancellation/failure leaves the current card intact.
                 if (!pageChanged) {
                     visualDragX = 0f
                     visualDragY = 0f
@@ -716,39 +734,55 @@ private fun MemoryReviewCard(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Spacer(modifier = Modifier.height(10.dp))
         Box(
             modifier = Modifier
-                .padding(bottom = 12.dp)
-                .fillMaxWidth(0.22f)
-                .height(1.dp)
-                .background(DecoGold.copy(alpha = 0.30f))
-        )
-        Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { stageWidth = it.width }.clipToBounds()) {
+                .fillMaxWidth()
+                .weight(1f)
+                .onSizeChanged { stageWidth = it.width }
+                .clipToBounds()
+        ) {
             val travelLimit = with(density) { 68.dp.toPx() }
             val edgeLimit = with(density) { 40.dp.toPx() }
+
             @Composable fun neighborArtwork(media: PhotoItemEntity, direction: Int) {
-                Box(
-                    Modifier.fillMaxSize().padding(horizontal = 12.dp).graphicsLayer {
-                        val shift = direction * pageStep + visualDragX
-                        val depth = (abs(shift) / pageStep).coerceIn(0f, 1f)
-                        translationX = shift
-                        scaleX = 1f - 0.045f * depth
-                        scaleY = scaleX
-                        alpha = 1f - 0.36f * depth
-                    }.then(reviewCardFrame())
+                EditorialPhotoPrintMount(
+                    photo = media,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp)
+                        .graphicsLayer {
+                            val shift = direction * pageStep + visualDragX
+                            val depth = (abs(shift) / pageStep).coerceIn(0f, 1f)
+                            translationX = shift
+                            scaleX = 1f - 0.045f * depth
+                            scaleY = scaleX
+                            alpha = 1f - 0.36f * depth
+                        }
                 ) {
-                    PhotoArtwork(media, null, Modifier.fillMaxSize(), ContentScale.Fit, showVideoBadge = false, showFormatBadge = false)
+                    PhotoArtwork(
+                        photo = media,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                        showVideoBadge = false,
+                        showFormatBadge = false
+                    )
                 }
             }
+
             previousPhoto?.let { neighborArtwork(it, -1) }
             nextPhoto?.let { neighborArtwork(it, 1) }
-            Box(
+
+            EditorialPhotoPrintMount(
+                photo = photo,
+                isPrimary = true,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 6.dp)
                     .pointerInput(photo.id, pageStep, verticalThreshold) {
                         var x = 0f
                         var y = 0f
@@ -805,101 +839,137 @@ private fun MemoryReviewCard(
                         scaleX = 1f - 0.045f * depth
                         scaleY = scaleX
                     }
-                    .then(reviewCardFrame())
                     .testTag("memory_review_photo_card")
             ) {
-                ReviewCardMedia(photo, playable = canAct && !settling, leaving = movingToPage || !canAct)
-                val vertical = visualDragY
-                if (abs(vertical) > previewThreshold) {
-                    val isTrash = vertical < 0f
-                    val label = if (isTrash) R.string.action_trash else R.string.action_keep
-                    val tint = if (isTrash) DecoVerm else DecoGold
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(tint.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(shape = RoundedCornerShape(3.dp), color = if (isTrash) DecoVerm else DecoGroundDeep) {
-                            Text(
-                                stringResource(label),
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                color = DecoPaperCream,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ReviewCardMedia(
+                        photo = photo,
+                        playable = canAct && !settling,
+                        leaving = movingToPage || !canAct,
+                        onInspectStill = { onInspectFullscreen(photo) }
+                    )
+                    val vertical = visualDragY
+                    if (abs(vertical) > previewThreshold) {
+                        val isTrash = vertical < 0f
+                        val label = if (isTrash) R.string.action_trash else R.string.action_keep
+                        val tint = if (isTrash) DecoVerm else DecoGold
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(tint.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = if (isTrash) DecoVerm else DecoGroundDeep,
+                                border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.6f))
+                            ) {
+                                Text(
+                                    text = stringResource(label),
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DecoPaperCream,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
         Spacer(modifier = Modifier.height(10.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                stringResource(R.string.memory_review_photo_date, photo.year, photo.month, photo.day),
-                style = DecoType.Meta,
-                color = DecoInkOnGround.copy(alpha = 0.82f),
-                modifier = Modifier.testTag("memory_review_card_date")
-            )
-            photo.locationName?.takeIf { it.isNotBlank() }?.let { name ->
-                Text(name, style = DecoType.Meta, color = DecoInkOnGround.copy(alpha = 0.70f),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                enabled = canAct && !settling && previousPhoto != null,
-                onClick = { settle(pageStep, -1) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_previous_button")
-            ) {
-                Text(stringResource(R.string.memory_review_previous), style = DecoType.Action)
-            }
-            TextButton(
-                enabled = canAct && !settling,
-                onClick = { if (nextPhoto != null) settle(pageStep, 1) else onFinish() },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("memory_review_next_button")
-            ) {
-                Text(stringResource(if (nextPhoto != null) R.string.memory_review_next else R.string.memory_review_finish),
-                    style = DecoType.Action)
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MemoryActionButton(stringResource(R.string.action_keep), DecoGold, "memory_review_keep_button", Modifier.weight(1f).fillMaxHeight(), canAct && !settling) {
-                onAction(MemoryAction.KEEP)
-            }
-            MemoryActionButton(stringResource(R.string.action_favorite), DecoGold, "memory_review_treasure_button", Modifier.weight(1f).fillMaxHeight(), canAct && !settling) {
-                onAction(MemoryAction.TREASURE)
-            }
-            MemoryActionButton(stringResource(R.string.action_trash), DecoVerm, "memory_review_trash_button", Modifier.weight(1.4f).fillMaxHeight(), canAct && !settling) {
-                onAction(MemoryAction.TRASH)
-            }
-        }
-        Text(
-            text = stringResource(R.string.memory_review_gesture_hint),
-            style = DecoType.Meta,
-            color = DecoInkOnGround.copy(alpha = 0.74f),
-            modifier = Modifier.padding(bottom = 10.dp)
+
+        MemoryReviewActionBar(
+            canAct = canAct && !settling,
+            hasPrevious = previousPhoto != null,
+            hasNext = nextPhoto != null,
+            onPrevious = { settle(pageStep, -1) },
+            onKeep = { onAction(MemoryAction.KEEP) },
+            onTreasure = { onAction(MemoryAction.TREASURE) },
+            onTrash = { onAction(MemoryAction.TRASH) },
+            onNextOrFinish = { if (nextPhoto != null) settle(pageStep, 1) else onFinish() },
+            modifier = Modifier.padding(bottom = 8.dp)
         )
     }
 }
 
+/**
+ * Editorial print mount: outer paper mat with fine gold border, recessed darkroom well,
+ * and an integrated plate-caption bar below the photograph.
+ */
 @Composable
-private fun reviewCardFrame() = Modifier
-    .clip(RoundedCornerShape(3.dp))
-    .background(DecoGroundDeep)
-    .border(1.5.dp, DecoGold.copy(alpha = 0.72f), RoundedCornerShape(3.dp))
+private fun EditorialPhotoPrintMount(
+    photo: PhotoItemEntity,
+    isPrimary: Boolean = false,
+    modifier: Modifier = Modifier,
+    mediaContent: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(DecoMat.copy(alpha = 0.94f))
+            .border(1.dp, DecoGold.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(2.dp))
+                .background(DecoGroundDeep)
+                .border(0.75.dp, DecoGold.copy(alpha = 0.30f), RoundedCornerShape(2.dp))
+        ) {
+            mediaContent()
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.memory_review_photo_date, photo.year, photo.month, photo.day),
+                style = EditorialText.mono(11.sp, DecoGold),
+                maxLines = 1,
+                modifier = if (isPrimary) Modifier.testTag("memory_review_card_date") else Modifier
+            )
+            photo.locationName?.takeIf { it.isNotBlank() }?.let { location ->
+                Text(
+                    text = "· $location",
+                    style = DecoType.Meta,
+                    color = DecoInkOnGround.copy(alpha = 0.76f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            } ?: Spacer(Modifier.weight(1f))
+            if (photo.isFavorite) {
+                DecoIcon(
+                    kind = DecoIconKind.FAVORITE,
+                    color = DecoGold,
+                    iconSize = 13.dp
+                )
+            }
+            if (photo.isVideo && photo.durationMs > 0L) {
+                MonoLine(
+                    text = formatVideoDuration(photo.durationMs),
+                    color = DecoInkOnGround.copy(alpha = 0.68f)
+                )
+            }
+        }
+    }
+}
 
 @Composable
-private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: Boolean) {
+private fun ReviewCardMedia(
+    photo: PhotoItemEntity,
+    playable: Boolean,
+    leaving: Boolean,
+    onInspectStill: () -> Unit
+) {
     val motion = photo.isLivePhoto
     val canPlay = photo.isVideo || motion
     val context = LocalContext.current
@@ -945,20 +1015,35 @@ private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: 
     }
 
     val playLabel = stringResource(if (motion) R.string.memory_review_play_motion_photo else R.string.cd_play_video)
+    val inspectLabel = stringResource(R.string.memory_review_open_lightbox_cd)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.fillMaxSize().then(
-            if (canPlay) Modifier
-                .testTag("memory_review_card_playback")
-                .clickable(
-                    enabled = playable && !requested,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = playLabel
-                ) { failed = false; requested = true }
-            else Modifier
-        )
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (canPlay) {
+                    Modifier
+                        .testTag("memory_review_card_playback")
+                        .clickable(
+                            enabled = playable && !requested,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = playLabel
+                        ) {
+                            failed = false
+                            requested = true
+                        }
+                } else {
+                    Modifier.clickable(
+                        enabled = playable,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = inspectLabel
+                    ) { onInspectStill() }
+                }
+            )
     ) {
         PhotoArtwork(photo, photo.caption, Modifier.fillMaxSize(), ContentScale.Fit)
         if (canPlay) {
@@ -978,197 +1063,6 @@ private fun ReviewCardMedia(photo: PhotoItemEntity, playable: Boolean, leaving: 
                     color = DecoPaperCream
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun MemoryActionButton(
-    label: String,
-    color: androidx.compose.ui.graphics.Color,
-    testTag: String,
-    modifier: Modifier,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(3.dp),
-        color = color.copy(alpha = if (color == DecoVerm) 0.14f else 0.18f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.72f)),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .testTag(testTag)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-            Text(label, style = DecoType.Action, color = DecoInkOnGround, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun MemoryReviewCompletion(
-    kept: Int,
-    treasured: Int,
-    trashed: Int,
-    onNextRound: () -> Unit,
-    onOpenVault: () -> Unit,
-    onBack: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            stringResource(R.string.memory_review_round_finished),
-            style = DecoType.Hero,
-            color = DecoInkOnGround
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            stringResource(R.string.memory_review_round_summary, kept, treasured, trashed),
-            fontFamily = DecoDisplayFontFamily,
-            color = DecoInkOnGround.copy(alpha = 0.72f),
-            modifier = Modifier.testTag("memory_review_summary")
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        MemoryReviewModeButton(stringResource(R.string.memory_review_next_round), stringResource(R.string.memory_review_next_round_subtitle), true, "memory_review_next_round_button", onNextRound)
-        Spacer(modifier = Modifier.height(10.dp))
-        MemoryReviewModeButton(stringResource(R.string.memory_review_open_vault), stringResource(R.string.memory_review_open_vault_subtitle), true, "memory_review_open_vault_button", onOpenVault)
-        Spacer(modifier = Modifier.height(10.dp))
-        TextButton(onClick = onBack, modifier = Modifier.testTag("memory_review_done_back_button")) {
-            Text(stringResource(R.string.cd_back), style = DecoType.Action, color = DecoGold)
-        }
-    }
-}
-
-@Composable
-private fun MemoryReviewWaitingForMedia() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = stringResource(R.string.memory_review_photo_unavailable),
-            style = DecoType.Sheet,
-            color = DecoInkOnGround,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.memory_review_progress_kept),
-            color = DecoInkOnGround.copy(alpha = 0.66f),
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun MemoryReviewEmptySession(onRestart: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(28.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            stringResource(R.string.review_access_paused),
-            style = DecoType.Page,
-            color = DecoInkOnGround,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            stringResource(R.string.memory_review_media_missing),
-            color = DecoInkOnGround.copy(alpha = 0.66f),
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(18.dp))
-        TextButton(onClick = onRestart, modifier = Modifier.testTag("memory_review_restart_button")) {
-            Text(stringResource(R.string.memory_review_restart), style = DecoType.Action, color = DecoGold)
-        }
-    }
-}
-
-@Composable
-private fun MemoryReviewExclusionPanel(
-    exclusions: MemoryReviewExclusions,
-    onChange: (MemoryReviewExclusions) -> Unit,
-    onOpenDatePicker: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(DecoMat.copy(alpha = 0.46f))
-            .border(1.dp, DecoGold.copy(alpha = 0.28f), RoundedCornerShape(3.dp))
-            .padding(12.dp)
-            .testTag("memory_review_exclusion_panel")
-    ) {
-        Text(stringResource(R.string.memory_review_block_rules), style = DecoType.Section, color = DecoInkOnGround)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MemoryReviewToggle(stringResource(R.string.memory_review_media_video), exclusions.excludeVideos, Modifier.weight(1f), "memory_review_exclude_videos") {
-                onChange(exclusions.copy(excludeVideos = !exclusions.excludeVideos))
-            }
-            MemoryReviewToggle(stringResource(R.string.memory_review_media_screenshots), exclusions.excludeScreenshots, Modifier.weight(1f), "memory_review_exclude_screenshots") {
-                onChange(exclusions.copy(excludeScreenshots = !exclusions.excludeScreenshots))
-            }
-            MemoryReviewToggle(stringResource(R.string.memory_review_media_documents), exclusions.excludeDocuments, Modifier.weight(1f), "memory_review_exclude_documents") {
-                onChange(exclusions.copy(excludeDocuments = !exclusions.excludeDocuments))
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Surface(
-            onClick = onOpenDatePicker,
-            shape = RoundedCornerShape(3.dp),
-            color = if (exclusions.hasBlockedDateRange) DecoGold.copy(alpha = 0.15f) else DecoMat.copy(alpha = 0.3f),
-            border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.34f)),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("memory_review_blocked_dates_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (exclusions.hasBlockedDateRange) stringResource(R.string.memory_review_blocked_dates_set) else stringResource(R.string.memory_review_set_blocked_dates),
-                    fontFamily = DecoDisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = DecoInkOnGround,
-                    fontSize = 12.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryReviewToggle(
-    label: String,
-    enabled: Boolean,
-    modifier: Modifier,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(3.dp),
-        color = if (enabled) DecoGold.copy(alpha = 0.18f) else DecoMat.copy(alpha = 0.28f),
-        border = BorderStroke(1.dp, if (enabled) DecoGold else DecoGold.copy(alpha = 0.24f)),
-        modifier = modifier.heightIn(min = 44.dp).testTag(testTag)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                label,
-                style = DecoType.ActionCompact,
-                fontWeight = if (enabled) FontWeight.Bold else FontWeight.Normal,
-                color = DecoInkOnGround,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

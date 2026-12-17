@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -74,6 +75,7 @@ internal fun GalleryTreasureTeaserBanner(
     previewPhotos: List<PhotoItemEntity>,
     treasuredCount: Int,
     onOpenTreasures: () -> Unit,
+    horizontalInset: Dp = 20.dp,
     modifier: Modifier = Modifier
 ) {
     if (treasuredCount <= 0 || previewPhotos.isEmpty()) return
@@ -89,7 +91,7 @@ internal fun GalleryTreasureTeaserBanner(
         color = surfaceBg,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = horizontalInset)
             .padding(top = 6.dp, bottom = 4.dp)
             .heightIn(min = 66.dp)
             .drawBehind {
@@ -242,6 +244,7 @@ internal fun GalleryTreasureCuratedHeader(
     treasuredCount: Int,
     rollCount: Int,
     onReviewTreasures: () -> Unit,
+    horizontalInset: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     if (treasuredCount <= 0) return
@@ -253,8 +256,8 @@ internal fun GalleryTreasureCuratedHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 6.dp)
+            .padding(horizontal = horizontalInset)
+            .padding(top = 6.dp, bottom = 6.dp)
             .clip(BannerShape)
             .background(
                 Brush.horizontalGradient(
@@ -462,5 +465,66 @@ internal fun GalleryCollapsedStickyBar(
                 .height(1.dp)
                 .background(DecoGold.copy(alpha = 0.34f))
         )
+    }
+}
+
+/**
+ * 搜索栏收起但仍有生效条件（关键词 / 时间段 / 地点 / 相册）时的单行紧凑摘要条：
+ * 点击展开编辑搜索，右侧一键清空，不影响滚动折叠与画廊视野。
+ */
+@Composable
+internal fun GalleryActiveSearchSummaryStrip(
+    summaryText: String,
+    resultCount: Int,
+    onExpandSearch: () -> Unit,
+    onClearAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onExpandSearch,
+        shape = BannerShape,
+        color = DecoGold.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.42f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 6.dp, bottom = 4.dp)
+            .heightIn(min = 48.dp)
+            .testTag("gallery_active_search_summary")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DecoIcon(
+                kind = DecoIconKind.SEARCH,
+                color = DecoGold,
+                iconSize = 15.dp
+            )
+            Text(
+                text = summaryText,
+                style = DecoType.Action,
+                color = DecoInkOnGround,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "$resultCount 项",
+                style = EditorialText.mono(10.5.sp, DecoGold),
+                maxLines = 1
+            )
+            DecoIconControl(
+                kind = DecoIconKind.CLOSE,
+                contentDescription = stringResource(R.string.gallery_clear_conditions),
+                tint = DecoVerm,
+                onClick = onClearAll,
+                modifier = Modifier.testTag("gallery_active_search_clear"),
+                iconSize = 16.dp
+            )
+        }
     }
 }

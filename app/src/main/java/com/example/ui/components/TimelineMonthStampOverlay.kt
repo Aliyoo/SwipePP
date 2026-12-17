@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -446,15 +447,20 @@ fun TimelineMonthStampOverlay(
     leadingItemCount: Int = 0,
     totalScrollableItemCount: Int = clusterLayout.gridItems.size,
     showTopFloatingStamp: Boolean = true,
+    bottomRailInset: Dp = 108.dp,
     onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null
 ) {
     TimelineMonthStampOverlayCore(
         firstVisibleIndexProvider = { (gridState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
+        canScrollBackwardProvider = { gridState.canScrollBackward },
+        canScrollForwardProvider = { gridState.canScrollForward },
+        visibleItemCountProvider = { gridState.layoutInfo.visibleItemsInfo.size },
         isScrollingProvider = { gridState.isScrollInProgress },
         onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         totalScrollableItemCount = totalScrollableItemCount,
         showTopFloatingStamp = showTopFloatingStamp,
+        bottomRailInset = bottomRailInset,
         onActiveClusterChanged = onActiveClusterChanged,
         modifier = modifier
     )
@@ -468,15 +474,20 @@ fun TimelineMonthStampOverlay(
     leadingItemCount: Int = 0,
     totalScrollableItemCount: Int = clusterLayout.gridItems.size,
     showTopFloatingStamp: Boolean = true,
+    bottomRailInset: Dp = 108.dp,
     onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null
 ) {
     TimelineMonthStampOverlayCore(
         firstVisibleIndexProvider = { (listState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
+        canScrollBackwardProvider = { listState.canScrollBackward },
+        canScrollForwardProvider = { listState.canScrollForward },
+        visibleItemCountProvider = { listState.layoutInfo.visibleItemsInfo.size },
         isScrollingProvider = { listState.isScrollInProgress },
         onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
         totalScrollableItemCount = totalScrollableItemCount,
         showTopFloatingStamp = showTopFloatingStamp,
+        bottomRailInset = bottomRailInset,
         onActiveClusterChanged = onActiveClusterChanged,
         modifier = modifier
     )
@@ -485,11 +496,15 @@ fun TimelineMonthStampOverlay(
 @Composable
 private fun TimelineMonthStampOverlayCore(
     firstVisibleIndexProvider: () -> Int,
+    canScrollBackwardProvider: () -> Boolean,
+    canScrollForwardProvider: () -> Boolean,
+    visibleItemCountProvider: () -> Int,
     isScrollingProvider: () -> Boolean,
     onScrollToIndex: suspend (Int) -> Unit,
     clusterLayout: TimelineClusterLayout,
     totalScrollableItemCount: Int,
     showTopFloatingStamp: Boolean,
+    bottomRailInset: Dp,
     onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -517,9 +532,17 @@ private fun TimelineMonthStampOverlayCore(
     val isScrolling by remember {
         derivedStateOf { isScrollingProvider() }
     }
-    val scrollProgressFraction by remember(clusterLayout, maxScrollIndex) {
+    val scrollProgressFraction by remember(clusterLayout, totalScrollableItemCount) {
         derivedStateOf {
-            (firstVisibleIndexProvider().toFloat() / maxScrollIndex.toFloat()).coerceIn(0f, 1f)
+            when {
+                !canScrollBackwardProvider() -> 0f
+                !canScrollForwardProvider() -> 1f
+                else -> {
+                    val visibleCount = visibleItemCountProvider().coerceAtLeast(1)
+                    val maxFirstVisible = (totalScrollableItemCount - visibleCount).coerceAtLeast(1)
+                    (firstVisibleIndexProvider().toFloat() / maxFirstVisible.toFloat()).coerceIn(0f, 1f)
+                }
+            }
         }
     }
 
@@ -789,7 +812,7 @@ private fun TimelineMonthStampOverlayCore(
                     .fillMaxHeight()
                     .padding(
                         top = if (showTopFloatingStamp) 74.dp else 18.dp,
-                        bottom = 108.dp,
+                        bottom = bottomRailInset,
                         end = 4.dp
                     )
                     .graphicsLayer { alpha = railAlpha },

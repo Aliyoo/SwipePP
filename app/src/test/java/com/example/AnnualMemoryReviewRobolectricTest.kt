@@ -81,7 +81,7 @@ class AnnualMemoryReviewRobolectricTest {
             }
 
             compose.onNodeWithTag("memory_review_on_this_day_button").assertDoesNotExist()
-            compose.onNodeWithTag("memory_review_random_button").performClick()
+            compose.onNodeWithTag("memory_review_random_button").assertDoesNotExist()
             compose.onNodeWithTag("memory_review_photo_card").assertIsDisplayed()
             val queue = checkNotNull(yearPrefs.getString("ids", null)).split(',').map(String::toLong)
             assertEquals(setOf(1L, 2L, 3L), queue.toSet())

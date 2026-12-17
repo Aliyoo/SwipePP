@@ -48,9 +48,20 @@ class FootprintCompactMapRobolectricTest {
         compose.onNodeWithTag("location_detail_card").assertIsDisplayed()
         // Decorative artwork has no spoken description. Assert composition here; native capture checks rendering.
         compose.onNodeWithTag("footprint_place_cover", useUnmergedTree = true).assertExists()
+        // One-step direct card: thumbnails & primary actions are shown immediately upon selecting a place.
+        compose.onNodeWithTag("view_location_media_button").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_location_expand").performClick()
         compose.onNodeWithTag("view_location_media_button").assertDoesNotExist()
         compose.onNodeWithTag("footprint_location_expand").performClick()
         compose.onNodeWithTag("view_location_media_button").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_close_card_button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("location_detail_card").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_place_dock").assertIsDisplayed()
+
+        // Re-select via directory and verify filter switch resets card cleanly.
+        compose.onNodeWithTag("map_stats_pill").performClick()
+        compose.onNodeWithTag("footprint_browse_place_fixture place").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("location_detail_card").assertIsDisplayed()
 
         compose.onNodeWithTag("map_filter_photos").performClick()
         compose.onNodeWithTag("location_detail_card").assertDoesNotExist()
@@ -77,6 +88,101 @@ class FootprintCompactMapRobolectricTest {
         compose.onNodeWithTag("footprint_filter_menu").assertIsDisplayed().performClick()
         compose.onNodeWithTag("map_filter_videos").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(MediaFilter.VIDEOS, state.value) }
+    }
+
+    @Test
+    fun directorySortTabsAndGridTreasureFilterAndCleanupSealWork() {
+        var cleanedLocation: String? = null
+        val treasured = fixture(11L).copy(
+            locationName = "北京市 · 东城区",
+            latitude = 39.92,
+            longitude = 116.41,
+            year = 2025,
+            month = 10,
+            isFavorite = true,
+            status = "KEPT"
+        )
+        val pending = fixture(12L).copy(
+            locationName = "北京市 · 东城区",
+            latitude = 39.92,
+            longitude = 116.41,
+            year = 2024,
+            month = 5,
+            isFavorite = false,
+            status = "UNREVIEWED"
+        )
+        val shanghaiPhoto = fixture(13L).copy(
+            locationName = "上海市 · 黄浦区",
+            latitude = 31.23,
+            longitude = 121.47,
+            year = 2026,
+            month = 1,
+            takenAtMillis = 99L,
+            isFavorite = false,
+            status = "KEPT"
+        )
+        val cluster = LocationCluster(
+            locationName = "北京市 · 东城区",
+            latitude = 39.92,
+            longitude = 116.41,
+            photos = listOf(treasured, pending),
+            coverPhoto = treasured,
+            unreviewedCount = 1,
+            totalBytes = 2048
+        )
+        val secondCluster = LocationCluster(
+            locationName = "上海市 · 黄浦区",
+            latitude = 31.23,
+            longitude = 121.47,
+            photos = listOf(shanghaiPhoto),
+            coverPhoto = shanghaiPhoto,
+            unreviewedCount = 0,
+            totalBytes = 1024
+        )
+        compose.setContent {
+            FlipYearTheme {
+                val overlayHost = remember { FullScreenOverlayHost() }
+                CompositionLocalProvider(LocalFullScreenOverlayHost provides overlayHost) {
+                    Box {
+                        FootprintMapScreen(
+                            uiState = FlipYearUiState(
+                                isLoading = false,
+                                mediaFilter = MediaFilter.ALL,
+                                locationClusters = listOf(cluster, secondCluster),
+                                unlocatedPhotos = emptyList()
+                            ),
+                            onCleanLocation = { cleanedLocation = it.locationKey },
+                            onKeepPhoto = { _, _ -> },
+                            onTrashPhoto = {},
+                            onRequestMediaLocationPermission = {},
+                            onTriggerGpsBackfill = {},
+                            onMediaFilterChanged = {}
+                        )
+                        FullScreenOverlayLayer(overlayHost)
+                    }
+                }
+            }
+        }
+
+        // Open place directory and toggle sort tabs
+        compose.onNodeWithTag("map_stats_pill").performClick()
+        compose.onNodeWithTag("footprint_sort_most").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_sort_recent").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_sort_pending").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_browse_media_北京市 · 东城区").assertIsDisplayed().performClick()
+
+        // In-grid treasure filter & cleanup seal
+        compose.onNodeWithTag("footprint_media_grid").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_grid_media_11").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_grid_media_12").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_grid_filter_treasured").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_grid_media_11").assertIsDisplayed()
+        compose.onNodeWithTag("footprint_grid_media_12").assertDoesNotExist()
+        compose.onNodeWithTag("footprint_grid_filter_all").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("footprint_grid_media_12").assertIsDisplayed()
+
+        compose.onNodeWithTag("footprint_grid_organize_button").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("北京市 · 东城区", cleanedLocation) }
     }
 
     private fun configure(fontScale: Float): androidx.compose.runtime.State<MediaFilter> {

@@ -94,7 +94,10 @@ data class FootprintScrubStop(
     val totalBytes: Long,
     val latitude: Double,
     val longitude: Double,
-    val isUnlocated: Boolean = false
+    val isUnlocated: Boolean = false,
+    val favoriteCount: Int = 0,
+    val latestTakenAtMillis: Long = 0L,
+    val yearSpanLabel: String = ""
 ) {
     val isCleaned: Boolean
         get() = !isUnlocated && unreviewedCount == 0
@@ -176,9 +179,10 @@ fun FootprintLocationScrubRail(
     val displayStop = stops[displayIndex]
     val flagExpanded = isDragging || lingerVisible
 
+    val reducedMotion = com.example.ui.theme.LocalMotion.current.reduced
     val railAlpha by animateFloatAsState(
-        targetValue = if (flagExpanded) 1f else 0.86f,
-        animationSpec = tween(MotionTokens.FADE_IN_MS),
+        targetValue = if (flagExpanded) 1f else 0.72f,
+        animationSpec = tween(if (reducedMotion) 1 else MotionTokens.FADE_IN_MS),
         label = "footprint_rail_alpha"
     )
 
@@ -413,12 +417,14 @@ fun FootprintLocationScrubRail(
 @Composable
 private fun CompactIdleFootprintFlag() {
     Box(
-        modifier = Modifier.size(width = 24.dp, height = 27.dp)
+        modifier = Modifier
+            .padding(end = 1.dp)
+            .width(10.dp)
+            .heightIn(min = 34.dp)
             .clip(FootprintFlagIdleShape)
-            .background(DecoMat)
-            .border(1.dp, DecoGold.copy(alpha = 0.62f), FootprintFlagIdleShape),
-        contentAlignment = Alignment.Center
-    ) { DecoIcon(DecoIconKind.SWIPE_VERTICAL, DecoGold, iconSize = 15.dp) }
+            .background(DecoVerm.copy(alpha = 0.90f))
+            .border(1.dp, DecoPaperCream.copy(alpha = 0.36f), FootprintFlagIdleShape)
+    )
 }
 
 @Composable
@@ -501,9 +507,20 @@ private fun ExpandedFootprintScrubFlag(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val metaSummary = buildString {
+                            append(
+                                stringResource(
+                                    R.string.footprint_cluster_summary,
+                                    activeStop.mediaCount,
+                                    formatStorageSize(activeStop.totalBytes)
+                                )
+                            )
+                            if (activeStop.favoriteCount > 0) {
+                                append(" · ✦ ${activeStop.favoriteCount}")
+                            }
+                        }
                         Text(
-                            text = stringResource(R.string.footprint_cluster_summary, activeStop.mediaCount,
-                                formatStorageSize(activeStop.totalBytes)),
+                            text = metaSummary,
                             style = DecoType.Meta,
                             color = ink.copy(alpha = 0.86f),
                             maxLines = 2,

@@ -83,8 +83,10 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.example.data.CollageBackdropStyle
 import com.example.data.CollageSlotTransform
+import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
+import com.example.ui.LocalMediaAccessEpoch
 import com.example.ui.YearbookSummary
 import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
@@ -475,10 +477,19 @@ fun IssueCover(
     val context = LocalContext.current
     val motion = LocalMotion.current
     val reducedMotion = motion.reduced || remember(context) { isReducedMotionEnabled(context) }
+    val accessEpoch = LocalMediaAccessEpoch.current
+    val coverHandoff = LocalEditorialCoverHandoff.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    var isLaunching by remember(model.year) { mutableStateOf(false) }
+    LaunchedEffect(isLaunching) {
+        if (isLaunching) {
+            delay(360L)
+            isLaunching = false
+        }
+    }
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && !reducedMotion) 0.98f else 1f,
+        targetValue = if (pressed && !isLaunching && !reducedMotion) 0.985f else 1f,
         animationSpec = motion.tapSpec(),
         label = "issue_cover_press_${model.year}"
     )
@@ -503,6 +514,14 @@ fun IssueCover(
             year = model.year,
             availablePhotoCount = model.slides.size
         )
+    }
+    val displayedPhoto = if (showCollage) {
+        val visibleSlides = model.slides.take(collageTemplate.slotCount)
+        model.cover?.takeIf { c -> visibleSlides.any { it.id == c.id } } ?: visibleSlides.firstOrNull()
+    } else {
+        model.slides.getOrNull(
+            if (model.slides.isEmpty()) 0 else activeSlideIndex.coerceIn(0, model.slides.lastIndex)
+        ) ?: model.cover
     }
     val isDarkTheme = LocalIsDarkTheme.current
     val isLightCollageSurface = showCollage && when (model.collageBackdrop) {
@@ -541,7 +560,7 @@ fun IssueCover(
                 scaleY = pressScale
             }
             .shadow(
-                elevation = if (pressed) 12.dp else if (useDarkOverlay) 24.dp else 16.dp,
+                elevation = if (pressed && !isLaunching) 12.dp else if (useDarkOverlay) 24.dp else 16.dp,
                 shape = coverShape,
                 ambientColor = if (useDarkOverlay) Color(0xCC020806) else Color(0x2E2C2418),
                 spotColor = if (useDarkOverlay) Color(0xE6020806) else Color(0x422C2418),
@@ -553,7 +572,17 @@ fun IssueCover(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    isLaunching = true
+                    coverHandoff?.record(model.year, displayedPhoto?.id)
+                    FlipYearImageLoaders.prefetchPhoto(
+                        context = context,
+                        photo = displayedPhoto,
+                        accessEpoch = accessEpoch,
+                        tier = ImageDownsampleTier.HERO_CARD
+                    )
+                    onClick()
+                },
                 onLongClick = onLongClick
             )
             .semantics(mergeDescendants = true) {
@@ -564,7 +593,6 @@ fun IssueCover(
             val innerWidth = maxWidth
             val innerHeight = maxHeight
             if (showCollage) {
-                val sharedCoverId = model.cover?.id ?: model.slides.firstOrNull()?.id
                 YearbookCollageCanvas(
                     photos = model.slides,
                     template = collageTemplate,
@@ -575,18 +603,18 @@ fun IssueCover(
                     interactive = false,
                     downsampleTier = ImageDownsampleTier.HERO_CARD,
                     targetSizePx = 560,
-                    modifier = (if (sharedCoverId != null) {
-                        Modifier.editorialShared(issueCoverKey(model.year, sharedCoverId))
-                    } else {
-                        Modifier
-                    })
+                    sharedPhotoId = displayedPhoto?.id,
+                    sharedPhotoModifier = { photo ->
+                        Modifier.editorialShared(
+                            key = issueCoverKey(model.year, photo.id),
+                            clipShape = RoundedCornerShape(2.dp)
+                        )
+                    },
+                    modifier = Modifier
                         .fillMaxSize()
                         .testTag("yearbook_collage_cover_${model.year}")
                 )
             } else {
-                val displayedPhoto = model.slides.getOrNull(
-                    if (model.slides.isEmpty()) 0 else activeSlideIndex.coerceIn(0, model.slides.lastIndex)
-                ) ?: model.cover
                 Crossfade(
                     targetState = displayedPhoto,
                     animationSpec = tween(durationMillis = if (reducedMotion) 0 else 420),
@@ -596,11 +624,12 @@ fun IssueCover(
                         PhotoArtwork(
                             photo = it,
                             contentDescription = null,
-                            modifier = (if (it.id == model.cover?.id) {
-                                Modifier.editorialShared(issueCoverKey(model.year, it.id))
-                            } else {
-                                Modifier
-                            }).fillMaxSize(),
+                            modifier = Modifier
+                                .editorialShared(
+                                    key = issueCoverKey(model.year, it.id),
+                                    clipShape = coverShape
+                                )
+                                .fillMaxSize(),
                             contentScale = ContentScale.Crop,
                             showVideoBadge = false,
                             showFormatBadge = false,

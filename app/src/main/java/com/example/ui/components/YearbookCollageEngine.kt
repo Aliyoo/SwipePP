@@ -627,6 +627,8 @@ fun YearbookCollageCanvas(
     activeSlotIndex: Int? = null,
     downsampleTier: ImageDownsampleTier = ImageDownsampleTier.HERO_CARD,
     targetSizePx: Int = 640,
+    sharedPhotoId: Long? = null,
+    sharedPhotoModifier: @Composable (PhotoItemEntity) -> Modifier = { Modifier },
     onSlotTap: ((Int) -> Unit)? = null,
     onTransformSlot: ((slotIndex: Int, updated: CollageSlotTransform) -> Unit)? = null
 ) {
@@ -771,6 +773,11 @@ fun YearbookCollageCanvas(
                                     .clip(RoundedCornerShape(1.5.dp))
                             ) {
                                 if (photo != null) {
+                                    val slotSharedMod = if (sharedPhotoId != null && photo.id == sharedPhotoId) {
+                                        sharedPhotoModifier(photo)
+                                    } else {
+                                        Modifier
+                                    }
                                     PhotoArtwork(
                                         photo = photo,
                                         contentDescription = photo.caption,
@@ -778,7 +785,7 @@ fun YearbookCollageCanvas(
                                         showFormatBadge = false,
                                         downsampleTier = downsampleTier,
                                         targetSizePx = targetSizePx,
-                                        modifier = Modifier
+                                        modifier = slotSharedMod
                                             .fillMaxSize()
                                             .graphicsLayer {
                                                 val s = transform.scale.coerceIn(1f, 3f)
@@ -837,6 +844,11 @@ fun YearbookCollageCanvas(
                                 )
                         ) {
                             if (photo != null) {
+                                val slotSharedMod = if (sharedPhotoId != null && photo.id == sharedPhotoId) {
+                                    sharedPhotoModifier(photo)
+                                } else {
+                                    Modifier
+                                }
                                 PhotoArtwork(
                                     photo = photo,
                                     contentDescription = photo.caption,
@@ -844,7 +856,7 @@ fun YearbookCollageCanvas(
                                     showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
-                                    modifier = Modifier
+                                    modifier = slotSharedMod
                                         .fillMaxSize()
                                         .graphicsLayer {
                                             val s = transform.scale.coerceIn(1f, 3f)
@@ -865,6 +877,11 @@ fun YearbookCollageCanvas(
                                 .clip(polygonShape)
                         ) {
                             if (photo != null) {
+                                val slotSharedMod = if (sharedPhotoId != null && photo.id == sharedPhotoId) {
+                                    sharedPhotoModifier(photo)
+                                } else {
+                                    Modifier
+                                }
                                 PhotoArtwork(
                                     photo = photo,
                                     contentDescription = photo.caption,
@@ -872,7 +889,7 @@ fun YearbookCollageCanvas(
                                     showFormatBadge = false,
                                     downsampleTier = downsampleTier,
                                     targetSizePx = targetSizePx,
-                                    modifier = Modifier
+                                    modifier = slotSharedMod
                                         .fillMaxSize()
                                         .graphicsLayer {
                                             val s = transform.scale.coerceIn(1f, 3f)

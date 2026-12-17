@@ -71,7 +71,9 @@ fun PhotoArtwork(
     targetSizePx: Int? = null,
     enableCrossfade: Boolean = false,
     badgeBottomPadding: Dp = 6.dp,
-    containerColor: Color = SurfaceMuted
+    containerColor: Color = SurfaceMuted,
+    placeholderTier: ImageDownsampleTier? = null,
+    placeholderSizePx: Int? = null
 ) {
     val mediaBadgeLabel = when {
         photo.isLivePhoto -> "LIVE"
@@ -92,7 +94,17 @@ fun PhotoArtwork(
         if (!contentUri.isNullOrBlank()) {
             val context = LocalContext.current
             val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, photo.mediaStoreKey, epoch, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
+            val request = remember(
+                contentUri,
+                photo.mediaStoreKey,
+                epoch,
+                photo.isVideo,
+                downsampleTier,
+                targetSizePx,
+                enableCrossfade,
+                placeholderTier,
+                placeholderSizePx
+            ) {
                 FlipYearImageLoaders.buildPhotoImageRequest(
                     context = context,
                     contentUri = contentUri,
@@ -101,7 +113,9 @@ fun PhotoArtwork(
                     isVideo = photo.isVideo,
                     tier = downsampleTier,
                     overrideSizePx = targetSizePx,
-                    enableCrossfade = enableCrossfade
+                    enableCrossfade = enableCrossfade,
+                    placeholderTier = placeholderTier,
+                    placeholderOverrideSizePx = placeholderSizePx
                 )
             }
             if (photo.isVideo && contentUri.startsWith("privatevault://")) {
@@ -143,7 +157,17 @@ fun PhotoArtwork(
         if (!contentUri.isNullOrBlank()) {
             val context = LocalContext.current
             val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, photo.mediaStoreKey, epoch, photo.isVideo, downsampleTier, targetSizePx, enableCrossfade) {
+            val request = remember(
+                contentUri,
+                photo.mediaStoreKey,
+                epoch,
+                photo.isVideo,
+                downsampleTier,
+                targetSizePx,
+                enableCrossfade,
+                placeholderTier,
+                placeholderSizePx
+            ) {
                 FlipYearImageLoaders.buildPhotoImageRequest(
                     context = context,
                     contentUri = contentUri,
@@ -152,7 +176,9 @@ fun PhotoArtwork(
                     isVideo = photo.isVideo,
                     tier = downsampleTier,
                     overrideSizePx = targetSizePx,
-                    enableCrossfade = enableCrossfade
+                    enableCrossfade = enableCrossfade,
+                    placeholderTier = placeholderTier,
+                    placeholderOverrideSizePx = placeholderSizePx
                 )
             }
             if (photo.isVideo && contentUri.startsWith("privatevault://")) {

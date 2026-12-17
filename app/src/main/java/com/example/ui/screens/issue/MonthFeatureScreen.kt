@@ -93,7 +93,9 @@ data class MonthFeatureModel(
     val total: Int,
     val days: List<FeatureDay>,
     /** 阅读顺序：开篇图在前，其后按日。 */
-    val ordered: List<PhotoItemEntity>
+    val ordered: List<PhotoItemEntity>,
+    val previousMonth: Int? = null,
+    val nextMonth: Int? = null
 )
 
 fun buildMonthFeature(
@@ -132,7 +134,9 @@ fun buildMonthFeature(
         deck = "$month 月 ${dayRange(days)} 日 · ${days.size} 天 · ${inMonth.size} 张",
         total = inMonth.size,
         days = featureDays,
-        ordered = listOfNotNull(opener) + featureDays.flatMap { it.photos }
+        ordered = listOfNotNull(opener) + featureDays.flatMap { it.photos },
+        previousMonth = if (idx > 0) months.getOrNull(idx - 1) else null,
+        nextMonth = if (idx >= 0) months.getOrNull(idx + 1) else null
     )
 }
 
@@ -152,7 +156,8 @@ fun MonthFeatureScreen(
     onFavoriteSelection: (List<PhotoItemEntity>) -> Unit,
     modifier: Modifier = Modifier,
     notice: String? = null,
-    canActOnSelection: (List<PhotoItemEntity>) -> Boolean = { true }
+    canActOnSelection: (List<PhotoItemEntity>) -> Boolean = { true },
+    onSelectMonth: ((Int) -> Unit)? = null
 ) {
     val palette = LocalFlipYearPalette.current
     val dockInset = LocalFloatingDockInset.current
@@ -222,10 +227,79 @@ fun MonthFeatureScreen(
                     DayPlate(day, selecting, selected, ::tap, ::press)
                 }
             }
+            if (onSelectMonth != null && (model.previousMonth != null || model.nextMonth != null)) {
+                item(key = "month_pager") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (model.previousMonth != null) {
+                            Surface(
+                                onClick = { onSelectMonth(model.previousMonth) },
+                                shape = RoundedCornerShape(3.dp),
+                                color = DecoMat.copy(alpha = 0.78f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, DecoGold.copy(alpha = 0.56f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("month_feature_prev_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start)
+                                ) {
+                                    DecoIcon(DecoIconKind.CHEVRON_LEFT, DecoGold, iconSize = 16.dp)
+                                    Text(
+                                        text = stringResource(R.string.month_feature_prev_month, monthCn(model.previousMonth)),
+                                        style = EditorialText.disp(14.sp, DecoInkOnGround),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(Modifier.weight(1f))
+                        }
+
+                        if (model.nextMonth != null) {
+                            Surface(
+                                onClick = { onSelectMonth(model.nextMonth) },
+                                shape = RoundedCornerShape(3.dp),
+                                color = DecoMat.copy(alpha = 0.78f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, DecoGold.copy(alpha = 0.56f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("month_feature_next_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.month_feature_next_month, monthCn(model.nextMonth)),
+                                        style = EditorialText.disp(14.sp, DecoInkOnGround),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    DecoIcon(DecoIconKind.CHEVRON_RIGHT, DecoGold, iconSize = 16.dp)
+                                }
+                            }
+                        } else {
+                            Box(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
             item(key = "folio") {
                 FolioNote(
                     stringResource(R.string.feature_folio_hint, model.page),
-                    Modifier.padding(start = 24.dp, end = 24.dp, top = 34.dp)
+                    Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp)
                 )
             }
         }
@@ -261,8 +335,13 @@ fun MonthFeatureScreen(
                 selecting = false
                 selected = emptyList()
             }
+            val allMonthSelected = model.ordered.isNotEmpty() && selected.size >= model.ordered.size
             SelectionBar(
                 count = selected.size,
+                allSelected = allMonthSelected,
+                onToggleSelectAll = {
+                    selected = if (allMonthSelected) emptyList() else model.ordered.map { it.id }
+                },
                 onCancel = { finish() },
                 onKeep = {
                     val photos = selectionPhotos()
@@ -301,7 +380,8 @@ private fun FeatureOpener(
     onPress: (PhotoItemEntity) -> Unit
 ) {
     val ground = DecoGround
-    Box(Modifier.fillMaxWidth().padding(top = 14.dp).height(470.dp).background(Color(0xFF0B1714))) {
+    val overlayAlpha by rememberEditorialOverlayAlpha("month_opener_${model.year}_${model.month}_${model.opener?.id}")
+    Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(380.dp).background(Color(0xFF0B1714))) {
         model.opener?.let { photo ->
             PlateCell(
                 photo = photo,
@@ -310,16 +390,30 @@ private fun FeatureOpener(
                 onTap = onTap,
                 onPress = onPress,
                 tier = ImageDownsampleTier.HERO_CARD,
-                modifier = Modifier.editorialShared(monthOpenerKey(model.year, model.month, photo.id)).fillMaxSize().testTag("feature_opener")
+                placeholderTier = ImageDownsampleTier.MICRO_THUMB,
+                modifier = Modifier
+                    .editorialShared(
+                        key = monthOpenerKey(model.year, model.month, photo.id),
+                        clipShape = RoundedCornerShape(0.dp)
+                    )
+                    .fillMaxSize()
+                    .testTag("feature_opener")
             )
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp)
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to ground.copy(alpha = 0.62f), 1f to ground))
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(240.dp)
+                .graphicsLayer { alpha = overlayAlpha }
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to ground.copy(alpha = 0.64f), 1f to ground))
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 18.dp)
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 24.dp, end = 24.dp, bottom = 18.dp)
+                .graphicsLayer { alpha = overlayAlpha }
         ) {
             MonoLine("FEATURE · NO.${model.page} · ${pad2(model.total)} FRAMES", DecoGold)
             ArtText(
@@ -401,7 +495,8 @@ private fun PlateCell(
     onTap: (PhotoItemEntity) -> Unit,
     onPress: (PhotoItemEntity) -> Unit,
     tier: ImageDownsampleTier,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    placeholderTier: ImageDownsampleTier? = null
 ) {
     val motion = LocalMotion.current
     val inset by animateFloatAsState(if (isSelected) 0.84f else 1f, animationSpec = motion.settleSpec(), label = "plateSelect")
@@ -422,6 +517,7 @@ private fun PlateCell(
             contentScale = ContentScale.Crop,
             showFormatBadge = false,
             downsampleTier = tier,
+            placeholderTier = placeholderTier,
             containerColor = Color(0xFF0B1714)
         )
         if (photo.isFavorite) {
@@ -452,7 +548,9 @@ fun SelectionBar(
     onKeep: () -> Unit,
     onFavorite: () -> Unit,
     onTrash: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allSelected: Boolean = false,
+    onToggleSelectAll: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(3.dp),
@@ -503,6 +601,22 @@ fun SelectionBar(
                         style = EditorialText.disp(15.sp, DecoInkOnGround),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
+                }
+                if (onToggleSelectAll != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("feature_selection_select_all")
+                            .clip(RoundedCornerShape(2.dp))
+                            .clickable(role = Role.Button, onClick = onToggleSelectAll)
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            text = stringResource(if (allSelected) R.string.month_selected_all else R.string.month_select_all),
+                            style = EditorialText.disp(14.sp, DecoGold)
+                        )
+                    }
                 }
             }
             Row(

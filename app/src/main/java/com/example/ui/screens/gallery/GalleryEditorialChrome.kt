@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -189,105 +190,110 @@ internal fun GalleryCoreFilterBar(
     val verm = DecoVerm
     val ink = DecoInkOnGround
 
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .selectableGroup()
-                .padding(vertical = 4.dp)
-                .testTag("gallery_quick_smart_strip"),
+                .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // 1. 全部印样
-            Box(
-                contentAlignment = Alignment.Center,
+            Row(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .widthIn(min = 48.dp)
-                    .clip(CoreTabShape)
-                    .selectable(selected = isAll, role = Role.Tab, onClick = onSelectAll)
-                    .padding(horizontal = 8.dp)
-                    .testTag("gallery_quick_all")
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup()
+                    .testTag("gallery_quick_smart_strip"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = stringResource(R.string.gallery_tab_all_sheets),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 15.sp,
-                        letterSpacing = 0.4.sp,
-                        color = if (isAll) ink else ink.copy(alpha = 0.62f),
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(24.dp)
-                            .height(2.dp)
-                            .clip(CircleShape)
-                            .background(if (isAll) gold else Color.Transparent)
-                    )
-                }
-            }
-
-            // 2. ✦ 珍藏 N（专属烫金 / 朱砂印记）
-            val treasureBg = when {
-                isTreasured -> verm
-                isDark -> gold.copy(alpha = 0.12f)
-                else -> gold.copy(alpha = 0.10f)
-            }
-            val treasureBorder = if (isTreasured) verm else gold.copy(alpha = 0.62f)
-            val treasureContentColor = if (isTreasured) DecoPaperCream else ink
-            val treasureIconColor = if (isTreasured) DecoPaperCream else verm
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .selectable(selected = isTreasured, role = Role.Tab, onClick = onSelectTreasured)
-                    .testTag("gallery_quick_treasured")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                // 1. 全部印样
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .heightIn(min = 34.dp)
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
                         .clip(CoreTabShape)
-                        .background(treasureBg)
-                        .border(1.dp, treasureBorder, CoreTabShape)
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                        .selectable(selected = isAll, role = Role.Tab, onClick = onSelectAll)
+                        .padding(horizontal = 6.dp)
+                        .testTag("gallery_quick_all")
                 ) {
-                    DecoIcon(
-                        kind = DecoIconKind.FAVORITE,
-                        color = treasureIconColor,
-                        iconSize = 13.dp
-                    )
-                    Text(
-                        text = stringResource(R.string.gallery_tab_treasure_label),
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        letterSpacing = 0.5.sp,
-                        color = treasureContentColor,
-                        maxLines = 1
-                    )
-                    if (treasuredCount > 0) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = treasuredCount.toString(),
-                            style = EditorialText.mono(11.sp, if (isTreasured) DecoPaperCream.copy(alpha = 0.92f) else gold),
+                            text = stringResource(R.string.gallery_tab_all_sheets),
+                            fontFamily = DecoDisplayFontFamily,
+                            fontWeight = if (isAll) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.3.sp,
+                            color = if (isAll) ink else ink.copy(alpha = 0.62f),
                             maxLines = 1
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(24.dp)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(if (isAll) gold else Color.Transparent)
                         )
                     }
                 }
-            }
 
-            // 3. 专项筛查 ▾（激活态显示当前专项名称 + 一键清除）
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.Start
-            ) {
+                // 2. ✦ 珍藏 N（专属烫金 / 朱砂印记）
+                val treasureBg = when {
+                    isTreasured -> verm
+                    isDark -> gold.copy(alpha = 0.12f)
+                    else -> gold.copy(alpha = 0.10f)
+                }
+                val treasureBorder = if (isTreasured) verm else gold.copy(alpha = 0.62f)
+                val treasureContentColor = if (isTreasured) DecoPaperCream else ink
+                val treasureIconColor = if (isTreasured) DecoPaperCream else verm
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .selectable(selected = isTreasured, role = Role.Tab, onClick = onSelectTreasured)
+                        .testTag("gallery_quick_treasured")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .clip(CoreTabShape)
+                            .background(treasureBg)
+                            .border(1.dp, treasureBorder, CoreTabShape)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        DecoIcon(
+                            kind = DecoIconKind.FAVORITE,
+                            color = treasureIconColor,
+                            iconSize = 13.dp
+                        )
+                        Text(
+                            text = stringResource(R.string.gallery_tab_treasure_label),
+                            fontFamily = DecoDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            letterSpacing = 0.4.sp,
+                            color = treasureContentColor,
+                            maxLines = 1
+                        )
+                        if (treasuredCount > 0) {
+                            Text(
+                                text = treasuredCount.toString(),
+                                style = EditorialText.mono(
+                                    11.sp,
+                                    if (isTreasured) DecoPaperCream.copy(alpha = 0.92f) else gold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // 3. 专项筛查 ▾（激活态显示当前专项名称 + 一键清除）
                 Box(
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
@@ -307,7 +313,7 @@ internal fun GalleryCoreFilterBar(
                                 color = if (isSpecialActive) gold else gold.copy(alpha = 0.36f),
                                 shape = CoreTabShape
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
                     ) {
                         if (isSpecialActive) {
                             Box(
@@ -325,8 +331,7 @@ internal fun GalleryCoreFilterBar(
                             fontSize = 13.sp,
                             color = if (isSpecialActive) ink else ink.copy(alpha = 0.78f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 112.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                         DecoIcon(
                             kind = DecoIconKind.CHEVRON_DOWN,

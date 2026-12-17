@@ -134,7 +134,9 @@ import com.example.ui.screens.EditorialPhotoReader
 import com.example.ui.screens.issue.IssueContentsScreen
 import com.example.ui.screens.issue.MonthFeatureScreen
 import com.example.ui.screens.issue.buildIssueContents
+import com.example.ui.screens.issue.EditorialCoverHandoff
 import com.example.ui.screens.issue.EditorialRoute
+import com.example.ui.screens.issue.LocalEditorialCoverHandoff
 import com.example.ui.screens.issue.LocalEditorialSharedScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -838,6 +840,16 @@ fun FlipYearApp(
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
         val memoryContinuityController = remember { MemoryContinuityController() }
+        val editorialCoverHandoff = remember { EditorialCoverHandoff() }
+        val activePhotosByYear = remember(
+            uiState.allAccessiblePhotos,
+            uiState.allPhotos,
+            uiState.inaccessibleMediaIds,
+            uiState.mediaAccessLevel,
+            uiState.mediaFilter
+        ) {
+            uiState.activePhotosForCurrentFilter().groupBy { it.year }
+        }
         // 停靠栏顶缘实测 Y（px，窗口坐标系）；由 dock 自身 onGloballyPositioned 回写
         val dockTopYPx = remember { mutableStateOf(Float.NaN) }
         var vaultActionDockHeight by remember(currentRoute) { mutableStateOf(0.dp) }
@@ -849,7 +861,8 @@ fun FlipYearApp(
             LocalDockTopYPx provides (if (dockVisible) dockTopYPx.value else Float.NaN),
             LocalFullScreenOverlayHost provides fullScreenOverlayHost,
             LocalPhotoTransitionRegistry provides photoTransitionRegistry,
-            LocalMemoryContinuityController provides memoryContinuityController
+            LocalMemoryContinuityController provides memoryContinuityController,
+            LocalEditorialCoverHandoff provides editorialCoverHandoff
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Full-bleed edge-to-edge content layer (extends completely behind the floating dock)
@@ -929,8 +942,8 @@ fun FlipYearApp(
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
                                 isTabSwitch -> motion.fadeThroughEnter()
-                                // 章节页自带从封面起飞的物体转场，宿主只做透明度。
-                                toRoute?.startsWith("flipbook") == true -> motion.fadeThroughEnter()
+                                // 年鉴→目录→月特写自带共享照片缩放，宿主只做纯柔和淡入，不叠加冲突缩放。
+                                toRoute?.startsWith("flipbook") == true -> motion.editorialEnter()
                                 toRoute?.startsWith("arc_cleaner") == true -> motion.sheetEnter()
                                 else -> motion.depthEnter(initialScale = 0.96f)
                             }
@@ -941,7 +954,7 @@ fun FlipYearApp(
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
                                 isTabSwitch -> motion.fadeThroughExit()
-                                toRoute?.startsWith("flipbook") == true -> motion.depthExit(targetScale = 1.03f)
+                                toRoute?.startsWith("flipbook") == true -> motion.editorialExit()
                                 toRoute?.startsWith("arc_cleaner") == true -> motion.depthExit(targetScale = 0.97f)
                                 else -> motion.fadeThroughExit()
                             }
@@ -952,7 +965,7 @@ fun FlipYearApp(
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
                                 isTabSwitch -> motion.fadeThroughEnter()
-                                fromRoute?.startsWith("flipbook") == true -> motion.depthEnter(initialScale = 1.02f)
+                                fromRoute?.startsWith("flipbook") == true -> motion.editorialEnter()
                                 fromRoute?.startsWith("arc_cleaner") == true -> motion.depthEnter(initialScale = 0.97f)
                                 else -> motion.fadeThroughEnter()
                             }
@@ -963,7 +976,7 @@ fun FlipYearApp(
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
                                 isTabSwitch -> motion.fadeThroughExit()
-                                fromRoute?.startsWith("flipbook") == true -> motion.depthExit(targetScale = 0.94f)
+                                fromRoute?.startsWith("flipbook") == true -> motion.editorialExit()
                                 fromRoute?.startsWith("arc_cleaner") == true -> motion.sheetExit()
                                 else -> motion.fadeThroughExit()
                             }
@@ -1246,23 +1259,21 @@ fun FlipYearApp(
                         ) { entry ->
                             val year = entry.arguments?.getInt("year") ?: 2026
                             val chapterArg = entry.arguments?.getInt("chapter")?.takeIf { it in 1..12 }
-                            val yearPhotos = remember(
-                                year,
-                                uiState.allAccessiblePhotos,
-                                uiState.allPhotos,
-                                uiState.inaccessibleMediaIds,
-                                uiState.mediaAccessLevel,
-                                uiState.mediaFilter
-                            ) {
-                                uiState.activePhotosForCurrentFilter().filter { it.year == year }
+                            val yearPhotos = remember(year, activePhotosByYear) {
+                                activePhotosByYear[year].orEmpty()
                             }
                             var reading by remember { mutableStateOf<Pair<PhotoItemEntity, List<PhotoItemEntity>>?>(null) }
                             EditorialRoute(this) {
                             Box(Modifier.fillMaxSize()) {
                                 if (chapterArg == null) {
                                     val summary = uiState.yearbooks.firstOrNull { it.year == year }
-                                    val contents = remember(year, yearPhotos, summary?.coverPhoto?.id, uiState.timelineSortOrder) {
-                                        buildIssueContents(year, yearPhotos, summary?.coverPhoto, uiState.timelineSortOrder)
+                                    val handedCoverId = editorialCoverHandoff.photoIdFor(year)
+                                    val preferredCover = remember(handedCoverId, yearPhotos, summary?.coverPhoto?.id) {
+                                        handedCoverId?.let { id -> yearPhotos.firstOrNull { it.id == id } }
+                                            ?: summary?.coverPhoto
+                                    }
+                                    val contents = remember(year, yearPhotos, preferredCover?.id, uiState.timelineSortOrder) {
+                                        buildIssueContents(year, yearPhotos, preferredCover, uiState.timelineSortOrder)
                                     }
                                     IssueContentsScreen(
                                         model = contents,
@@ -1326,7 +1337,11 @@ fun FlipYearApp(
                                         canActOnSelection = { photos ->
                                             viewModel.canActOnSelection(photos, photos.size)
                                         },
-                                        notice = noticeRes?.let { stringResource(it) }
+                                        notice = noticeRes?.let { stringResource(it) },
+                                        onSelectMonth = { targetMonth ->
+                                            navController.popBackStack()
+                                            navController.navigate(FlipYearRoutes.chapter(year, targetMonth))
+                                        }
                                     )
                                 }
                                 reading?.let { (photo, list) ->

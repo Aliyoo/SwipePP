@@ -77,10 +77,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import com.example.ui.screens.issue.ArtText
 import com.example.ui.screens.issue.CleanupSeal
 import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.screens.issue.EditorialText
+import com.example.ui.screens.issue.FittedArtText
 import com.example.ui.screens.issue.MonoLine
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -154,6 +154,7 @@ import com.example.ui.parseTimelineKeywordForEntries
 import com.example.ui.splitWeakSemanticOnlyEntries
 import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
+import com.example.ui.screens.gallery.GalleryActiveSearchSummaryStrip
 import com.example.ui.screens.gallery.GalleryCollapsedStickyBar
 import com.example.ui.screens.gallery.GalleryCoreFilterBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
@@ -583,17 +584,17 @@ fun GalleryScreen(
     BackHandler(
         enabled = !isSelectionMode && (
             isSearchExpanded ||
+                rawSearchKeyword.isNotBlank() ||
                 searchQuery.isActive ||
                 smartFilter != GallerySmartFilter.ALL ||
                 selectedAlbumFilter != null
             )
     ) {
         when {
-            searchQuery.isActive || selectedAlbumFilter != null -> {
-                clearConditions()
-                isSearchExpanded = false
-            }
             isSearchExpanded -> isSearchExpanded = false
+            rawSearchKeyword.isNotBlank() || searchQuery.isActive || selectedAlbumFilter != null -> {
+                clearConditions()
+            }
             else -> smartFilter = GallerySmartFilter.ALL
         }
     }
@@ -938,10 +939,20 @@ fun GalleryScreen(
             MediaFilter.VIDEOS -> photo.isVideo
         }
     }
-    val searchPanelVisible = isSearchExpanded || rawSearchKeyword.isNotEmpty() ||
+    val hasActiveSearchConditions = rawSearchKeyword.isNotBlank() ||
         searchQuery.isActive || selectedAlbumFilter != null
+    val activeSearchSummaryText = remember(rawSearchKeyword, searchQuery, selectedAlbumFilter) {
+        buildList {
+            rawSearchKeyword.trim().takeIf { it.isNotEmpty() }?.let(::add)
+            searchQuery.dateRange?.takeIf { it.isActive }?.let { add(it.formatDisplayLabel()) }
+            addAll(searchQuery.selectedLocations)
+            addAll(searchQuery.selectedTags.map { it.label })
+            addAll(searchQuery.selectedKeywordTags)
+            selectedAlbumFilter?.let(::add)
+        }.joinToString(" · ")
+    }
     val hasSpecialFilterActive = smartFilter != GallerySmartFilter.ALL && smartFilter != GallerySmartFilter.TREASURED
-    val hasActiveFilterBadge = hasSpecialFilterActive || searchQuery.isActive || selectedAlbumFilter != null
+    val hasActiveFilterBadge = hasSpecialFilterActive || hasActiveSearchConditions
 
     val treasuredPreviewPhotos = remember(treasuredEntries) {
         treasuredEntries.take(3).map { it.primaryPhoto }
@@ -957,9 +968,14 @@ fun GalleryScreen(
         }
     }
 
-    LaunchedEffect(isSelectionMode, searchPanelVisible, similarityMode, displayedEntries.isEmpty(), smartFilter) {
-        if (isSelectionMode || searchPanelVisible || similarityMode || displayedEntries.isEmpty()) {
+    LaunchedEffect(isSelectionMode, isSearchExpanded, similarityMode, displayedEntries.isEmpty(), smartFilter) {
+        if (isSelectionMode || isSearchExpanded || similarityMode || displayedEntries.isEmpty()) {
             isHeaderCollapsed = false
+        }
+    }
+    LaunchedEffect(isRelevanceRanked, displayedEntries.isEmpty(), similarityMode) {
+        if (isRelevanceRanked || displayedEntries.isEmpty() || similarityMode) {
+            activeMonthCluster = null
         }
     }
 
@@ -968,7 +984,7 @@ fun GalleryScreen(
     val collapseThresholdPx = remember(density) { with(density) { 52.dp.toPx() } }
     val expandThresholdPx = remember(density) { with(density) { 26.dp.toPx() } }
     val latestCollapseBlocked by rememberUpdatedState(
-        isSelectionMode || searchPanelVisible || similarityMode || displayedEntries.isEmpty()
+        isSelectionMode || isSearchExpanded || similarityMode || displayedEntries.isEmpty()
     )
     val headerCollapseConnection = remember(collapseThresholdPx, expandThresholdPx) {
         object : NestedScrollConnection {
@@ -1173,10 +1189,12 @@ fun GalleryScreen(
                                                 .testTag("gallery_header_identity"),
                                             verticalArrangement = Arrangement.spacedBy(1.dp)
                                         ) {
-                                            ArtText(
+                                            FittedArtText(
                                                 text = stringResource(R.string.nav_gallery),
-                                                style = EditorialText.disp(34.sp, DecoInkOnGround, spacing = 5.sp),
+                                                baseStyle = EditorialText.disp(32.sp, DecoInkOnGround, spacing = 4.sp),
                                                 color = DecoInkOnGround,
+                                                maxFontSize = 32.sp,
+                                                minFontSize = 20.sp,
                                                 subtleOnDark = true
                                             )
                                             MonoLine(
@@ -1198,21 +1216,14 @@ fun GalleryScreen(
                                         }
                                         if (allEntries.isNotEmpty() || similarityMode) {
                                             DecoIconControl(
-                                                kind = if (searchPanelVisible) DecoIconKind.CLOSE else DecoIconKind.SEARCH,
+                                                kind = if (isSearchExpanded) DecoIconKind.CLOSE else DecoIconKind.SEARCH,
                                                 contentDescription = stringResource(
-                                                    if (searchPanelVisible) R.string.gallery_search_close_cd else R.string.gallery_search_open_cd
+                                                    if (isSearchExpanded) R.string.gallery_search_close_cd else R.string.gallery_search_open_cd
                                                 ),
-                                                tint = if (searchPanelVisible || searchQuery.isActive) DecoVerm else DecoGold,
+                                                tint = if (isSearchExpanded || hasActiveSearchConditions) DecoVerm else DecoGold,
                                                 onClick = {
                                                     hapticEngine.pageFlipLift()
-                                                    if (searchPanelVisible) {
-                                                        if (rawSearchKeyword.isNotEmpty() || searchQuery.isActive || selectedAlbumFilter != null) {
-                                                            clearConditions()
-                                                        }
-                                                        isSearchExpanded = false
-                                                    } else {
-                                                        isSearchExpanded = true
-                                                    }
+                                                    isSearchExpanded = !isSearchExpanded
                                                 },
                                                 modifier = Modifier.testTag("gallery_search_toggle_button"),
                                                 iconSize = 19.dp
@@ -1413,7 +1424,7 @@ fun GalleryScreen(
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 TextButton(
-                                                    onClick = { memoryContinuityController?.clear() },
+                                                    onClick = { memoryContinuityController.clear() },
                                                     modifier = Modifier
                                                         .heightIn(min = 40.dp)
                                                         .testTag("gallery_clear_memory_context")
@@ -1496,9 +1507,27 @@ fun GalleryScreen(
                                         )
                                     }
 
+                                    // 搜索栏折叠但存在生效条件时，展示单行紧凑摘要条，不影响画廊滚动折叠
+                                    if (!isSearchExpanded && hasActiveSearchConditions && (allEntries.isNotEmpty() || similarityMode)) {
+                                        GalleryActiveSearchSummaryStrip(
+                                            summaryText = activeSearchSummaryText.ifEmpty {
+                                                stringResource(R.string.gallery_search_open_cd)
+                                            },
+                                            resultCount = if (similarityMode) visibleSimilarityGroups.size else cleanupPhotoIds.size,
+                                            onExpandSearch = {
+                                                hapticEngine.pageFlipLift()
+                                                isSearchExpanded = true
+                                            },
+                                            onClearAll = {
+                                                hapticEngine.pageFlipLift()
+                                                clearConditions()
+                                            }
+                                        )
+                                    }
+
                                     // 按需展开的搜索栏与条件筛选芯片
                                     AnimatedVisibility(
-                                        visible = searchPanelVisible && (allEntries.isNotEmpty() || similarityMode),
+                                        visible = isSearchExpanded && (allEntries.isNotEmpty() || similarityMode),
                                         enter = if (motion.reduced) fadeIn() else fadeIn() + expandVertically(expandFrom = Alignment.Top),
                                         exit = if (motion.reduced) fadeOut() else fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
                                     ) {
@@ -1892,6 +1921,7 @@ fun GalleryScreen(
                         }
                     }
                 } else {
+                    val bannerHorizontalInset = if (!isTreasureMode && !effectiveZoomTier.isWaterfall) 20.dp else 0.dp
                     val gridLeadingContent: (@Composable () -> Unit)? = when {
                         smartFilter == GallerySmartFilter.ALL &&
                             !isSelectionMode &&
@@ -1902,6 +1932,7 @@ fun GalleryScreen(
                                 GalleryTreasureTeaserBanner(
                                     previewPhotos = treasuredPreviewPhotos,
                                     treasuredCount = treasuredMediaCount,
+                                    horizontalInset = bannerHorizontalInset,
                                     onOpenTreasures = {
                                         hapticEngine.pageFlipLift()
                                         smartFilter = GallerySmartFilter.TREASURED
@@ -1914,6 +1945,7 @@ fun GalleryScreen(
                                 GalleryTreasureCuratedHeader(
                                     treasuredCount = treasuredMediaCount,
                                     rollCount = treasuredRollCount,
+                                    horizontalInset = 0.dp,
                                     onReviewTreasures = {
                                         hapticEngine.pageFlipLift()
                                         treasuredPreviewPhotos.firstOrNull()?.let { onPhotoClickStable(it) }
@@ -1967,6 +1999,11 @@ fun GalleryScreen(
                             trailingContent = null,
                             showTopFloatingMonthStamp = false,
                             onActiveClusterChanged = { activeMonthCluster = it },
+                            onAtTopChanged = { atTop ->
+                                if (atTop && isHeaderCollapsed) {
+                                    isHeaderCollapsed = false
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }

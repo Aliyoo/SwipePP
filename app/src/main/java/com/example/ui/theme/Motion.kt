@@ -41,6 +41,8 @@ object MotionTokens {
     const val FADE_OUT_MS = 150
     const val PAGE_IN_MS = 300
     const val PAGE_OUT_MS = 220
+    const val EDITORIAL_ENTER_MS = 260
+    const val EDITORIAL_EXIT_MS = 220
     const val HERO_MS = 420
     const val REDUCED_MS = 150
 
@@ -61,6 +63,9 @@ object MotionTokens {
     const val FOLLOW_STIFFNESS = 500f
     const val SETTLE_DAMPING = 0.82f
     const val SETTLE_STIFFNESS = 320f
+    /** 共享照片缩放弹簧：近临界阻尼 + 中高刚度，落位丝滑利落且不回弹抖动。 */
+    const val HERO_DAMPING = 0.88f
+    const val HERO_STIFFNESS = 380f
     const val STAMP_DAMPING = 0.55f
     const val STAMP_STIFFNESS = 700f
 }
@@ -85,6 +90,11 @@ class MotionScheme(val reduced: Boolean) {
     fun <T> pageOutSpec(): FiniteAnimationSpec<T> = timed(MotionTokens.PAGE_OUT_MS, MotionTokens.EmphasizedAccelerate)
     fun <T> heroSpec(): FiniteAnimationSpec<T> = timed(MotionTokens.HERO_MS, MotionTokens.EmphasizedDecelerate)
 
+    /** 共享照片边界形变专用弹簧：具备自然速度曲线，告别机械等时补间。 */
+    fun <T> heroBoundsSpec(): FiniteAnimationSpec<T> =
+        if (reduced) timed(MotionTokens.REDUCED_MS, MotionTokens.Standard)
+        else spring(dampingRatio = MotionTokens.HERO_DAMPING, stiffness = MotionTokens.HERO_STIFFNESS)
+
     fun <T> followSpec(): FiniteAnimationSpec<T> =
         if (reduced) timed(MotionTokens.REDUCED_MS, MotionTokens.Standard)
         else spring(dampingRatio = MotionTokens.FOLLOW_DAMPING, stiffness = MotionTokens.FOLLOW_STIFFNESS)
@@ -102,6 +112,13 @@ class MotionScheme(val reduced: Boolean) {
     /** 同层切换（标签、筛选、内容替换）：纯淡入淡出，不做任何位移。 */
     fun fadeThroughEnter(): EnterTransition = fadeIn(animationSpec = fadeInSpec())
     fun fadeThroughExit(): ExitTransition = fadeOut(animationSpec = fadeOutSpec())
+
+    /** 含共享照片转场的画报页过渡：纯柔和淡入淡出，不施加冲突的页面缩放，让共享照片独占缩放焦点。 */
+    fun editorialEnter(): EnterTransition =
+        fadeIn(animationSpec = timed(MotionTokens.EDITORIAL_ENTER_MS, MotionTokens.Decelerate))
+
+    fun editorialExit(): ExitTransition =
+        fadeOut(animationSpec = timed(MotionTokens.EDITORIAL_EXIT_MS, MotionTokens.Standard))
 
     /** 进入更深一层：从略小处浮起。 */
     fun depthEnter(initialScale: Float = 0.96f): EnterTransition =

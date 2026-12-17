@@ -149,6 +149,7 @@ fun PhotoDetailLightbox(
     onTrash: ((PhotoItemEntity) -> Unit)? = null,
     onRestore: ((PhotoItemEntity) -> Unit)? = null,
     onSecurePrivate: ((PhotoItemEntity) -> Unit)? = null,
+    onRestorePrivate: ((PhotoItemEntity) -> Unit)? = null,
     photos: List<PhotoItemEntity> = listOf(photo),
     initialIndex: Int = 0,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
@@ -170,6 +171,7 @@ fun PhotoDetailLightbox(
         val latestOnTrash by rememberUpdatedState(onTrash)
         val latestOnRestore by rememberUpdatedState(onRestore)
         val latestOnSecurePrivate by rememberUpdatedState(onSecurePrivate)
+        val latestOnRestorePrivate by rememberUpdatedState(onRestorePrivate)
         val latestOnToggleFavorite by rememberUpdatedState(onToggleFavorite)
         val latestLivePhotoSource by rememberUpdatedState(livePhotoSource)
         val latestCaption by rememberUpdatedState(caption)
@@ -188,6 +190,7 @@ fun PhotoDetailLightbox(
                     onTrash = latestOnTrash,
                     onRestore = latestOnRestore,
                     onSecurePrivate = latestOnSecurePrivate,
+                    onRestorePrivate = latestOnRestorePrivate,
                     onToggleFavorite = latestOnToggleFavorite,
                     livePhotoSource = latestLivePhotoSource,
                     sourceOwner = sourceOwner,
@@ -245,6 +248,7 @@ fun PhotoDetailLightbox(
             onTrash = onTrash,
             onRestore = onRestore,
             onSecurePrivate = onSecurePrivate,
+            onRestorePrivate = onRestorePrivate,
             onToggleFavorite = onToggleFavorite,
             livePhotoSource = livePhotoSource,
             sourceOwner = sourceOwner,
@@ -267,6 +271,7 @@ private fun PhotoDetailLightboxContent(
     onTrash: ((PhotoItemEntity) -> Unit)?,
     onRestore: ((PhotoItemEntity) -> Unit)?,
     onSecurePrivate: ((PhotoItemEntity) -> Unit)?,
+    onRestorePrivate: ((PhotoItemEntity) -> Unit)?,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)?,
     livePhotoSource: List<PhotoItemEntity>?,
     caption: (@Composable (PhotoItemEntity) -> Unit)?,
@@ -580,6 +585,13 @@ private fun PhotoDetailLightboxContent(
                 onFavorite = if (!editorialReading && canFavorite(targetPhoto)) ({ favorite(targetPhoto) }) else null,
                 onKeep = if (!editorialReading && canKeep(targetPhoto)) ({ keep(targetPhoto) }) else null,
                 onSecurePrivate = if (!editorialReading && canSecure(targetPhoto)) ({ secure(targetPhoto) }) else null,
+                onRestorePrivate = if (targetPhoto.isPrivate && onRestorePrivate != null) {
+                    {
+                        haptics.undoPulse()
+                        onRestorePrivate(targetPhoto)
+                        removeCurrentOrDismiss()
+                    }
+                } else null,
                 onOpenExif = if (!editorialReading) ::openExif else null,
                 onShare = if (!editorialReading) shareAction(targetPhoto) else null
             )
@@ -907,8 +919,10 @@ private fun PhotoDetailLightboxContent(
         ) {
             val config = LocalConfiguration.current
             val fontScale = LocalDensity.current.fontScale
-            val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f ||
-                currentPhoto.isFavorite || currentPhoto.isLivePhoto
+            val topBadgeCount = (if (currentPhoto.isFavorite) 1 else 0) +
+                (if (currentPhoto.isLivePhoto) 1 else 0) +
+                (if (!editorialReading) 1 else 0)
+            val stackBadges = config.screenWidthDp <= 380 || fontScale >= 1.25f || topBadgeCount >= 2
             @Composable fun closeControl() {
                 if (nestedNavigation) {
                     ObsidianIconOrb(
@@ -1255,9 +1269,10 @@ private fun LightboxBottomHud(
     onKeep: (() -> Unit)?,
     onOpenExif: (() -> Unit)? = null,
     onSecurePrivate: (() -> Unit)? = null,
+    onRestorePrivate: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null
 ) {
-    val hasActions = onRestore != null || onTrash != null || onFavorite != null || onKeep != null
+    val hasActions = onRestore != null || onRestorePrivate != null || onTrash != null || onFavorite != null || onKeep != null
     val motion = LocalMotion.current
 
     AnimatedVisibility(
@@ -1509,6 +1524,38 @@ private fun LightboxBottomHud(
                                         onClick = onRestore,
                                         testTag = "lightbox_restore_button"
                                     )
+                                } else if (onRestorePrivate != null) {
+                                    val restorePrivateCd = stringResource(R.string.lightbox_restore_private_cd)
+                                    Surface(
+                                        onClick = onRestorePrivate,
+                                        shape = RoundedCornerShape(3.dp),
+                                        color = DecoGoldOnPhoto.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.72f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .semantics {
+                                                contentDescription = restorePrivateCd
+                                            }
+                                            .testTag("lightbox_restore_private_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                                        ) {
+                                            DecoIcon(
+                                                kind = DecoIconKind.UNLOCK,
+                                                color = DecoGoldOnPhoto,
+                                                iconSize = 18.dp
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.private_album_restore_short),
+                                                style = DecoType.Action,
+                                                color = DecoPaperCream
+                                            )
+                                        }
+                                    }
                                 } else {
                                     if (onTrash != null) {
                                         // 入站：朱红实印

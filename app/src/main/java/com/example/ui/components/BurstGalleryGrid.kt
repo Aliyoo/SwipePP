@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -186,6 +187,7 @@ fun BurstGalleryGrid(
     trailingContent: (@Composable () -> Unit)? = null,
     showTopFloatingMonthStamp: Boolean = true,
     onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null,
+    onAtTopChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
@@ -194,12 +196,30 @@ fun BurstGalleryGrid(
     val leadingCount = if (leadingContent == null) 0 else 1
     val gridState = rememberLazyGridState()
     val waterfallListState = rememberLazyListState()
+    val scrubRailBottomInset = contentPadding.calculateBottomPadding().coerceAtLeast(16.dp)
 
     var internalZoomTier by rememberSaveable(columns) {
         mutableStateOf(defaultGalleryZoomTier(columns))
     }
     val activeZoomTier = zoomTier ?: internalZoomTier
     val effectiveGridColumns = if (activeZoomTier.isWaterfall) columns else activeZoomTier.gridColumns()
+
+    if (onAtTopChanged != null) {
+        val isAtTop by remember(activeZoomTier.isWaterfall) {
+            derivedStateOf {
+                if (activeZoomTier.isWaterfall) {
+                    waterfallListState.firstVisibleItemIndex == 0 &&
+                        waterfallListState.firstVisibleItemScrollOffset == 0
+                } else {
+                    gridState.firstVisibleItemIndex == 0 &&
+                        gridState.firstVisibleItemScrollOffset == 0
+                }
+            }
+        }
+        LaunchedEffect(isAtTop, onAtTopChanged) {
+            onAtTopChanged(isAtTop)
+        }
+    }
 
     var zoomHudPulseToken by remember { mutableIntStateOf(0) }
     var showZoomHud by remember { mutableStateOf(false) }
@@ -443,6 +463,7 @@ fun BurstGalleryGrid(
                             leadingItemCount = leadingCount,
                             totalScrollableItemCount = waterfallLayout.rows.size,
                             showTopFloatingStamp = showTopFloatingMonthStamp,
+                            bottomRailInset = scrubRailBottomInset,
                             onActiveClusterChanged = onActiveClusterChanged,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -553,6 +574,7 @@ fun BurstGalleryGrid(
                         leadingItemCount = leadingCount,
                         totalScrollableItemCount = sheetItems.size,
                         showTopFloatingStamp = showTopFloatingMonthStamp,
+                        bottomRailInset = scrubRailBottomInset,
                         onActiveClusterChanged = onActiveClusterChanged,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -641,6 +663,7 @@ fun BurstGalleryGrid(
                         clusterLayout = clusterLayout,
                         leadingItemCount = leadingCount,
                         showTopFloatingStamp = showTopFloatingMonthStamp,
+                        bottomRailInset = scrubRailBottomInset,
                         onActiveClusterChanged = onActiveClusterChanged,
                         modifier = Modifier.fillMaxSize()
                     )

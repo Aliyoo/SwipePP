@@ -231,21 +231,19 @@ object FlipYearImageLoaders {
     }
 
     /**
-     * Builds a strictly downsampled [ImageRequest] with deterministic cache keys so rapid
-     * bidirectional gallery scrolling hits memory cache consistently without duplicate entries.
+     * Builds the deterministic memory/disk cache key for a given photo & downsample tier.
      */
-    fun buildPhotoImageRequest(
-        context: Context,
+    fun buildPhotoCacheKey(
         contentUri: String,
         mediaStoreKey: String?,
         accessEpoch: Long,
         isVideo: Boolean,
         tier: ImageDownsampleTier,
-        overrideSizePx: Int? = null,
-        enableCrossfade: Boolean = false
-    ): ImageRequest {
-        val resolvedPx = (overrideSizePx ?: tier.maxSizePx).coerceIn(96, tier.maxSizePx.coerceAtLeast(overrideSizePx ?: 96))
-        val cacheKey = buildString(contentUri.length + 20) {
+        overrideSizePx: Int? = null
+    ): String {
+        val resolvedPx = (overrideSizePx ?: tier.maxSizePx)
+            .coerceIn(96, tier.maxSizePx.coerceAtLeast(overrideSizePx ?: 96))
+        return buildString(contentUri.length + 24) {
             append(contentUri)
             append('|')
             append(mediaStoreKey)
@@ -255,6 +253,48 @@ object FlipYearImageLoaders {
             append(resolvedPx)
             append(if (isVideo) 'v' else 'i')
             append(if (tier.allowRgb565) '5' else '8')
+        }
+    }
+
+    /**
+     * Builds a strictly downsampled [ImageRequest] with deterministic cache keys so rapid
+     * bidirectional gallery scrolling hits memory cache consistently without duplicate entries.
+     * Supports [placeholderTier] / [placeholderOverrideSizePx] so shared-element hero zooms
+     * paint frame-0 directly from the lower-tier RAM cache instead of flashing a dark container.
+     */
+    fun buildPhotoImageRequest(
+        context: Context,
+        contentUri: String,
+        mediaStoreKey: String?,
+        accessEpoch: Long,
+        isVideo: Boolean,
+        tier: ImageDownsampleTier,
+        overrideSizePx: Int? = null,
+        enableCrossfade: Boolean = false,
+        placeholderTier: ImageDownsampleTier? = null,
+        placeholderOverrideSizePx: Int? = null
+    ): ImageRequest {
+        val resolvedPx = (overrideSizePx ?: tier.maxSizePx)
+            .coerceIn(96, tier.maxSizePx.coerceAtLeast(overrideSizePx ?: 96))
+        val cacheKey = buildPhotoCacheKey(
+            contentUri = contentUri,
+            mediaStoreKey = mediaStoreKey,
+            accessEpoch = accessEpoch,
+            isVideo = isVideo,
+            tier = tier,
+            overrideSizePx = overrideSizePx
+        )
+        val placeholderKey = if (placeholderTier != null || placeholderOverrideSizePx != null) {
+            buildPhotoCacheKey(
+                contentUri = contentUri,
+                mediaStoreKey = mediaStoreKey,
+                accessEpoch = accessEpoch,
+                isVideo = isVideo,
+                tier = placeholderTier ?: tier,
+                overrideSizePx = placeholderOverrideSizePx
+            ).takeIf { it != cacheKey }
+        } else {
+            null
         }
         return ImageRequest.Builder(context)
             .data(Uri.parse(contentUri))
@@ -268,6 +308,11 @@ object FlipYearImageLoaders {
             .allowHardware(tier != ImageDownsampleTier.AMBIENT_BLUR)
             .memoryCacheKey(cacheKey)
             .diskCacheKey(cacheKey)
+            .apply {
+                if (placeholderKey != null) {
+                    placeholderMemoryCacheKey(MemoryCache.Key(placeholderKey))
+                }
+            }
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .apply {
@@ -276,13 +321,38 @@ object FlipYearImageLoaders {
                     videoFrameMillis(0L)
                     videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 }
-                if (enableCrossfade) {
+                if (enableCrossfade && placeholderKey == null) {
                     crossfade(140)
                 } else {
                     crossfade(false)
                 }
             }
             .build()
+    }
+
+    /**
+     * Enqueues a non-blocking prefetch into the media memory/disk cache ahead of a navigation
+     * transition so target hero artwork is already warm by the time the destination composes.
+     */
+    fun prefetchPhoto(
+        context: Context,
+        photo: PhotoItemEntity?,
+        accessEpoch: Long,
+        tier: ImageDownsampleTier = ImageDownsampleTier.HERO_CARD,
+        overrideSizePx: Int? = null
+    ) {
+        val uri = photo?.contentUri?.takeIf { it.isNotBlank() && !it.startsWith("privatevault://") } ?: return
+        val request = buildPhotoImageRequest(
+            context = context.applicationContext,
+            contentUri = uri,
+            mediaStoreKey = photo.mediaStoreKey,
+            accessEpoch = accessEpoch,
+            isVideo = photo.isVideo,
+            tier = tier,
+            overrideSizePx = overrideSizePx,
+            enableCrossfade = false
+        )
+        getMediaImageLoader(context.applicationContext).enqueue(request)
     }
 
     /**

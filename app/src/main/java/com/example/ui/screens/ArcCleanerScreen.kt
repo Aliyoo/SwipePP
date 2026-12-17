@@ -1189,20 +1189,29 @@ fun ArcCleanerScreen(
                 @Composable
                 fun cleanerAdaptiveAccessory() {
                     if (compactLandscape && activeItem !is CleanupCardItem.BurstStack) return
-                    // 单张与连拍共用同一高度的槽位：连拍放「保留第 N 张」，单张放手势说明。
-                    // 这样切换卡片时，卡片、元数据和三枚印都不会上下跳。
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
-                            .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
-                            .then(if (compactLandscape) Modifier else Modifier.height(burstBestHeight))
-                    ) {
-                        when (val current = activeItem) {
-                            is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
-                            is CleanupCardItem.SinglePhoto -> cleanerGestureHint()
+                    val current = activeItem
+                    if (current is CleanupCardItem.BurstStack) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
+                                .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
+                                .then(if (compactLandscape) Modifier else Modifier.height(burstBestHeight))
+                        ) {
+                            cleanerBurstBestAccessory(current)
                         }
+                    } else if ((sessionKeptCount + sessionTrashedCount) < 2) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                        ) {
+                            cleanerGestureHint()
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
@@ -1265,15 +1274,15 @@ fun ArcCleanerScreen(
                             }
                         )
                     }
-                    // 三枚印下方的一行也固定高度：连拍是「逐帧对比」，单张是点按与长按的说明。
+                    // 连拍时展示「逐帧对比」，单张照片省去重复占位以释放主图空间。
                     val burst = activeItem as? CleanupCardItem.BurstStack
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (compactLandscape) Modifier else Modifier.height(48.dp))
-                    ) {
-                        if (burst != null) {
+                    if (burst != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (compactLandscape) Modifier else Modifier.height(48.dp))
+                        ) {
                             TextButton(
                                 onClick = { inspectingStack = burst },
                                 modifier = Modifier
@@ -1286,16 +1295,9 @@ fun ArcCleanerScreen(
                                     color = DecoInkOnGround.copy(alpha = 0.72f)
                                 )
                             }
-                        } else if (!compactLandscape) {
-                            Text(
-                                text = stringResource(R.string.cleaner_gesture_hint_more),
-                                style = DecoType.Meta,
-                                color = DecoInkOnGround.copy(alpha = 0.5f),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("cleaner_gesture_hint_more")
-                            )
                         }
+                    } else if (!compactLandscape) {
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
                 }

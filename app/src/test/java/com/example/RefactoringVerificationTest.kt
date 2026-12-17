@@ -1,17 +1,25 @@
 package com.example
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
@@ -302,6 +310,92 @@ class RefactoringVerificationTest {
         composeRule.onNodeWithTag("gallery_quick_treasured").assertIsSelected()
         composeRule.onNodeWithTag("gallery_treasure_curated_header").assertIsDisplayed()
         composeRule.onNodeWithTag("gallery_treasure_review_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun galleryScreen_foldingSearchPreservesActiveFiltersInCompactSummaryStrip() {
+        val kyoto = photo(21L, year = 2025, month = 4, locationName = "京都 · 岚山")
+        val tokyo = photo(22L, year = 2025, month = 3, locationName = "东京 · 涩谷")
+        val entries = LibraryDerivationEngine.buildGalleryEntries(listOf(kyoto, tokyo))
+        val uiState = FlipYearUiState(
+            isLoading = false,
+            mediaAccessLevel = MediaAccessLevel.FULL,
+            allPhotos = listOf(kyoto, tokyo),
+            allAccessiblePhotos = listOf(kyoto, tokyo),
+            galleryEntries = entries
+        )
+
+        composeRule.setContent {
+            FlipYearTheme {
+                GalleryScreen(
+                    uiState = uiState,
+                    onSelectBestInBurst = { _, _ -> },
+                    onKeepBestInBurst = { _, _ -> },
+                    onKeepPhoto = { _, _ -> },
+                    onTrashPhoto = {},
+                    onLoadDemoArchive = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Expand search, input keyword, then fold search bar via toggle button without wiping filter
+        composeRule.onNodeWithTag("gallery_search_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("timeline_search_input").assertIsDisplayed().performTextInput("京都")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gallery_search_toggle_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("timeline_search_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("gallery_active_search_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_active_search_clear").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gallery_active_search_summary").assertDoesNotExist()
+    }
+
+    @Test
+    fun galleryScreen_narrowFontScaledCoreFilterBarKeepsLayoutToggleAccessible() {
+        val b1 = photo(31L, burstGroupId = "g_narrow")
+        val b2 = photo(32L, burstGroupId = "g_narrow")
+        val fav = photo(33L, year = 2024, month = 9).copy(isFavorite = true)
+        val entries = LibraryDerivationEngine.buildGalleryEntries(listOf(b1, b2, fav))
+        val uiState = FlipYearUiState(
+            isLoading = false,
+            mediaAccessLevel = MediaAccessLevel.FULL,
+            allPhotos = listOf(b1, b2, fav),
+            allAccessiblePhotos = listOf(b1, b2, fav),
+            galleryEntries = entries
+        )
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                FlipYearTheme {
+                    Box(modifier = Modifier.width(360.dp)) {
+                        GalleryScreen(
+                            uiState = uiState,
+                            onSelectBestInBurst = { _, _ -> },
+                            onKeepBestInBurst = { _, _ -> },
+                            onKeepPhoto = { _, _ -> },
+                            onTrashPhoto = {},
+                            onLoadDemoArchive = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("gallery_header_identity").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_special_filter_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gallery_quick_bursts").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Even at 360dp + 1.5x fontScale with an active special filter, pinned layout toggle remains displayed
+        composeRule.onNodeWithTag("gallery_zoom_tier_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_special_filter_clear").performScrollTo().assertIsDisplayed()
     }
 
     @Test

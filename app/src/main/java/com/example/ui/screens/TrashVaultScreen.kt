@@ -110,8 +110,12 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.domain.VaultPurgeOutcome
 import com.example.ui.domain.vaultPurgeOutcome
 import com.example.ui.LocalFloatingDockInset
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.ui.components.DecoBackLink
 import com.example.ui.components.DecoIcon
+import com.example.ui.components.DecoIconControl
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
@@ -188,6 +192,9 @@ fun TrashVaultScreen(
     var resumePurgeSheetAfterPreview by remember { mutableStateOf(false) }
     var lightboxPhoto by remember { mutableStateOf<PhotoItemEntity?>(null) }
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var gridMode by rememberSaveable { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val scrolledPastMasthead by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
     val haptics = rememberHapticEngine()
     val motion = LocalMotion.current
 
@@ -227,54 +234,110 @@ fun TrashVaultScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // 美术字画报报头：标题 + 金渐隐线 + 保留期说明
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                if (onBack != null) {
-                    // 和年鉴、整理台一样，用「‹ 上一层」文字返回，说清楚回到哪里。
-                    val parent = backLabel ?: stringResource(R.string.cd_back)
-                    DecoBackLink(
-                        parentLabel = parent,
-                        onClick = onBack,
-                        testTag = "vault_back_button",
-                        contentDescriptionText = stringResource(R.string.back_to_cd, parent),
-                        modifier = Modifier.offset(x = (-6).dp)
-                    )
+            // Slim pinned utility bar: back link + compact running title when scrolled + list/grid view toggle
+            val showTopUtilityRow = onBack != null || displayedTrashed.isNotEmpty() || scrolledPastMasthead
+            if (showTopUtilityRow) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onBack != null) {
+                        val parent = backLabel ?: stringResource(R.string.cd_back)
+                        DecoBackLink(
+                            parentLabel = parent,
+                            onClick = onBack,
+                            testTag = "vault_back_button",
+                            contentDescriptionText = stringResource(R.string.back_to_cd, parent)
+                        )
+                    }
+                    if (scrolledPastMasthead && displayedTrashed.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.vault_title),
+                            style = EditorialText.disp(17.sp, DecoInkOnGround),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (displayedTrashed.isNotEmpty()) {
+                        DecoIconControl(
+                            kind = if (gridMode) DecoIconKind.VIEW_AGENDA else DecoIconKind.GRID,
+                            contentDescription = stringResource(
+                                if (gridMode) R.string.vault_view_list_cd else R.string.vault_view_grid_cd
+                            ),
+                            tint = DecoGold,
+                            onClick = { gridMode = !gridMode },
+                            modifier = Modifier.testTag("vault_view_mode_toggle")
+                        )
+                    }
                 }
-                MonoLine("OUTTAKES · 撤稿", DecoGold, Modifier.padding(top = 4.dp))
-                ArtText(
-                    text = stringResource(R.string.vault_title),
-                    style = EditorialText.disp(40.sp, DecoInkOnGround, spacing = 4.sp).copy(lineHeight = 48.sp),
-                    color = DecoInkOnGround,
-                    modifier = Modifier.testTag("vault_title")
-                )
-                DoubleRule(Modifier.padding(top = 6.dp))
-                Text(
-                    text = stringResource(R.string.vault_retention_note),
-                    style = EditorialText.disp(13.sp, DecoInkOnGround.copy(alpha = 0.72f)).copy(lineHeight = 19.sp),
-                    modifier = Modifier.padding(top = 8.dp)
-                )
             }
 
             if (pendingSelectionIds.isNotEmpty()) {
                 val available = displayedTrashed.filter { it.id in pendingSelectionIds }.mapTo(mutableSetOf()) { it.id }
-                TextButton(enabled = available.isNotEmpty(), onClick = {
-                    selectedIds = available
-                    savedPurgeTargetIds = available
-                    savedPurgeSelectionIds = available
-                    showPurgeDialog = true
-                }) { Text(stringResource(R.string.vault_edit_pending, pendingSelectionIds.size), color = DecoGold) }
+                Surface(
+                    onClick = {
+                        selectedIds = available
+                        savedPurgeTargetIds = available
+                        savedPurgeSelectionIds = available
+                        showPurgeDialog = true
+                    },
+                    enabled = available.isNotEmpty(),
+                    shape = VaultDecoShape,
+                    color = DecoGold.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DecoIcon(DecoIconKind.INFO, DecoGold, iconSize = 16.dp)
+                        Text(
+                            text = stringResource(R.string.vault_edit_pending, pendingSelectionIds.size),
+                            style = DecoType.ActionCompact,
+                            color = DecoGold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MonoLine("›", DecoGold, size = 14.sp)
+                    }
+                }
             }
             if (recoveryCount > 0) {
-                TextButton(
+                Surface(
                     onClick = onOpenRecovery,
-                    modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 48.dp)
+                    shape = VaultDecoShape,
+                    color = DecoVerm.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, DecoVerm.copy(alpha = 0.58f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("vault_open_recovery")
                 ) {
-                    Text(stringResource(R.string.vault_recovery_pending, recoveryCount), color = DecoVerm)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        DecoIcon(DecoIconKind.SHIELD, DecoVerm, iconSize = 16.dp)
+                        Text(
+                            text = stringResource(R.string.vault_recovery_pending, recoveryCount),
+                            style = DecoType.ActionCompact,
+                            color = DecoVerm,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MonoLine("›", DecoVerm, size = 14.sp)
+                    }
                 }
             }
 
@@ -339,14 +402,30 @@ fun TrashVaultScreen(
                                 .verticalScroll(rememberScrollState())
                                 .heightIn(min = emptyViewportHeight)
                                 .padding(
-                                    start = 32.dp,
-                                    end = 32.dp,
-                                    top = 12.dp,
+                                    start = 24.dp,
+                                    end = 24.dp,
+                                    top = 6.dp,
                                     bottom = 24.dp + floatingDockInset + navBarBottom
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp, BiasAlignment.Vertical(-0.45f)),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                MonoLine("OUTTAKES · 撤稿", DecoGold)
+                                ArtText(
+                                    text = stringResource(R.string.vault_title),
+                                    style = EditorialText.disp(34.sp, DecoInkOnGround, spacing = 4.sp).copy(lineHeight = 42.sp),
+                                    color = DecoInkOnGround,
+                                    modifier = Modifier.testTag("vault_title")
+                                )
+                                DoubleRule(Modifier.padding(top = 6.dp))
+                                Text(
+                                    text = stringResource(R.string.vault_retention_note),
+                                    style = EditorialText.disp(13.sp, DecoInkOnGround.copy(alpha = 0.72f)).copy(lineHeight = 19.sp),
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(28.dp))
                             DecoIcon(kind = DecoIconKind.SHIELD, color = DecoGold, iconSize = 48.dp)
                             VaultArtText(
                                 text = stringResource(
@@ -384,18 +463,43 @@ fun TrashVaultScreen(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(1),
+                        state = gridState,
+                        columns = GridCells.Fixed(if (gridMode) 3 else 1),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 2.dp,
                             bottom = actionDockHeight.coerceAtLeast(68.dp) + 24.dp + floatingDockInset + navBarBottom
                         ),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (gridMode) 6.dp else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (gridMode) 6.dp else 0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("vault_photo_grid")
                     ) {
+                    // Scrollable editorial masthead — rolls away cleanly to maximize review viewport
+                    item(key = "vault_editorial_masthead", span = { GridItemSpan(maxLineSpan) }) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            MonoLine("OUTTAKES · 撤稿", DecoGold)
+                            ArtText(
+                                text = stringResource(R.string.vault_title),
+                                style = EditorialText.disp(34.sp, DecoInkOnGround, spacing = 4.sp).copy(lineHeight = 42.sp),
+                                color = DecoInkOnGround,
+                                modifier = Modifier.testTag("vault_title")
+                            )
+                            DoubleRule(Modifier.padding(top = 6.dp))
+                            Text(
+                                text = stringResource(R.string.vault_retention_note),
+                                style = EditorialText.disp(12.5.sp, DecoInkOnGround.copy(alpha = 0.72f)).copy(lineHeight = 18.sp),
+                                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
+                            )
+                        }
+                    }
+
                     // Framed summary panel: art-figure pending space + history metrics
                     item(key = "vault_summary_header", span = { GridItemSpan(maxLineSpan) }) {
                         VaultGoldFrame(modifier = Modifier.fillMaxWidth()) {
@@ -446,36 +550,57 @@ fun TrashVaultScreen(
                                 Text(
                                     text = stringResource(if (allSelected) R.string.vault_unselect_all else R.string.vault_select_all),
                                     style = DecoType.Action,
-                                    color = DecoGold)
+                                    color = DecoGold
+                                )
                             }
                         }
                     }
 
                     itemsIndexed(displayedTrashed, key = { _, p -> p.id }) { index, photo ->
                         val isSelected = photo.id in selectedIds
-                        OuttakeRow(
-                            index = index,
-                            photo = photo,
-                            isSelected = isSelected,
-                            onToggleSelect = {
-                                haptics.bookshelfDetent()
-                                selectedIds = if (isSelected) selectedIds - photo.id else selectedIds + photo.id
-                            },
-                            onPreview = {
-                                if (isPartialSelection) {
+                        if (gridMode) {
+                            OuttakeGridTile(
+                                photo = photo,
+                                isSelected = isSelected,
+                                onToggleSelect = {
                                     haptics.bookshelfDetent()
                                     selectedIds = if (isSelected) selectedIds - photo.id else selectedIds + photo.id
-                                } else {
-                                    lightboxPhoto = photo
-                                }
-                            },
-                            onRestore = {
-                                haptics.undoPulse()
-                                selectedIds = selectedIds - photo.id
-                                onRestorePhoto(photo)
-                            },
-                            modifier = Modifier.animateItem(placementSpec = motion.settleSpec())
-                        )
+                                },
+                                onPreview = {
+                                    if (isPartialSelection) {
+                                        haptics.bookshelfDetent()
+                                        selectedIds = if (isSelected) selectedIds - photo.id else selectedIds + photo.id
+                                    } else {
+                                        lightboxPhoto = photo
+                                    }
+                                },
+                                modifier = Modifier.animateItem(placementSpec = motion.settleSpec())
+                            )
+                        } else {
+                            OuttakeRow(
+                                index = index,
+                                photo = photo,
+                                isSelected = isSelected,
+                                onToggleSelect = {
+                                    haptics.bookshelfDetent()
+                                    selectedIds = if (isSelected) selectedIds - photo.id else selectedIds + photo.id
+                                },
+                                onPreview = {
+                                    if (isPartialSelection) {
+                                        haptics.bookshelfDetent()
+                                        selectedIds = if (isSelected) selectedIds - photo.id else selectedIds + photo.id
+                                    } else {
+                                        lightboxPhoto = photo
+                                    }
+                                },
+                                onRestore = {
+                                    haptics.undoPulse()
+                                    selectedIds = selectedIds - photo.id
+                                    onRestorePhoto(photo)
+                                },
+                                modifier = Modifier.animateItem(placementSpec = motion.settleSpec())
+                            )
+                        }
                     }
                     }
                 }

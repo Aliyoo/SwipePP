@@ -943,3 +943,88 @@ internal fun OuttakeRow(
         HairRule(Modifier.padding(start = 84.dp).fillMaxWidth(), color = gold)
     }
 }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun OuttakeGridTile(
+    photo: PhotoItemEntity,
+    isSelected: Boolean,
+    onToggleSelect: () -> Unit,
+    onPreview: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gold = DecoGold
+    val urgent = daysStagedInVault(photo.trashedAtMillis) >= VaultUrgentStagedDays
+    val selectionCd = stringResource(
+        if (isSelected) R.string.vault_media_selected_cd else R.string.vault_media_unselected_cd
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .photoTransitionSource(photo.id)
+            .clip(VaultTileShape)
+            .background(DecoGroundDeep)
+            .border(
+                width = if (isSelected) 2.dp else 0.8.dp,
+                color = if (isSelected) gold else gold.copy(alpha = 0.24f),
+                shape = VaultTileShape
+            )
+            .combinedClickable(
+                onClick = onPreview,
+                onLongClick = onToggleSelect
+            )
+            .testTag("vault_grid_tile_${photo.id}")
+    ) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = photo.caption,
+            modifier = Modifier.fillMaxSize(),
+            downsampleTier = ImageDownsampleTier.GRID_THUMB,
+            showVideoBadge = true,
+            showFormatBadge = false
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(32.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, VaultPhotoScrimBottom)))
+        )
+        Text(
+            text = formatStorageSize(photo.fileSizeBytes),
+            fontFamily = DecoDataFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (urgent) DecoVerm else DecoPaperCream,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+        Box(
+            contentAlignment = Alignment.TopStart,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .size(48.dp)
+                .clickable(role = Role.Checkbox, onClick = onToggleSelect)
+                .semantics { contentDescription = selectionCd }
+                .testTag("vault_select_${photo.id}")
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(VaultTileShape)
+                    .background(if (isSelected) gold else VaultSignDarkBg)
+                    .border(1.dp, if (isSelected) gold else DecoPaperCream.copy(alpha = 0.72f), VaultTileShape)
+            ) {
+                if (isSelected) {
+                    DecoIcon(kind = DecoIconKind.CHECK, color = VaultOnGold, iconSize = 14.dp)
+                }
+            }
+        }
+    }
+}
+
