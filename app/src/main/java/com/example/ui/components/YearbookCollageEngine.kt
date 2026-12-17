@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -49,7 +50,7 @@ import com.example.data.CollageSlotTransform
 import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.ui.theme.DecoGold
-import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoVerm
 import kotlin.math.PI
 import kotlin.math.abs
@@ -630,6 +631,11 @@ fun YearbookCollageCanvas(
     onTransformSlot: ((slotIndex: Int, updated: CollageSlotTransform) -> Unit)? = null
 ) {
     val bgColor = resolveBackdropColor(backdrop, editionColor)
+    val isDarkBackdrop = when (backdrop) {
+        CollageBackdropStyle.OBSIDIAN -> true
+        CollageBackdropStyle.WARM_PAPER -> false
+        CollageBackdropStyle.EDITION -> bgColor.luminance() < 0.35f
+    }
     val density = LocalDensity.current
 
     val currentActiveSlot by rememberUpdatedState(activeSlotIndex)
@@ -716,22 +722,44 @@ fun YearbookCollageCanvas(
             ) {
                 when (slot.frameStyle) {
                     CollageSlotFrameStyle.POLAROID -> {
-                        // deco 手账卡：纸面直角 + 金发丝线框，底部题签区改金发线 + 朱章点
+                        // 双主题装帧卡纸：暗夜暗房用炭墨烟熏卡 + 烫金细边（不抢照片也不撞底栏白字）；
+                        // 日光画廊用暖白手工宣纸卡 + 柔和日光纸影（美术馆装裱卡纸层次）。
                         val paperShape = RoundedCornerShape(2.dp)
                         val sidePad = (boxW * 0.065f).coerceIn(with(density) { 4.dp.toPx() }, with(density) { 10.dp.toPx() })
                         val bottomPad = (boxH * 0.12f).coerceIn(with(density) { 9.dp.toPx() }, with(density) { 20.dp.toPx() })
+                        val cardFill = if (isDarkBackdrop) Color(0xFF1A2925) else Color(0xFFFAF6EC)
+                        val cardBorder = if (isDarkBackdrop) {
+                            DecoGoldOnPhoto.copy(alpha = 0.44f)
+                        } else {
+                            DecoGold.copy(alpha = 0.38f)
+                        }
+                        val ambientShadow = if (isDarkBackdrop) {
+                            Color.Black.copy(alpha = 0.44f)
+                        } else {
+                            Color(0xFF2B2418).copy(alpha = 0.14f)
+                        }
+                        val spotShadow = if (isDarkBackdrop) {
+                            Color.Black.copy(alpha = 0.56f)
+                        } else {
+                            Color(0xFF2B2418).copy(alpha = 0.22f)
+                        }
+                        val captionLineColor = if (isDarkBackdrop) {
+                            DecoGoldOnPhoto.copy(alpha = 0.46f)
+                        } else {
+                            DecoGold.copy(alpha = 0.52f)
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .shadow(
-                                    elevation = 6.dp,
+                                    elevation = if (isDarkBackdrop) 7.dp else 5.dp,
                                     shape = paperShape,
-                                    ambientColor = Color.Black.copy(alpha = 0.30f),
-                                    spotColor = Color.Black.copy(alpha = 0.36f)
+                                    ambientColor = ambientShadow,
+                                    spotColor = spotShadow
                                 )
                                 .clip(paperShape)
-                                .background(DecoPaperCream)
-                                .border(0.8.dp, DecoGold.copy(alpha = 0.5f), paperShape)
+                                .background(cardFill)
+                                .border(0.75.dp, cardBorder, paperShape)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -778,12 +806,12 @@ fun YearbookCollageCanvas(
                                         modifier = Modifier
                                             .width(with(density) { (boxW * 0.30f).toDp() })
                                             .height(0.75.dp)
-                                            .background(DecoGold.copy(alpha = 0.55f))
+                                            .background(captionLineColor)
                                     )
                                     Box(
                                         modifier = Modifier
                                             .size(3.5.dp)
-                                            .background(DecoVerm)
+                                            .background(DecoVerm.copy(alpha = if (isDarkBackdrop) 0.88f else 1f))
                                     )
                                 }
                             }
@@ -796,13 +824,17 @@ fun YearbookCollageCanvas(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .shadow(
-                                    elevation = 12.dp,
+                                    elevation = if (isDarkBackdrop) 12.dp else 8.dp,
                                     shape = insetShape,
-                                    ambientColor = Color.Black.copy(alpha = 0.44f),
-                                    spotColor = Color.Black.copy(alpha = 0.52f)
+                                    ambientColor = if (isDarkBackdrop) Color.Black.copy(alpha = 0.44f) else Color(0xFF2B2418).copy(alpha = 0.18f),
+                                    spotColor = if (isDarkBackdrop) Color.Black.copy(alpha = 0.52f) else Color(0xFF2B2418).copy(alpha = 0.26f)
                                 )
                                 .clip(insetShape)
-                                .border(1.dp, DecoGold.copy(alpha = 0.65f), insetShape)
+                                .border(
+                                    0.9.dp,
+                                    if (isDarkBackdrop) DecoGoldOnPhoto.copy(alpha = 0.58f) else DecoGold.copy(alpha = 0.50f),
+                                    insetShape
+                                )
                         ) {
                             if (photo != null) {
                                 PhotoArtwork(

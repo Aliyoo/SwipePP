@@ -17,6 +17,10 @@
     <string name="issue_shelf_year_index_cd">年份快速索引尺</string>
     <string name="issue_shelf_issue_label">第 %1$d 期 · %2$d %3$s</string>
     <string name="issue_shelf_year_item_cd">%1$d 年刊</string>
+    <string name="issue_cover_masthead">ISSUE %1$s · %2$s年刊</string>
+    <string name="issue_cover_fallback_title">%1$s岁记</string>
+    <string name="issue_cover_archive_meta">收录 %1$d 帧</string>
+    <string name="issue_cover_archive_meta_months">收录 %1$d 帧 · %2$d 个月</string>
     <string name="feature_day_count">%1$02d 张</string>
     <string name="feature_folio_hint">— NO.%1$s —
 长按照片可多选 · 双指捏合翻回目录</string>

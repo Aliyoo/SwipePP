@@ -676,7 +676,14 @@ fun BookshelfScreen(
                     val listState = rememberLazyListState()
                     val covers = remember(books, shelfPhotos, sortOrder) {
                         val byYear = shelfPhotos.groupBy { it.year }
-                        books.map { buildIssueCover(it, byYear[it.year].orEmpty(), sortOrder) }
+                        books.mapIndexed { idx, book ->
+                            buildIssueCover(
+                                summary = book,
+                                yearPhotos = byYear[book.year].orEmpty(),
+                                order = sortOrder,
+                                issueNumber = idx + 1
+                            )
+                        }
                     }
                     VerticalIssueShelf(
                         covers = covers,

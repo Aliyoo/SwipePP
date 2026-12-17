@@ -448,18 +448,37 @@ fun GoldCircleButton(
 
 enum class CircleGlyph { BACK, CLOSE }
 
-/** 镂空烫金条形码小签：半透深底压细金条，融入封面暗角而不抢照片风头。 */
+/** 镂空条形码小签：深色封面压细金条，浅色宣纸封面压松烟墨条，融入底色而不抢照片风头。 */
 @Composable
-fun BarcodeTag(code: String, modifier: Modifier = Modifier) {
+fun BarcodeTag(
+    code: String,
+    modifier: Modifier = Modifier,
+    darkSurface: Boolean = true
+) {
     val widths = remember { intArrayOf(2, 1, 1, 3, 1, 2, 1, 1, 2, 1, 3, 1, 1, 2, 2, 1, 1, 3, 2, 1, 1, 2, 1, 1, 3, 1, 2, 2) }
-    val barColor = com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.80f)
+    val barColor = if (darkSurface) {
+        com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.80f)
+    } else {
+        Color(0xFF1D322B).copy(alpha = 0.78f)
+    }
+    val fillColor = if (darkSurface) Color(0x33050C0A) else Color(0x4AFBF7EE)
+    val borderColor = if (darkSurface) {
+        com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.28f)
+    } else {
+        DecoGold.copy(alpha = 0.42f)
+    }
+    val textColor = if (darkSurface) {
+        DecoPaperCream.copy(alpha = 0.78f)
+    } else {
+        Color(0xFF1D322B).copy(alpha = 0.76f)
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
-            .background(Color(0x33050C0A))
-            .border(0.6.dp, com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.28f), RoundedCornerShape(2.dp))
+            .background(fillColor)
+            .border(0.6.dp, borderColor, RoundedCornerShape(2.dp))
             .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 3.dp)
     ) {
         Canvas(Modifier.size(width = 48.dp, height = 17.dp)) {
@@ -479,7 +498,7 @@ fun BarcodeTag(code: String, modifier: Modifier = Modifier) {
         }
         Text(
             code,
-            style = EditorialText.data(6.8.sp, DecoPaperCream.copy(alpha = 0.78f))
+            style = EditorialText.data(6.8.sp, textColor)
                 .copy(lineHeight = 8.sp, letterSpacing = 0.9.sp)
         )
     }

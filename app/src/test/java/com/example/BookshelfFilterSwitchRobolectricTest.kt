@@ -551,8 +551,14 @@ class BookshelfFilterSwitchRobolectricTest {
             kotlin.math.abs(cardBounds.center.x - pagerBounds.center.x) <= 3f
         )
 
-        // 右侧竖向年份索引尺可见，点击 2023 年迅速滚动到位
-        composeRule.onNodeWithTag("vertical_year_index_rail").assertIsDisplayed()
+        // 右侧竖向年份索引尺与封面互不重叠且留有清晰间隔，封面刊号改为期号去重排版
+        val railBounds = composeRule.onNodeWithTag("vertical_year_index_rail").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Right index rail should not overlap the cover card (cardRight=${cardBounds.right}, railLeft=${railBounds.left})",
+            railBounds.left >= cardBounds.right - 1f
+        )
+        composeRule.onNodeWithText("ISSUE 01 · 丙午年刊", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("year_wheel_2023").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("yearbook_card_2023").assertIsDisplayed()
