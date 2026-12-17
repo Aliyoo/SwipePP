@@ -69,7 +69,7 @@
 ### 轻量回顾与年度珍藏
 
 - 「回看这一年」按单年抽取少量照片；全局轻量回顾支持随机回顾与「往年今日」。
-- 每轮只取少量照片，不显示剩余总量；左右翻页不改动状态，上滑移出、下滑留下，并可珍藏。
+- 每轮只取少量照片，不显示剩余总量；左右翻页与日期线预览不改动状态，年度队列按日期翻阅，操作只通过留下/珍藏/移出印章显式提交。
 - 支持屏蔽日期区间、排除视频、截图/录屏与文档；回顾进度保存在本机，媒体暂时不可访问时不会误删状态。
 - 年度珍藏结合用户已珍藏内容、画质、地点、连拍最佳帧与智能标签做确定性推荐；推荐只提示，不自动改写收藏状态。
 
@@ -268,7 +268,7 @@ KEY_PASSWORD    # keyAlias 固定为 upload
 
 ## 测试与 CI
 
-- `app/src/test/java/com/example/`：66 个 Kotlin 测试文件、约 370 个 `@Test`，覆盖 editorial 年鉴、排序、清理会话持久化、撤销、封面拼图、相似分组、语义搜索、OCR、私密加密、压缩恢复、地图几何、轻量回顾、主题/大字体与 Room 派生逻辑。
+- `app/src/test/java/com/example/`：67 个 Kotlin 测试文件、约 374 个 `@Test`，覆盖 editorial 年鉴、排序、清理会话持久化、撤销、封面拼图、相似分组、语义搜索、OCR、私密加密、压缩恢复、地图几何、轻量回顾、主题/大字体与 Room 派生逻辑。
 - `app/src/androidTest/java/com/example/`：12 个设备测试文件，覆盖 MediaStore 身份、压缩恢复、私密影集、视频灯箱、地图元数据、月清理、审稿台动作和完整 editorial 模拟器走查。
 - 主 CI：[android-ci.yml](.github/workflows/android-ci.yml) 在 `main`、PR 和功能分支上运行硬编码字符串检查、单元/Robolectric 测试、Lint 与 Debug 构建。
 - 额外模拟器巡检脚本位于 `tools/ci/`；其中部分 GitHub workflow 仍保留历史分支触发条件，editorial tour 支持手动 dispatch，其余主要按原有分支/PR 场景或本地脚本运行。

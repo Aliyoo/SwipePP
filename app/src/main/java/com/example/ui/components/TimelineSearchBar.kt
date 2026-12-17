@@ -186,6 +186,7 @@ fun TimelineGlobalSearchBar(
     smartTagAttemptedCount: Int = 0,
     smartTagRunTotalCount: Int = 0,
     showResultCount: Boolean = true,
+    showBackgroundProgress: Boolean = true,
     belowSearch: @Composable () -> Unit = {},
     trailingSearchAction: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -312,46 +313,48 @@ fun TimelineGlobalSearchBar(
         belowSearch()
 
         // 首屏信息层级：模型下载与智能索引同属后台索引状态，合并为单行弱 meta，
-        // 不再让两行进度连续占据画廊首屏。
-        val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
-        val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
-        val showIndexingLine = downloadingModels.isNotEmpty() || (isIndexingSmartTags && smartTagRunTotalCount > 0)
-        AnimatedVisibility(
-            visible = showIndexingLine,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically()
-        ) {
-            val statusParts = buildList {
-                if (downloadingModels.isNotEmpty()) {
-                    val downloaded = downloadingModels.sumOf { it.downloadedBytes }
-                    val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
-                    add(stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()))
-                }
-                if (isIndexingSmartTags && smartTagRunTotalCount > 0) {
-                    add(stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount))
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
-                    .testTag("timeline_smart_tag_indexing_indicator"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        // 只在用户主动使用视觉检索时展示，不让后台维护抢占普通浏览。
+        if (showBackgroundProgress) {
+            val modelStatuses by ModelDistributionManager.downloadStatuses.collectAsState()
+            val downloadingModels = modelStatuses.values.filter { it.phase == ModelDownloadPhase.DOWNLOADING }
+            val showIndexingLine = downloadingModels.isNotEmpty() || (isIndexingSmartTags && smartTagRunTotalCount > 0)
+            AnimatedVisibility(
+                visible = showIndexingLine,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
             ) {
-                DecoIcon(
-                    kind = DecoIconKind.LABEL,
-                    color = DecoGold.copy(alpha = 0.85f),
-                    iconSize = 13.dp
-                )
-                Text(
-                    text = statusParts.joinToString(" · "),
-                    style = DecoType.Meta,
-                    color = DecoInkOnGround.copy(alpha = 0.68f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("timeline_model_download_indicator")
-                )
+                val statusParts = buildList {
+                    if (downloadingModels.isNotEmpty()) {
+                        val downloaded = downloadingModels.sumOf { it.downloadedBytes }
+                        val total = downloadingModels.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                        add(stringResource(R.string.privacy_model_downloading, (downloaded * 100 / total).toInt()))
+                    }
+                    if (isIndexingSmartTags && smartTagRunTotalCount > 0) {
+                        add(stringResource(R.string.gallery_semantic_run_progress, smartTagAttemptedCount, smartTagRunTotalCount))
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp)
+                        .testTag("timeline_smart_tag_indexing_indicator"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.LABEL,
+                        color = DecoGold.copy(alpha = 0.85f),
+                        iconSize = 13.dp
+                    )
+                    Text(
+                        text = statusParts.joinToString(" · "),
+                        style = DecoType.Meta,
+                        color = DecoInkOnGround.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("timeline_model_download_indicator")
+                    )
+                }
             }
         }
 

@@ -36,9 +36,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -57,7 +59,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -188,14 +192,13 @@ fun BurstGalleryGrid(
     showTopFloatingMonthStamp: Boolean = true,
     onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null,
     onAtTopChanged: ((Boolean) -> Unit)? = null,
+    galleryRouteIsActive: Boolean? = null,
     modifier: Modifier = Modifier
 ) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val leadingCount = if (leadingContent == null) 0 else 1
-    val gridState = rememberLazyGridState()
-    val waterfallListState = rememberLazyListState()
     val scrubRailBottomInset = contentPadding.calculateBottomPadding().coerceAtLeast(16.dp)
 
     var internalZoomTier by rememberSaveable(columns) {
@@ -203,23 +206,6 @@ fun BurstGalleryGrid(
     }
     val activeZoomTier = zoomTier ?: internalZoomTier
     val effectiveGridColumns = if (activeZoomTier.isWaterfall) columns else activeZoomTier.gridColumns()
-
-    if (onAtTopChanged != null) {
-        val isAtTop by remember(activeZoomTier.isWaterfall) {
-            derivedStateOf {
-                if (activeZoomTier.isWaterfall) {
-                    waterfallListState.firstVisibleItemIndex == 0 &&
-                        waterfallListState.firstVisibleItemScrollOffset == 0
-                } else {
-                    gridState.firstVisibleItemIndex == 0 &&
-                        gridState.firstVisibleItemScrollOffset == 0
-                }
-            }
-        }
-        LaunchedEffect(isAtTop, onAtTopChanged) {
-            onAtTopChanged(isAtTop)
-        }
-    }
 
     var zoomHudPulseToken by remember { mutableIntStateOf(0) }
     var showZoomHud by remember { mutableStateOf(false) }
@@ -285,6 +271,126 @@ fun BurstGalleryGrid(
             )
         } else {
             null
+        }
+    }
+
+    // Navigation's default saver only keeps index/offset; removing a photo above the
+    // viewport can put a different print at that index. Keep a small logical anchor
+    // and resolve it against the live keys before laying the gallery out again.
+    var gridCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
+        mutableStateOf(GalleryScrollCheckpoint())
+    }
+    var waterfallCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
+        mutableStateOf(GalleryScrollCheckpoint())
+    }
+    val trailingCount = if (trailingContent == null) 0 else 1
+
+    fun gridKeyAt(index: Int): String? {
+        if (leadingCount > 0 && index == 0) return "gallery_leading_content"
+        val itemIndex = index - leadingCount
+        val itemCount = when {
+            sheetItems != null -> sheetItems.size
+            clusterLayout != null -> clusterLayout.gridItems.size
+            else -> entries.size
+        }
+        if (trailingCount > 0 && itemIndex == itemCount) return "gallery_trailing_content"
+        return when {
+            sheetItems != null -> sheetItems.getOrNull(itemIndex)?.key
+            clusterLayout != null -> clusterLayout.gridItems.getOrNull(itemIndex)?.stableKey
+            else -> entries.getOrNull(itemIndex)?.stableKey
+        }
+    }
+
+    fun waterfallKeyAt(index: Int): String? {
+        if (leadingCount > 0 && index == 0) return "gallery_leading_content"
+        return when (val row = waterfallLayout?.rows?.getOrNull(index - leadingCount)) {
+            is WaterfallRowItem.JustifiedPhotos -> row.cells.firstOrNull()?.entry?.stableKey ?: row.stableKey
+            is WaterfallRowItem.ExpandedBurst -> row.burst.stableKey
+            is WaterfallRowItem.MonthHeader -> row.stableKey
+            is WaterfallRowItem.DayHeader -> row.stableKey
+            null -> null
+        }
+    }
+
+    val gridItemCount = when {
+        sheetItems != null -> sheetItems.size
+        clusterLayout != null -> clusterLayout.gridItems.size
+        else -> entries.size
+    } + leadingCount + trailingCount
+    val gridState = if (galleryRouteIsActive != null) {
+        remember {
+            val initial = resolveGalleryCheckpoint(gridCheckpoint, gridItemCount, ::gridKeyAt)
+            LazyGridState(initial.first, initial.second)
+        }
+    } else {
+        rememberLazyGridState()
+    }
+    val waterfallListState = if (galleryRouteIsActive != null) {
+        remember {
+            val rows = waterfallLayout?.rows.orEmpty()
+            fun waterfallIndex(key: String): Int = when {
+                leadingCount > 0 && key == "gallery_leading_content" -> 0
+                key.isEmpty() -> -1
+                else -> rows.indices.firstOrNull { rowIndex ->
+                    when (val row = rows[rowIndex]) {
+                        is WaterfallRowItem.JustifiedPhotos -> row.cells.any { it.entry.stableKey == key }
+                        else -> waterfallKeyAt(rowIndex + leadingCount) == key
+                    }
+                }?.plus(leadingCount) ?: -1
+            }
+            val anchorIndex = waterfallIndex(waterfallCheckpoint.anchor)
+            val neighborIndex = if (anchorIndex < 0) waterfallIndex(waterfallCheckpoint.next) else -1
+            LazyListState(
+                (if (anchorIndex >= 0) anchorIndex else if (neighborIndex >= 0) neighborIndex else waterfallCheckpoint.index)
+                    .coerceIn(0, (rows.size + leadingCount - 1).coerceAtLeast(0)),
+                if (anchorIndex >= 0 || neighborIndex < 0) waterfallCheckpoint.offset else 0
+            )
+        }
+    } else {
+        rememberLazyListState()
+    }
+
+    LaunchedEffect(galleryRouteIsActive, activeZoomTier.isWaterfall, sheetItems, clusterLayout, waterfallLayout, entries) {
+        if (galleryRouteIsActive != true) return@LaunchedEffect
+        if (activeZoomTier.isWaterfall) {
+            snapshotFlow {
+                val index = waterfallListState.firstVisibleItemIndex
+                if (waterfallListState.layoutInfo.visibleItemsInfo.isEmpty()) null
+                else GalleryScrollCheckpoint(
+                    anchor = waterfallKeyAt(index).orEmpty(),
+                    next = waterfallKeyAt(index + 1).orEmpty(),
+                    index = index,
+                    offset = waterfallListState.firstVisibleItemScrollOffset
+                )
+            }.collect { checkpoint -> if (checkpoint != null) waterfallCheckpoint = checkpoint }
+        } else {
+            snapshotFlow {
+                val index = gridState.firstVisibleItemIndex
+                if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) null
+                else GalleryScrollCheckpoint(
+                    anchor = gridKeyAt(index).orEmpty(),
+                    next = gridKeyAt(index + 1).orEmpty(),
+                    index = index,
+                    offset = gridState.firstVisibleItemScrollOffset
+                )
+            }.collect { checkpoint -> if (checkpoint != null) gridCheckpoint = checkpoint }
+        }
+    }
+
+    if (onAtTopChanged != null) {
+        val isAtTop by remember(activeZoomTier.isWaterfall) {
+            derivedStateOf {
+                if (activeZoomTier.isWaterfall) {
+                    waterfallListState.firstVisibleItemIndex == 0 &&
+                        waterfallListState.firstVisibleItemScrollOffset == 0
+                } else {
+                    gridState.firstVisibleItemIndex == 0 &&
+                        gridState.firstVisibleItemScrollOffset == 0
+                }
+            }
+        }
+        LaunchedEffect(isAtTop, onAtTopChanged) {
+            onAtTopChanged(isAtTop)
         }
     }
 
@@ -753,4 +859,29 @@ fun BurstGalleryGrid(
             }
         }
     }
+}
+
+internal data class GalleryScrollCheckpoint(
+    val anchor: String = "",
+    val next: String = "",
+    val index: Int = 0,
+    val offset: Int = 0
+)
+
+private val galleryCheckpointSaver = listSaver<GalleryScrollCheckpoint, Any>(
+    save = { listOf(it.anchor, it.next, it.index, it.offset) },
+    restore = { GalleryScrollCheckpoint(it[0] as String, it[1] as String, it[2] as Int, it[3] as Int) }
+)
+
+internal fun resolveGalleryCheckpoint(
+    checkpoint: GalleryScrollCheckpoint,
+    itemCount: Int,
+    keyAt: (Int) -> String?
+): Pair<Int, Int> {
+    fun position(key: String) = if (key.isEmpty()) null else (0 until itemCount).firstOrNull { keyAt(it) == key }
+    val anchor = position(checkpoint.anchor)
+    if (anchor != null) return anchor to checkpoint.offset
+    val next = position(checkpoint.next)
+    if (next != null) return next to 0
+    return checkpoint.index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)) to checkpoint.offset
 }

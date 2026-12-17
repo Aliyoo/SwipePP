@@ -720,25 +720,38 @@ private fun CompletionStatColumn(
 }
 
 @Composable
-internal fun MemoryReviewWaitingForMedia() {
+internal fun MemoryReviewWaitingForMedia(
+    restoring: Boolean = false,
+    onContinue: (() -> Unit)? = null
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = stringResource(R.string.memory_review_photo_unavailable),
+            text = stringResource(if (restoring) R.string.memory_review_restoring_photo else R.string.memory_review_photo_unavailable),
             style = DecoType.Sheet,
             color = DecoInkOnGround,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.memory_review_progress_kept),
+            text = stringResource(if (restoring) R.string.memory_review_restoring_hint else R.string.memory_review_progress_kept),
             style = DecoType.Reading,
             color = DecoInkOnGround.copy(alpha = 0.66f),
             textAlign = TextAlign.Center
         )
+        if (onContinue != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            TextButton(onClick = onContinue) {
+                Text(
+                    stringResource(R.string.memory_review_skip_unavailable),
+                    style = DecoType.Action,
+                    color = DecoGold
+                )
+            }
+        }
     }
 }
 

@@ -3588,6 +3588,8 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun applyUndoSnapshotRestore(snapshot: UndoSnapshot, triggeredByShake: Boolean, onCompleted: (Boolean) -> Unit) {
+        // Let the previously queued cleaner decision reach Room before rolling it back.
+        if (snapshot.cleanerSessionId != null) enqueueCleanerSessionMutation { }.await()
         val ids = snapshot.photoStates.map { it.photoId }.distinct()
         val rows = repository.getPhotosByIds(ids)
         if (rows.size != ids.size || !validateSelection(rows)) {

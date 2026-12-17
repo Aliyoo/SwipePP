@@ -62,6 +62,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import android.os.Bundle
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -415,7 +416,7 @@ fun GalleryScreen(
     modifier: Modifier = Modifier
 ) {
     val hapticEngine = rememberHapticEngine()
-    var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expandedBurstIds by rememberSaveable(stateSaver = galleryExpandedBurstsSaver) { mutableStateOf(emptySet<String>()) }
     var smartFilter by rememberSaveable { mutableStateOf(GallerySmartFilter.ALL) }
     var selectedAlbumFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
@@ -1575,9 +1576,10 @@ fun GalleryScreen(
                                                 },
                                                 selectedAlbum = selectedAlbumFilter,
                                                 onClearAlbum = { selectedAlbumFilter = null },
-                                                isIndexingSmartTags = uiState.isIndexingSmartTags,
-                                                smartTagAttemptedCount = uiState.smartTagAttemptedCount,
-                                                smartTagRunTotalCount = uiState.smartTagRunTotalCount
+                                                isIndexingSmartTags = visualQuery.isNotBlank() && uiState.isIndexingSmartTags,
+                                                smartTagAttemptedCount = if (visualQuery.isNotBlank()) uiState.smartTagAttemptedCount else 0,
+                                                smartTagRunTotalCount = if (visualQuery.isNotBlank()) uiState.smartTagRunTotalCount else 0,
+                                                showBackgroundProgress = visualQuery.isNotBlank()
                                             )
 
                                             if (visualQuery.isNotBlank()) {
@@ -1999,6 +2001,7 @@ fun GalleryScreen(
                             trailingContent = null,
                             showTopFloatingMonthStamp = false,
                             onActiveClusterChanged = { activeMonthCluster = it },
+                            galleryRouteIsActive = isGalleryActive,
                             onAtTopChanged = { atTop ->
                                 if (atTop && isHeaderCollapsed) {
                                     isHeaderCollapsed = false
@@ -2369,3 +2372,8 @@ fun GalleryScreen(
         )
     }
 }
+
+private val galleryExpandedBurstsSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)
