@@ -76,6 +76,7 @@ class GallerySimilarityEditorialTest {
                 }
             }
         }
+        composeRule.onNodeWithTag("gallery_special_filter_button").performClick()
         composeRule.onNodeWithTag("gallery_quick_similar_photos").performClick()
         composeRule.onNodeWithTag("gallery_similarity_counts").assertTextEquals("1 组 / 4 张")
         composeRule.onNodeWithTag("gallery_zoom_tier_toggle").assertDoesNotExist()

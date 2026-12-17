@@ -184,6 +184,8 @@ fun BurstGalleryGrid(
     readingAnchor: Long? = null,
     contactSheet: Boolean = false,
     trailingContent: (@Composable () -> Unit)? = null,
+    showTopFloatingMonthStamp: Boolean = true,
+    onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
     val haptic = LocalHapticFeedback.current
@@ -226,6 +228,24 @@ fun BurstGalleryGrid(
         }
     } else {
         null
+    }
+
+    val sheetClusterLayout = remember(clusterLayout, sheetItems) {
+        if (clusterLayout == null || sheetItems == null) {
+            null
+        } else {
+            val remappedClusters = ArrayList<MonthlyClusterSummary>(clusterLayout.clusters.size)
+            for (index in sheetItems.indices) {
+                val item = sheetItems[index]
+                if (item is SheetItem.Roll) {
+                    remappedClusters.add(item.divider.cluster.copy(firstGridIndex = index))
+                }
+            }
+            TimelineClusterLayout(
+                gridItems = clusterLayout.gridItems,
+                clusters = remappedClusters
+            )
+        }
     }
 
     val waterfallLayout = remember(
@@ -421,20 +441,24 @@ fun BurstGalleryGrid(
                             listState = waterfallListState,
                             clusterLayout = waterfallLayout.clusterLayout,
                             leadingItemCount = leadingCount,
+                            totalScrollableItemCount = waterfallLayout.rows.size,
+                            showTopFloatingStamp = showTopFloatingMonthStamp,
+                            onActiveClusterChanged = onActiveClusterChanged,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
             } else if (sheetItems != null) {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(effectiveGridColumns),
-                    contentPadding = PaddingValues(
-                        top = contentPadding.calculateTopPadding(),
-                        bottom = contentPadding.calculateBottomPadding()
-                    ),
-                    modifier = Modifier.fillMaxSize().testTag("contact_sheet")
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(effectiveGridColumns),
+                        contentPadding = PaddingValues(
+                            top = contentPadding.calculateTopPadding(),
+                            bottom = contentPadding.calculateBottomPadding()
+                        ),
+                        modifier = Modifier.fillMaxSize().testTag("contact_sheet")
+                    ) {
                     if (leadingContent != null) {
                         item(key = "gallery_leading_content", span = { GridItemSpan(maxLineSpan) }) {
                             leadingContent()
@@ -522,6 +546,18 @@ fun BurstGalleryGrid(
                         }
                     }
                 }
+                if (showMonthStampOverlay && sheetClusterLayout != null) {
+                    TimelineMonthStampOverlay(
+                        gridState = gridState,
+                        clusterLayout = sheetClusterLayout,
+                        leadingItemCount = leadingCount,
+                        totalScrollableItemCount = sheetItems.size,
+                        showTopFloatingStamp = showTopFloatingMonthStamp,
+                        onActiveClusterChanged = onActiveClusterChanged,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             } else if (showMonthStampOverlay && clusterLayout != null) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyVerticalGrid(
@@ -604,6 +640,8 @@ fun BurstGalleryGrid(
                         gridState = gridState,
                         clusterLayout = clusterLayout,
                         leadingItemCount = leadingCount,
+                        showTopFloatingStamp = showTopFloatingMonthStamp,
+                        onActiveClusterChanged = onActiveClusterChanged,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -248,13 +249,14 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
         assertTrue(resetGlobalFilterCalled)
 
-        // Every category is in the same horizontal strip, not in a More popup.
-        composeRule.onNodeWithTag("gallery_more_views_button").assertDoesNotExist()
-        val tabs = composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
-        tabs.performScrollToNode(hasTestTag("gallery_quick_special_formats"))
-        composeRule.onNodeWithTag("gallery_quick_special_formats").assertIsDisplayed()
-        tabs.performScrollToNode(hasTestTag("gallery_quick_bursts"))
-        composeRule.onNodeWithTag("gallery_quick_bursts").performClick().assertIsSelected()
+        // Scheme A 3-entry core bar + grouped Special Filter drawer
+        composeRule.onNodeWithTag("gallery_quick_smart_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_quick_all").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("gallery_quick_treasured").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_special_filter_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gallery_special_filter_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_quick_bursts").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Frozen scope confirmation sends only the filtered burst photos into ArcCleaner
@@ -263,6 +265,43 @@ class RefactoringVerificationTest {
         composeRule.waitForIdle()
         assertEquals("整理 · 连拍组", launchedCustomTitle)
         assertEquals(setOf(1L, 2L), launchedCustomIds)
+    }
+
+    @Test
+    fun galleryScreen_schemeATreasureShowcaseAndRestoredContactSheetScrubFlag() {
+        val m1 = photo(11L, year = 2025, month = 5).copy(isFavorite = true)
+        val m2 = photo(12L, year = 2024, month = 11).copy(isFavorite = false)
+        val entries = LibraryDerivationEngine.buildGalleryEntries(listOf(m1, m2))
+        val uiState = FlipYearUiState(
+            isLoading = false,
+            mediaAccessLevel = MediaAccessLevel.FULL,
+            allPhotos = listOf(m1, m2),
+            allAccessiblePhotos = listOf(m1, m2),
+            galleryEntries = entries
+        )
+
+        composeRule.setContent {
+            FlipYearTheme {
+                GalleryScreen(
+                    uiState = uiState,
+                    onSelectBestInBurst = { _, _ -> },
+                    onKeepBestInBurst = { _, _ -> },
+                    onKeepPhoto = { _, _ -> },
+                    onTrashPhoto = {},
+                    onLoadDemoArchive = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Restored right-edge fast-scrub date flag renders in default Contact Sheet mode when >= 2 months exist
+        composeRule.onNodeWithTag("timeline_scroll_rail_flag").assertIsDisplayed()
+        // Scheme A teaser banner renders at top of ALL view and navigates into curated Treasure showcase
+        composeRule.onNodeWithTag("gallery_treasure_teaser_banner").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("gallery_quick_treasured").assertIsSelected()
+        composeRule.onNodeWithTag("gallery_treasure_curated_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("gallery_treasure_review_button").assertIsDisplayed()
     }
 
     @Test

@@ -1104,4 +1104,25 @@
     <string name="private_album_unlock_unavailable">此设备尚未设置锁屏密码或生物识别，请先在系统设置中开启后再解锁。</string>
     <string name="private_album_unlock_failed">身份验证未完成，请重试。</string>
     <string name="back_parent_memory_review">轻量回顾</string>
+    <string name="gallery_tab_all_sheets">全部印样</string>
+    <string name="gallery_tab_treasure_label">珍藏</string>
+    <string name="gallery_tab_special_filters">专项筛查</string>
+    <string name="gallery_special_filter_drawer_title">专项筛查</string>
+    <string name="gallery_special_group_darkroom">暗房直达</string>
+    <string name="gallery_special_group_cleanup">空间清理</string>
+    <string name="gallery_special_group_traits">媒体特征</string>
+    <string name="gallery_special_filter_clear_cd">清除专项筛查</string>
+    <string name="gallery_special_filter_reset_all">恢复全部印样</string>
+    <string name="gallery_treasure_teaser_kicker">CURATED ARCHIVE · 珍藏特展</string>
+    <string name="gallery_treasure_teaser_title">已收录 %1$d 帧心头好</string>
+    <string name="gallery_treasure_teaser_action">进入</string>
+    <string name="gallery_treasure_header_kicker">CURATED TREASURE · 馆藏精选</string>
+    <string name="gallery_treasure_header_title">已珍藏 %1$d 帧 · %2$d 卷时光</string>
+    <string name="gallery_treasure_review_cta">重温珍藏</string>
+    <string name="gallery_search_open_cd">展开搜索</string>
+    <string name="gallery_search_close_cd">收起搜索</string>
+    <string name="gallery_sticky_expand_cd">展开画廊顶栏</string>
+    <string name="gallery_tools_similar">相似照片</string>
+    <string name="gallery_tools_similar_count">%1$d 组相似照片可对比精选</string>
+    <string name="gallery_tools_similar_empty">建立或查看相似照片分组</string>
 </resources>

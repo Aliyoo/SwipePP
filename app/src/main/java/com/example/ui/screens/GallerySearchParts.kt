@@ -150,7 +150,6 @@ import com.example.ui.screens.gallery.BulkMoveDestinationSheet
 import com.example.ui.screens.gallery.FloatingBulkActionBar
 import com.example.ui.screens.gallery.GalleryMoreBatchActionsSheet
 import com.example.ui.screens.gallery.GallerySelectionTopBar
-import com.example.ui.screens.gallery.GalleryEditorialTabs
 import com.example.ui.screens.gallery.GalleryActionsDrawer
 import com.example.ui.screens.gallery.GalleryAccessStatusDrawer
 import com.example.ui.screens.gallery.GalleryDrawerAction

@@ -443,13 +443,19 @@ fun TimelineMonthStampOverlay(
     gridState: LazyGridState,
     clusterLayout: TimelineClusterLayout,
     modifier: Modifier = Modifier,
-    leadingItemCount: Int = 0
+    leadingItemCount: Int = 0,
+    totalScrollableItemCount: Int = clusterLayout.gridItems.size,
+    showTopFloatingStamp: Boolean = true,
+    onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null
 ) {
     TimelineMonthStampOverlayCore(
         firstVisibleIndexProvider = { (gridState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { gridState.isScrollInProgress },
         onScrollToIndex = { targetIndex -> gridState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
+        totalScrollableItemCount = totalScrollableItemCount,
+        showTopFloatingStamp = showTopFloatingStamp,
+        onActiveClusterChanged = onActiveClusterChanged,
         modifier = modifier
     )
 }
@@ -459,13 +465,19 @@ fun TimelineMonthStampOverlay(
     listState: LazyListState,
     clusterLayout: TimelineClusterLayout,
     modifier: Modifier = Modifier,
-    leadingItemCount: Int = 0
+    leadingItemCount: Int = 0,
+    totalScrollableItemCount: Int = clusterLayout.gridItems.size,
+    showTopFloatingStamp: Boolean = true,
+    onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)? = null
 ) {
     TimelineMonthStampOverlayCore(
         firstVisibleIndexProvider = { (listState.firstVisibleItemIndex - leadingItemCount).coerceAtLeast(0) },
         isScrollingProvider = { listState.isScrollInProgress },
         onScrollToIndex = { targetIndex -> listState.scrollToItem(targetIndex + leadingItemCount) },
         clusterLayout = clusterLayout,
+        totalScrollableItemCount = totalScrollableItemCount,
+        showTopFloatingStamp = showTopFloatingStamp,
+        onActiveClusterChanged = onActiveClusterChanged,
         modifier = modifier
     )
 }
@@ -476,15 +488,26 @@ private fun TimelineMonthStampOverlayCore(
     isScrollingProvider: () -> Boolean,
     onScrollToIndex: suspend (Int) -> Unit,
     clusterLayout: TimelineClusterLayout,
+    totalScrollableItemCount: Int,
+    showTopFloatingStamp: Boolean,
+    onActiveClusterChanged: ((MonthlyClusterSummary?) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    if (clusterLayout.clusters.isEmpty()) return
+    if (clusterLayout.clusters.isEmpty()) {
+        LaunchedEffect(onActiveClusterChanged) {
+            onActiveClusterChanged?.invoke(null)
+        }
+        return
+    }
 
     val gold = DecoGold
     val verm = DecoVerm
     val cream = DecoPaperCream
     val mat = DecoMat
     val ink = DecoInkOnGround
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val reducedMotion = com.example.ui.theme.LocalMotion.current.reduced
+    val maxScrollIndex = (totalScrollableItemCount - 1).coerceAtLeast(1)
 
     val activeCluster by remember(clusterLayout) {
         derivedStateOf {
@@ -494,11 +517,14 @@ private fun TimelineMonthStampOverlayCore(
     val isScrolling by remember {
         derivedStateOf { isScrollingProvider() }
     }
-    val scrollProgressFraction by remember(clusterLayout) {
+    val scrollProgressFraction by remember(clusterLayout, maxScrollIndex) {
         derivedStateOf {
-            val maxIndex = (clusterLayout.gridItems.size - 1).coerceAtLeast(1)
-            (firstVisibleIndexProvider().toFloat() / maxIndex.toFloat()).coerceIn(0f, 1f)
+            (firstVisibleIndexProvider().toFloat() / maxScrollIndex.toFloat()).coerceIn(0f, 1f)
         }
+    }
+
+    LaunchedEffect(activeCluster, onActiveClusterChanged) {
+        onActiveClusterChanged?.invoke(activeCluster)
     }
 
     var lingerVisible by remember { mutableStateOf(false) }
@@ -507,242 +533,275 @@ private fun TimelineMonthStampOverlayCore(
     // While dragging, dragFraction drives both the flag position and the grid scroll.
     var isDraggingFlag by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf(0f) }
+    var lastHapticClusterKey by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     // Keep the elevated active scroll stamp visible briefly after a fling or a
-    // flag scrub settles — re-armed on drag end so the overlay lingers ~2s.
+    // flag scrub settles — re-armed on drag end so the overlay lingers ~1.8s.
     LaunchedEffect(isScrolling, isDraggingFlag) {
         if (isScrolling || isDraggingFlag) {
             lingerVisible = true
         } else {
-            delay(2200L)
+            delay(1800L)
             lingerVisible = false
         }
     }
 
     val currentCluster = activeCluster ?: return
+    LaunchedEffect(isDraggingFlag, currentCluster.yearMonthKey) {
+        if (isDraggingFlag) {
+            if (lastHapticClusterKey != null && lastHapticClusterKey != currentCluster.yearMonthKey) {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            }
+            lastHapticClusterKey = currentCluster.yearMonthKey
+        } else {
+            lastHapticClusterKey = null
+        }
+    }
+
     // Stamp visibility follows the scroll-rail flag: while scrolling/dragging +
     // a short post-fling linger — never parked at top.
-    val showFloatingStamp = isScrolling || lingerVisible || isDraggingFlag
+    val showFloatingStamp = showTopFloatingStamp && (isScrolling || lingerVisible || isDraggingFlag)
     val stampAccessibilityDesc = "${currentCluster.stampLabel}，${currentCluster.compactSummaryText}"
 
-    Box(modifier = modifier.fillMaxSize()) {
-        // Top-Center Floating Deco Monthly Summary Stamp + Tap-to-Jump Month Ribbon
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
-        ) {
-            AnimatedVisibility(
-                visible = showFloatingStamp,
-                enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) +
-                    slideInVertically(
-                        initialOffsetY = { -it / 2 },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ) +
-                    scaleIn(initialScale = 0.92f, animationSpec = tween(MotionTokens.FADE_IN_MS)),
-                exit = fadeOut(tween(MotionTokens.PAGE_OUT_MS)) +
-                    slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(MotionTokens.FADE_IN_MS)) +
-                    scaleOut(targetScale = 0.95f, animationSpec = tween(MotionTokens.FADE_IN_MS))
-            ) {
-                val stampScale by animateFloatAsState(
-                    targetValue = if (isScrolling) 1.03f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "timeline_stamp_scale"
-                )
+    // Compute year boundary markers along the right-edge scrub rail so multi-year libraries
+    // get subtle gilded anchors matching the Bookshelf vertical year rail.
+    val yearTickFractions = remember(clusterLayout.clusters, maxScrollIndex) {
+        val seenYears = HashSet<Int>()
+        buildList {
+            for (cluster in clusterLayout.clusters) {
+                if (seenYears.add(cluster.year)) {
+                    add(cluster.year to (cluster.firstGridIndex.toFloat() / maxScrollIndex.toFloat()).coerceIn(0f, 1f))
+                }
+            }
+        }
+    }
 
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = stampScale
-                            scaleY = stampScale
-                        }
-                        .widthIn(max = 356.dp)
-                        .heightIn(min = 48.dp)
-                        .drawBehind {
-                            // Subtle soft grounded drop halo without RenderNode elevation shadow cost
-                            drawRoundRect(
-                                color = DecoScrimInk.copy(alpha = 0.26f),
-                                topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
-                                size = Size(size.width - 2.dp.toPx(), size.height),
-                                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+    Box(modifier = modifier.fillMaxSize()) {
+        if (showTopFloatingStamp) {
+            // Top-Center Floating Deco Monthly Summary Stamp + Tap-to-Jump Month Ribbon
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = showFloatingStamp,
+                    enter = fadeIn(tween(MotionTokens.FADE_IN_MS)) +
+                        slideInVertically(
+                            initialOffsetY = { -it / 2 },
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow
                             )
-                        }
-                        .clip(StampOverlayShape)
-                        .background(mat)
-                        .drawBehind {
-                            // 金双线画框第二线：3dp 内衬处的 1dp 弱金发丝环
-                            val inset = 3.dp.toPx()
-                            drawRoundRect(
-                                color = gold.copy(alpha = 0.40f),
-                                topLeft = Offset(inset, inset),
-                                size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                                cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                                style = Stroke(width = 1.dp.toPx())
-                            )
-                        }
-                        .border(width = 1.5.dp, color = gold, shape = StampOverlayShape)
-                        .semantics { contentDescription = stampAccessibilityDesc }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                        .testTag("timeline_month_stamp_overlay")
+                        ) +
+                        scaleIn(initialScale = 0.92f, animationSpec = tween(MotionTokens.FADE_IN_MS)),
+                    exit = fadeOut(tween(MotionTokens.PAGE_OUT_MS)) +
+                        slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(MotionTokens.FADE_IN_MS)) +
+                        scaleOut(targetScale = 0.95f, animationSpec = tween(MotionTokens.FADE_IN_MS))
                 ) {
-                    AnimatedContent(
-                        targetState = currentCluster,
-                        transitionSpec = {
-                            val movingOlder = (targetState.year * 12 + targetState.month) <
-                                (initialState.year * 12 + initialState.month)
-                            if (movingOlder) {
-                                (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
-                                    (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
-                            } else {
-                                (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
-                                    (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
+                    val stampScale by animateFloatAsState(
+                        targetValue = if (isScrolling && !reducedMotion) 1.03f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "timeline_stamp_scale"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = stampScale
+                                scaleY = stampScale
                             }
-                        },
-                        contentKey = { it.yearMonthKey },
-                        label = "timeline_month_stamp_roll"
-                    ) { cluster ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // 朱红小方章日历徽（纸黄只压朱红底 —— 可读性红线允许组合）
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(verm)
-                                    .border(1.dp, VermTagCreamRim, RoundedCornerShape(3.dp))
-                            ) {
-                                DecoIcon(
-                                    kind = DecoIconKind.CALENDAR,
-                                    color = cream,
-                                    iconSize = 15.dp
+                            .widthIn(max = 356.dp)
+                            .heightIn(min = 48.dp)
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = DecoScrimInk.copy(alpha = 0.26f),
+                                    topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
+                                    size = Size(size.width - 2.dp.toPx(), size.height),
+                                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                                 )
                             }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .clip(StampOverlayShape)
+                            .background(mat)
+                            .drawBehind {
+                                val inset = 3.dp.toPx()
+                                drawRoundRect(
+                                    color = gold.copy(alpha = 0.40f),
+                                    topLeft = Offset(inset, inset),
+                                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                                    style = Stroke(width = 1.dp.toPx())
+                                )
+                            }
+                            .border(width = 1.5.dp, color = gold, shape = StampOverlayShape)
+                            .semantics { contentDescription = stampAccessibilityDesc }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("timeline_month_stamp_overlay")
+                    ) {
+                        AnimatedContent(
+                            targetState = currentCluster,
+                            transitionSpec = {
+                                val movingOlder = (targetState.year * 12 + targetState.month) <
+                                    (initialState.year * 12 + initialState.month)
+                                if (movingOlder) {
+                                    (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                                        (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { -it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
+                                } else {
+                                    (slideInVertically(tween(MotionTokens.FADE_IN_MS)) { -it / 2 } + fadeIn(tween(MotionTokens.FADE_OUT_MS))) togetherWith
+                                        (slideOutVertically(tween(MotionTokens.FADE_OUT_MS)) { it / 2 } + fadeOut(tween(MotionTokens.FADE_OUT_MS)))
+                                }
+                            },
+                            contentKey = { it.yearMonthKey },
+                            label = "timeline_month_stamp_roll"
+                        ) { cluster ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(verm)
+                                        .border(1.dp, VermTagCreamRim, RoundedCornerShape(3.dp))
                                 ) {
-                                    Text(
-                                        text = cluster.stampLabel,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp,
-                                        letterSpacing = 0.5.sp,
-                                        color = ink,
-                                        modifier = Modifier.testTag("timeline_month_stamp_label")
+                                    DecoIcon(
+                                        kind = DecoIconKind.CALENDAR,
+                                        color = cream,
+                                        iconSize = 15.dp
                                     )
-                                    Text(
-                                        text = "${stampGanZhi(cluster.year)}年",
-                                        fontSize = 12.sp,
-                                        fontFamily = DecoDisplayFontFamily,
-                                        letterSpacing = 1.2.sp,
-                                        color = gold
-                                    )
-                                    if (cluster.isCleaned) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            modifier = Modifier
-                                                .clip(JumpChipShape)
-                                                .background(gold.copy(alpha = 0.16f))
-                                                .border(1.dp, gold.copy(alpha = 0.45f), JumpChipShape)
-                                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                                        ) {
-                                            DecoIcon(
-                                                kind = DecoIconKind.CHECK_CIRCLE,
-                                                color = gold,
-                                                iconSize = 12.dp
-                                            )
-                                            Text(
-                                                text = stringResource(R.string.timeline_month_cleaned_tag),
-                                                fontSize = 12.sp,
-                                                fontFamily = DecoDisplayFontFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.8.sp,
-                                                color = gold
-                                            )
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = cluster.stampLabel,
+                                            fontFamily = DecoDisplayFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            letterSpacing = 0.5.sp,
+                                            color = ink,
+                                            modifier = Modifier.testTag("timeline_month_stamp_label")
+                                        )
+                                        Text(
+                                            text = "${stampGanZhi(cluster.year)}年",
+                                            fontSize = 12.sp,
+                                            fontFamily = DecoDisplayFontFamily,
+                                            letterSpacing = 1.2.sp,
+                                            color = gold
+                                        )
+                                        if (cluster.isCleaned) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier
+                                                    .clip(JumpChipShape)
+                                                    .background(gold.copy(alpha = 0.16f))
+                                                    .border(1.dp, gold.copy(alpha = 0.45f), JumpChipShape)
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            ) {
+                                                DecoIcon(
+                                                    kind = DecoIconKind.CHECK_CIRCLE,
+                                                    color = gold,
+                                                    iconSize = 12.dp
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.timeline_month_cleaned_tag),
+                                                    fontSize = 12.sp,
+                                                    fontFamily = DecoDisplayFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.8.sp,
+                                                    color = gold
+                                                )
+                                            }
                                         }
                                     }
-                                }
 
-                                // Monthly cluster summary telemetry row
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (cluster.photoCount > 0) {
-                                        StampMetricTag(
-                                            iconKind = DecoIconKind.PHOTO_LIBRARY,
-                                            text = "${cluster.photoCount}"
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (cluster.photoCount > 0) {
+                                            StampMetricTag(
+                                                iconKind = DecoIconKind.PHOTO_LIBRARY,
+                                                text = "${cluster.photoCount}"
+                                            )
+                                        }
+                                        if (cluster.videoCount > 0) {
+                                            StampMetricTag(
+                                                iconKind = DecoIconKind.VIDEOCAM,
+                                                text = "${cluster.videoCount}"
+                                            )
+                                        }
+                                        if (cluster.burstGroupCount > 0) {
+                                            StampMetricTag(
+                                                iconKind = DecoIconKind.BURST,
+                                                text = "${cluster.burstGroupCount}组"
+                                            )
+                                        }
+                                        Text(
+                                            text = formatStorageSize(cluster.totalBytes),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = 1.sp,
+                                            color = ink.copy(alpha = 0.66f)
                                         )
                                     }
-                                    if (cluster.videoCount > 0) {
-                                        StampMetricTag(
-                                            iconKind = DecoIconKind.VIDEOCAM,
-                                            text = "${cluster.videoCount}"
-                                        )
-                                    }
-                                    if (cluster.burstGroupCount > 0) {
-                                        StampMetricTag(
-                                            iconKind = DecoIconKind.BURST,
-                                            text = "${cluster.burstGroupCount}组"
-                                        )
-                                    }
-                                    Text(
-                                        text = formatStorageSize(cluster.totalBytes),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 1.sp,
-                                        color = ink.copy(alpha = 0.66f)
-                                    )
                                 }
                             }
-
                         }
                     }
                 }
             }
-
         }
 
-        // Persistent Right-Edge Fast-Scrub Rail — always mounted so TalkBack can discover
-        // and control timeline jumping even when the list is idle; expands into the vermilion
-        // month flag while scrolling or dragging.
+        // Persistent Right-Edge Fast-Scrub Rail — always mounted when >= 2 month clusters exist so
+        // users & TalkBack can grab/scrub directly across Contact Sheet, Waterfall, and Treasure views.
         if (clusterLayout.clusters.size >= 2) {
             val railActive = isScrolling || lingerVisible || isDraggingFlag
             val railAlpha by animateFloatAsState(
-                targetValue = if (railActive) 1f else 0.45f,
-                animationSpec = tween(MotionTokens.PAGE_OUT_MS),
+                targetValue = if (railActive) 1f else 0.48f,
+                animationSpec = tween(if (reducedMotion) 1 else MotionTokens.PAGE_OUT_MS),
                 label = "timeline_rail_idle_alpha"
+            )
+            val flagScale by animateFloatAsState(
+                targetValue = if (isDraggingFlag && !reducedMotion) 1.06f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "timeline_flag_drag_scale"
             )
 
             BoxWithConstraints(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .padding(top = 74.dp, bottom = 128.dp, end = 4.dp)
+                    .padding(
+                        top = if (showTopFloatingStamp) 74.dp else 18.dp,
+                        bottom = 108.dp,
+                        end = 4.dp
+                    )
                     .graphicsLayer { alpha = railAlpha },
                 contentAlignment = Alignment.TopEnd
             ) {
                 val trackHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-                val travelPx = (trackHeightPx - 120f).coerceAtLeast(1f)
+                val thumbReservePx = with(LocalDensity.current) { 52.dp.toPx() }
+                val travelPx = (trackHeightPx - thumbReservePx).coerceAtLeast(1f)
                 val displayFraction = if (isDraggingFlag) dragFraction else scrollProgressFraction
                 val indicatorOffsetY = (displayFraction * travelPx).roundToInt()
 
-                // 轨道：压照片暗部的 scrim 墨细线（可读性红线允许组合）
+                // 轨道：压照片暗部的细线 + 年份刻度微点
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -750,8 +809,22 @@ private fun TimelineMonthStampOverlayCore(
                         .width(3.dp)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(DecoScrimInk.copy(alpha = 0.32f))
+                        .background(DecoScrimInk.copy(alpha = if (isDraggingFlag) 0.46f else 0.28f))
                 )
+                if (railActive && yearTickFractions.size >= 2) {
+                    yearTickFractions.forEach { (_, frac) ->
+                        val tickY = (frac * travelPx + thumbReservePx * 0.5f).roundToInt()
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset { IntOffset(x = 0, y = tickY) }
+                                .padding(end = 2.dp)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(gold.copy(alpha = if (isDraggingFlag) 0.92f else 0.55f))
+                        )
+                    }
+                }
 
                 // Always-discoverable 48dp-high touch & TalkBack target
                 Box(
@@ -759,24 +832,25 @@ private fun TimelineMonthStampOverlayCore(
                     modifier = Modifier
                         .offset { IntOffset(x = 0, y = indicatorOffsetY) }
                         .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
                         .semantics {
                             contentDescription = "时间轴快速滚动条，当前${currentCluster.stampLabel}"
                             progressBarRangeInfo = ProgressBarRangeInfo(displayFraction, 0f..1f)
                             setProgress { target ->
                                 dragFraction = target.coerceIn(0f, 1f)
-                                val targetIndex =
-                                    (dragFraction * (clusterLayout.gridItems.size - 1))
-                                        .roundToInt()
-                                        .coerceAtLeast(0)
+                                val targetIndex = (dragFraction * maxScrollIndex)
+                                    .roundToInt()
+                                    .coerceIn(0, maxScrollIndex)
                                 scope.launch { onScrollToIndex(targetIndex) }
                                 true
                             }
                         }
-                        .pointerInput(travelPx, clusterLayout) {
+                        .pointerInput(travelPx, clusterLayout, maxScrollIndex) {
                             detectVerticalDragGestures(
                                 onDragStart = {
                                     isDraggingFlag = true
                                     dragFraction = scrollProgressFraction
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 },
                                 onDragEnd = { isDraggingFlag = false },
                                 onDragCancel = { isDraggingFlag = false }
@@ -784,42 +858,62 @@ private fun TimelineMonthStampOverlayCore(
                                 change.consume()
                                 dragFraction =
                                     (dragFraction + dragAmount / travelPx).coerceIn(0f, 1f)
-                                val targetIndex =
-                                    (dragFraction * (clusterLayout.gridItems.size - 1))
-                                        .roundToInt()
-                                        .coerceAtLeast(0)
+                                val targetIndex = (dragFraction * maxScrollIndex)
+                                    .roundToInt()
+                                    .coerceIn(0, maxScrollIndex)
                                 scope.launch { onScrollToIndex(targetIndex) }
                             }
                         }
                         .testTag("timeline_scroll_rail_flag")
                 ) {
                     if (railActive) {
-                        // 滚动月签：朱红小签（纸黄字 + 纸黄受光边），拖拽时受光边更亮
+                        // 滚动/拖拽月签：朱红小旗（拖拽时放大为高对比浮标并显示当月张数）
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .height(30.dp)
+                                .graphicsLayer {
+                                    scaleX = flagScale
+                                    scaleY = flagScale
+                                }
+                                .heightIn(min = if (isDraggingFlag) 36.dp else 30.dp)
                                 .clip(ScrollFlagShape)
                                 .background(verm)
                                 .border(
-                                    0.9.dp,
-                                    if (isDraggingFlag) VermTagCreamRimActive else VermTagCreamRim,
-                                    ScrollFlagShape
+                                    width = if (isDraggingFlag) 1.2.dp else 0.9.dp,
+                                    color = if (isDraggingFlag) VermTagCreamRimActive else VermTagCreamRim,
+                                    shape = ScrollFlagShape
                                 )
-                                .padding(start = 9.dp, end = 7.dp)
+                                .padding(
+                                    start = if (isDraggingFlag) 12.dp else 9.dp,
+                                    end = if (isDraggingFlag) 9.dp else 7.dp,
+                                    top = if (isDraggingFlag) 5.dp else 3.dp,
+                                    bottom = if (isDraggingFlag) 5.dp else 3.dp
+                                )
                         ) {
-                            Text(
-                                text = currentCluster.stampLabel,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                letterSpacing = 0.4.sp,
-                                color = cream
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "${currentCluster.year} · ${stampChineseMonth(currentCluster.month)}",
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (isDraggingFlag) 13.sp else 12.sp,
+                                    letterSpacing = 0.4.sp,
+                                    color = cream,
+                                    maxLines = 1
+                                )
+                                if (isDraggingFlag) {
+                                    Text(
+                                        text = "${currentCluster.totalMediaCount} 张",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = cream.copy(alpha = 0.85f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(5.dp)
+                                    .size(if (isDraggingFlag) 6.dp else 5.dp)
                                     .clip(CircleShape)
                                     .background(if (currentCluster.isCleaned) cream else gold)
                             )

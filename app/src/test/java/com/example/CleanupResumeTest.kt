@@ -113,11 +113,12 @@ class CleanupResumeTest {
                 )
             }
         }
-        val filter = compose.onNodeWithTag("timeline_search_filter_button").fetchSemanticsNode().boundsInRoot
         val toggle = compose.onNodeWithTag("gallery_zoom_tier_toggle").assertIsDisplayed()
+        val specialFilter = compose.onNodeWithTag("gallery_special_filter_button").assertIsDisplayed()
         val layout = toggle.fetchSemanticsNode().boundsInRoot
-        assertTrue(layout.center.x > filter.center.x)
-        assertEquals(filter.center.y, layout.center.y, 2f)
+        assertTrue(layout.center.x > specialFilter.fetchSemanticsNode().boundsInRoot.center.x)
+        compose.onNodeWithTag("gallery_search_toggle_button").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("timeline_search_filter_button").assertIsDisplayed()
         compose.onNodeWithTag("continue_cleanup_entry").assertDoesNotExist()
         compose.onNodeWithTag("continue_cleanup_icon").assertDoesNotExist()
         toggle.performClick()
