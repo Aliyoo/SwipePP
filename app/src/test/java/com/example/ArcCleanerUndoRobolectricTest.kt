@@ -426,6 +426,67 @@ class ArcCleanerUndoRobolectricTest {
     }
 
     @Test
+    fun singleAndBurstCardsKeepMediaAndActionSlotsAtSamePositions() {
+        val singlePhoto = samplePhoto(201L, 1_000L)
+        val b1 = samplePhoto(202L, 2_000L, burstGroupId = "stable_layout")
+        val b2 = samplePhoto(203L, 2_100L, burstGroupId = "stable_layout")
+        val burstItem = CleanupCardItem.BurstStack("stable_layout", listOf(b1, b2), b1)
+        var useBurst by mutableStateOf(false)
+
+        composeRule.setContent {
+            FlipYearTheme {
+                val item: CleanupCardItem = if (useBurst) {
+                    burstItem
+                } else {
+                    CleanupCardItem.SinglePhoto(singlePhoto)
+                }
+                ArcCleanerScreen(
+                    title = "整理 2025年6月",
+                    monthNumber = 6,
+                    queue = listOf(item),
+                    undoStackDepth = 0,
+                    onBack = {},
+                    onKeepPhoto = { _, _, done -> done(true) },
+                    onTrashPhoto = { _, done -> done(true) },
+                    onKeepEntireStack = { _, _, done -> done(true) },
+                    onKeepBestInStack = { _, _, done -> done(true) },
+                    onTrashEntireStack = { _, done -> done(true) },
+                    onSelectBestInStack = { _, _ -> },
+                    onUndoSession = { null }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val singlePager = composeRule.onNodeWithTag("arc_timeline_pager").fetchSemanticsNode().boundsInRoot
+        val singleAccessory = composeRule.onNodeWithTag("cleaner_accessory_slot").fetchSemanticsNode().boundsInRoot
+        val singleSecondary = composeRule.onNodeWithTag("cleaner_secondary_slot").fetchSemanticsNode().boundsInRoot
+        val singleKeep = composeRule.onNodeWithTag("arc_keep_button").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("cleaner_gesture_hint").fetchSemanticsNode()
+        composeRule.onNodeWithTag("cleaner_gesture_hint_more").fetchSemanticsNode()
+
+        useBurst = true
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1000L)
+        composeRule.waitForIdle()
+
+        val burstPager = composeRule.onNodeWithTag("arc_timeline_pager").fetchSemanticsNode().boundsInRoot
+        val burstAccessory = composeRule.onNodeWithTag("cleaner_accessory_slot").fetchSemanticsNode().boundsInRoot
+        val burstSecondary = composeRule.onNodeWithTag("cleaner_secondary_slot").fetchSemanticsNode().boundsInRoot
+        val burstKeep = composeRule.onNodeWithTag("keep_all_burst_button").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("keep_best_burst_button").fetchSemanticsNode()
+        composeRule.onNodeWithTag("compare_burst_button").fetchSemanticsNode()
+
+        assertEquals(singlePager.top, burstPager.top, 1f)
+        assertEquals(singlePager.bottom, burstPager.bottom, 1f)
+        assertEquals(singleAccessory.top, burstAccessory.top, 1f)
+        assertEquals(singleAccessory.height, burstAccessory.height, 1f)
+        assertEquals(singleSecondary.top, burstSecondary.top, 1f)
+        assertEquals(singleSecondary.height, burstSecondary.height, 1f)
+        assertEquals(singleKeep.center.y, burstKeep.center.y, 1f)
+    }
+
+    @Test
     fun initialFocusDay_landsDirectlyOnTappedDayAndTogglesDayFilter() {
         val d3 = samplePhoto(id = 301L, ts = 1_000L, day = 3)
         val d9 = samplePhoto(id = 302L, ts = 2_000L, day = 9)

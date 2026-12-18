@@ -1188,30 +1188,25 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerAdaptiveAccessory() {
-                    if (compactLandscape && activeItem !is CleanupCardItem.BurstStack) return
-                    val current = activeItem
-                    if (current is CleanupCardItem.BurstStack) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
-                                .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
-                                .then(if (compactLandscape) Modifier else Modifier.height(burstBestHeight))
-                        ) {
-                            cleanerBurstBestAccessory(current)
+                    // 单张与连拍共用同一个固定槽位。完整滑动手势只在开始两项内提示，
+                    // 之后保留空槽，避免提示反复出现，也避免主图和三枚印上下移动。
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compactLandscape) 0.dp else 20.dp)
+                            .padding(top = 4.dp, bottom = if (compactLandscape) 4.dp else 8.dp)
+                            .height(burstBestHeight)
+                            .testTag("cleaner_accessory_slot")
+                    ) {
+                        when (val current = activeItem) {
+                            is CleanupCardItem.BurstStack -> cleanerBurstBestAccessory(current)
+                            is CleanupCardItem.SinglePhoto -> {
+                                if ((sessionKeptCount + sessionTrashedCount) < 2) {
+                                    cleanerGestureHint()
+                                }
+                            }
                         }
-                    } else if ((sessionKeptCount + sessionTrashedCount) < 2) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 6.dp)
-                        ) {
-                            cleanerGestureHint()
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
@@ -1274,15 +1269,18 @@ fun ArcCleanerScreen(
                             }
                         )
                     }
-                    // 连拍时展示「逐帧对比」，单张照片省去重复占位以释放主图空间。
+                    // 三枚印下方的一行也固定高度：连拍是「逐帧对比」，单张只保留
+                    // 低强调的点按/长按提示。槽位不随卡片类型消失，主图空间保持稳定。
                     val burst = activeItem as? CleanupCardItem.BurstStack
-                    if (burst != null) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (compactLandscape) Modifier else Modifier.height(48.dp))
-                        ) {
+                    val secondaryRowHeight = if (largeActionText) 56.dp else 48.dp
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(secondaryRowHeight)
+                            .testTag("cleaner_secondary_slot")
+                    ) {
+                        if (burst != null) {
                             TextButton(
                                 onClick = { inspectingStack = burst },
                                 modifier = Modifier
@@ -1295,9 +1293,16 @@ fun ArcCleanerScreen(
                                     color = DecoInkOnGround.copy(alpha = 0.72f)
                                 )
                             }
+                        } else {
+                            Text(
+                                text = stringResource(R.string.cleaner_gesture_hint_more),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.5f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("cleaner_gesture_hint_more")
+                            )
                         }
-                    } else if (!compactLandscape) {
-                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
                 }
