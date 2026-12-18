@@ -1025,7 +1025,6 @@ fun ArcCleanerScreen(
 
                     CleanerUndoChipBar(
                         chip = undoChip,
-                        canUndo = undoStackDepth > 0,
                         onUndo = {
                             if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
                             undoChip = null

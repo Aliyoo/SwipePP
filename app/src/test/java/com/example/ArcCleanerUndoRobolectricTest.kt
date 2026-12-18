@@ -220,10 +220,12 @@ class ArcCleanerUndoRobolectricTest {
         assertEquals(listOf(42L), ids())
         composeRule.onNodeWithTag("cleaner_undo_chip").assertTextContains("已收入珍藏", substring = true)
 
-        // 撤销条 4 秒后自行收起。
+        // 撤销条 4 秒后自行收起，且不留下常驻撤销圆钮。
         composeRule.mainClock.advanceTimeBy(5_000L)
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithTag("cleaner_undo_chip").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("cleaner_undo_quiet").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("cleaner_undo_button").fetchSemanticsNodes().size)
     }
 
     @Test

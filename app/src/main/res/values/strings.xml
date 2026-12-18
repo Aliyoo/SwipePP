@@ -175,7 +175,7 @@
     <string name="cd_footprint_prev_location">切换至上一个足迹地点</string>
     <string name="cd_footprint_next_location">切换至下一个足迹地点</string>
     <string name="settings_shake_undo_title">摇一摇撤销</string>
-    <string name="settings_shake_undo_subtitle">关闭后仍可使用整理页撤销按钮</string>
+    <string name="settings_shake_undo_subtitle">撤销条仍会随每次整理操作短暂显示</string>
     <string name="settings_cleanup_streak_title">连续整理统计</string>
     <string name="settings_cleanup_streak_subtitle">仅展示轻量连续天数；关闭后隐藏，不删除历史数据</string>
     <string name="ledger_title">空间释放账本</string>

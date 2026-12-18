@@ -199,8 +199,9 @@ class EditorialTourDeviceTest {
         }
         step("15-seal-orbs") {
             ui.waitUntil(8_000) { !exists("cleaner_undo_chip") }
-            // 过了撤销窗口，小条收成一枚安静的「撤销」，整理台页头不再有撤销印章。
-            node("cleaner_undo_quiet")
+            // 过了撤销窗口，撤销浮层完全离场，不再留常驻圆钮压住照片。
+            check(!exists("cleaner_undo_quiet")) { "撤销窗口后仍留有常驻撤销钮" }
+            check(!exists("cleaner_undo_button")) { "撤销窗口后仍可点击撤销" }
             settle()
             check(exists("arc_trash_button") || exists("trash_burst_button")) { "缺少移出印钮" }
             check(exists("arc_favorite_button") || exists("favorite_burst_button")) { "缺少珍藏印钮" }

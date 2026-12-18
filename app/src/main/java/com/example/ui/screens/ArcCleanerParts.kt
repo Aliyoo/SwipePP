@@ -15,7 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -146,49 +145,45 @@ internal data class CleanerUndoChip(
 
 /**
  * 每次决断后浮出的撤销条：奶油纸底、墨色字，右侧一个「撤销」，4 秒后自行收起。
- * 头部的撤销仍在（可以连续撤多步），这里只负责「刚才那一下」。
+ * 撤销窗口结束后完全离场，不再在照片上保留常驻圆钮。
  */
 @Composable
 internal fun CleanerUndoChipBar(
     chip: CleanerUndoChip?,
-    canUndo: Boolean,
     onUndo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val motion = com.example.ui.theme.LocalMotion.current
-    // 撤销只有这一处：刚做完决定时是一条带说明的小条，过了撤销窗口收成一枚安静的「撤销」，
-    // 栈空了才离场。退场时保留最后一条的文字，避免淡出过程中文字先消失。
+    // 退场时保留最后一条的文字，避免淡出过程中文字先消失。
     var lastChip by remember { mutableStateOf(chip) }
     if (chip != null) lastChip = chip
     AnimatedVisibility(
-        visible = chip != null || canUndo,
+        visible = chip != null,
         enter = motion.chipEnter(),
         exit = motion.chipExit(),
         modifier = modifier
     ) {
-        val shown = chip ?: lastChip.takeIf { !canUndo }
-        val message = when (shown?.kind) {
+        val shown = chip ?: lastChip ?: return@AnimatedVisibility
+        val message = when (shown.kind) {
             CleanerUndoChipKind.TRASH -> stringResource(R.string.cleaner_undo_chip_trash, shown.count)
             CleanerUndoChipKind.KEEP -> stringResource(R.string.cleaner_undo_chip_keep, shown.count)
             CleanerUndoChipKind.TREASURE -> stringResource(R.string.cleaner_undo_chip_treasure)
             CleanerUndoChipKind.GENERIC -> stringResource(R.string.cleaner_undo_chip_generic)
-            null -> null
         }
         Surface(
             shape = RoundedCornerShape(50),
-            color = if (message != null) DecoPaperCream else DecoMat.copy(alpha = 0.88f),
-            border = if (message != null) null else BorderStroke(1.dp, DecoGold.copy(alpha = 0.4f)),
-            shadowElevation = if (message != null) 6.dp else 0.dp,
+            color = DecoPaperCream,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .animateContentSize(motion.settleSpec())
                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                .testTag(if (message != null) "cleaner_undo_chip" else "cleaner_undo_quiet")
+                .testTag("cleaner_undo_chip")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = if (message != null) 16.dp else 4.dp, end = 4.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 4.dp)
             ) {
-                if (message != null) Text(
+                Text(
                     text = message,
                     style = DecoType.Control,
                     color = com.example.ui.theme.DecoInkDeep
@@ -202,7 +197,7 @@ internal fun CleanerUndoChipBar(
                     Text(
                         text = stringResource(R.string.cleaner_undo_chip_action),
                         style = DecoType.Control.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (message != null) DecoVermInk else DecoInkOnGround.copy(alpha = 0.82f)
+                        color = DecoVermInk
                     )
                 }
             }

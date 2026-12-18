@@ -374,7 +374,7 @@ fun AppSettingsSheet(
                     modifier = Modifier.padding(horizontal = 14.dp)
                 )
 
-                // Shake undo remains an optional shortcut; the visible undo button is always available.
+                // Shake undo remains an optional shortcut; the visible undo chip is only shown briefly after each decision.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
