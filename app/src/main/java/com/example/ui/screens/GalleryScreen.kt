@@ -180,6 +180,7 @@ import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
 import kotlinx.coroutines.delay
@@ -1199,7 +1200,7 @@ fun GalleryScreen(
                                                 subtleOnDark = true
                                             )
                                             MonoLine(
-                                                text = "${sheetCounts.first} 张 · ${sheetCounts.second} 卷",
+                                                text = stringResource(R.string.gallery_contact_sheet_meta, sheetCounts.first, sheetCounts.second),
                                                 color = DecoInkOnGround.copy(alpha = 0.68f),
                                                 modifier = Modifier.testTag("contact_sheet_meta"),
                                                 size = 10.sp
@@ -1427,13 +1428,13 @@ fun GalleryScreen(
                                                 TextButton(
                                                     onClick = { memoryContinuityController.clear() },
                                                     modifier = Modifier
-                                                        .heightIn(min = 40.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .testTag("gallery_clear_memory_context")
                                                 ) {
                                                     Text(
                                                         text = stringResource(R.string.memory_context_clear),
                                                         style = DecoType.Action,
-                                                        color = DecoVerm
+                                                        color = DecoVermInk
                                                     )
                                                 }
                                             }
@@ -1485,13 +1486,13 @@ fun GalleryScreen(
                                                 TextButton(
                                                     onClick = onResetGlobalMediaFilter,
                                                     modifier = Modifier
-                                                        .heightIn(min = 40.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .testTag("gallery_reset_global_filter_button")
                                                 ) {
                                                     Text(
                                                         text = stringResource(R.string.gallery_show_all),
                                                         style = DecoType.Action,
-                                                        color = DecoVerm
+                                                        color = DecoVermInk
                                                     )
                                                 }
                                             }
@@ -1616,7 +1617,7 @@ fun GalleryScreen(
                                                     modifier = Modifier
                                                         .padding(horizontal = 20.dp)
                                                         .padding(bottom = 8.dp)
-                                                        .heightIn(min = 40.dp)
+                                                        .heightIn(min = 48.dp)
                                                         .testTag("semantic_weak_results_toggle")
                                                 ) {
                                                     Box(
@@ -1676,7 +1677,7 @@ fun GalleryScreen(
                                 onClick = onRequestMediaPermission,
                                 shape = GalleryTileOutline,
                                 color = Color.Transparent,
-                                modifier = Modifier.heightIn(min = 40.dp)
+                                modifier = Modifier.heightIn(min = 48.dp)
                                     .testTag("gallery_expand_partial_access")
                             ) {
                                 Box(
@@ -1826,40 +1827,22 @@ fun GalleryScreen(
                             color = DecoInkOnGround.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center
                         )
-                        val hasClearableConditions = rawSearchKeyword.isNotBlank() || searchQuery.isActive ||
-                            selectedAlbumFilter != null || smartFilter != GallerySmartFilter.ALL ||
-                            uiState.mediaFilter != MediaFilter.ALL
                         val hasEditableFilters = searchQuery.dateRange?.isActive == true ||
                             searchQuery.selectedLocations.isNotEmpty() || searchQuery.selectedTags.isNotEmpty() ||
                             searchQuery.selectedKeywordTags.isNotEmpty()
-                        if (allEntries.isNotEmpty() && hasClearableConditions) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(top = 8.dp)
+                        if (allEntries.isNotEmpty() && hasEditableFilters) {
+                            TextButton(
+                                onClick = { showSearchFilterSheet = true },
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("gallery_empty_edit_conditions")
                             ) {
-                                if (hasEditableFilters) {
-                                    TextButton(
-                                        onClick = { showSearchFilterSheet = true },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                            .testTag("gallery_empty_edit_conditions")
-                                    ) {
-                                        Text(stringResource(R.string.gallery_empty_edit_conditions),
-                                            style = DecoType.Action, color = DecoGold)
-                                    }
-                                }
-                                TextButton(
-                                    onClick = {
-                                        clearConditions()
-                                        smartFilter = GallerySmartFilter.ALL
-                                        onResetGlobalMediaFilter()
-                                    },
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                        .testTag("gallery_empty_clear_conditions")
-                                ) {
-                                    Text(stringResource(R.string.gallery_clear_conditions),
-                                        style = DecoType.Action, color = DecoVerm)
-                                }
+                                Text(
+                                    stringResource(R.string.gallery_empty_edit_conditions),
+                                    style = DecoType.Action,
+                                    color = DecoGold
+                                )
                             }
                         }
                         Spacer(modifier = Modifier.height(18.dp))
@@ -1903,8 +1886,9 @@ fun GalleryScreen(
                                 text = if (searchQuery.isActive) stringResource(R.string.gallery_clear_search_filters) else stringResource(R.string.gallery_view_all_media),
                                 tone = GalleryButtonTone.IMMERSIVE,
                                 onClick = {
-                                    if (searchQuery.isActive || selectedAlbumFilter != null) clearConditions()
-                                    else smartFilter = GallerySmartFilter.ALL
+                                    clearConditions()
+                                    smartFilter = GallerySmartFilter.ALL
+                                    if (uiState.mediaFilter != MediaFilter.ALL) onResetGlobalMediaFilter()
                                 },
                                 modifier = Modifier.testTag("timeline_search_empty_reset_button")
                             )

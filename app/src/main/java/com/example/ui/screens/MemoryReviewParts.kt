@@ -272,7 +272,7 @@ private fun MemoryReviewEditionCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(width = 52.dp, height = 64.dp)
+                        .size(width = 58.dp, height = 70.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(DecoGold.copy(alpha = 0.08f))
                         .border(1.dp, DecoGold.copy(alpha = 0.34f), RoundedCornerShape(2.dp))

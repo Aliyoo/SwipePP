@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -171,6 +172,8 @@ fun AppSettingsSheet(
     }
     var pendingPrivacyClear by remember { mutableStateOf<PrivacyClearTarget?>(null) }
     var clearingPrivacyTarget by remember { mutableStateOf<PrivacyClearTarget?>(null) }
+    var pendingDeleteModels by remember { mutableStateOf(false) }
+    var deletingModels by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -254,16 +257,12 @@ fun AppSettingsSheet(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectTimelineSortOrder(order)
                     }
-                    if (LocalDensity.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp <= 360) {
-                        SettingsTimelineOrderChoices(sortOptions, preferences.timelineSortOrder, selectOrder)
-                    } else {
-                        SettingsSegmentedCapsule(
-                            items = sortOptions,
-                            selectedValue = preferences.timelineSortOrder,
-                            onSelect = selectOrder,
-                            modifier = Modifier.testTag("settings_sort_order_toggle")
-                        )
-                    }
+                    SettingsSegmentedCapsule(
+                        items = sortOptions,
+                        selectedValue = preferences.timelineSortOrder,
+                        onSelect = selectOrder,
+                        modifier = Modifier.testTag("settings_sort_order_toggle")
+                    )
 
                     // Live directional preview slip（金染纸面小签）
                     Surface(
@@ -598,28 +597,10 @@ fun AppSettingsSheet(
 
             // Section 3: Privacy Center
             SettingsSectionGroup(title = stringResource(R.string.privacy_center_title)) {
-                SettingsActionRow(
-                    iconKind = DecoIconKind.SHIELD,
-                    iconTint = DecoGold,
-                    title = stringResource(R.string.privacy_local_processing_title),
-                    subtitle = stringResource(R.string.privacy_local_processing_subtitle),
-                    onClick = null
-                )
-                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
-                SettingsActionRow(
-                    iconKind = DecoIconKind.INFO,
-                    iconTint = DecoGold,
-                    title = stringResource(R.string.privacy_network_exposure_title),
-                    subtitle = stringResource(R.string.privacy_network_exposure_subtitle),
-                    onClick = null
-                )
-                HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
-                SettingsActionRow(
-                    iconKind = DecoIconKind.SHARE,
-                    iconTint = DecoGold,
-                    title = stringResource(R.string.privacy_share_title),
-                    subtitle = stringResource(R.string.privacy_share_subtitle),
-                    onClick = null
+                PrivacyAssuranceCompactCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
                 SettingsActionRow(
@@ -729,15 +710,16 @@ fun AppSettingsSheet(
                     sealTint = DecoVerm,
                     titleColor = DecoVermInk,
                     title = stringResource(R.string.privacy_model_delete_title),
-                    subtitle = stringResource(R.string.privacy_model_delete_subtitle),
+                    subtitle = if (deletingModels) {
+                        stringResource(R.string.privacy_model_deleting)
+                    } else {
+                        stringResource(R.string.privacy_model_delete_subtitle)
+                    },
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleSmartTagIndexing(false)
-                        settingsScope.launch {
-                            withContext(Dispatchers.IO) { modelManager.deleteCnClipModels() }
-                            modelStateRefresh++
-                        }
+                        pendingDeleteModels = true
                     },
+                    enabled = !deletingModels,
                     modifier = Modifier.testTag("privacy_delete_semantic_models")
                 )
                 HorizontalDivider(thickness = 0.8.dp, color = DecoGold.copy(alpha = 0.30f), modifier = Modifier.padding(horizontal = 14.dp))
@@ -914,16 +896,28 @@ fun AppSettingsSheet(
         pendingPrivacyClear?.let { target ->
             AlertDialog(
                 onDismissRequest = { pendingPrivacyClear = null },
-                title = { Text(stringResource(R.string.privacy_index_clear_confirm_title)) },
+                containerColor = DecoMat,
+                titleContentColor = InkPrimary,
+                textContentColor = InkSecondary,
+                shape = RoundedCornerShape(4.dp),
+                title = {
+                    Text(
+                        text = stringResource(R.string.privacy_index_clear_confirm_title),
+                        style = DecoType.Heading,
+                        color = InkPrimary
+                    )
+                },
                 text = {
                     Text(
-                        stringResource(
+                        text = stringResource(
                             if (target == PrivacyClearTarget.SMART_TAGS) {
                                 R.string.privacy_index_clear_confirm_smart
                             } else {
                                 R.string.privacy_index_clear_confirm_ocr
                             }
-                        )
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkSecondary
                     )
                 },
                 confirmButton = {
@@ -937,14 +931,147 @@ fun AppSettingsSheet(
                             }
                             if (target == PrivacyClearTarget.SMART_TAGS) onClearSmartTagIndex(complete) else onClearOcrTextIndex(complete)
                         }
-                    ) { Text(stringResource(R.string.privacy_index_clear_confirm_action)) }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_index_clear_confirm_action),
+                            style = DecoType.Action,
+                            color = DecoVermInk
+                        )
+                    }
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingPrivacyClear = null }) {
-                        Text(stringResource(R.string.privacy_index_keep_action))
+                        Text(
+                            text = stringResource(R.string.privacy_index_keep_action),
+                            style = DecoType.Action,
+                            color = InkSecondary
+                        )
                     }
                 }
             )
+        }
+
+        if (pendingDeleteModels) {
+            AlertDialog(
+                onDismissRequest = { pendingDeleteModels = false },
+                containerColor = DecoMat,
+                titleContentColor = InkPrimary,
+                textContentColor = InkSecondary,
+                shape = RoundedCornerShape(4.dp),
+                title = {
+                    Text(
+                        text = stringResource(R.string.privacy_model_delete_confirm_title),
+                        style = DecoType.Heading,
+                        color = InkPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.privacy_model_delete_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteModels = false
+                            deletingModels = true
+                            onToggleSmartTagIndexing(false)
+                            settingsScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { modelManager.deleteCnClipModels() }
+                                } finally {
+                                    deletingModels = false
+                                    modelStateRefresh++
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("privacy_delete_semantic_models_confirm")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_model_delete_confirm_action),
+                            style = DecoType.Action,
+                            color = DecoVermInk
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteModels = false }) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            style = DecoType.Action,
+                            color = InkSecondary
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** 隐私承诺紧凑摘要卡：将 3 条静态声明合并为一张易扫读卡片，缩短滚动距离。 */
+@Composable
+private fun PrivacyAssuranceCompactCard(modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = DecoGold.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.34f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DecoIcon(kind = DecoIconKind.SHIELD, color = DecoGold, iconSize = 15.dp)
+                Text(
+                    text = stringResource(R.string.privacy_assurance_summary_title),
+                    style = DecoType.Section,
+                    color = InkPrimary
+                )
+            }
+            PrivacyAssuranceBullet(
+                iconKind = DecoIconKind.SHIELD,
+                title = stringResource(R.string.privacy_local_processing_title),
+                subtitle = stringResource(R.string.privacy_local_processing_subtitle)
+            )
+            PrivacyAssuranceBullet(
+                iconKind = DecoIconKind.INFO,
+                title = stringResource(R.string.privacy_network_exposure_title),
+                subtitle = stringResource(R.string.privacy_network_exposure_subtitle)
+            )
+            PrivacyAssuranceBullet(
+                iconKind = DecoIconKind.SHARE,
+                title = stringResource(R.string.privacy_share_title),
+                subtitle = stringResource(R.string.privacy_share_subtitle)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivacyAssuranceBullet(
+    iconKind: DecoIconKind,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(modifier = Modifier.padding(top = 2.dp)) {
+            DecoIcon(kind = iconKind, color = DecoGold.copy(alpha = 0.82f), iconSize = 13.dp)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = Modifier.weight(1f)) {
+            Text(text = title, style = DecoType.Action, fontSize = 12.5.sp, color = InkPrimary)
+            Text(text = subtitle, style = DecoType.Meta, color = InkSecondary)
         }
     }
 }
@@ -1007,14 +1134,15 @@ private data class SegmentedOption<T>(
 )
 
 @Composable
-private fun SettingsTimelineOrderChoices(
-    options: List<SegmentedOption<TimelineSortOrder>>,
-    current: TimelineSortOrder,
-    onSelect: (TimelineSortOrder) -> Unit
+private fun <T> SettingsStackedChoices(
+    options: List<SegmentedOption<T>>,
+    current: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().testTag("settings_sort_order_toggle")
+        modifier = modifier.fillMaxWidth()
     ) {
         options.forEach { option ->
             val active = option.value == current
@@ -1048,7 +1176,7 @@ private fun SettingsTimelineOrderChoices(
 }
 
 /**
- * 摩登画报跳签分段控件：金描边纸面轨 + 弹性滑动的金底跳签（选中金底、纸面墨字）。
+ * 摩登画报跳签分段控件：大字号或窄屏下自动切换为纵向单选卡，其余形态保持 48dp 最小触控高度。
  */
 @Composable
 private fun <T> SettingsSegmentedCapsule(
@@ -1057,12 +1185,23 @@ private fun <T> SettingsSegmentedCapsule(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val stackVertically = LocalDensity.current.fontScale >= 1.25f ||
+        LocalConfiguration.current.screenWidthDp <= 360
+    if (stackVertically) {
+        SettingsStackedChoices(
+            options = items,
+            current = selectedValue,
+            onSelect = onSelect,
+            modifier = modifier
+        )
+        return
+    }
     val selectedIndex = items.indexOfFirst { it.value == selectedValue }.coerceAtLeast(0)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(InkPrimary.copy(alpha = 0.05f))
             .border(1.dp, DecoGold.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
@@ -1197,6 +1336,7 @@ private fun SettingsActionRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
+            .alpha(if (enabled || onClick == null) 1f else 0.45f)
             .then(
                 if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, onClick = onClick)
             )

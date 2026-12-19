@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -48,12 +51,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -100,10 +105,12 @@ import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.MonoLine
 import com.example.ui.selectMemoryReviewCandidates
 import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.DecoVerm
@@ -245,6 +252,7 @@ private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions
 fun MemoryReviewScreen(
     uiState: FlipYearUiState,
     reviewYear: Int? = null,
+    autoStartMode: MemoryReviewMode? = null,
     onKeepPhoto: (PhotoItemEntity, Boolean, String, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity, String, (Boolean) -> Unit) -> Unit,
     onUndoLastAction: (String, Long, (Boolean) -> Unit) -> Unit,
@@ -323,15 +331,24 @@ fun MemoryReviewScreen(
     }
 
     // Annual review has only one mode (Random within that year): enter directly into the card stage.
-    LaunchedEffect(reviewYear, storedSession, eligiblePhotos.size, uiState.isLoading, exiting) {
-        if (reviewYear != null && storedSession == null && !uiState.isLoading && !exiting && eligiblePhotos.isNotEmpty()) {
+    // Widget deep links with autoStartMode (e.g. On This Day) also launch directly into that mode.
+    var consumedAutoStartMode by remember(reviewYear, autoStartMode) { mutableStateOf(false) }
+    LaunchedEffect(reviewYear, autoStartMode, storedSession, eligiblePhotos.size, uiState.isLoading, exiting) {
+        if (uiState.isLoading || exiting) return@LaunchedEffect
+        if (reviewYear != null && storedSession == null && eligiblePhotos.isNotEmpty()) {
             startSession(MemoryReviewMode.RANDOM)
+        } else if (reviewYear == null && autoStartMode != null && !consumedAutoStartMode) {
+            consumedAutoStartMode = true
+            if (storedSession == null || storedSession?.mode != autoStartMode) {
+                startSession(autoStartMode)
+            }
         }
     }
 
     fun updateExclusions(next: MemoryReviewExclusions) {
         exclusions = next
         storeExclusions(rulePrefs, next)
+        com.example.widget.DecoMemoryWidgetProvider.requestRefresh(context)
         storedSession?.let { active ->
             val focus = active.restoredFocusPhotoId
             if (focus != null && scopedPhotos.any { it.id == focus && it.isMemoryReviewBlocked(next) }) {
@@ -927,6 +944,34 @@ private fun MemoryReviewCard(
                     )
                 }
             }
+
+            // 拖拽日期线时在相框底部上方浮出日期签，避免手指遮挡下方图注。
+            val reviewMotion = LocalMotion.current
+            val scrubDateLabel = preview?.let { stop ->
+                stringResource(R.string.memory_review_photo_date, stop.photo.year, stop.photo.month, stop.photo.day)
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = scrubDateLabel != null,
+                enter = reviewMotion.chipEnter(),
+                exit = reviewMotion.chipExit(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .zIndex(3f)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = DecoScrimInk.copy(alpha = 0.86f),
+                    border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
+                    modifier = Modifier.testTag("memory_review_scrub_date_pill")
+                ) {
+                    Text(
+                        text = scrubDateLabel.orEmpty(),
+                        style = EditorialText.mono(12.sp, DecoPaperCream),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -966,19 +1011,35 @@ private fun ReviewDateRail(
     onSeek: (Int, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (stops.size < 2) return
+    val ink = DecoInkOnGround
+    val accent = DecoVerm
+    // 即使只剩最后 1 张也保留等高槽位，防止底部印章栏在末张突然下沉跳动。
+    if (stops.size < 2) {
+        Box(
+            modifier = modifier
+                .heightIn(min = 48.dp)
+                .drawBehind {
+                    if (stops.isNotEmpty()) {
+                        val inset = 8.dp.toPx().coerceAtMost(size.width * 0.5f)
+                        val y = center.y
+                        drawLine(ink.copy(alpha = 0.22f), Offset(inset, y), Offset(size.width - inset, y), 1.dp.toPx())
+                        drawCircle(accent, 4.dp.toPx(), Offset(center.x, y))
+                    }
+                }
+        )
+        return
+    }
     val selected = stops.indexOfFirst { it.photo.id == currentPhotoId }.coerceAtLeast(0)
     val progress = preview?.let(stops::indexOf)?.takeIf { it >= 0 } ?: selected
     val last = stops.lastIndex.coerceAtLeast(0)
     val draggable = enabled && last > 0
     val previewStop by rememberUpdatedState(onPreview)
     val seekStop by rememberUpdatedState(onSeek)
-    val ink = DecoInkOnGround
-    val accent = DecoVerm
+    val haptic = LocalHapticFeedback.current
     val label = stringResource(R.string.memory_review_timeline)
     Box(
         modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .testTag("memory_review_timeline")
             .semantics {
                 contentDescription = label
@@ -1019,6 +1080,7 @@ private fun ReviewDateRail(
                                 break
                             }
                             if (stop != lastPreview) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 previewStop(stop)
                                 lastPreview = stop
                             }
@@ -1157,6 +1219,7 @@ private fun ReviewCardMedia(
             cardPlayback = true,
             cardInputEnabled = playable,
             pauseAfterCompletion = true,
+            onOpenFullscreen = onInspectStill,
             modifier = Modifier.fillMaxSize()
         )
         return
@@ -1197,6 +1260,35 @@ private fun ReviewCardMedia(
         if (canPlay) {
             if (requested) CircularProgressIndicator(Modifier.size(24.dp), color = DecoGold, strokeWidth = 2.dp)
             else ReviewCardPlayCue()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = playable, role = Role.Button, onClickLabel = inspectLabel) {
+                        onInspectStill()
+                    }
+                    .semantics { contentDescription = inspectLabel }
+                    .testTag("memory_review_media_fullscreen")
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = DecoScrimInk.copy(alpha = 0.58f),
+                    border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        DecoIcon(
+                            kind = DecoIconKind.FULLSCREEN,
+                            color = DecoPaperCream,
+                            iconSize = 17.dp,
+                            contentDescription = null
+                        )
+                    }
+                }
+            }
         }
         if (failed) {
             Surface(

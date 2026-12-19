@@ -303,7 +303,10 @@ fun BurstGalleryGrid(
 
     fun waterfallKeyAt(index: Int): String? {
         if (leadingCount > 0 && index == 0) return "gallery_leading_content"
-        return when (val row = waterfallLayout?.rows?.getOrNull(index - leadingCount)) {
+        val rowIndex = index - leadingCount
+        val rowCount = waterfallLayout?.rows?.size ?: 0
+        if (trailingCount > 0 && rowIndex == rowCount) return "gallery_trailing_content"
+        return when (val row = waterfallLayout?.rows?.getOrNull(rowIndex)) {
             is WaterfallRowItem.JustifiedPhotos -> row.cells.firstOrNull()?.entry?.stableKey ?: row.stableKey
             is WaterfallRowItem.ExpandedBurst -> row.burst.stableKey
             is WaterfallRowItem.MonthHeader -> row.stableKey
@@ -317,6 +320,31 @@ fun BurstGalleryGrid(
         clusterLayout != null -> clusterLayout.gridItems.size
         else -> entries.size
     } + leadingCount + trailingCount
+    val waterfallRows = waterfallLayout?.rows.orEmpty()
+    val waterfallItemCount = waterfallRows.size + leadingCount + trailingCount
+
+    fun resolveWaterfallCheckpoint(checkpoint: GalleryScrollCheckpoint): Pair<Int, Int> {
+        if (waterfallItemCount <= 0) return 0 to 0
+        fun waterfallIndex(key: String): Int = when {
+            leadingCount > 0 && key == "gallery_leading_content" -> 0
+            trailingCount > 0 && key == "gallery_trailing_content" -> leadingCount + waterfallRows.size
+            key.isEmpty() -> -1
+            else -> waterfallRows.indices.firstOrNull { rowIndex ->
+                when (val row = waterfallRows[rowIndex]) {
+                    is WaterfallRowItem.JustifiedPhotos -> row.cells.any { it.entry.stableKey == key }
+                    else -> waterfallKeyAt(rowIndex + leadingCount) == key
+                }
+            }?.plus(leadingCount) ?: -1
+        }
+        val anchorIndex = waterfallIndex(checkpoint.anchor)
+        if (anchorIndex >= 0) return anchorIndex to checkpoint.offset
+        val neighborIndex = waterfallIndex(checkpoint.next)
+        if (neighborIndex >= 0) return neighborIndex to 0
+        return checkpoint.index.coerceIn(0, waterfallItemCount - 1) to 0
+    }
+
+    val hasPendingGridCheckpoint = gridCheckpoint.anchor.isNotEmpty() || gridCheckpoint.index > 0 || gridCheckpoint.offset > 0
+    var restoredGridCheckpoint by remember { mutableStateOf(gridItemCount > 0 || !hasPendingGridCheckpoint) }
     val gridState = if (galleryRouteIsActive != null) {
         remember {
             val initial = resolveGalleryCheckpoint(gridCheckpoint, gridItemCount, ::gridKeyAt)
@@ -325,34 +353,45 @@ fun BurstGalleryGrid(
     } else {
         rememberLazyGridState()
     }
+    val hasPendingWaterfallCheckpoint = waterfallCheckpoint.anchor.isNotEmpty() || waterfallCheckpoint.index > 0 || waterfallCheckpoint.offset > 0
+    var restoredWaterfallCheckpoint by remember { mutableStateOf(waterfallItemCount > 0 || !hasPendingWaterfallCheckpoint) }
     val waterfallListState = if (galleryRouteIsActive != null) {
         remember {
-            val rows = waterfallLayout?.rows.orEmpty()
-            fun waterfallIndex(key: String): Int = when {
-                leadingCount > 0 && key == "gallery_leading_content" -> 0
-                key.isEmpty() -> -1
-                else -> rows.indices.firstOrNull { rowIndex ->
-                    when (val row = rows[rowIndex]) {
-                        is WaterfallRowItem.JustifiedPhotos -> row.cells.any { it.entry.stableKey == key }
-                        else -> waterfallKeyAt(rowIndex + leadingCount) == key
-                    }
-                }?.plus(leadingCount) ?: -1
-            }
-            val anchorIndex = waterfallIndex(waterfallCheckpoint.anchor)
-            val neighborIndex = if (anchorIndex < 0) waterfallIndex(waterfallCheckpoint.next) else -1
-            LazyListState(
-                (if (anchorIndex >= 0) anchorIndex else if (neighborIndex >= 0) neighborIndex else waterfallCheckpoint.index)
-                    .coerceIn(0, (rows.size + leadingCount - 1).coerceAtLeast(0)),
-                if (anchorIndex >= 0 || neighborIndex < 0) waterfallCheckpoint.offset else 0
-            )
+            val initial = resolveWaterfallCheckpoint(waterfallCheckpoint)
+            LazyListState(initial.first, initial.second)
         }
     } else {
         rememberLazyListState()
     }
 
-    LaunchedEffect(galleryRouteIsActive, activeZoomTier.isWaterfall, sheetItems, clusterLayout, waterfallLayout, entries) {
+    LaunchedEffect(galleryRouteIsActive, restoredGridCheckpoint, gridItemCount, sheetItems, clusterLayout, entries) {
+        if (galleryRouteIsActive != null && !restoredGridCheckpoint && gridItemCount > 0) {
+            val target = resolveGalleryCheckpoint(gridCheckpoint, gridItemCount, ::gridKeyAt)
+            gridState.scrollToItem(target.first, target.second)
+            restoredGridCheckpoint = true
+        }
+    }
+    LaunchedEffect(galleryRouteIsActive, restoredWaterfallCheckpoint, waterfallItemCount, waterfallLayout) {
+        if (galleryRouteIsActive != null && !restoredWaterfallCheckpoint && waterfallItemCount > 0) {
+            val target = resolveWaterfallCheckpoint(waterfallCheckpoint)
+            waterfallListState.scrollToItem(target.first, target.second)
+            restoredWaterfallCheckpoint = true
+        }
+    }
+
+    LaunchedEffect(
+        galleryRouteIsActive,
+        activeZoomTier.isWaterfall,
+        restoredGridCheckpoint,
+        restoredWaterfallCheckpoint,
+        sheetItems,
+        clusterLayout,
+        waterfallLayout,
+        entries
+    ) {
         if (galleryRouteIsActive != true) return@LaunchedEffect
         if (activeZoomTier.isWaterfall) {
+            if (!restoredWaterfallCheckpoint) return@LaunchedEffect
             snapshotFlow {
                 val index = waterfallListState.firstVisibleItemIndex
                 if (waterfallListState.layoutInfo.visibleItemsInfo.isEmpty()) null
@@ -364,6 +403,7 @@ fun BurstGalleryGrid(
                 )
             }.collect { checkpoint -> if (checkpoint != null) waterfallCheckpoint = checkpoint }
         } else {
+            if (!restoredGridCheckpoint) return@LaunchedEffect
             snapshotFlow {
                 val index = gridState.firstVisibleItemIndex
                 if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) null
@@ -559,7 +599,8 @@ fun BurstGalleryGrid(
                         onToggleSelectPhotos = onToggleSelectPhotos,
                         onLongPressSelectPhotos = onLongPressSelectPhotos,
                         onCleanMonth = onCleanMonth,
-                        leadingContent = leadingContent
+                        leadingContent = leadingContent,
+                        trailingContent = trailingContent
                     )
 
                     if (showMonthStampOverlay) {
@@ -622,7 +663,9 @@ fun BurstGalleryGrid(
                                             {
                                                 val all = monthPhotos.all { it.id in selectedPhotoIds }
                                                 ContactRollAction(
-                                                    label = if (all) "取消全选" else "全选",
+                                                    label = stringResource(
+                                                        if (all) R.string.gallery_contact_deselect_all else R.string.gallery_contact_select_all
+                                                    ),
                                                     filled = all,
                                                     tag = "gallery_select_month_${cluster.yearMonthKey}",
                                                     onClick = {
@@ -635,7 +678,9 @@ fun BurstGalleryGrid(
                                         !isSelectionMode && onCleanMonth != null -> {
                                             {
                                                 ContactRollAction(
-                                                    label = if (cluster.isCleaned) "再看" else "整理",
+                                                    label = stringResource(
+                                                        if (cluster.isCleaned) R.string.gallery_contact_revisit else R.string.gallery_contact_clean
+                                                    ),
                                                     filled = cluster.isCleaned,
                                                     tag = "timeline_clean_month_${cluster.yearMonthKey}",
                                                     onClick = { onCleanMonth(cluster.year, cluster.month, cluster.isCleaned) }
@@ -762,6 +807,11 @@ fun BurstGalleryGrid(
                                 }
                             }
                         }
+                        if (trailingContent != null) {
+                            item(key = "gallery_trailing_content", span = { GridItemSpan(maxLineSpan) }) {
+                                trailingContent()
+                            }
+                        }
                     }
 
                     TimelineMonthStampOverlay(
@@ -817,6 +867,11 @@ fun BurstGalleryGrid(
                             onToggleSelectPhotos = onToggleSelectPhotos,
                             onLongPressSelectPhotos = onLongPressSelectPhotos
                         )
+                    }
+                    if (trailingContent != null) {
+                        item(key = "gallery_trailing_content", span = { GridItemSpan(maxLineSpan) }) {
+                            trailingContent()
+                        }
                     }
                 }
             }
@@ -878,10 +933,11 @@ internal fun resolveGalleryCheckpoint(
     itemCount: Int,
     keyAt: (Int) -> String?
 ): Pair<Int, Int> {
+    if (itemCount <= 0) return 0 to 0
     fun position(key: String) = if (key.isEmpty()) null else (0 until itemCount).firstOrNull { keyAt(it) == key }
     val anchor = position(checkpoint.anchor)
     if (anchor != null) return anchor to checkpoint.offset
     val next = position(checkpoint.next)
     if (next != null) return next to 0
-    return checkpoint.index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)) to checkpoint.offset
+    return checkpoint.index.coerceIn(0, itemCount - 1) to 0
 }

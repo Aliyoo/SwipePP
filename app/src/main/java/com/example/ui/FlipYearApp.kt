@@ -188,8 +188,14 @@ object FlipYearRoutes {
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
     const val PRIVATE_ALBUM = "private_album"
-    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}"
-    fun memoryReview(year: Int? = null) = if (year == null) "memory_review" else "memory_review?reviewYear=$year"
+    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}"
+    fun memoryReview(year: Int? = null, autoMode: MemoryReviewMode? = null): String {
+        val params = buildList {
+            if (year != null) add("reviewYear=$year")
+            if (autoMode != null) add("autoMode=${autoMode.prefKey}")
+        }
+        return if (params.isEmpty()) "memory_review" else "memory_review?${params.joinToString("&")}"
+    }
     const val FLIPBOOK = "flipbook/{year}?chapter={chapter}"
     const val PHOTO_MAP = "footprint_photo/{photoId}"
     const val CLEANER = "arc_cleaner?year={year}&month={month}&day={day}&location={location}&includeReviewed={includeReviewed}&source={source}&custom={custom}&sessionId={sessionId}&monthStartCard={monthStartCard}"
@@ -269,6 +275,8 @@ fun FlipYearApp(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onToggleSmartTagIndexing: (Boolean) -> Unit = {},
     onToggleOcrTextIndexing: (Boolean) -> Unit = {},
+    widgetDestinationRequest: Pair<Long, String>? = null,
+    onConsumeWidgetDestination: () -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
     val published by viewModel.uiState.collectAsStateWithLifecycle()
@@ -538,6 +546,27 @@ fun FlipYearApp(
         }
         viewModel.resetCleanerSessionUndo()
         navController.navigate(FlipYearRoutes.cleanerForSession(spec, session.sessionId, monthStartCard)) { launchSingleTop = true }
+    }
+
+    LaunchedEffect(widgetDestinationRequest, uiState.isLoading) {
+        val request = widgetDestinationRequest ?: return@LaunchedEffect
+        if (uiState.isLoading) return@LaunchedEffect
+        onConsumeWidgetDestination()
+        when (request.second) {
+            com.example.widget.DecoMemoryWidgetProvider.DESTINATION_ON_THIS_DAY -> {
+                navController.navigate(FlipYearRoutes.memoryReview(autoMode = MemoryReviewMode.ON_THIS_DAY)) {
+                    launchSingleTop = true
+                }
+            }
+            com.example.widget.DecoMemoryWidgetProvider.DESTINATION_CONTINUE_CLEANUP -> {
+                val activeSession = uiState.activeCleanerSession.resumableCleanup()
+                if (activeSession != null) {
+                    openCleanerSession(activeSession)
+                } else {
+                    navigateToTab(FlipYearRoutes.BOOKSHELF)
+                }
+            }
+        }
     }
 
     fun openCleanerAfterDrawer(session: ActiveCleanerSession) {
@@ -1153,11 +1182,17 @@ fun FlipYearApp(
 
                         composable(
                             route = FlipYearRoutes.MEMORY_REVIEW,
-                            arguments = listOf(navArgument("reviewYear") { type = NavType.IntType; defaultValue = 0 })
+                            arguments = listOf(
+                                navArgument("reviewYear") { type = NavType.IntType; defaultValue = 0 },
+                                navArgument("autoMode") { type = NavType.StringType; defaultValue = "" }
+                            )
                         ) { entry ->
+                            val autoModeKey = entry.arguments?.getString("autoMode").orEmpty()
+                            val autoStartMode = MemoryReviewMode.entries.firstOrNull { it.prefKey == autoModeKey }
                             MemoryReviewScreen(
                                 uiState = uiState,
                                 reviewYear = entry.arguments?.getInt("reviewYear")?.takeIf { it > 0 },
+                                autoStartMode = autoStartMode,
                                 onKeepPhoto = { photo, favorite, roundId, onCompleted ->
                                     viewModel.keepPhoto(
                                         photo = photo,

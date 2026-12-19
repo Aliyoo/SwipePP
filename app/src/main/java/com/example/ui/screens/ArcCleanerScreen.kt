@@ -395,12 +395,14 @@ fun ArcCleanerScreen(
     fun commitDecision(
         record: SessionDecisionRecord,
         chipKind: CleanerUndoChipKind = CleanerUndoChipKind.GENERIC,
+        onSuccessHaptic: () -> Unit = {},
         apply: ((Boolean) -> Unit) -> Unit
     ) {
         if (!committingCards.add(record.cardKey)) return
         apply { success ->
             committingCards.remove(record.cardKey)
             if (success) {
+                onSuccessHaptic()
                 recordDecision(record)
                 undoChipSerial += 1
                 undoChip = CleanerUndoChip(
@@ -422,7 +424,8 @@ fun ArcCleanerScreen(
                 trashedIds = setOf(photo.id),
                 trashedBytes = if (photo.isSample) 0 else photo.fileSizeBytes
             ),
-            CleanerUndoChipKind.TRASH
+            CleanerUndoChipKind.TRASH,
+            onSuccessHaptic = { haptics.swipeDeleteConfirm() }
         ) { done -> onTrashPhoto(photo, done) }
     }
     val handleKeepSingle: (PhotoItemEntity, Boolean) -> Unit = keepSingle@{ photo, favorite ->
@@ -433,7 +436,8 @@ fun ArcCleanerScreen(
                 keptDelta = 1,
                 treasuredKeptDelta = if (favorite || photo.isFavorite) 1 else 0
             ),
-            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP,
+            onSuccessHaptic = { haptics.swipeKeepConfirm() }
         ) { done -> onKeepPhoto(photo, favorite, done) }
     }
     val handleKeepEntireStack: (CleanupCardItem.BurstStack, Boolean) -> Unit = keepStack@{ stack, favorite ->
@@ -445,7 +449,8 @@ fun ArcCleanerScreen(
                 treasuredKeptDelta = stack.photos.count { it.isFavorite } +
                     if (favorite && !stack.bestPhoto.isFavorite) 1 else 0
             ),
-            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP
+            if (favorite) CleanerUndoChipKind.TREASURE else CleanerUndoChipKind.KEEP,
+            onSuccessHaptic = { haptics.swipeKeepConfirm() }
         ) { done -> onKeepEntireStack(stack, favorite, done) }
     }
     val handleKeepBestInStack: (CleanupCardItem.BurstStack, PhotoItemEntity, Set<Long>?) -> Unit = keepBest@{ stack, chosen, explicitTargetIds ->
@@ -464,7 +469,10 @@ fun ArcCleanerScreen(
                 trashedIds = trashedIdSet,
                 trashedBytes = others.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             ),
-            if (trashedIdSet.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
+            if (trashedIdSet.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH,
+            onSuccessHaptic = {
+                if (trashedIdSet.isEmpty()) haptics.swipeKeepConfirm() else haptics.swipeDeleteConfirm()
+            }
         ) { done -> onKeepBestInStackSelection(stack, chosen, trashedIdSet, done) }
     }
     val handleTrashEntireStack: (CleanupCardItem.BurstStack) -> Unit = trashStack@{ stack ->
@@ -479,7 +487,10 @@ fun ArcCleanerScreen(
                 trashedIds = targets.mapTo(HashSet()) { it.id },
                 trashedBytes = targets.filterNot { it.isSample }.sumOf { it.fileSizeBytes }
             ),
-            if (targets.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH
+            if (targets.isEmpty()) CleanerUndoChipKind.KEEP else CleanerUndoChipKind.TRASH,
+            onSuccessHaptic = {
+                if (targets.isEmpty()) haptics.swipeKeepConfirm() else haptics.swipeDeleteConfirm()
+            }
         ) { done -> onTrashEntireStack(stack, done) }
     }
 
@@ -897,32 +908,38 @@ fun ArcCleanerScreen(
 
                     if (initialFocusDay != null && (focusedDayCount > 0 || onlyFocusedDay)) {
                         val onGold = if (isDarkHeader) DecoGround else DecoMat
-                        Surface(
-                            onClick = { onlyFocusedDay = !onlyFocusedDay },
-                            shape = RoundedCornerShape(3.dp),
-                            color = if (onlyFocusedDay) DecoGold else Color.Transparent,
-                            border = BorderStroke(1.dp, if (onlyFocusedDay) DecoGold else DecoInkOnGround.copy(alpha = 0.12f)),
-                            modifier = Modifier.testTag("cleaner_day_filter_toggle")
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { onlyFocusedDay = !onlyFocusedDay }
+                                .testTag("cleaner_day_filter_toggle")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                shape = RoundedCornerShape(3.dp),
+                                color = if (onlyFocusedDay) DecoGold else Color.Transparent,
+                                border = BorderStroke(1.dp, if (onlyFocusedDay) DecoGold else DecoInkOnGround.copy(alpha = 0.12f))
                             ) {
-                                DecoIcon(
-                                    kind = DecoIconKind.FILTER,
-                                    color = if (onlyFocusedDay) onGold else DecoGold,
-                                    iconSize = 12.dp
-                                )
-                                Text(
-                                    text = if (onlyFocusedDay) {
-                                        stringResource(R.string.cleaner_only_day_active, initialFocusDay)
-                                    } else {
-                                        stringResource(R.string.cleaner_only_day_enable, initialFocusDay, focusedDayCount)
-                                    },
-                                    style = DecoType.ActionCompact,
-                                    color = if (onlyFocusedDay) onGold else DecoInkOnGround
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    DecoIcon(
+                                        kind = DecoIconKind.FILTER,
+                                        color = if (onlyFocusedDay) onGold else DecoGold,
+                                        iconSize = 12.dp
                                     )
+                                    Text(
+                                        text = if (onlyFocusedDay) {
+                                            stringResource(R.string.cleaner_only_day_active, initialFocusDay)
+                                        } else {
+                                            stringResource(R.string.cleaner_only_day_enable, initialFocusDay, focusedDayCount)
+                                        },
+                                        style = DecoType.ActionCompact,
+                                        color = if (onlyFocusedDay) onGold else DecoInkOnGround
+                                    )
+                                }
                             }
                         }
                     }
@@ -975,21 +992,18 @@ fun ArcCleanerScreen(
                                     isVideoPlaybackActive = isFocused && inPlacePhoto == null && moreTarget == null,
                                     haptics = haptics,
                                     onSwipeUpTrash = {
-                                        haptics.swipeDeleteConfirm()
                                         when (item) {
                                             is CleanupCardItem.SinglePhoto -> handleTrashSingle(item.photo)
                                             is CleanupCardItem.BurstStack -> handleTrashEntireStack(item)
                                         }
                                     },
                                     onSwipeDownKeep = {
-                                        haptics.swipeKeepConfirm()
                                         when (item) {
                                             is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, false)
                                             is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, false)
                                         }
                                     },
                                     onFavoriteAction = {
-                                        haptics.swipeKeepConfirm()
                                         when (item) {
                                             is CleanupCardItem.SinglePhoto -> handleKeepSingle(item.photo, true)
                                             is CleanupCardItem.BurstStack -> handleKeepEntireStack(item, true)
@@ -1084,54 +1098,72 @@ fun ArcCleanerScreen(
 
                 @Composable
                 fun cleanerBurstBestAccessory(current: CleanupCardItem.BurstStack) {
-                    // 主 CTA 明确说出将保留哪一帧。朱红只给「移出」，这一条是保留，用纸面加金线；
-                    // 会一并移出的其余帧，只在说明里用朱红点出数量。
+                    // 主 CTA 明确说出将保留哪一帧。左侧缩略图预览与右侧主 CTA 拆为独立兄弟点击区，
+                    // 避免预览点击误触破坏性移出，并保证双区域均满足 48dp 触控热区与独立无障碍语义。
                     val bestFrameNumber = current.photos.indexOfFirst { it.id == current.bestPhoto.id }
                         .takeIf { it >= 0 }?.plus(1) ?: 1
                     val keepBestTitle = stringResource(R.string.cleaner_keep_best_only, bestFrameNumber)
                     val keepBestDetail = stringResource(R.string.cleaner_keep_best_detail, current.bestPhoto.qualityScore, current.photos.size - 1)
+                    val openBestPreviewLabel = stringResource(R.string.cleaner_open_best_preview_cd)
                     Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(burstBestHeight)
                             .clip(RoundedCornerShape(3.dp))
                             .background(DecoMat.copy(alpha = 0.94f))
                             .border(1.dp, DecoGold.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "$keepBestTitle。$keepBestDetail"
-                            }
-                            .clickable(role = Role.Button) {
-                                haptics.swipeDeleteConfirm()
-                                handleKeepBestInStack(current, current.bestPhoto, null)
-                            }
-                            .padding(horizontal = 10.dp)
-                            .testTag("keep_best_burst_button")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .widthIn(min = 52.dp)
+                                .fillMaxHeight()
+                                .clickable(role = Role.Button, onClickLabel = openBestPreviewLabel) {
+                                    resumeBurstGroupIdAfterInPlace = null
+                                    inPlacePhoto = current.bestPhoto
+                                }
+                                .semantics { contentDescription = openBestPreviewLabel }
+                                .testTag("burst_best_thumb_preview")
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(RoundedCornerShape(2.dp))
                                     .border(1.2.dp, DecoGold, RoundedCornerShape(2.dp))
-                                    .clickable {
-                                        resumeBurstGroupIdAfterInPlace = null
-                                        inPlacePhoto = current.bestPhoto
-                                    }
-                                    .testTag("burst_best_thumb_preview")
                             ) {
                                 PhotoArtwork(
                                     photo = current.bestPhoto,
-                                    contentDescription = stringResource(R.string.cleaner_open_best_preview_cd),
+                                    contentDescription = null,
                                     showVideoBadge = false,
                                     downsampleTier = ImageDownsampleTier.GRID_THUMB,
                                     targetSizePx = 128,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .padding(vertical = 8.dp)
+                                .background(DecoGold.copy(alpha = 0.28f))
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = "$keepBestTitle。$keepBestDetail"
+                                }
+                                .clickable(role = Role.Button) {
+                                    handleKeepBestInStack(current, current.bestPhoto, null)
+                                }
+                                .padding(horizontal = 10.dp)
+                                .testTag("keep_best_burst_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = keepBestTitle,
@@ -1246,21 +1278,18 @@ fun ArcCleanerScreen(
                             },
                             keepLabel = if (isBurst) stringResource(R.string.cleaner_keep_all) else stringResource(R.string.cleaner_deck_keep_cd),
                             onTrash = {
-                                haptics.swipeDeleteConfirm()
                                 when (current) {
                                     is CleanupCardItem.SinglePhoto -> handleTrashSingle(current.photo)
                                     is CleanupCardItem.BurstStack -> handleTrashEntireStack(current)
                                 }
                             },
                             onKeep = {
-                                haptics.swipeKeepConfirm()
                                 when (current) {
                                     is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, false)
                                     is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, false)
                                 }
                             },
                             onTreasure = {
-                                haptics.swipeKeepConfirm()
                                 when (current) {
                                     is CleanupCardItem.SinglePhoto -> handleKeepSingle(current.photo, true)
                                     is CleanupCardItem.BurstStack -> handleKeepEntireStack(current, true)
@@ -1386,14 +1415,14 @@ fun ArcCleanerScreen(
             onConfirmMove = { albumName, targetYear, targetMonth ->
                 assignmentTarget = null
                 if (!canActOnMedia(photos)) return@BulkMoveDestinationSheet
-                haptics.swipeKeepConfirm()
                 commitDecision(
                     SessionDecisionRecord(
                         cardKey = target.stableKey,
                         keptDelta = photos.size,
                         treasuredKeptDelta = photos.count { it.isFavorite }
                     ),
-                    CleanerUndoChipKind.KEEP
+                    CleanerUndoChipKind.KEEP,
+                    onSuccessHaptic = { haptics.swipeKeepConfirm() }
                 ) { done ->
                     onAssignPhotosToAlbum(photos, target.stableKey, albumName, targetYear, targetMonth, done)
                 }
@@ -1423,7 +1452,14 @@ fun ArcCleanerScreen(
                     moreTarget = null
                     inspectingStack = stack
                 }
-            }
+            },
+            onUndo = if (undoStackDepth > 0) {
+                {
+                    moreTarget = null
+                    if (performSessionUndo(triggeredByShake = false)) haptics.undoPulse()
+                    undoChip = null
+                }
+            } else null
         )
     }
 

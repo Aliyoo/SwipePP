@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -910,34 +911,40 @@ private fun DecoVideoInkOrb(
     size: Dp,
     iconSize: Dp
 ) {
-    val orbContent: @Composable () -> Unit = {
-        Box(contentAlignment = Alignment.Center) {
-            DecoIcon(
-                kind = iconKind,
-                color = DecoPaperCream,
-                iconSize = iconSize,
-                contentDescription = contentDescription
-            )
+    val visualOrb: @Composable (Modifier) -> Unit = { surfaceModifier ->
+        Surface(
+            shape = CircleShape,
+            color = DecoScrimInk.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
+            modifier = surfaceModifier.size(size)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                DecoIcon(
+                    kind = iconKind,
+                    color = DecoPaperCream,
+                    iconSize = iconSize,
+                    contentDescription = if (onClick == null) contentDescription else null
+                )
+            }
         }
     }
-    val orbModifier = modifier.size(size)
     if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = DecoScrimInk.copy(alpha = 0.58f),
-            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
-            modifier = orbModifier,
-            content = orbContent
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics {
+                    if (!contentDescription.isNullOrBlank()) {
+                        this.contentDescription = contentDescription
+                    }
+                }
+        ) {
+            visualOrb(Modifier)
+        }
     } else {
-        Surface(
-            shape = CircleShape,
-            color = DecoScrimInk.copy(alpha = 0.58f),
-            border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.62f)),
-            modifier = orbModifier,
-            content = orbContent
-        )
+        visualOrb(modifier)
     }
 }
 
@@ -952,13 +959,13 @@ private fun DecoDarkTransportPanel(
         border = BorderStroke(1.dp, DecoGoldOnPhoto.copy(alpha = 0.42f)),
         modifier = modifier
     ) {
-        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             content()
         }
     }
 }
 
-/** 方章控制钮：暗房墨底 + 1dp 亮金描边小方章（3dp 圆角），压深色媒体控制托盘。 */
+/** 方章控制钮：暗房墨底 + 1dp 亮金描边小方章（3dp 圆角），外框保留 48dp 触控热区。 */
 @Composable
 private fun DecoSealChipButton(
     iconKind: DecoIconKind,
@@ -969,20 +976,32 @@ private fun DecoSealChipButton(
     iconSize: Dp = 18.dp
 ) {
     val gold = DecoGoldOnPhoto
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(3.dp),
-        color = DecoScrimInk.copy(alpha = 0.58f),
-        border = BorderStroke(1.dp, gold.copy(alpha = 0.72f)),
-        modifier = modifier.size(size)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                if (!contentDescription.isNullOrBlank()) {
+                    this.contentDescription = contentDescription
+                }
+            }
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            DecoIcon(
-                kind = iconKind,
-                color = gold,
-                iconSize = iconSize,
-                contentDescription = contentDescription
-            )
+        Surface(
+            shape = RoundedCornerShape(3.dp),
+            color = DecoScrimInk.copy(alpha = 0.58f),
+            border = BorderStroke(1.dp, gold.copy(alpha = 0.72f)),
+            modifier = Modifier.size(size)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                DecoIcon(
+                    kind = iconKind,
+                    color = gold,
+                    iconSize = iconSize,
+                    contentDescription = null
+                )
+            }
         }
     }
 }

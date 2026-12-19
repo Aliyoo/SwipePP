@@ -473,6 +473,7 @@ internal fun GalleryJustifiedWaterfallList(
     onLongPressSelectPhotos: (List<PhotoItemEntity>) -> Unit,
     onCleanMonth: ((year: Int, month: Int, isCleaned: Boolean) -> Unit)?,
     leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -586,6 +587,7 @@ internal fun GalleryJustifiedWaterfallList(
                 }
             }
         }
+        if (trailingContent != null) item(key = "gallery_trailing_content") { trailingContent() }
     }
 }
 

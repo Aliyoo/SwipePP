@@ -14,6 +14,8 @@ class GalleryScrollCheckpointTest {
 
         val afterAnchorRemoved = listOf("header", "b", "d")
         assertEquals(2 to 0, resolveGalleryCheckpoint(before, afterAnchorRemoved.size, afterAnchorRemoved::getOrNull))
-        assertEquals(0 to 23, resolveGalleryCheckpoint(before, 0) { null })
+        val afterBothRemoved = listOf("header", "x", "y")
+        assertEquals(2 to 0, resolveGalleryCheckpoint(before, afterBothRemoved.size, afterBothRemoved::getOrNull))
+        assertEquals(0 to 0, resolveGalleryCheckpoint(before, 0) { null })
     }
 }

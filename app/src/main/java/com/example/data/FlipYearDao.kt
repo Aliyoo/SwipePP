@@ -103,6 +103,15 @@ interface FlipYearDao {
         ORDER BY isSample ASC, takenAtMillis DESC LIMIT 1""")
     suspend fun getLatestWidgetPhoto(): PhotoItemEntity?
 
+    @Query("""SELECT * FROM photos WHERE month = :month AND day = :day AND year < :currentYear
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
+        ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC LIMIT :limit""")
+    suspend fun getOnThisDayWidgetCandidates(month: Int, day: Int, currentYear: Int, limit: Int = 40): List<PhotoItemEntity>
+
+    @Query("""SELECT * FROM photos WHERE status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
+        ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC LIMIT :limit""")
+    suspend fun getRecentWidgetCandidates(limit: Int = 40): List<PhotoItemEntity>
+
     @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0 AND isPrivate = 0")
     suspend fun getAllDeviceMediaKeysSync(): List<DeviceMediaKeyRow>
 

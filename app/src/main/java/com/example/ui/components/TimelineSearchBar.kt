@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +84,7 @@ import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DecoDataFontFamily
 
 enum class GallerySmartFilter {
@@ -124,7 +126,7 @@ fun GallerySmartFilter.displayLabel(): String = stringResource(
 private val SearchRowShape = RoundedCornerShape(3.dp)
 private val SearchTagShape = RoundedCornerShape(3.dp)
 
-/** 金边跳签：选中金底 + 内衬字，未选中金描边透明底 */
+/** 金边跳签：选中金底 + 内衬字，未选中金描边透明底；外框保留 48dp 最小触控热区 */
 @Composable
 private fun DecoSearchJumpTag(
     selected: Boolean,
@@ -133,21 +135,28 @@ private fun DecoSearchJumpTag(
     unselectedAccent: Color = DecoGold,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        shape = SearchTagShape,
-        color = if (selected) unselectedAccent else Color.Transparent,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) unselectedAccent else unselectedAccent.copy(alpha = 0.5f)
-        ),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(SearchTagShape)
+            .clickable(role = Role.Button, onClick = onClick)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            content = content
-        )
+        Surface(
+            shape = SearchTagShape,
+            color = if (selected) unselectedAccent else Color.Transparent,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (selected) unselectedAccent else unselectedAccent.copy(alpha = 0.5f)
+            )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -624,7 +633,7 @@ fun TimelineSearchFilterSheet(
                         Text(
                             text = stringResource(R.string.timeline_reset_filters),
                             style = DecoType.Action,
-                            color = DecoVerm
+                            color = DecoVermInk
                         )
                     }
                 }
@@ -654,7 +663,9 @@ fun TimelineSearchFilterSheet(
 
             // Section 0.5: Albums
             if (existingAlbums.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var showAllAlbums by remember(existingAlbums.size) { mutableStateOf(false) }
+                val visibleAlbums = if (showAllAlbums) existingAlbums else existingAlbums.take(16)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -672,9 +683,9 @@ fun TimelineSearchFilterSheet(
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        existingAlbums.take(16).forEach { albumName ->
+                        visibleAlbums.forEach { albumName ->
                             val selected = draftAlbum == albumName
                             DecoSearchJumpTag(
                                 selected = selected,
@@ -697,12 +708,31 @@ fun TimelineSearchFilterSheet(
                                 )
                             }
                         }
+                        if (existingAlbums.size > 16) {
+                            DecoSearchJumpTag(
+                                selected = false,
+                                onClick = { showAllAlbums = !showAllAlbums },
+                                modifier = Modifier.testTag("filter_albums_expand_toggle")
+                            ) {
+                                Text(
+                                    text = if (showAllAlbums) {
+                                        stringResource(R.string.timeline_filter_collapse)
+                                    } else {
+                                        stringResource(R.string.timeline_filter_show_more, existingAlbums.size - 16)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontSize = 12.sp,
+                                    color = DecoGold
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             // Section 1: Date Range
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -723,31 +753,40 @@ fun TimelineSearchFilterSheet(
                             color = DecoInkOnGround
                         )
                     }
-                    Surface(
-                        onClick = { onOpenCustomDatePicker(draft, currentSmartFilter, draftAlbum) },
-                        shape = SearchTagShape,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
-                        modifier = Modifier.testTag("filter_sheet_custom_date_button")
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(SearchTagShape)
+                            .clickable(role = Role.Button) {
+                                onOpenCustomDatePicker(draft, currentSmartFilter, draftAlbum)
+                            }
+                            .testTag("filter_sheet_custom_date_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            shape = SearchTagShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f))
                         ) {
-                            DecoIcon(
-                                kind = DecoIconKind.CALENDAR,
-                                color = DecoGold,
-                                iconSize = 14.dp
-                            )
-                            Text(
-                                text = draft.dateRange?.formatDisplayLabel() ?: stringResource(R.string.timeline_custom_date_range),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = DecoDisplayFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DecoGold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                DecoIcon(
+                                    kind = DecoIconKind.CALENDAR,
+                                    color = DecoGold,
+                                    iconSize = 14.dp
+                                )
+                                Text(
+                                    text = draft.dateRange?.formatDisplayLabel() ?: stringResource(R.string.timeline_custom_date_range),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DecoGold
+                                )
+                            }
                         }
                     }
                 }
@@ -780,7 +819,9 @@ fun TimelineSearchFilterSheet(
 
             // Section 2: Shooting Locations
             if (locationClusters.isNotEmpty() || hasUnlocatedMedia) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                var showAllLocations by remember(locationClusters.size) { mutableStateOf(false) }
+                val visibleLocations = if (showAllLocations) locationClusters else locationClusters.take(14)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -799,9 +840,9 @@ fun TimelineSearchFilterSheet(
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        locationClusters.take(14).forEach { cluster ->
+                        visibleLocations.forEach { cluster ->
                             val selected = cluster.locationName in draft.selectedLocations
                             DecoSearchJumpTag(
                                 selected = selected,
@@ -826,6 +867,25 @@ fun TimelineSearchFilterSheet(
                                     fontFamily = DecoDisplayFontFamily,
                                     fontSize = 12.sp,
                                     color = decoTagContentColor(selected)
+                                )
+                            }
+                        }
+                        if (locationClusters.size > 14) {
+                            DecoSearchJumpTag(
+                                selected = false,
+                                onClick = { showAllLocations = !showAllLocations },
+                                modifier = Modifier.testTag("filter_locations_expand_toggle")
+                            ) {
+                                Text(
+                                    text = if (showAllLocations) {
+                                        stringResource(R.string.timeline_filter_collapse)
+                                    } else {
+                                        stringResource(R.string.timeline_filter_show_more, locationClusters.size - 14)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontFamily = DecoDisplayFontFamily,
+                                    fontSize = 12.sp,
+                                    color = DecoGold
                                 )
                             }
                         }
@@ -1028,7 +1088,7 @@ fun TimelineDateRangePickerDialog(
                         Text(
                             text = stringResource(R.string.action_clear),
                             style = DecoType.Action,
-                            color = DecoVerm
+                            color = DecoVermInk
                         )
                     }
                 }

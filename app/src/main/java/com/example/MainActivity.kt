@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
@@ -9,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.FlipYearApp
 import com.example.ui.theme.FlipYearTheme
@@ -17,9 +20,13 @@ import com.example.ui.theme.resolveIsDarkTheme
 import com.example.widget.DecoMemoryWidgetProvider
 
 class MainActivity : FragmentActivity() {
+
+    private var pendingWidgetDestination by mutableStateOf<Pair<Long, String>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val themePreferences = ThemePreferences(applicationContext)
+        consumeWidgetDestination(intent)
         DecoMemoryWidgetProvider.requestRefresh(applicationContext)
 
         enableEdgeToEdge(
@@ -52,17 +59,39 @@ class MainActivity : FragmentActivity() {
                 FlipYearApp(
                     themeMode = themeMode,
                     userPreferences = userPreferences,
-                    onSelectThemeMode = themePreferences::setThemeMode,
+                    widgetDestinationRequest = pendingWidgetDestination,
+                    onConsumeWidgetDestination = { pendingWidgetDestination = null },
+                    onSelectThemeMode = { mode ->
+                        themePreferences.setThemeMode(mode)
+                        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
+                    },
                     onSelectTimelineSortOrder = themePreferences::setTimelineSortOrder,
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,
                     onSelectYearbookCoverStyle = themePreferences::setYearbookCoverStyle,
                     onToggleShakeUndo = themePreferences::setShakeUndoEnabled,
-                    onToggleCleanupStreak = themePreferences::setShowCleanupStreak,
+                    onToggleCleanupStreak = { enabled ->
+                        themePreferences.setShowCleanupStreak(enabled)
+                        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
+                    },
                     onToggleSmartTagIndexing = themePreferences::setSmartTagIndexingEnabled,
                     onToggleOcrTextIndexing = themePreferences::setOcrTextIndexingEnabled
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeWidgetDestination(intent)
+    }
+
+    private fun consumeWidgetDestination(intent: Intent?) {
+        val destination = intent?.getStringExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DESTINATION)
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        intent.removeExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DESTINATION)
+        pendingWidgetDestination = System.nanoTime() to destination
     }
 }

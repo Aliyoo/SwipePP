@@ -1,77 +1,193 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_deco_background"
-    android:gravity="center_vertical"
+    android:background="@drawable/widget_bg_day"
+    android:clipToOutline="true"
     android:orientation="horizontal"
     android:padding="10dp">
 
-    <FrameLayout
-        android:layout_width="76dp"
-        android:layout_height="76dp"
-        android:background="@drawable/widget_deco_image_background">
+    <!-- Left 44% full-height framed photograph -->
+    <RelativeLayout
+        android:id="@+id/widget_photo_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="0.44"
+        android:background="@drawable/widget_image_clip"
+        android:clipToOutline="true">
 
         <ImageView
             android:id="@+id/widget_artwork"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:scaleType="centerCrop"
-            android:contentDescription="@string/widget_artwork_cd" />
-    </FrameLayout>
+            android:contentDescription="@string/widget_artwork_cd"
+            android:scaleType="centerCrop" />
 
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="10dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_alignParentBottom="true"
+            android:background="@drawable/widget_scrim_bottom"
+            android:contentDescription="@null" />
+
+        <FrameLayout
+            android:id="@+id/widget_next_button"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_alignParentTop="true"
+            android:layout_alignParentEnd="true"
+            android:contentDescription="@string/widget_next_cd"
+            android:padding="8dp">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/widget_badge_scrim">
+
+                <ImageView
+                    android:id="@+id/widget_next_icon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_widget_next" />
+            </FrameLayout>
+        </FrameLayout>
 
         <TextView
-            android:id="@+id/widget_title"
+            android:id="@+id/widget_year_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentBottom="true"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/widget_badge_scrim"
             android:ellipsize="end"
+            android:fontFamily="monospace"
             android:maxLines="1"
-            android:textColor="#A33A2A"
-            android:textSize="13sp"
-            android:text="@string/widget_memory_title"
+            android:paddingStart="7dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="2dp"
+            android:text="@string/widget_preview_year"
+            android:textColor="#F8F1E3"
+            android:textSize="10sp"
             android:textStyle="bold" />
+    </RelativeLayout>
+
+    <!-- Right 56% editorial typography & actions -->
+    <LinearLayout
+        android:id="@+id/widget_memory_area"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="12dp"
+        android:layout_weight="0.56"
+        android:orientation="vertical"
+        android:paddingTop="2dp"
+        android:paddingEnd="2dp"
+        android:paddingBottom="2dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_memory_title"
+                android:textColor="#A33A2A"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_date_stamp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="@string/widget_preview_date"
+                android:textColor="#A67A2E"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/widget_memory_line"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:ellipsize="end"
+            android:fontFamily="serif"
             android:maxLines="2"
-            android:textColor="#2E261D"
-            android:textSize="12sp"
             android:text="@string/widget_fallback_line"
+            android:textColor="#2A221A"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_stats_line"
-            android:layout_width="wrap_content"
+            android:id="@+id/widget_meta_line"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="3dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#756A58"
-            android:text="@string/widget_stats_line_no_streak_preview"
+            android:textColor="#6D6252"
             android:textSize="10sp" />
 
-        <TextView
-            android:id="@+id/widget_action_line"
-            android:layout_width="wrap_content"
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/widget_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="6dp"
+            android:background="#33A67A2E"
+            android:contentDescription="@null" />
+
+        <LinearLayout
+            android:id="@+id/widget_footer_area"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#A67A2E"
-            android:textSize="10sp"
-            android:text="@string/widget_action_line"
-            android:textStyle="bold" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_stats_line"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_stats_line_no_streak_preview"
+                android:textColor="#6D6252"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/widget_action_line"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:background="@drawable/widget_action_pill_day"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="10dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="3dp"
+                android:text="@string/widget_action_review_today"
+                android:textColor="#8F641D"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
