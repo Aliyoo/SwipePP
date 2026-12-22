@@ -53,7 +53,8 @@ fun selectMemoryReviewCandidates(
     targetCount: Int = 24,
     randomSeed: Long = System.currentTimeMillis(),
     nowMillis: Long = System.currentTimeMillis(),
-    reviewYear: Int? = null
+    reviewYear: Int? = null,
+    priorityPhotoId: Long? = null
 ): List<PhotoItemEntity> {
     val eligible = photos.filter {
         (reviewYear == null || it.year == reviewYear) && !it.isMemoryReviewBlocked(exclusions)
@@ -71,11 +72,37 @@ fun selectMemoryReviewCandidates(
         }
     }
     if (pool.isEmpty()) return emptyList()
-    val selected = pool.shuffled(Random(randomSeed)).take(targetCount.coerceIn(1, 30))
+    val cap = targetCount.coerceIn(1, 30)
+    val pinned = priorityPhotoId?.let { id -> pool.firstOrNull { it.id == id } }
+    val selected = if (pinned != null) {
+        listOf(pinned) + pool.filterNot { it.id == pinned.id }.shuffled(Random(randomSeed)).take(cap - 1)
+    } else {
+        pool.shuffled(Random(randomSeed)).take(cap)
+    }
     // Annual rounds read as a timeline; stored rounds retain their original order.
     return if (reviewYear == null) selected else selected.sortedWith(
         compareBy({ it.month }, { it.day }, { it.takenAtMillis }, { it.id })
     )
+}
+
+/**
+ * Verifies whether a persisted ON_THIS_DAY review session still matches the current calendar day.
+ * Legacy sessions without a recorded sessionDateKey are treated as stale so they re-align immediately.
+ */
+internal fun isOnThisDaySessionFresh(
+    mode: MemoryReviewMode,
+    sessionDateKey: Int?,
+    sessionIds: List<Long>,
+    photosById: Map<Long, PhotoItemEntity>,
+    todayYear: Int,
+    todayMonth: Int,
+    todayDay: Int
+): Boolean {
+    if (mode != MemoryReviewMode.ON_THIS_DAY) return true
+    val todayDateKey = DateRangeFilter.encodeDateKey(todayYear, todayMonth, todayDay)
+    if (sessionDateKey != todayDateKey) return false
+    val resolved = sessionIds.mapNotNull { photosById[it] }
+    return resolved.none { it.year >= todayYear || it.month != todayMonth || it.day != todayDay }
 }
 
 /** Keep the pre-scope session key for the global entry only. */

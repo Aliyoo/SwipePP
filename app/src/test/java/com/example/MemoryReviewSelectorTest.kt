@@ -139,4 +139,72 @@ class MemoryReviewSelectorTest {
             selectMemoryReviewCandidates(library, MemoryReviewMode.RANDOM, randomSeed = 5L, reviewYear = 2024).map { it.id }
         )
     }
+
+    @Test
+    fun onThisDayPriorityPhotoPinsMatchingWidgetPhotoFirstAndIgnoresWrongDay() {
+        val anchor = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 22, 12, 0) }.timeInMillis
+        val todayPhotos = (1L..30L).map { photo(it, year = 2022, month = 12, day = 22) }
+        val wrongDay = photo(99L, year = 2022, month = 12, day = 19)
+
+        val pinned = selectMemoryReviewCandidates(
+            photos = todayPhotos + wrongDay,
+            mode = MemoryReviewMode.ON_THIS_DAY,
+            targetCount = 24,
+            randomSeed = 42L,
+            nowMillis = anchor,
+            priorityPhotoId = 28L
+        )
+        assertEquals(24, pinned.size)
+        assertEquals(28L, pinned.first().id)
+
+        val ignoredWrongDay = selectMemoryReviewCandidates(
+            photos = todayPhotos + wrongDay,
+            mode = MemoryReviewMode.ON_THIS_DAY,
+            targetCount = 24,
+            randomSeed = 42L,
+            nowMillis = anchor,
+            priorityPhotoId = 99L
+        )
+        assertTrue(ignoredWrongDay.none { it.id == 99L })
+    }
+
+    @Test
+    fun onThisDaySessionFreshnessInvalidatesLegacyAndPreviousDaySessions() {
+        val dec19 = photo(1L, year = 2022, month = 12, day = 19)
+        val dec22 = photo(2L, year = 2022, month = 12, day = 22)
+        val photosById = listOf(dec19, dec22).associateBy { it.id }
+        val todayKey = DateRangeFilter.encodeDateKey(2026, 12, 22)
+        val oldKey = DateRangeFilter.encodeDateKey(2026, 12, 19)
+
+        // Legacy session without sessionDateKey must refresh
+        assertTrue(
+            !com.example.ui.isOnThisDaySessionFresh(
+                MemoryReviewMode.ON_THIS_DAY, null, listOf(2L), photosById, 2026, 12, 22
+            )
+        )
+        // Yesterday's sessionDateKey must refresh
+        assertTrue(
+            !com.example.ui.isOnThisDaySessionFresh(
+                MemoryReviewMode.ON_THIS_DAY, oldKey, listOf(1L), photosById, 2026, 12, 22
+            )
+        )
+        // Even with today's key, mismatched photo month/day must refresh
+        assertTrue(
+            !com.example.ui.isOnThisDaySessionFresh(
+                MemoryReviewMode.ON_THIS_DAY, todayKey, listOf(1L), photosById, 2026, 12, 22
+            )
+        )
+        // Fresh matching session stays valid
+        assertTrue(
+            com.example.ui.isOnThisDaySessionFresh(
+                MemoryReviewMode.ON_THIS_DAY, todayKey, listOf(2L), photosById, 2026, 12, 22
+            )
+        )
+        // RANDOM sessions are never invalidated by date
+        assertTrue(
+            com.example.ui.isOnThisDaySessionFresh(
+                MemoryReviewMode.RANDOM, null, listOf(1L), photosById, 2026, 12, 22
+            )
+        )
+    }
 }

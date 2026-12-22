@@ -61,7 +61,10 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ACTION_REFRESH -> {
+            ACTION_REFRESH,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, DecoMemoryWidgetProvider::class.java))
                 refreshAsync(context, ids, advanceWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID)
@@ -162,7 +165,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val todayDateKey = DateRangeFilter.encodeDateKey(currentYear, month, day)
 
         val exclusions = readMemoryReviewExclusions(context)
-        val rawOnThisDay = dao.getOnThisDayWidgetCandidates(month, day, currentYear, limit = 48)
+        val rawOnThisDay = dao.getOnThisDayWidgetCandidates(month, day, currentYear, limit = 200)
         val curatedOnThisDay = WidgetCurator.curateCandidates(rawOnThisDay, exclusions)
         val isMemoryMode = curatedOnThisDay.isNotEmpty()
         val candidates = if (isMemoryMode) {
@@ -382,8 +385,18 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
 
         // Deep-link click targets
         val primaryDestination = if (isMemoryMode) DESTINATION_ON_THIS_DAY else DESTINATION_CONTINUE_CLEANUP
-        val primaryIntent = launchAppIntent(context, primaryDestination, requestCode = 100 + widgetId)
-        val cleanupIntent = launchAppIntent(context, DESTINATION_CONTINUE_CLEANUP, requestCode = 200 + widgetId)
+        val primaryIntent = launchAppIntent(
+            context = context,
+            destination = primaryDestination,
+            requestCode = 100 + widgetId,
+            focusPhotoId = if (isMemoryMode) selectedPhoto?.id else null,
+            dateKey = if (isMemoryMode) state?.todayDateKey else null
+        )
+        val cleanupIntent = launchAppIntent(
+            context = context,
+            destination = DESTINATION_CONTINUE_CLEANUP,
+            requestCode = 200 + widgetId
+        )
 
         views.setOnClickPendingIntent(android.R.id.background, primaryIntent)
         when (tier) {
@@ -489,10 +502,22 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
 
     // Explicit launcher intent; suppression also avoids a lint FIR crash in this detector.
     @SuppressLint("UnsafeIntentLaunch")
-    private fun launchAppIntent(context: Context, destination: String, requestCode: Int): PendingIntent {
+    private fun launchAppIntent(
+        context: Context,
+        destination: String,
+        requestCode: Int,
+        focusPhotoId: Long? = null,
+        dateKey: Int? = null
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = "com.example.widget.OPEN_$destination"
             putExtra(EXTRA_WIDGET_DESTINATION, destination)
+            if (focusPhotoId != null && focusPhotoId > 0L) {
+                putExtra(EXTRA_WIDGET_PHOTO_ID, focusPhotoId)
+            }
+            if (dateKey != null && dateKey > 0) {
+                putExtra(EXTRA_WIDGET_DATE_KEY, dateKey)
+            }
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         return PendingIntent.getActivity(
@@ -524,6 +549,8 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         private const val ACTION_REFRESH = "com.example.widget.action.REFRESH_DECO_MEMORY"
         private const val ACTION_NEXT_PHOTO = "com.example.widget.action.NEXT_DECO_MEMORY"
         const val EXTRA_WIDGET_DESTINATION = "com.example.widget.extra.DESTINATION"
+        const val EXTRA_WIDGET_PHOTO_ID = "com.example.widget.extra.PHOTO_ID"
+        const val EXTRA_WIDGET_DATE_KEY = "com.example.widget.extra.DATE_KEY"
         const val DESTINATION_ON_THIS_DAY = "on_this_day"
         const val DESTINATION_CONTINUE_CLEANUP = "continue_cleanup"
 

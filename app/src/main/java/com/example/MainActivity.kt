@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.FlipYearApp
+import com.example.ui.WidgetDestinationRequest
 import com.example.ui.theme.FlipYearTheme
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.resolveIsDarkTheme
@@ -21,7 +22,7 @@ import com.example.widget.DecoMemoryWidgetProvider
 
 class MainActivity : FragmentActivity() {
 
-    private var pendingWidgetDestination by mutableStateOf<Pair<Long, String>?>(null)
+    private var pendingWidgetDestination by mutableStateOf<WidgetDestinationRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +82,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -91,7 +97,18 @@ class MainActivity : FragmentActivity() {
         val destination = intent?.getStringExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DESTINATION)
             ?.takeIf { it.isNotBlank() }
             ?: return
+        val focusPhotoId = intent.getLongExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_PHOTO_ID, -1L)
+            .takeIf { it > 0L }
+        val widgetDateKey = intent.getIntExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DATE_KEY, -1)
+            .takeIf { it > 0 }
         intent.removeExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DESTINATION)
-        pendingWidgetDestination = System.nanoTime() to destination
+        intent.removeExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_PHOTO_ID)
+        intent.removeExtra(DecoMemoryWidgetProvider.EXTRA_WIDGET_DATE_KEY)
+        pendingWidgetDestination = WidgetDestinationRequest(
+            token = System.nanoTime(),
+            destination = destination,
+            focusPhotoId = focusPhotoId,
+            widgetDateKey = widgetDateKey
+        )
     }
 }

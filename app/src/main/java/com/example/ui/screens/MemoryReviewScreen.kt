@@ -43,7 +43,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +100,7 @@ import com.example.ui.components.ReviewCardPlayCue
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.formatVideoDuration
 import com.example.ui.isMemoryReviewBlocked
+import com.example.ui.isOnThisDaySessionFresh
 import com.example.ui.memoryReviewNeighbor
 import com.example.ui.memoryReviewSessionPreferenceName
 import com.example.ui.reviewDragAxis
@@ -114,6 +120,7 @@ import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalMotion
 import com.example.ui.theme.DecoVerm
+import java.util.Calendar
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -134,6 +141,7 @@ private const val KEY_TRASHED = "trashed"
 private const val KEY_ACTIONS = "actions"
 private const val KEY_IDENTIFIED_ACTIONS = "identified_actions"
 private const val KEY_ROUND_ID = "round_id"
+private const val KEY_SESSION_DATE_KEY = "session_date_key"
 private const val KEY_BLOCK_START = "block_start"
 private const val KEY_BLOCK_END = "block_end"
 private const val KEY_EXCLUDE_VIDEOS = "exclude_videos"
@@ -154,7 +162,8 @@ private data class StoredMemorySession(
     val currentPhotoId: Long?,
     val actions: List<RecordedMemoryAction>,
     val roundId: String,
-    val restoredFocusPhotoId: Long? = null
+    val restoredFocusPhotoId: Long? = null,
+    val sessionDateKey: Int? = null
 )
 
 private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredMemorySession? {
@@ -185,7 +194,8 @@ private fun loadStoredSession(prefs: android.content.SharedPreferences): StoredM
             }
             .orEmpty(),
         roundId = prefs.getString(KEY_ROUND_ID, null).orEmpty(),
-        restoredFocusPhotoId = prefs.getLong(KEY_RESTORED_FOCUS_ID, -1L).takeIf { it > 0L }
+        restoredFocusPhotoId = prefs.getLong(KEY_RESTORED_FOCUS_ID, -1L).takeIf { it > 0L },
+        sessionDateKey = prefs.getInt(KEY_SESSION_DATE_KEY, -1).takeIf { it > 0 }
     )
 }
 
@@ -202,6 +212,10 @@ private fun storeSession(prefs: android.content.SharedPreferences, session: Stor
         .remove(KEY_ACTIONS)
         .putString(KEY_ROUND_ID, session.roundId)
         .putLong(KEY_RESTORED_FOCUS_ID, session.restoredFocusPhotoId ?: -1L)
+        .apply {
+            if (session.sessionDateKey != null) putInt(KEY_SESSION_DATE_KEY, session.sessionDateKey)
+            else remove(KEY_SESSION_DATE_KEY)
+        }
         .apply()
 }
 
@@ -218,7 +232,13 @@ private fun clearSession(prefs: android.content.SharedPreferences) {
         .remove(KEY_IDENTIFIED_ACTIONS)
         .remove(KEY_ROUND_ID)
         .remove(KEY_RESTORED_FOCUS_ID)
+        .remove(KEY_SESSION_DATE_KEY)
         .apply()
+}
+
+private fun currentCalendarTriple(): Triple<Int, Int, Int> {
+    val now = Calendar.getInstance()
+    return Triple(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
 }
 
 private fun loadExclusions(prefs: android.content.SharedPreferences): MemoryReviewExclusions {
@@ -253,6 +273,8 @@ fun MemoryReviewScreen(
     uiState: FlipYearUiState,
     reviewYear: Int? = null,
     autoStartMode: MemoryReviewMode? = null,
+    autoStartFocusPhotoId: Long? = null,
+    autoStartLaunchToken: Long = 0L,
     onKeepPhoto: (PhotoItemEntity, Boolean, String, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity, String, (Boolean) -> Unit) -> Unit,
     onUndoLastAction: (String, Long, (Boolean) -> Unit) -> Unit,
@@ -275,8 +297,25 @@ fun MemoryReviewScreen(
     val eligiblePhotos = remember(scopedPhotos, exclusions) {
         scopedPhotos.filterNot { it.isMemoryReviewBlocked(exclusions) }
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var todayTriple by remember { mutableStateOf(currentCalendarTriple()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val refreshed = currentCalendarTriple()
+                if (refreshed != todayTriple) todayTriple = refreshed
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val (todayYear, todayMonth, todayDay) = todayTriple
+    val todayDateKey = remember(todayYear, todayMonth, todayDay) {
+        DateRangeFilter.encodeDateKey(todayYear, todayMonth, todayDay)
+    }
+
     val byId = remember(eligiblePhotos) { eligiblePhotos.associateBy { it.id } }
-    val onThisDayPreviewPool = remember(eligiblePhotos, reviewYear) {
+    val onThisDayPreviewPool = remember(eligiblePhotos, reviewYear, todayDateKey) {
         if (reviewYear != null) emptyList()
         else selectMemoryReviewCandidates(
             photos = eligiblePhotos,
@@ -302,13 +341,17 @@ fun MemoryReviewScreen(
         if (session == null) clearSession(prefs) else storeSession(prefs, session)
     }
 
-    fun startSession(mode: MemoryReviewMode) {
+    fun startSession(mode: MemoryReviewMode, priorityPhotoId: Long? = null) {
+        val (curYear, curMonth, curDay) = currentCalendarTriple()
+        todayTriple = Triple(curYear, curMonth, curDay)
+        val curDateKey = DateRangeFilter.encodeDateKey(curYear, curMonth, curDay)
         val selected = selectMemoryReviewCandidates(
             photos = scopedPhotos,
             mode = mode,
             exclusions = exclusions,
             targetCount = 24,
-            reviewYear = reviewYear
+            reviewYear = reviewYear,
+            priorityPhotoId = priorityPhotoId
         )
         showEmptyStartNotice = selected.isEmpty()
         if (selected.isEmpty()) {
@@ -324,23 +367,82 @@ fun MemoryReviewScreen(
                     trashed = 0,
                     currentPhotoId = selected.firstOrNull()?.id,
                     actions = emptyList(),
-                    roundId = UUID.randomUUID().toString()
+                    roundId = UUID.randomUUID().toString(),
+                    sessionDateKey = curDateKey
                 )
             )
         }
     }
 
     // Annual review has only one mode (Random within that year): enter directly into the card stage.
-    // Widget deep links with autoStartMode (e.g. On This Day) also launch directly into that mode.
-    var consumedAutoStartMode by remember(reviewYear, autoStartMode) { mutableStateOf(false) }
-    LaunchedEffect(reviewYear, autoStartMode, storedSession, eligiblePhotos.size, uiState.isLoading, exiting) {
+    // Widget deep links with autoStartMode (e.g. On This Day) also launch directly and align with
+    // the current calendar day and the specific photo shown on the widget.
+    var lastConsumedLaunchToken by rememberSaveable(reviewYear, autoStartMode) { mutableStateOf(-1L) }
+    LaunchedEffect(
+        reviewYear,
+        autoStartMode,
+        autoStartFocusPhotoId,
+        autoStartLaunchToken,
+        todayDateKey,
+        storedSession,
+        eligiblePhotos.size,
+        uiState.isLoading,
+        exiting
+    ) {
         if (uiState.isLoading || exiting) return@LaunchedEffect
-        if (reviewYear != null && storedSession == null && eligiblePhotos.isNotEmpty()) {
-            startSession(MemoryReviewMode.RANDOM)
-        } else if (reviewYear == null && autoStartMode != null && !consumedAutoStartMode) {
-            consumedAutoStartMode = true
-            if (storedSession == null || storedSession?.mode != autoStartMode) {
-                startSession(autoStartMode)
+        val active = storedSession
+        val activeIsFresh = active == null || isOnThisDaySessionFresh(
+            mode = active.mode,
+            sessionDateKey = active.sessionDateKey,
+            sessionIds = active.ids,
+            photosById = byId,
+            todayYear = todayYear,
+            todayMonth = todayMonth,
+            todayDay = todayDay
+        )
+
+        if (reviewYear != null) {
+            if (active == null && eligiblePhotos.isNotEmpty()) {
+                startSession(MemoryReviewMode.RANDOM)
+            }
+            return@LaunchedEffect
+        }
+
+        if (autoStartMode != null && lastConsumedLaunchToken != autoStartLaunchToken) {
+            lastConsumedLaunchToken = autoStartLaunchToken
+            val validFocusId = autoStartFocusPhotoId?.takeIf { it > 0L }
+            val activeActedIds = active?.actions.orEmpty().mapTo(HashSet()) { it.photoId }
+            val needsFreshStart = active == null ||
+                active.mode != autoStartMode ||
+                !activeIsFresh ||
+                active.index >= active.ids.size
+            if (needsFreshStart) {
+                startSession(autoStartMode, priorityPhotoId = validFocusId)
+            } else if (validFocusId != null && active != null) {
+                val existingIndex = active.ids.indexOf(validFocusId)
+                if (existingIndex >= 0 && validFocusId in byId && validFocusId !in activeActedIds) {
+                    if (active.index != existingIndex) {
+                        persist(
+                            active.copy(
+                                index = existingIndex,
+                                currentPhotoId = validFocusId,
+                                restoredFocusPhotoId = null
+                            )
+                        )
+                    }
+                } else {
+                    startSession(autoStartMode, priorityPhotoId = validFocusId)
+                }
+            }
+            return@LaunchedEffect
+        }
+
+        if (active != null && !activeIsFresh) {
+            // Never keep serving a stale ON_THIS_DAY queue from a previous calendar day.
+            if (autoStartMode == MemoryReviewMode.ON_THIS_DAY) {
+                startSession(MemoryReviewMode.ON_THIS_DAY, priorityPhotoId = autoStartFocusPhotoId?.takeIf { it > 0L })
+            } else {
+                persist(null)
             }
         }
     }
@@ -561,7 +663,7 @@ fun MemoryReviewScreen(
                     showEmptyStartNotice = showEmptyStartNotice,
                     hasActiveRules = hasActiveRules,
                     onOpenRules = { showSettings = true },
-                    onStart = ::startSession
+                    onStart = { mode -> startSession(mode) }
                 )
                 finished -> {
                     val treasuredInRound = remember(session.actions, scopedPhotos) {

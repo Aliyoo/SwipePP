@@ -188,11 +188,18 @@ object FlipYearRoutes {
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
     const val PRIVATE_ALBUM = "private_album"
-    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}"
-    fun memoryReview(year: Int? = null, autoMode: MemoryReviewMode? = null): String {
+    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}&focusPhotoId={focusPhotoId}&launchToken={launchToken}"
+    fun memoryReview(
+        year: Int? = null,
+        autoMode: MemoryReviewMode? = null,
+        focusPhotoId: Long? = null,
+        launchToken: Long = 0L
+    ): String {
         val params = buildList {
             if (year != null) add("reviewYear=$year")
             if (autoMode != null) add("autoMode=${autoMode.prefKey}")
+            if (focusPhotoId != null && focusPhotoId > 0L) add("focusPhotoId=$focusPhotoId")
+            if (launchToken != 0L) add("launchToken=$launchToken")
         }
         return if (params.isEmpty()) "memory_review" else "memory_review?${params.joinToString("&")}"
     }
@@ -261,6 +268,13 @@ internal data class PendingCleanerNavigation(
     val session: ActiveCleanerSession
 )
 
+data class WidgetDestinationRequest(
+    val token: Long,
+    val destination: String,
+    val focusPhotoId: Long? = null,
+    val widgetDateKey: Int? = null
+)
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FlipYearApp(
@@ -275,7 +289,7 @@ fun FlipYearApp(
     onToggleCleanupStreak: (Boolean) -> Unit = {},
     onToggleSmartTagIndexing: (Boolean) -> Unit = {},
     onToggleOcrTextIndexing: (Boolean) -> Unit = {},
-    widgetDestinationRequest: Pair<Long, String>? = null,
+    widgetDestinationRequest: WidgetDestinationRequest? = null,
     onConsumeWidgetDestination: () -> Unit = {},
     viewModel: FlipYearViewModel = viewModel()
 ) {
@@ -552,9 +566,26 @@ fun FlipYearApp(
         val request = widgetDestinationRequest ?: return@LaunchedEffect
         if (uiState.isLoading) return@LaunchedEffect
         onConsumeWidgetDestination()
-        when (request.second) {
+        when (request.destination) {
             com.example.widget.DecoMemoryWidgetProvider.DESTINATION_ON_THIS_DAY -> {
-                navController.navigate(FlipYearRoutes.memoryReview(autoMode = MemoryReviewMode.ON_THIS_DAY)) {
+                val now = java.util.Calendar.getInstance()
+                val todayDateKey = DateRangeFilter.encodeDateKey(
+                    now.get(java.util.Calendar.YEAR),
+                    now.get(java.util.Calendar.MONTH) + 1,
+                    now.get(java.util.Calendar.DAY_OF_MONTH)
+                )
+                val validFocusPhotoId = request.focusPhotoId?.takeIf {
+                    request.widgetDateKey == null || request.widgetDateKey == todayDateKey
+                }
+                val route = FlipYearRoutes.memoryReview(
+                    autoMode = MemoryReviewMode.ON_THIS_DAY,
+                    focusPhotoId = validFocusPhotoId,
+                    launchToken = request.token
+                )
+                navController.navigate(route) {
+                    if (currentRoute == FlipYearRoutes.MEMORY_REVIEW) {
+                        popUpTo(FlipYearRoutes.MEMORY_REVIEW) { inclusive = true }
+                    }
                     launchSingleTop = true
                 }
             }
@@ -1184,15 +1215,21 @@ fun FlipYearApp(
                             route = FlipYearRoutes.MEMORY_REVIEW,
                             arguments = listOf(
                                 navArgument("reviewYear") { type = NavType.IntType; defaultValue = 0 },
-                                navArgument("autoMode") { type = NavType.StringType; defaultValue = "" }
+                                navArgument("autoMode") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("focusPhotoId") { type = NavType.LongType; defaultValue = -1L },
+                                navArgument("launchToken") { type = NavType.LongType; defaultValue = 0L }
                             )
                         ) { entry ->
                             val autoModeKey = entry.arguments?.getString("autoMode").orEmpty()
                             val autoStartMode = MemoryReviewMode.entries.firstOrNull { it.prefKey == autoModeKey }
+                            val autoStartFocusPhotoId = entry.arguments?.getLong("focusPhotoId", -1L)?.takeIf { it > 0L }
+                            val autoStartLaunchToken = entry.arguments?.getLong("launchToken", 0L) ?: 0L
                             MemoryReviewScreen(
                                 uiState = uiState,
                                 reviewYear = entry.arguments?.getInt("reviewYear")?.takeIf { it > 0 },
                                 autoStartMode = autoStartMode,
+                                autoStartFocusPhotoId = autoStartFocusPhotoId,
+                                autoStartLaunchToken = autoStartLaunchToken,
                                 onKeepPhoto = { photo, favorite, roundId, onCompleted ->
                                     viewModel.keepPhoto(
                                         photo = photo,
