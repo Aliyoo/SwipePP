@@ -6,7 +6,7 @@
     android:background="@drawable/widget_bg_day"
     android:clipToOutline="true"
     android:orientation="horizontal"
-    android:padding="10dp">
+    android:padding="8dp">
 
     <!-- Left 44% full-height framed photograph -->
     <RelativeLayout
@@ -87,7 +87,7 @@
         android:layout_weight="0.56"
         android:orientation="vertical"
         android:paddingTop="2dp"
-        android:paddingEnd="2dp"
+        android:paddingEnd="4dp"
         android:paddingBottom="2dp">
 
         <LinearLayout
