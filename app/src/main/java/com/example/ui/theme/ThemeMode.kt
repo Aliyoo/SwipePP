@@ -112,9 +112,27 @@ enum class YearbookCoverStyle(
     }
 }
 
+enum class WidgetCornerStyle(
+    val storageKey: String,
+    val outerRadiusDp: Int?,
+    val innerRadiusDp: Int?
+) {
+    SYSTEM(storageKey = "system", outerRadiusDp = null, innerRadiusDp = null),
+    SQUARE(storageKey = "square", outerRadiusDp = 0, innerRadiusDp = 0),
+    SMALL(storageKey = "small", outerRadiusDp = 12, innerRadiusDp = 4),
+    MEDIUM(storageKey = "medium", outerRadiusDp = 20, innerRadiusDp = 12),
+    LARGE(storageKey = "large", outerRadiusDp = 28, innerRadiusDp = 20);
+
+    companion object {
+        fun fromStorageKey(key: String?): WidgetCornerStyle =
+            entries.firstOrNull { it.storageKey == key } ?: SYSTEM
+    }
+}
+
 @Immutable
 data class UserPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val widgetCornerStyle: WidgetCornerStyle = WidgetCornerStyle.SYSTEM,
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
     val defaultStartTab: DefaultStartTab = DefaultStartTab.BOOKSHELF,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
@@ -165,6 +183,9 @@ class ThemePreferences(context: Context) {
     private val _userPreferences = MutableStateFlow(
         UserPreferences(
             themeMode = initialThemeMode,
+            widgetCornerStyle = WidgetCornerStyle.fromStorageKey(
+                prefs.getString(KEY_WIDGET_CORNER_STYLE, WidgetCornerStyle.SYSTEM.storageKey)
+            ),
             timelineSortOrder = TimelineSortOrder.fromStorageKey(
                 prefs.getString(KEY_TIMELINE_SORT_ORDER, TimelineSortOrder.NEWEST_FIRST.storageKey)
             ),
@@ -195,6 +216,12 @@ class ThemePreferences(context: Context) {
         _themeMode.value = mode
         _userPreferences.value = _userPreferences.value.copy(themeMode = mode)
         prefs.edit().putString(KEY_THEME_MODE, mode.storageKey).apply()
+    }
+
+    fun setWidgetCornerStyle(style: WidgetCornerStyle) {
+        if (_userPreferences.value.widgetCornerStyle == style) return
+        _userPreferences.value = _userPreferences.value.copy(widgetCornerStyle = style)
+        prefs.edit().putString(KEY_WIDGET_CORNER_STYLE, style.storageKey).apply()
     }
 
     fun setTimelineSortOrder(order: TimelineSortOrder) {
@@ -254,6 +281,7 @@ class ThemePreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "flipyear_theme_prefs"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_WIDGET_CORNER_STYLE = "widget_corner_style"
         private const val KEY_TIMELINE_SORT_ORDER = "timeline_sort_order"
         private const val KEY_DEFAULT_START_TAB = "default_start_tab"
         private const val KEY_GALLERY_GRID_DENSITY = "gallery_grid_density"

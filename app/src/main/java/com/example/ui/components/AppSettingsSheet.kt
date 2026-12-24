@@ -92,7 +92,10 @@ import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.UserPreferences
+import com.example.ui.theme.WidgetCornerStyle
 import com.example.ui.theme.YearbookCoverStyle
+import com.example.ui.theme.resolveIsDarkTheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.work.LibraryIndexingWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -134,6 +137,7 @@ fun AppSettingsSheet(
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectWidgetCornerStyle: (WidgetCornerStyle) -> Unit = {},
     onRescanDeviceMedia: () -> Unit,
     onRequestMediaPermission: () -> Unit,
     onRemoveDemoArchive: () -> Unit,
@@ -584,13 +588,21 @@ fun AppSettingsSheet(
             }
 
             // Section 2: Appearance Theme (shares preview artwork with standalone ThemeAppearanceSheet)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DecoSectionHeader(title = stringResource(R.string.settings_section_appearance))
                 ThemePreviewCardsRow(
                     currentMode = preferences.themeMode,
                     onSelectMode = { mode ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectThemeMode(mode)
+                    }
+                )
+                WidgetCornerSettingsCard(
+                    themeMode = preferences.themeMode,
+                    selectedStyle = preferences.widgetCornerStyle,
+                    onSelectStyle = { style ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectWidgetCornerStyle(style)
                     }
                 )
             }
@@ -1122,6 +1134,210 @@ private fun SettingsSectionGroup(
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
             }
+        }
+    }
+}
+
+@Composable
+private fun WidgetCornerSettingsCard(
+    themeMode: AppThemeMode,
+    selectedStyle: WidgetCornerStyle,
+    onSelectStyle: (WidgetCornerStyle) -> Unit
+) {
+    val isWidgetDark = resolveIsDarkTheme(themeMode, isSystemInDarkTheme())
+    val previewOuterDp by animateDpAsState(
+        targetValue = (selectedStyle.outerRadiusDp ?: 20).dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "widget_corner_preview_outer"
+    )
+    val previewInnerDp by animateDpAsState(
+        targetValue = (selectedStyle.innerRadiusDp ?: 12).dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "widget_corner_preview_inner"
+    )
+    val badgeText = selectedStyle.outerRadiusDp?.let { dp ->
+        stringResource(R.string.settings_widget_corner_badge_dp, dp)
+    } ?: stringResource(R.string.settings_widget_corner_badge_system)
+
+    val widgetCardBg = if (isWidgetDark) Color(0xFF132620) else Color(0xFFF8F1E3)
+    val widgetPrimaryInk = if (isWidgetDark) Color(0xFFF2E7CF) else Color(0xFF2A221A)
+    val widgetSecondaryInk = if (isWidgetDark) Color(0xFFB2C2B9) else Color(0xFF6D6252)
+    val widgetKicker = if (isWidgetDark) Color(0xFFE07A68) else Color(0xFFA33A2A)
+    val widgetPhotoBg = if (isWidgetDark) Color(0xFF244339) else Color(0xFF2A4A3E)
+
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = DecoMat,
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.40f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_widget_corner_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_widget_corner_title),
+                        style = DecoType.Section,
+                        color = InkPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_widget_corner_subtitle),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = InkSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(2.dp),
+                    color = DecoGold.copy(alpha = 0.14f),
+                    border = BorderStroke(0.8.dp, DecoGold.copy(alpha = 0.55f))
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontFamily = DecoDataFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DecoGold,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("settings_widget_corner_badge")
+                    )
+                }
+            }
+
+            // Live miniature widget preview showing concentric outer + inner corners
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(InkPrimary.copy(alpha = 0.05f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(78.dp)
+                        .clip(RoundedCornerShape(previewOuterDp))
+                        .background(widgetCardBg)
+                        .border(0.8.dp, DecoGold.copy(alpha = 0.35f), RoundedCornerShape(previewOuterDp))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(66.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(previewInnerDp))
+                            .background(widgetPhotoBg)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "2024",
+                                fontFamily = DecoDataFontFamily,
+                                fontSize = 9.sp,
+                                color = Color(0xFFF8F1E3)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.widget_memory_title),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = widgetKicker,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = stringResource(R.string.widget_fallback_line),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = widgetPrimaryInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(widgetSecondaryInk.copy(alpha = 0.30f))
+                        )
+                    }
+                }
+            }
+
+            val cornerOptions = listOf(
+                SegmentedOption(
+                    value = WidgetCornerStyle.SYSTEM,
+                    label = stringResource(R.string.settings_widget_corner_system),
+                    testTag = "settings_widget_corner_system"
+                ),
+                SegmentedOption(
+                    value = WidgetCornerStyle.SQUARE,
+                    label = stringResource(R.string.settings_widget_corner_square),
+                    testTag = "settings_widget_corner_square"
+                ),
+                SegmentedOption(
+                    value = WidgetCornerStyle.SMALL,
+                    label = stringResource(R.string.settings_widget_corner_small),
+                    testTag = "settings_widget_corner_small"
+                ),
+                SegmentedOption(
+                    value = WidgetCornerStyle.MEDIUM,
+                    label = stringResource(R.string.settings_widget_corner_medium),
+                    testTag = "settings_widget_corner_medium"
+                ),
+                SegmentedOption(
+                    value = WidgetCornerStyle.LARGE,
+                    label = stringResource(R.string.settings_widget_corner_large),
+                    testTag = "settings_widget_corner_large"
+                )
+            )
+            SettingsSegmentedCapsule(
+                items = cornerOptions,
+                selectedValue = selectedStyle,
+                onSelect = onSelectStyle,
+                modifier = Modifier.testTag("settings_widget_corner_selector")
+            )
+
+            Text(
+                text = stringResource(R.string.settings_widget_corner_note),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = InkTertiary
+            )
         }
     }
 }

@@ -9,6 +9,7 @@ import com.example.data.PhotoItemEntity
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.WidgetCornerStyle
 import com.example.ui.theme.resolveIsDarkTheme
 
 internal enum class WidgetSizeTier(
@@ -31,6 +32,8 @@ internal enum class WidgetSizeTier(
 internal data class WidgetThemePalette(
     val isDark: Boolean,
     @DrawableRes val rootBackgroundRes: Int,
+    @DrawableRes val squareBackgroundRes: Int,
+    @DrawableRes val innerImageClipRes: Int,
     @DrawableRes val actionPillBackgroundRes: Int,
     @DrawableRes val nextPillBackgroundRes: Int,
     @ColorInt val kickerColor: Int,
@@ -69,12 +72,39 @@ internal object WidgetCurator {
         }
     }
 
-    fun resolvePalette(themeMode: AppThemeMode, isSystemNightMode: Boolean): WidgetThemePalette {
+    fun resolvePalette(
+        themeMode: AppThemeMode,
+        isSystemNightMode: Boolean,
+        cornerStyle: WidgetCornerStyle = WidgetCornerStyle.SYSTEM
+    ): WidgetThemePalette {
         val isDark = resolveIsDarkTheme(themeMode, isSystemNightMode)
+        val dayBgRes = when (cornerStyle) {
+            WidgetCornerStyle.SYSTEM -> R.drawable.widget_bg_day
+            WidgetCornerStyle.SQUARE -> R.drawable.widget_bg_day_0
+            WidgetCornerStyle.SMALL -> R.drawable.widget_bg_day_12
+            WidgetCornerStyle.MEDIUM -> R.drawable.widget_bg_day_20
+            WidgetCornerStyle.LARGE -> R.drawable.widget_bg_day_28
+        }
+        val darkBgRes = when (cornerStyle) {
+            WidgetCornerStyle.SYSTEM -> R.drawable.widget_bg_dark
+            WidgetCornerStyle.SQUARE -> R.drawable.widget_bg_dark_0
+            WidgetCornerStyle.SMALL -> R.drawable.widget_bg_dark_12
+            WidgetCornerStyle.MEDIUM -> R.drawable.widget_bg_dark_20
+            WidgetCornerStyle.LARGE -> R.drawable.widget_bg_dark_28
+        }
+        val innerClipRes = when (cornerStyle) {
+            WidgetCornerStyle.SYSTEM -> R.drawable.widget_image_clip
+            WidgetCornerStyle.SQUARE -> R.drawable.widget_image_clip_0
+            WidgetCornerStyle.SMALL -> R.drawable.widget_image_clip_12
+            WidgetCornerStyle.MEDIUM -> R.drawable.widget_image_clip_20
+            WidgetCornerStyle.LARGE -> R.drawable.widget_image_clip_28
+        }
         return if (isDark) {
             WidgetThemePalette(
                 isDark = true,
-                rootBackgroundRes = R.drawable.widget_bg_dark,
+                rootBackgroundRes = darkBgRes,
+                squareBackgroundRes = darkBgRes,
+                innerImageClipRes = innerClipRes,
                 actionPillBackgroundRes = R.drawable.widget_action_pill_dark,
                 nextPillBackgroundRes = R.drawable.widget_next_pill_dark,
                 kickerColor = Color.parseColor("#E07A68"),
@@ -88,7 +118,9 @@ internal object WidgetCurator {
         } else {
             WidgetThemePalette(
                 isDark = false,
-                rootBackgroundRes = R.drawable.widget_bg_day,
+                rootBackgroundRes = dayBgRes,
+                squareBackgroundRes = darkBgRes,
+                innerImageClipRes = innerClipRes,
                 actionPillBackgroundRes = R.drawable.widget_action_pill_day,
                 nextPillBackgroundRes = R.drawable.widget_next_pill_day,
                 kickerColor = Color.parseColor("#A33A2A"),

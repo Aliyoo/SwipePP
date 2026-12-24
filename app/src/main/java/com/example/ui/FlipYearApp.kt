@@ -281,6 +281,7 @@ fun FlipYearApp(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     userPreferences: UserPreferences = UserPreferences(themeMode = themeMode),
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onSelectWidgetCornerStyle: (com.example.ui.theme.WidgetCornerStyle) -> Unit = {},
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit = {},
@@ -1050,6 +1051,7 @@ fun FlipYearApp(
                                 themeMode = themeMode,
                                 userPreferences = userPreferences,
                                 onSelectThemeMode = onSelectThemeMode,
+                                onSelectWidgetCornerStyle = onSelectWidgetCornerStyle,
                                 onSelectTimelineSortOrder = { order ->
                                     onSelectTimelineSortOrder(order)
                                     viewModel.setTimelineSortOrder(order)

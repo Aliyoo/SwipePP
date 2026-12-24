@@ -6,6 +6,7 @@ import com.example.data.PhotoItemEntity
 import com.example.ui.DateRangeFilter
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.WidgetCornerStyle
 import com.example.widget.WidgetCurator
 import com.example.widget.WidgetSizeTier
 import org.junit.Assert.assertEquals
@@ -132,5 +133,29 @@ class WidgetCuratorTest {
         assertTrue(WidgetCurator.resolvePalette(AppThemeMode.DARK, isSystemNightMode = false).isDark)
         assertTrue(WidgetCurator.resolvePalette(AppThemeMode.SYSTEM, isSystemNightMode = true).isDark)
         assertFalse(WidgetCurator.resolvePalette(AppThemeMode.SYSTEM, isSystemNightMode = false).isDark)
+    }
+
+    @Test
+    fun resolvePalette_appliesConfiguredWidgetCornerStyleConcentricDrawables() {
+        val squareDay = WidgetCurator.resolvePalette(AppThemeMode.LIGHT, false, WidgetCornerStyle.SQUARE)
+        assertEquals(R.drawable.widget_bg_day_0, squareDay.rootBackgroundRes)
+        assertEquals(R.drawable.widget_bg_dark_0, squareDay.squareBackgroundRes)
+        assertEquals(R.drawable.widget_image_clip_0, squareDay.innerImageClipRes)
+
+        val smallDark = WidgetCurator.resolvePalette(AppThemeMode.DARK, false, WidgetCornerStyle.SMALL)
+        assertEquals(R.drawable.widget_bg_dark_12, smallDark.rootBackgroundRes)
+        assertEquals(R.drawable.widget_image_clip_12, smallDark.innerImageClipRes)
+
+        val mediumDay = WidgetCurator.resolvePalette(AppThemeMode.LIGHT, false, WidgetCornerStyle.MEDIUM)
+        assertEquals(R.drawable.widget_bg_day_20, mediumDay.rootBackgroundRes)
+        assertEquals(R.drawable.widget_image_clip_20, mediumDay.innerImageClipRes)
+
+        val largeDark = WidgetCurator.resolvePalette(AppThemeMode.DARK, false, WidgetCornerStyle.LARGE)
+        assertEquals(R.drawable.widget_bg_dark_28, largeDark.rootBackgroundRes)
+        assertEquals(R.drawable.widget_image_clip_28, largeDark.innerImageClipRes)
+
+        val systemDay = WidgetCurator.resolvePalette(AppThemeMode.LIGHT, false, WidgetCornerStyle.SYSTEM)
+        assertEquals(R.drawable.widget_bg_day, systemDay.rootBackgroundRes)
+        assertEquals(R.drawable.widget_image_clip, systemDay.innerImageClipRes)
     }
 }

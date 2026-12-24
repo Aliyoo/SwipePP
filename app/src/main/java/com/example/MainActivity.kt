@@ -66,6 +66,10 @@ class MainActivity : FragmentActivity() {
                         themePreferences.setThemeMode(mode)
                         DecoMemoryWidgetProvider.requestRefresh(applicationContext)
                     },
+                    onSelectWidgetCornerStyle = { style ->
+                        themePreferences.setWidgetCornerStyle(style)
+                        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
+                    },
                     onSelectTimelineSortOrder = themePreferences::setTimelineSortOrder,
                     onSelectDefaultStartTab = themePreferences::setDefaultStartTab,
                     onSelectGalleryGridDensity = themePreferences::setGalleryGridDensity,

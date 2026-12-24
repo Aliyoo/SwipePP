@@ -183,6 +183,9 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val themeMode = AppThemeMode.fromStorageKey(
             themePrefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.storageKey)
         )
+        val cornerStyle = com.example.ui.theme.WidgetCornerStyle.fromStorageKey(
+            themePrefs.getString(KEY_WIDGET_CORNER_STYLE, com.example.ui.theme.WidgetCornerStyle.SYSTEM.storageKey)
+        )
         val showCleanupStreak = themePrefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true)
         val isSystemNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -202,7 +205,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
                 todayEpochDay = localEpochDayAtMillis(System.currentTimeMillis())
             ),
             showCleanupStreak = showCleanupStreak,
-            palette = WidgetCurator.resolvePalette(themeMode, isSystemNight)
+            palette = WidgetCurator.resolvePalette(themeMode, isSystemNight, cornerStyle)
         )
     }
 
@@ -269,12 +272,13 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         if (artwork != null) {
             views.setImageViewBitmap(R.id.widget_artwork, artwork)
         } else {
-            views.setImageViewResource(R.id.widget_artwork, R.drawable.widget_image_clip)
+            views.setImageViewResource(R.id.widget_artwork, palette.innerImageClipRes)
         }
 
         // Theme styling and tier-specific bindings
         when (tier) {
             WidgetSizeTier.SQUARE_POSTER -> {
+                views.setInt(android.R.id.background, "setBackgroundResource", palette.squareBackgroundRes)
                 views.setTextViewText(
                     R.id.widget_title,
                     context.getString(R.string.widget_title_with_date, title, dateStamp)
@@ -286,6 +290,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             }
             WidgetSizeTier.COMPACT_STRIP -> {
                 views.setInt(android.R.id.background, "setBackgroundResource", palette.rootBackgroundRes)
+                views.setInt(R.id.widget_photo_area, "setBackgroundResource", palette.innerImageClipRes)
                 views.setTextViewText(R.id.widget_title, title)
                 views.setTextColor(R.id.widget_title, palette.kickerColor)
                 views.setTextViewText(R.id.widget_date_stamp, dateStamp)
@@ -299,6 +304,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             }
             WidgetSizeTier.EDITORIAL_WIDE -> {
                 views.setInt(android.R.id.background, "setBackgroundResource", palette.rootBackgroundRes)
+                views.setInt(R.id.widget_photo_area, "setBackgroundResource", palette.innerImageClipRes)
                 views.setTextViewText(R.id.widget_title, title)
                 views.setTextColor(R.id.widget_title, palette.kickerColor)
                 views.setTextViewText(R.id.widget_date_stamp, dateStamp)
@@ -345,6 +351,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             }
             WidgetSizeTier.EDITORIAL_POSTER -> {
                 views.setInt(android.R.id.background, "setBackgroundResource", palette.rootBackgroundRes)
+                views.setInt(R.id.widget_photo_area, "setBackgroundResource", palette.innerImageClipRes)
                 views.setTextViewText(R.id.widget_title, title)
                 views.setTextColor(R.id.widget_title, palette.kickerColor)
                 views.setTextViewText(R.id.widget_date_stamp, dateStamp)
@@ -558,6 +565,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         private const val KEY_LAST_CLEANUP_ACTIVITY_DAY = "cleanup_streak_last_activity_epoch_day"
         private const val THEME_PREFS = "flipyear_theme_prefs"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_WIDGET_CORNER_STYLE = "widget_corner_style"
         private const val KEY_SHOW_CLEANUP_STREAK = "show_cleanup_streak"
         private const val MEMORY_REVIEW_PREFS = "memory_review"
         private const val KEY_BLOCK_START = "block_start"
