@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.ui.DateRangeFilter
 import com.example.ui.FlipYearUiState
@@ -109,6 +111,80 @@ class WidgetOnThisDaySyncRobolectricTest {
             compose.waitForIdle()
             compose.onNodeWithContentDescription("widget-sync-20").assertIsDisplayed()
             assertEquals(20L, prefs.getLong("current_id", -1L))
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @Test
+    fun coldStartMediaScanWaitsAndEntersOnThisDayDirectlyWithoutModePicker() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("memory_review", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val now = Calendar.getInstance()
+        val todayYear = now.get(Calendar.YEAR)
+        val todayMonth = now.get(Calendar.MONTH) + 1
+        val todayDay = now.get(Calendar.DAY_OF_MONTH)
+        val todayPhotoA = fixture(id = 30L, year = todayYear - 2, month = todayMonth, day = todayDay)
+        val todayPhotoB = fixture(id = 31L, year = todayYear - 1, month = todayMonth, day = todayDay)
+
+        // Mirrors cold-start window right after access.refreshing(FULL): isLoading=false,
+        // device photos are temporarily inaccessible until MediaStore scan completes.
+        var uiState by mutableStateOf(
+            FlipYearUiState(
+                isLoading = false,
+                isScanningDevice = false,
+                mediaAccessLevel = MediaAccessLevel.FULL,
+                hasDeviceMedia = true,
+                allAccessiblePhotos = emptyList(),
+                inaccessibleMediaIds = setOf(30L, 31L)
+            )
+        )
+
+        try {
+            compose.setContent {
+                FlipYearTheme {
+                    MemoryReviewScreen(
+                        uiState = uiState,
+                        autoStartMode = MemoryReviewMode.ON_THIS_DAY,
+                        autoStartFocusPhotoId = 31L,
+                        autoStartLaunchToken = 99L,
+                        onKeepPhoto = { _, _, _, done -> done(true) },
+                        onTrashPhoto = { _, _, done -> done(true) },
+                        onUndoLastAction = { _, _, done -> done(true) },
+                        undoableRoundIds = emptySet(),
+                        onOpenVault = {},
+                        onBack = {}
+                    )
+                }
+            }
+
+            compose.waitForIdle()
+            compose.onNodeWithTag("memory_review_auto_loading").assertIsDisplayed()
+            compose.onNodeWithTag("memory_review_on_this_day_button").assertDoesNotExist()
+            compose.onNodeWithTag("memory_review_random_button").assertDoesNotExist()
+
+            // Active scan stage: still waits calmly without flashing mode picker.
+            compose.runOnIdle {
+                uiState = uiState.copy(isScanningDevice = true)
+            }
+            compose.waitForIdle()
+            compose.onNodeWithTag("memory_review_auto_loading").assertIsDisplayed()
+            compose.onNodeWithTag("memory_review_on_this_day_button").assertDoesNotExist()
+
+            // Scan finishes and publishes accessible photos: enters On This Day deck immediately.
+            compose.runOnIdle {
+                uiState = uiState.copy(
+                    isScanningDevice = false,
+                    allAccessiblePhotos = listOf(todayPhotoA, todayPhotoB),
+                    inaccessibleMediaIds = emptySet()
+                )
+            }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("widget-sync-31").assertIsDisplayed()
+            compose.onNodeWithTag("memory_review_on_this_day_button").assertDoesNotExist()
+            assertEquals(31L, prefs.getLong("current_id", -1L))
         } finally {
             prefs.edit().clear().commit()
         }

@@ -378,15 +378,46 @@ fun MemoryReviewScreen(
     // Widget deep links with autoStartMode (e.g. On This Day) also launch directly and align with
     // the current calendar day and the specific photo shown on the widget.
     var lastConsumedLaunchToken by rememberSaveable(reviewYear, autoStartMode) { mutableStateOf(-1L) }
+    val validAutoStartFocusId = autoStartFocusPhotoId?.takeIf { it > 0L }
+    val deviceCatalogHydrating = uiState.mediaAccessLevel != com.example.data.MediaAccessLevel.NONE &&
+        uiState.hasDeviceMedia &&
+        uiState.allAccessiblePhotos.none { !it.isSample } &&
+        uiState.inaccessibleMediaIds.isNotEmpty()
+    val awaitingCatalogForAutoStart = autoStartMode != null &&
+        lastConsumedLaunchToken != autoStartLaunchToken &&
+        (
+            uiState.isLoading ||
+                deviceCatalogHydrating ||
+                (
+                    uiState.isScanningDevice &&
+                        (
+                            (autoStartMode == MemoryReviewMode.ON_THIS_DAY && onThisDayPreviewPool.isEmpty()) ||
+                                (validAutoStartFocusId != null && validAutoStartFocusId !in byId) ||
+                                eligiblePhotos.isEmpty()
+                            )
+                    )
+            )
+    val awaitingAutoStartTransition = !exiting && (
+        (reviewYear != null && storedSession == null && (uiState.isLoading || uiState.isScanningDevice || deviceCatalogHydrating || eligiblePhotos.isNotEmpty())) ||
+            (
+                reviewYear == null &&
+                    autoStartMode != null &&
+                    lastConsumedLaunchToken != autoStartLaunchToken
+                )
+        )
+
     LaunchedEffect(
         reviewYear,
         autoStartMode,
-        autoStartFocusPhotoId,
+        validAutoStartFocusId,
         autoStartLaunchToken,
         todayDateKey,
         storedSession,
         eligiblePhotos.size,
+        onThisDayPreviewPool.size,
+        awaitingCatalogForAutoStart,
         uiState.isLoading,
+        uiState.isScanningDevice,
         exiting
     ) {
         if (uiState.isLoading || exiting) return@LaunchedEffect
@@ -409,29 +440,29 @@ fun MemoryReviewScreen(
         }
 
         if (autoStartMode != null && lastConsumedLaunchToken != autoStartLaunchToken) {
+            if (awaitingCatalogForAutoStart) return@LaunchedEffect
             lastConsumedLaunchToken = autoStartLaunchToken
-            val validFocusId = autoStartFocusPhotoId?.takeIf { it > 0L }
             val activeActedIds = active?.actions.orEmpty().mapTo(HashSet()) { it.photoId }
             val needsFreshStart = active == null ||
                 active.mode != autoStartMode ||
                 !activeIsFresh ||
                 active.index >= active.ids.size
             if (needsFreshStart) {
-                startSession(autoStartMode, priorityPhotoId = validFocusId)
-            } else if (validFocusId != null && active != null) {
-                val existingIndex = active.ids.indexOf(validFocusId)
-                if (existingIndex >= 0 && validFocusId in byId && validFocusId !in activeActedIds) {
+                startSession(autoStartMode, priorityPhotoId = validAutoStartFocusId)
+            } else if (validAutoStartFocusId != null && active != null) {
+                val existingIndex = active.ids.indexOf(validAutoStartFocusId)
+                if (existingIndex >= 0 && validAutoStartFocusId in byId && validAutoStartFocusId !in activeActedIds) {
                     if (active.index != existingIndex) {
                         persist(
                             active.copy(
                                 index = existingIndex,
-                                currentPhotoId = validFocusId,
+                                currentPhotoId = validAutoStartFocusId,
                                 restoredFocusPhotoId = null
                             )
                         )
                     }
                 } else {
-                    startSession(autoStartMode, priorityPhotoId = validFocusId)
+                    startSession(autoStartMode, priorityPhotoId = validAutoStartFocusId)
                 }
             }
             return@LaunchedEffect
@@ -440,7 +471,9 @@ fun MemoryReviewScreen(
         if (active != null && !activeIsFresh) {
             // Never keep serving a stale ON_THIS_DAY queue from a previous calendar day.
             if (autoStartMode == MemoryReviewMode.ON_THIS_DAY) {
-                startSession(MemoryReviewMode.ON_THIS_DAY, priorityPhotoId = autoStartFocusPhotoId?.takeIf { it > 0L })
+                if (!uiState.isScanningDevice || onThisDayPreviewPool.isNotEmpty()) {
+                    startSession(MemoryReviewMode.ON_THIS_DAY, priorityPhotoId = validAutoStartFocusId)
+                }
             } else {
                 persist(null)
             }
@@ -508,7 +541,7 @@ fun MemoryReviewScreen(
             // Editorial Masthead Top Bar
             val titleText = if (reviewYear != null) {
                 stringResource(R.string.memory_review_year_title, reviewYear)
-            } else when (session?.mode) {
+            } else when (session?.mode ?: autoStartMode) {
                 MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
                 MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
                 null -> stringResource(R.string.memory_review_title)
@@ -653,6 +686,30 @@ fun MemoryReviewScreen(
             }
 
             when {
+                awaitingAutoStartTransition -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("memory_review_auto_loading"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = DecoGold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.memory_review_loading_on_this_day),
+                                style = DecoType.Meta,
+                                color = DecoInkOnGround.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                }
                 session == null -> MemoryReviewModeSelection(
                     reviewYear = reviewYear,
                     hasPhotos = scopedPhotos.isNotEmpty(),

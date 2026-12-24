@@ -1172,6 +1172,7 @@
     <string name="memory_review_another_round_year_subtitle">从 %1$d 年再随机抽取新一批旧照</string>
     <string name="memory_review_open_lightbox_cd">全屏查看当前照片</string>
     <string name="memory_review_rules_active_cd">屏蔽规则（已启用）</string>
+    <string name="memory_review_loading_on_this_day">正在展开那年今日…</string>
     <string name="private_album_kicker">PRIVATE VAULT · 暗匣私藏</string>
     <string name="private_album_lock_now_cd">立即上锁</string>
     <string name="private_album_select_mode">选择</string>

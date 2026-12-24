@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- On Android 12+, AppWidgetHostView and custom launchers (Smart Launcher, Pixel, One UI, etc.)
+     clip @android:id/background to the launcher's exact configured corner radius. Omitting a
+     fixed drawable corner radius here allows both smaller (0-12dp) and larger (24-28dp) launcher
+     corner settings to apply cleanly without hardcoded corners creating gaps. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#F8F1E3" />
+</shape>
