@@ -52,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -59,11 +60,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,7 +197,12 @@ fun BurstGalleryGrid(
     onAtTopChanged: ((Boolean) -> Unit)? = null,
     galleryRouteIsActive: Boolean? = null,
     modifier: Modifier = Modifier
-) = CompositionLocalProvider(LocalReadingAnchor provides readingAnchor) {
+) {
+    val tileAccessibilityStrings = rememberTileAccessibilityStrings()
+    CompositionLocalProvider(
+        LocalReadingAnchor provides readingAnchor,
+        LocalTileAccessibilityStrings provides tileAccessibilityStrings
+    ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -276,12 +284,12 @@ fun BurstGalleryGrid(
 
     // Navigation's default saver only keeps index/offset; removing a photo above the
     // viewport can put a different print at that index. Keep a small logical anchor
-    // and resolve it against the live keys before laying the gallery out again.
-    var gridCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
-        mutableStateOf(GalleryScrollCheckpoint())
+    // in a non-State holder so scroll updates never trigger full-grid recompositions.
+    val gridCheckpointHolder = rememberSaveable(saver = galleryCheckpointHolderSaver) {
+        GalleryScrollCheckpointHolder()
     }
-    var waterfallCheckpoint by rememberSaveable(stateSaver = galleryCheckpointSaver) {
-        mutableStateOf(GalleryScrollCheckpoint())
+    val waterfallCheckpointHolder = rememberSaveable(saver = galleryCheckpointHolderSaver) {
+        GalleryScrollCheckpointHolder()
     }
     val trailingCount = if (trailingContent == null) 0 else 1
 
@@ -343,21 +351,25 @@ fun BurstGalleryGrid(
         return checkpoint.index.coerceIn(0, waterfallItemCount - 1) to 0
     }
 
-    val hasPendingGridCheckpoint = gridCheckpoint.anchor.isNotEmpty() || gridCheckpoint.index > 0 || gridCheckpoint.offset > 0
+    val initialGridCheckpoint = gridCheckpointHolder.value
+    val hasPendingGridCheckpoint = initialGridCheckpoint.anchor.isNotEmpty() ||
+        initialGridCheckpoint.index > 0 || initialGridCheckpoint.offset > 0
     var restoredGridCheckpoint by remember { mutableStateOf(gridItemCount > 0 || !hasPendingGridCheckpoint) }
     val gridState = if (galleryRouteIsActive != null) {
         remember {
-            val initial = resolveGalleryCheckpoint(gridCheckpoint, gridItemCount, ::gridKeyAt)
+            val initial = resolveGalleryCheckpoint(initialGridCheckpoint, gridItemCount, ::gridKeyAt)
             LazyGridState(initial.first, initial.second)
         }
     } else {
         rememberLazyGridState()
     }
-    val hasPendingWaterfallCheckpoint = waterfallCheckpoint.anchor.isNotEmpty() || waterfallCheckpoint.index > 0 || waterfallCheckpoint.offset > 0
+    val initialWaterfallCheckpoint = waterfallCheckpointHolder.value
+    val hasPendingWaterfallCheckpoint = initialWaterfallCheckpoint.anchor.isNotEmpty() ||
+        initialWaterfallCheckpoint.index > 0 || initialWaterfallCheckpoint.offset > 0
     var restoredWaterfallCheckpoint by remember { mutableStateOf(waterfallItemCount > 0 || !hasPendingWaterfallCheckpoint) }
     val waterfallListState = if (galleryRouteIsActive != null) {
         remember {
-            val initial = resolveWaterfallCheckpoint(waterfallCheckpoint)
+            val initial = resolveWaterfallCheckpoint(initialWaterfallCheckpoint)
             LazyListState(initial.first, initial.second)
         }
     } else {
@@ -366,60 +378,73 @@ fun BurstGalleryGrid(
 
     LaunchedEffect(galleryRouteIsActive, restoredGridCheckpoint, gridItemCount, sheetItems, clusterLayout, entries) {
         if (galleryRouteIsActive != null && !restoredGridCheckpoint && gridItemCount > 0) {
-            val target = resolveGalleryCheckpoint(gridCheckpoint, gridItemCount, ::gridKeyAt)
+            val target = resolveGalleryCheckpoint(gridCheckpointHolder.value, gridItemCount, ::gridKeyAt)
             gridState.scrollToItem(target.first, target.second)
             restoredGridCheckpoint = true
         }
     }
     LaunchedEffect(galleryRouteIsActive, restoredWaterfallCheckpoint, waterfallItemCount, waterfallLayout) {
         if (galleryRouteIsActive != null && !restoredWaterfallCheckpoint && waterfallItemCount > 0) {
-            val target = resolveWaterfallCheckpoint(waterfallCheckpoint)
+            val target = resolveWaterfallCheckpoint(waterfallCheckpointHolder.value)
             waterfallListState.scrollToItem(target.first, target.second)
             restoredWaterfallCheckpoint = true
         }
     }
 
-    LaunchedEffect(
-        galleryRouteIsActive,
-        activeZoomTier.isWaterfall,
-        restoredGridCheckpoint,
-        restoredWaterfallCheckpoint,
-        sheetItems,
-        clusterLayout,
-        waterfallLayout,
-        entries
-    ) {
-        if (galleryRouteIsActive != true) return@LaunchedEffect
+    val captureCurrentCheckpoint by rememberUpdatedState {
         if (activeZoomTier.isWaterfall) {
-            if (!restoredWaterfallCheckpoint) return@LaunchedEffect
-            snapshotFlow {
+            if (restoredWaterfallCheckpoint && waterfallListState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
                 val index = waterfallListState.firstVisibleItemIndex
-                if (waterfallListState.layoutInfo.visibleItemsInfo.isEmpty()) null
-                else GalleryScrollCheckpoint(
+                waterfallCheckpointHolder.value = GalleryScrollCheckpoint(
                     anchor = waterfallKeyAt(index).orEmpty(),
                     next = waterfallKeyAt(index + 1).orEmpty(),
                     index = index,
                     offset = waterfallListState.firstVisibleItemScrollOffset
                 )
-            }.collect { checkpoint -> if (checkpoint != null) waterfallCheckpoint = checkpoint }
+            }
         } else {
-            if (!restoredGridCheckpoint) return@LaunchedEffect
-            snapshotFlow {
+            if (restoredGridCheckpoint && gridState.layoutInfo.visibleItemsInfo.isNotEmpty()) {
                 val index = gridState.firstVisibleItemIndex
-                if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) null
-                else GalleryScrollCheckpoint(
+                gridCheckpointHolder.value = GalleryScrollCheckpoint(
                     anchor = gridKeyAt(index).orEmpty(),
                     next = gridKeyAt(index + 1).orEmpty(),
                     index = index,
                     offset = gridState.firstVisibleItemScrollOffset
                 )
-            }.collect { checkpoint -> if (checkpoint != null) gridCheckpoint = checkpoint }
+            }
+        }
+    }
+
+    // Capture checkpoints only when scrolling settles or when leaving the route/composition,
+    // instead of allocating and recomposing on every scroll pixel at 60-120Hz.
+    LaunchedEffect(galleryRouteIsActive, activeZoomTier.isWaterfall) {
+        if (galleryRouteIsActive == false) {
+            captureCurrentCheckpoint()
+            return@LaunchedEffect
+        }
+        if (galleryRouteIsActive != true) return@LaunchedEffect
+        if (activeZoomTier.isWaterfall) {
+            snapshotFlow { !waterfallListState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { settled -> if (settled) captureCurrentCheckpoint() }
+        } else {
+            snapshotFlow { !gridState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { settled -> if (settled) captureCurrentCheckpoint() }
+        }
+    }
+    DisposableEffect(galleryRouteIsActive) {
+        onDispose {
+            if (galleryRouteIsActive != null) {
+                captureCurrentCheckpoint()
+            }
         }
     }
 
     if (onAtTopChanged != null) {
-        val isAtTop by remember(activeZoomTier.isWaterfall) {
-            derivedStateOf {
+        val latestOnAtTopChanged by rememberUpdatedState(onAtTopChanged)
+        LaunchedEffect(activeZoomTier.isWaterfall) {
+            snapshotFlow {
                 if (activeZoomTier.isWaterfall) {
                     waterfallListState.firstVisibleItemIndex == 0 &&
                         waterfallListState.firstVisibleItemScrollOffset == 0
@@ -428,9 +453,8 @@ fun BurstGalleryGrid(
                         gridState.firstVisibleItemScrollOffset == 0
                 }
             }
-        }
-        LaunchedEffect(isAtTop, onAtTopChanged) {
-            onAtTopChanged(isAtTop)
+                .distinctUntilChanged()
+                .collect { atTop -> latestOnAtTopChanged(atTop) }
         }
     }
 
@@ -914,6 +938,7 @@ fun BurstGalleryGrid(
             }
         }
     }
+    }
 }
 
 internal data class GalleryScrollCheckpoint(
@@ -923,9 +948,17 @@ internal data class GalleryScrollCheckpoint(
     val offset: Int = 0
 )
 
-private val galleryCheckpointSaver = listSaver<GalleryScrollCheckpoint, Any>(
-    save = { listOf(it.anchor, it.next, it.index, it.offset) },
-    restore = { GalleryScrollCheckpoint(it[0] as String, it[1] as String, it[2] as Int, it[3] as Int) }
+private class GalleryScrollCheckpointHolder(
+    var value: GalleryScrollCheckpoint = GalleryScrollCheckpoint()
+)
+
+private val galleryCheckpointHolderSaver = listSaver<GalleryScrollCheckpointHolder, Any>(
+    save = { listOf(it.value.anchor, it.value.next, it.value.index, it.value.offset) },
+    restore = {
+        GalleryScrollCheckpointHolder(
+            GalleryScrollCheckpoint(it[0] as String, it[1] as String, it[2] as Int, it[3] as Int)
+        )
+    }
 )
 
 internal fun resolveGalleryCheckpoint(

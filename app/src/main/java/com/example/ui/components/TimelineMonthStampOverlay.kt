@@ -532,7 +532,7 @@ private fun TimelineMonthStampOverlayCore(
     val isScrolling by remember {
         derivedStateOf { isScrollingProvider() }
     }
-    val scrollProgressFraction by remember(clusterLayout, totalScrollableItemCount) {
+    val scrollProgressFractionState = remember(clusterLayout, totalScrollableItemCount) {
         derivedStateOf {
             when {
                 !canScrollBackwardProvider() -> 0f
@@ -553,9 +553,11 @@ private fun TimelineMonthStampOverlayCore(
     var lingerVisible by remember { mutableStateOf(false) }
 
     // Fast-scrub state: the rail flag doubles as a draggable scrollbar thumb.
-    // While dragging, dragFraction drives both the flag position and the grid scroll.
-    var isDraggingFlag by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableStateOf(0f) }
+    // Stored as State objects so drag/scroll fraction updates move the thumb in
+    // Layout phase (offset {}) without recomposing the overlay on every row or drag pixel.
+    val isDraggingFlagState = remember { mutableStateOf(false) }
+    val isDraggingFlag = isDraggingFlagState.value
+    val dragFractionState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var lastHapticClusterKey by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -625,7 +627,7 @@ private fun TimelineMonthStampOverlayCore(
                         slideOutVertically(targetOffsetY = { -it / 3 }, animationSpec = tween(MotionTokens.FADE_IN_MS)) +
                         scaleOut(targetScale = 0.95f, animationSpec = tween(MotionTokens.FADE_IN_MS))
                 ) {
-                    val stampScale by animateFloatAsState(
+                    val stampScaleState = animateFloatAsState(
                         targetValue = if (isScrolling && !reducedMotion) 1.03f else 1f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -637,8 +639,9 @@ private fun TimelineMonthStampOverlayCore(
                     Box(
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = stampScale
-                                scaleY = stampScale
+                                val s = stampScaleState.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .widthIn(max = 356.dp)
                             .heightIn(min = 48.dp)
@@ -792,12 +795,12 @@ private fun TimelineMonthStampOverlayCore(
         // users & TalkBack can grab/scrub directly across Contact Sheet, Waterfall, and Treasure views.
         if (clusterLayout.clusters.size >= 2) {
             val railActive = isScrolling || lingerVisible || isDraggingFlag
-            val railAlpha by animateFloatAsState(
+            val railAlphaState = animateFloatAsState(
                 targetValue = if (railActive) 1f else 0.48f,
                 animationSpec = tween(if (reducedMotion) 1 else MotionTokens.PAGE_OUT_MS),
                 label = "timeline_rail_idle_alpha"
             )
-            val flagScale by animateFloatAsState(
+            val flagScaleState = animateFloatAsState(
                 targetValue = if (isDraggingFlag && !reducedMotion) 1.06f else 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -815,14 +818,21 @@ private fun TimelineMonthStampOverlayCore(
                         bottom = bottomRailInset,
                         end = 4.dp
                     )
-                    .graphicsLayer { alpha = railAlpha },
+                    .graphicsLayer { alpha = railAlphaState.value },
                 contentAlignment = Alignment.TopEnd
             ) {
                 val trackHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 val thumbReservePx = with(LocalDensity.current) { 52.dp.toPx() }
                 val travelPx = (trackHeightPx - thumbReservePx).coerceAtLeast(1f)
-                val displayFraction = if (isDraggingFlag) dragFraction else scrollProgressFraction
-                val indicatorOffsetY = (displayFraction * travelPx).roundToInt()
+                val displayFractionProvider = remember(scrollProgressFractionState) {
+                    {
+                        if (isDraggingFlagState.value) {
+                            dragFractionState.floatValue
+                        } else {
+                            scrollProgressFractionState.value
+                        }
+                    }
+                }
 
                 // 轨道：压照片暗部的细线 + 年份刻度微点
                 Box(
@@ -853,15 +863,16 @@ private fun TimelineMonthStampOverlayCore(
                 Box(
                     contentAlignment = Alignment.CenterEnd,
                     modifier = Modifier
-                        .offset { IntOffset(x = 0, y = indicatorOffsetY) }
+                        .offset { IntOffset(x = 0, y = (displayFractionProvider() * travelPx).roundToInt()) }
                         .heightIn(min = 48.dp)
                         .widthIn(min = 48.dp)
                         .semantics {
                             contentDescription = "时间轴快速滚动条，当前${currentCluster.stampLabel}"
-                            progressBarRangeInfo = ProgressBarRangeInfo(displayFraction, 0f..1f)
+                            progressBarRangeInfo = ProgressBarRangeInfo(displayFractionProvider(), 0f..1f)
                             setProgress { target ->
-                                dragFraction = target.coerceIn(0f, 1f)
-                                val targetIndex = (dragFraction * maxScrollIndex)
+                                val clamped = target.coerceIn(0f, 1f)
+                                dragFractionState.floatValue = clamped
+                                val targetIndex = (clamped * maxScrollIndex)
                                     .roundToInt()
                                     .coerceIn(0, maxScrollIndex)
                                 scope.launch { onScrollToIndex(targetIndex) }
@@ -871,17 +882,17 @@ private fun TimelineMonthStampOverlayCore(
                         .pointerInput(travelPx, clusterLayout, maxScrollIndex) {
                             detectVerticalDragGestures(
                                 onDragStart = {
-                                    isDraggingFlag = true
-                                    dragFraction = scrollProgressFraction
+                                    isDraggingFlagState.value = true
+                                    dragFractionState.floatValue = scrollProgressFractionState.value
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                                 },
-                                onDragEnd = { isDraggingFlag = false },
-                                onDragCancel = { isDraggingFlag = false }
+                                onDragEnd = { isDraggingFlagState.value = false },
+                                onDragCancel = { isDraggingFlagState.value = false }
                             ) { change, dragAmount ->
                                 change.consume()
-                                dragFraction =
-                                    (dragFraction + dragAmount / travelPx).coerceIn(0f, 1f)
-                                val targetIndex = (dragFraction * maxScrollIndex)
+                                val nextFrac = (dragFractionState.floatValue + dragAmount / travelPx).coerceIn(0f, 1f)
+                                dragFractionState.floatValue = nextFrac
+                                val targetIndex = (nextFrac * maxScrollIndex)
                                     .roundToInt()
                                     .coerceIn(0, maxScrollIndex)
                                 scope.launch { onScrollToIndex(targetIndex) }
@@ -896,8 +907,9 @@ private fun TimelineMonthStampOverlayCore(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .graphicsLayer {
-                                    scaleX = flagScale
-                                    scaleY = flagScale
+                                    val s = flagScaleState.value
+                                    scaleX = s
+                                    scaleY = s
                                 }
                                 .heightIn(min = if (isDraggingFlag) 36.dp else 30.dp)
                                 .clip(ScrollFlagShape)

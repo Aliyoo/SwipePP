@@ -480,51 +480,56 @@ internal fun GalleryActiveSearchSummaryStrip(
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onExpandSearch,
-        shape = BannerShape,
-        color = DecoGold.copy(alpha = 0.09f),
-        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.42f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(top = 6.dp, bottom = 4.dp)
-            .heightIn(min = 48.dp)
-            .testTag("gallery_active_search_summary")
-    ) {
-        Row(
+    Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            onClick = onExpandSearch,
+            shape = BannerShape,
+            color = DecoGold.copy(alpha = 0.09f),
+            border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.42f)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 20.dp)
+                .padding(top = 8.dp, bottom = 10.dp)
+                .heightIn(min = 48.dp)
+                .testTag("gallery_active_search_summary")
         ) {
-            DecoIcon(
-                kind = DecoIconKind.SEARCH,
-                color = DecoGold,
-                iconSize = 15.dp
-            )
-            Text(
-                text = summaryText,
-                style = DecoType.Action,
-                color = DecoInkOnGround,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "$resultCount 项",
-                style = EditorialText.mono(10.5.sp, DecoGold),
-                maxLines = 1
-            )
-            DecoIconControl(
-                kind = DecoIconKind.CLOSE,
-                contentDescription = stringResource(R.string.gallery_clear_conditions),
-                tint = DecoVerm,
-                onClick = onClearAll,
-                modifier = Modifier.testTag("gallery_active_search_clear"),
-                iconSize = 16.dp
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DecoIcon(
+                    kind = DecoIconKind.SEARCH,
+                    color = DecoGold,
+                    iconSize = 15.dp
+                )
+                Text(
+                    text = summaryText,
+                    style = DecoType.Action,
+                    color = DecoInkOnGround,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "$resultCount 项",
+                    style = EditorialText.mono(10.5.sp, DecoGold),
+                    maxLines = 1
+                )
+                DecoIconControl(
+                    kind = DecoIconKind.CLOSE,
+                    contentDescription = stringResource(R.string.gallery_clear_conditions),
+                    tint = DecoVerm,
+                    onClick = onClearAll,
+                    modifier = Modifier.testTag("gallery_active_search_clear"),
+                    iconSize = 16.dp
+                )
+            }
+        }
+        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            com.example.ui.components.DecoEditorialTabDivider()
         }
     }
 }

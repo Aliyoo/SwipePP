@@ -443,8 +443,8 @@ fun GalleryScreen(
     var showGalleryStatusPanel by remember { mutableStateOf(false) }
     var showSpecialFilterDrawer by remember { mutableStateOf(false) }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
-    var isHeaderCollapsed by remember { mutableStateOf(false) }
-    var activeMonthCluster by remember { mutableStateOf<MonthlyClusterSummary?>(null) }
+    val isHeaderCollapsedState = remember { mutableStateOf(false) }
+    val activeMonthClusterState = remember { mutableStateOf<MonthlyClusterSummary?>(null) }
     var dismissedPartialAccessHint by rememberSaveable { mutableStateOf(false) }
     var lastPermissionScopeKey by rememberSaveable { mutableStateOf<Long?>(null) }
     var pendingStatusRetry by remember { mutableStateOf<GalleryStatusRetry?>(null) }
@@ -927,11 +927,13 @@ fun GalleryScreen(
     val similarityMode = smartFilter == GallerySmartFilter.SIMILAR_PHOTOS
     val isTreasureMode = smartFilter == GallerySmartFilter.TREASURED
     val effectiveZoomTier = if (isTreasureMode) treasureZoomTier else galleryZoomTier
-    val updateEffectiveZoomTier: (GalleryZoomTier) -> Unit = { next ->
-        if (isTreasureMode) {
-            treasureZoomTier = next
-        } else {
-            galleryZoomTier = next
+    val updateEffectiveZoomTier = remember(isTreasureMode) {
+        { next: GalleryZoomTier ->
+            if (isTreasureMode) {
+                treasureZoomTier = next
+            } else {
+                galleryZoomTier = next
+            }
         }
     }
     val unlocatedCountInFilter = uiState.unlocatedPhotos.count { photo ->
@@ -972,17 +974,19 @@ fun GalleryScreen(
 
     LaunchedEffect(isSelectionMode, isSearchExpanded, similarityMode, displayedEntries.isEmpty(), smartFilter) {
         if (isSelectionMode || isSearchExpanded || similarityMode || displayedEntries.isEmpty()) {
-            isHeaderCollapsed = false
+            isHeaderCollapsedState.value = false
         }
     }
     LaunchedEffect(isRelevanceRanked, displayedEntries.isEmpty(), similarityMode) {
         if (isRelevanceRanked || displayedEntries.isEmpty() || similarityMode) {
-            activeMonthCluster = null
+            activeMonthClusterState.value = null
         }
     }
 
     val density = LocalDensity.current
-    var headerScrollAccumPx by remember { mutableFloatStateOf(0f) }
+    // Plain primitive box instead of MutableFloatState so every touch-move pixel
+    // does zero Compose Snapshot writes during scrolling.
+    val headerScrollAccumPx = remember { FloatArray(1) }
     val collapseThresholdPx = remember(density) { with(density) { 52.dp.toPx() } }
     val expandThresholdPx = remember(density) { with(density) { 26.dp.toPx() } }
     val latestCollapseBlocked by rememberUpdatedState(
@@ -996,29 +1000,34 @@ fun GalleryScreen(
                 source: NestedScrollSource
             ): Offset {
                 if (latestCollapseBlocked) {
-                    headerScrollAccumPx = 0f
+                    headerScrollAccumPx[0] = 0f
                     return Offset.Zero
                 }
                 val dy = consumed.y
+                val collapsed = isHeaderCollapsedState.value
                 if (dy < -1f) {
-                    if (!isHeaderCollapsed) {
-                        headerScrollAccumPx = (headerScrollAccumPx - dy).coerceAtLeast(0f)
-                        if (headerScrollAccumPx >= collapseThresholdPx) {
-                            isHeaderCollapsed = true
-                            headerScrollAccumPx = 0f
+                    if (!collapsed) {
+                        val next = (headerScrollAccumPx[0] - dy).coerceAtLeast(0f)
+                        if (next >= collapseThresholdPx) {
+                            isHeaderCollapsedState.value = true
+                            headerScrollAccumPx[0] = 0f
+                        } else {
+                            headerScrollAccumPx[0] = next
                         }
                     } else {
-                        headerScrollAccumPx = 0f
+                        headerScrollAccumPx[0] = 0f
                     }
                 } else if (dy > 1f) {
-                    if (isHeaderCollapsed) {
-                        headerScrollAccumPx = (headerScrollAccumPx + dy).coerceAtLeast(0f)
-                        if (headerScrollAccumPx >= expandThresholdPx) {
-                            isHeaderCollapsed = false
-                            headerScrollAccumPx = 0f
+                    if (collapsed) {
+                        val next = (headerScrollAccumPx[0] + dy).coerceAtLeast(0f)
+                        if (next >= expandThresholdPx) {
+                            isHeaderCollapsedState.value = false
+                            headerScrollAccumPx[0] = 0f
+                        } else {
+                            headerScrollAccumPx[0] = next
                         }
                     } else {
-                        headerScrollAccumPx = 0f
+                        headerScrollAccumPx[0] = 0f
                     }
                 }
                 return Offset.Zero
@@ -1040,18 +1049,6 @@ fun GalleryScreen(
                 )
             }
         } else null
-
-    val stickyTitleLabel = when {
-        isTreasureMode -> activeMonthCluster?.let {
-            "${stringResource(R.string.gallery_tab_treasure_label)} · ${it.year} · ${monthChineseName(it.month)}"
-        } ?: stringResource(R.string.gallery_tab_treasure_label)
-        hasSpecialFilterActive -> activeMonthCluster?.let {
-            "${smartFilter.displayLabel()} · ${it.year} · ${monthChineseName(it.month)}"
-        } ?: smartFilter.displayLabel()
-        else -> activeMonthCluster?.let {
-            "${it.year} · ${monthChineseName(it.month)}"
-        } ?: stringResource(R.string.nav_gallery)
-    }
 
     // 摩登画报 · 画报地面收敛到共享 DecoPaperGround（groundA→groundB 渐变 + 纸纹 alpha 0.016 统一）
     DecoPaperGround(modifier = modifier) {
@@ -1108,19 +1105,14 @@ fun GalleryScreen(
                             }
                             n to rolls.size
                         }
-                        AnimatedContent(
-                            targetState = isHeaderCollapsed,
-                            transitionSpec = {
-                                if (motion.reduced) {
-                                    motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
-                                } else {
-                                    (fadeIn(motion.fadeInSpec()) + expandVertically(expandFrom = Alignment.Top)) togetherWith
-                                        (fadeOut(motion.fadeOutSpec()) + shrinkVertically(shrinkTowards = Alignment.Top))
-                                }
-                            },
-                            label = "gallery_header_collapse"
-                        ) { collapsed ->
-                            if (collapsed) {
+                        GalleryCollapsibleHeaderHost(
+                            isHeaderCollapsedState = isHeaderCollapsedState,
+                            activeMonthClusterState = activeMonthClusterState,
+                            isTreasureMode = isTreasureMode,
+                            hasSpecialFilterActive = hasSpecialFilterActive,
+                            smartFilter = smartFilter,
+                            reducedMotion = motion.reduced,
+                            collapsedContent = { stickyTitleLabel ->
                                 GalleryCollapsedStickyBar(
                                     titleLabel = stickyTitleLabel,
                                     isTreasureMode = isTreasureMode,
@@ -1129,11 +1121,11 @@ fun GalleryScreen(
                                     currentZoomTier = effectiveZoomTier,
                                     onExpandHeader = {
                                         hapticEngine.pageFlipLift()
-                                        isHeaderCollapsed = false
+                                        isHeaderCollapsedState.value = false
                                     },
                                     onOpenSearch = {
                                         hapticEngine.pageFlipLift()
-                                        isHeaderCollapsed = false
+                                        isHeaderCollapsedState.value = false
                                         isSearchExpanded = true
                                     },
                                     onOpenSpecialFilters = {
@@ -1145,7 +1137,8 @@ fun GalleryScreen(
                                         updateEffectiveZoomTier(effectiveZoomTier.nextByTap(galleryColumns))
                                     }
                                 )
-                            } else {
+                            },
+                            expandedContent = {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     var showTools by remember { mutableStateOf(false) }
                                     val cleanupLabel = stringResource(if (selectedAlbumFilter != null ||
@@ -1405,7 +1398,7 @@ fun GalleryScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 20.dp)
-                                                .padding(top = 6.dp, bottom = 4.dp)
+                                                .padding(top = 8.dp, bottom = 8.dp)
                                                 .testTag("gallery_memory_context_banner")
                                         ) {
                                             Row(
@@ -1450,7 +1443,7 @@ fun GalleryScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 20.dp)
-                                                .padding(top = 6.dp, bottom = 4.dp)
+                                                .padding(top = 8.dp, bottom = 8.dp)
                                                 .testTag("gallery_global_filter_banner")
                                         ) {
                                             Row(
@@ -1536,7 +1529,7 @@ fun GalleryScreen(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(top = 6.dp)
+                                                .padding(top = 10.dp)
                                         ) {
                                             TimelineGlobalSearchBar(
                                                 rawKeyword = rawSearchKeyword,
@@ -1636,11 +1629,15 @@ fun GalleryScreen(
                                                     }
                                                 }
                                             }
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                com.example.ui.components.DecoEditorialTabDivider()
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
+                        )
                     }
                 }
 
@@ -1948,6 +1945,23 @@ fun GalleryScreen(
                             .nestedScroll(headerCollapseConnection)
                             .testTag("main_gallery_grid")
                     ) {
+                        val onCleanMonthStable = remember(onStartMonthCleanup) {
+                            { y: Int, m: Int, isCleaned: Boolean ->
+                                onStartMonthCleanup(y, m, isCleaned)
+                            }
+                        }
+                        val onActiveClusterChangedStable = remember {
+                            { cluster: MonthlyClusterSummary? ->
+                                activeMonthClusterState.value = cluster
+                            }
+                        }
+                        val onAtTopChangedStable = remember {
+                            { atTop: Boolean ->
+                                if (atTop && isHeaderCollapsedState.value) {
+                                    isHeaderCollapsedState.value = false
+                                }
+                            }
+                        }
                         BurstGalleryGrid(
                             entries = displayedEntries,
                             readingAnchor = readingAnchor,
@@ -1968,9 +1982,7 @@ fun GalleryScreen(
                             selectedPhotoIds = selectedPhotoIds,
                             onToggleSelectPhotos = toggleSelectPhotos,
                             onLongPressSelectPhotos = longPressSelectPhotos,
-                            onCleanMonth = { y, m, isCleaned ->
-                                onStartMonthCleanup(y, m, isCleaned)
-                            },
+                            onCleanMonth = onCleanMonthStable,
                             monthStamps = uiState.monthStamps,
                             showMonthStampOverlay = !isRelevanceRanked,
                             precomputedClusterLayout = if (!isRelevanceRanked && precomputed != null && displayedEntries === allEntries) {
@@ -1984,13 +1996,9 @@ fun GalleryScreen(
                             contactSheet = !isTreasureMode,
                             trailingContent = null,
                             showTopFloatingMonthStamp = false,
-                            onActiveClusterChanged = { activeMonthCluster = it },
+                            onActiveClusterChanged = onActiveClusterChangedStable,
                             galleryRouteIsActive = isGalleryActive,
-                            onAtTopChanged = { atTop ->
-                                if (atTop && isHeaderCollapsed) {
-                                    isHeaderCollapsed = false
-                                }
-                            },
+                            onAtTopChanged = onAtTopChangedStable,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -2361,3 +2369,63 @@ private val galleryExpandedBurstsSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
     restore = { it.toSet() }
 )
+
+/**
+ * Isolated recomposition boundary for header collapse/expand and sticky month title updates.
+ * Keeping both states inside this small composable ensures scrolling across months or toggling
+ * the compact sticky bar never recomposes the full GalleryScreen or BurstGalleryGrid.
+ */
+@Composable
+private fun GalleryCollapsibleHeaderHost(
+    isHeaderCollapsedState: androidx.compose.runtime.State<Boolean>,
+    activeMonthClusterState: androidx.compose.runtime.State<MonthlyClusterSummary?>,
+    isTreasureMode: Boolean,
+    hasSpecialFilterActive: Boolean,
+    smartFilter: GallerySmartFilter,
+    reducedMotion: Boolean,
+    collapsedContent: @Composable (stickyTitleLabel: String) -> Unit,
+    expandedContent: @Composable () -> Unit
+) {
+    val isHeaderCollapsed = isHeaderCollapsedState.value
+    val motion = LocalMotion.current
+    AnimatedContent(
+        targetState = isHeaderCollapsed,
+        transitionSpec = {
+            if (reducedMotion) {
+                motion.fadeThroughEnter() togetherWith motion.fadeThroughExit()
+            } else {
+                val sizeSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntSize>(
+                    durationMillis = 160,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+                val fadeSpec = androidx.compose.animation.core.tween<Float>(
+                    durationMillis = 130,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+                ((fadeIn(fadeSpec) + expandVertically(animationSpec = sizeSpec, expandFrom = Alignment.Top)) togetherWith
+                    (fadeOut(fadeSpec) + shrinkVertically(animationSpec = sizeSpec, shrinkTowards = Alignment.Top)))
+                    .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ -> sizeSpec })
+            }
+        },
+        label = "gallery_header_collapse"
+    ) { collapsed ->
+        if (collapsed) {
+            val activeMonthCluster = activeMonthClusterState.value
+            val stickyTitleLabel = when {
+                isTreasureMode -> activeMonthCluster?.let {
+                    "${stringResource(R.string.gallery_tab_treasure_label)} · ${it.year} · ${monthChineseName(it.month)}"
+                } ?: stringResource(R.string.gallery_tab_treasure_label)
+                hasSpecialFilterActive -> activeMonthCluster?.let {
+                    "${smartFilter.displayLabel()} · ${it.year} · ${monthChineseName(it.month)}"
+                } ?: smartFilter.displayLabel()
+                else -> activeMonthCluster?.let {
+                    "${it.year} · ${monthChineseName(it.month)}"
+                } ?: stringResource(R.string.nav_gallery)
+            }
+            collapsedContent(stickyTitleLabel)
+        } else {
+            expandedContent()
+        }
+    }
+}
+

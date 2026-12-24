@@ -107,6 +107,40 @@ import com.example.ui.theme.monoNumericDataAnnotatedString
  * 印样网格的格子：单张、连拍叠片、展开的连拍托盘、帧卡和月份题头。从 BurstGalleryGrid.kt 拆出。
  */
 
+@androidx.compose.runtime.Immutable
+internal data class TileAccessibilityStrings(
+    val photosLabel: String,
+    val videosLabel: String,
+    val noCaptionLabel: String,
+    val selectHint: String,
+    val openHint: String,
+    val keptLabel: String,
+    val favoriteLabel: String,
+    val locationHintFormat: String,
+    val tileCdFormat: String
+)
+
+internal val LocalTileAccessibilityStrings =
+    androidx.compose.runtime.staticCompositionLocalOf<TileAccessibilityStrings?> { null }
+
+@Composable
+internal fun rememberTileAccessibilityStrings(): TileAccessibilityStrings {
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    return remember(res) {
+        TileAccessibilityStrings(
+            photosLabel = res.getString(R.string.media_filter_photos),
+            videosLabel = res.getString(R.string.media_filter_videos),
+            noCaptionLabel = res.getString(R.string.gallery_media_no_caption),
+            selectHint = res.getString(R.string.gallery_media_select_hint),
+            openHint = res.getString(R.string.gallery_media_open_hint),
+            keptLabel = res.getString(R.string.gallery_status_kept),
+            favoriteLabel = res.getString(R.string.action_favorite),
+            locationHintFormat = res.getString(R.string.gallery_media_location_hint),
+            tileCdFormat = res.getString(R.string.gallery_media_tile_cd)
+        )
+    }
+}
+
 @Composable
 internal fun GalleryEntryGridCell(
     entry: GalleryEntry,
@@ -207,20 +241,34 @@ internal fun SingleGalleryTile(
         Modifier
     }
 
-    val mediaTypeLabel = stringResource(if (photo.isVideo) R.string.media_filter_videos else R.string.media_filter_photos)
-    val caption = photo.caption?.takeIf { it.isNotBlank() } ?: stringResource(R.string.gallery_media_no_caption)
-    val locationHint = photo.locationName?.takeIf { it.isNotBlank() }
-        ?.let { stringResource(R.string.gallery_media_location_hint, it) }.orEmpty()
-    val tileDescription = stringResource(
-        R.string.gallery_media_tile_cd,
-        mediaTypeLabel,
+    val tileStrings = LocalTileAccessibilityStrings.current ?: rememberTileAccessibilityStrings()
+    val tileDescription = remember(
+        tileStrings,
+        photo.isVideo,
         photo.year,
         photo.month,
         photo.day,
-        caption,
-        locationHint,
-        stringResource(if (isSelectionMode) R.string.gallery_media_select_hint else R.string.gallery_media_open_hint)
-    )
+        photo.caption,
+        photo.locationName,
+        isSelectionMode
+    ) {
+        val mediaTypeLabel = if (photo.isVideo) tileStrings.videosLabel else tileStrings.photosLabel
+        val caption = photo.caption?.takeIf { it.isNotBlank() } ?: tileStrings.noCaptionLabel
+        val locationHint = photo.locationName?.takeIf { it.isNotBlank() }
+            ?.let { String.format(tileStrings.locationHintFormat, it) }.orEmpty()
+        val actionHint = if (isSelectionMode) tileStrings.selectHint else tileStrings.openHint
+        String.format(
+            tileStrings.tileCdFormat,
+            mediaTypeLabel,
+            photo.year,
+            photo.month,
+            photo.day,
+            caption,
+            locationHint,
+            actionHint
+        )
+    }
+    val deco = LocalFlipYearPalette.current
 
     Box(
         modifier = modifier
@@ -228,10 +276,10 @@ internal fun SingleGalleryTile(
             .aspectRatio(0.86f)
             .then(selectionScaleModifier)
             .clip(TileShape)
-            .background(LocalFlipYearPalette.current.decoMat)
+            .background(deco.decoMat)
             .border(
                 width = if (isSelected) 2.5.dp else 1.dp,
-                color = if (isSelected) LocalFlipYearPalette.current.decoGold else LocalFlipYearPalette.current.decoGold.copy(alpha = 0.45f),
+                color = if (isSelected) deco.decoGold else deco.decoGold.copy(alpha = 0.45f),
                 shape = TileShape
             )
             .photoTransitionSource(photo.id)
@@ -269,7 +317,7 @@ internal fun SingleGalleryTile(
                     iconSize = 11.dp
                 )
                 Text(
-                    text = stringResource(R.string.media_filter_videos),
+                    text = tileStrings.videosLabel,
                     fontSize = 12.sp,
                     fontFamily = DecoDisplayFontFamily,
                     fontWeight = FontWeight.Bold,
@@ -283,7 +331,7 @@ internal fun SingleGalleryTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(LocalFlipYearPalette.current.decoGold.copy(alpha = 0.16f))
+                    .background(deco.decoGold.copy(alpha = 0.16f))
             )
         }
 
@@ -302,14 +350,14 @@ internal fun SingleGalleryTile(
                     .padding(6.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(LocalFlipYearPalette.current.decoGold),
+                    .background(deco.decoGold),
                 contentAlignment = Alignment.Center
             ) {
                 DecoIcon(
                     kind = DecoIconKind.CHECK_CIRCLE,
-                    color = LocalFlipYearPalette.current.decoMat,
+                    color = deco.decoMat,
                     iconSize = 13.dp,
-                    contentDescription = stringResource(R.string.gallery_status_kept)
+                    contentDescription = tileStrings.keptLabel
                 )
             }
         }
@@ -322,15 +370,15 @@ internal fun SingleGalleryTile(
                     .padding(6.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(LocalFlipYearPalette.current.decoGold),
+                    .background(deco.decoGold),
                 contentAlignment = Alignment.Center
             ) {
                 DecoIcon(
                     kind = DecoIconKind.STAR,
-                    color = LocalFlipYearPalette.current.decoMat,
+                    color = deco.decoMat,
                     selected = true,
                     iconSize = 12.dp,
-                    contentDescription = stringResource(R.string.action_favorite)
+                    contentDescription = tileStrings.favoriteLabel
                 )
             }
         }
