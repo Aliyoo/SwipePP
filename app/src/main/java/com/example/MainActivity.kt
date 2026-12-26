@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
 
-            FlipYearTheme(themeMode = themeMode) {
+            FlipYearTheme(themeMode = themeMode, darkGround = userPreferences.darkGround) {
                 FlipYearApp(
                     themeMode = themeMode,
                     userPreferences = userPreferences,
@@ -64,6 +64,10 @@ class MainActivity : FragmentActivity() {
                     onConsumeWidgetDestination = { pendingWidgetDestination = null },
                     onSelectThemeMode = { mode ->
                         themePreferences.setThemeMode(mode)
+                        DecoMemoryWidgetProvider.requestRefresh(applicationContext)
+                    },
+                    onSelectDarkGround = { ground ->
+                        themePreferences.setDarkGround(ground)
                         DecoMemoryWidgetProvider.requestRefresh(applicationContext)
                     },
                     onSelectWidgetCornerStyle = { style ->

@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import androidx.compose.foundation.layout.requiredSize
 import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.animation.AnimatedVisibility
@@ -116,6 +117,8 @@ data class IssueCoverModel(
     val code: String,
     val issueNumber: Int = 1,
     val monthCount: Int = 0,
+    val monthlyCounts: List<Int> = emptyList(),
+    val treasuredCount: Int = 0,
     val slides: List<PhotoItemEntity> = listOfNotNull(cover),
     val coverIntervalSeconds: Int = 5,
     val effectiveIsCollage: Boolean = false,
@@ -152,6 +155,8 @@ fun buildIssueCover(
         code = code,
         issueNumber = issueNumber,
         monthCount = monthCount,
+        monthlyCounts = (1..12).map { m -> live.count { it.month == m } },
+        treasuredCount = live.count { it.isFavorite },
         slides = slides,
         coverIntervalSeconds = summary.coverIntervalSeconds,
         effectiveIsCollage = summary.effectiveIsCollage && slides.size >= 2,
@@ -187,7 +192,6 @@ fun IssueShelfHeader(
                 minFontSize = 26.sp,
                 lineHeightRatio = 1.06f,
                 color = DecoInkOnGround,
-                subtleOnDark = true,
                 modifier = Modifier
                     .weight(1f)
                     .padding(end = 10.dp, bottom = 1.dp)
@@ -313,6 +317,23 @@ fun VerticalIssueShelf(
                         radius = coverHeightPx * 0.82f
                     )
                 )
+        )
+
+        // 放射纹铺在封面背后的纸面，只在四周透出；翻到下一期时随滚动转过一格。
+        DecoSunburst(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = topPad + coverHeight / 2 - coverHeight * 0.9f)
+                .requiredSize(coverHeight * 1.8f)
+                .graphicsLayer {
+                    if (!motion.reduced) {
+                        rotationZ = (listState.firstVisibleItemIndex +
+                            listState.firstVisibleItemScrollOffset / coverHeightPx) * 15f
+                    }
+                },
+            color = gold,
+            opacity = if (isDark) 0.13f else 0.12f,
+            fadeOut = true
         )
 
         LazyColumn(
@@ -685,27 +706,6 @@ fun IssueCover(
                         }
                     )
             )
-            DecoSunburst(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = (-145).dp, y = 148.dp)
-                    .size(320.dp),
-                color = if (useDarkOverlay) Color(0xFFE2C47A) else DecoGold,
-                opacity = if (showCollage) 0.045f else 0.10f
-            )
-            // 极微弱内沿纸光描边；仅单图封面保留淡雅回纹，拼图封面去繁就简不再“框套框”
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(5.dp)
-                    .border(0.5.dp, innerRimColor, RoundedCornerShape(2.dp))
-            )
-            if (!showCollage) {
-                DecoCornerBrackets(
-                    color = DecoGoldOnPhoto.copy(alpha = 0.42f),
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
             // 顶部刊号与轮播刻痕：去重年份，改为期号 + 干支年刊
             Column(
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -721,12 +721,6 @@ fun IssueCover(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        Modifier
-                            .width(22.dp)
-                            .height(1.dp)
-                            .background(accentGold.copy(alpha = 0.82f))
-                    )
                     if (!showCollage && model.slides.size >= 2) {
                         val shownSlides = model.slides.size.coerceAtMost(5)
                         val activeDot = activeSlideIndex % shownSlides
@@ -744,46 +738,8 @@ fun IssueCover(
                     }
                 }
             }
-            VerticalSeal(
-                "年鉴",
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)
-            )
-            // 拼图封面本身已经承担多地点/多月份叙事；单图封面保留带左侧金线的画报目录摘要。
-            if (!showCollage && model.lines.isNotEmpty() && innerHeight >= 280.dp) {
-                val maxLinesToShow = when {
-                    innerHeight < 340.dp || fontScale >= 1.2f -> 2
-                    else -> 3
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
-                    modifier = Modifier.padding(start = 15.dp, top = 46.dp, end = 52.dp)
-                ) {
-                    model.lines.take(maxLinesToShow).forEach { (place, whenText) ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(1.5.dp)
-                                    .height(26.dp)
-                                    .background(DecoGoldOnPhoto.copy(alpha = 0.72f))
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    place,
-                                    style = EditorialText.disp(18.sp * displayFontScale, DecoPaperCream).copy(
-                                        lineHeight = 21.sp * displayFontScale,
-                                        shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 12f)
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(whenText, style = EditorialText.data(10.sp, Color(0xFFE6CA82)))
-                            }
-                        }
-                    }
-                }
+            if (model.treasuredCount > 0) {
+                TreasureSeal(model.treasuredCount, Modifier.align(Alignment.TopEnd).padding(12.dp))
             }
             // 双层编排底栏：大年份独占视觉锚点，底栏主行为记忆地标/岁记，副行为收录帧数与月度跨度
             Column(
@@ -800,28 +756,9 @@ fun IssueCover(
                     minFontSize = 24.sp,
                     lineHeightRatio = 0.88f,
                     color = yearInkColor,
-                    depth = 2,
-                    subtleOnDark = useDarkOverlay,
+                    plateInk = accentGold.copy(alpha = 0.62f),
                     modifier = Modifier.testTag("yearbook_cover_year_${model.year}")
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        Modifier
-                            .size(4.dp)
-                            .rotate(45f)
-                            .background(accentGold.copy(alpha = 0.80f))
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(0.6.dp)
-                            .background(accentGold.copy(alpha = 0.36f))
-                    )
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
@@ -851,54 +788,11 @@ fun IssueCover(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (fontScale < 1.3f && innerWidth >= 196.dp) {
-                        BarcodeTag(model.code, darkSurface = useDarkOverlay)
+                    if (fontScale < 1.3f && innerWidth >= 196.dp && model.monthCount > 0 && model.monthlyCounts.isNotEmpty()) {
+                        MonthBarcode(model.monthlyCounts, accentGold)
                     }
                 }
             }
-        }
-    }
-}
-
-/** 封面四角 Art Deco 金线回纹：极细线条点睛，不抢照片主体。 */
-@Composable
-private fun DecoCornerBrackets(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val inset = 6.dp.toPx()
-        val arm = 10.dp.toPx()
-        val stroke = 1.dp.toPx()
-        val w = size.width
-        val h = size.height
-        // Top-left
-        drawLine(color, Offset(inset, inset), Offset(inset + arm, inset), stroke)
-        drawLine(color, Offset(inset, inset), Offset(inset, inset + arm), stroke)
-        // Top-right
-        drawLine(color, Offset(w - inset - arm, inset), Offset(w - inset, inset), stroke)
-        drawLine(color, Offset(w - inset, inset), Offset(w - inset, inset + arm), stroke)
-        // Bottom-left
-        drawLine(color, Offset(inset, h - inset), Offset(inset + arm, h - inset), stroke)
-        drawLine(color, Offset(inset, h - inset - arm), Offset(inset, h - inset), stroke)
-        // Bottom-right
-        drawLine(color, Offset(w - inset - arm, h - inset), Offset(w - inset, h - inset), stroke)
-        drawLine(color, Offset(w - inset, h - inset - arm), Offset(w - inset, h - inset), stroke)
-    }
-}
-
-/** 竖排朱红小章（封面「年鉴」）。 */
-@Composable
-fun VerticalSeal(text: String, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .shadow(4.dp, RoundedCornerShape(2.dp))
-            .width(26.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(DecoVerm)
-            .border(1.5.dp, DecoPaperCream.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
-            .padding(vertical = 5.dp)
-    ) {
-        text.forEach { c ->
-            Text(c.toString(), style = EditorialText.disp(13.sp, DecoPaperCream).copy(lineHeight = 15.sp))
         }
     }
 }

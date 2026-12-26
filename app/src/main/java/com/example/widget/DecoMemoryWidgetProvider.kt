@@ -24,6 +24,11 @@ import com.example.ui.DateRangeFilter
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.components.formatStorageSize
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.DarkGround
+import com.example.ui.theme.darkPaletteFor
+import androidx.compose.ui.graphics.toArgb
+import android.content.res.ColorStateList
+import android.os.Build
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -183,6 +188,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val themeMode = AppThemeMode.fromStorageKey(
             themePrefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.storageKey)
         )
+        val darkGround = DarkGround.fromStorageKey(themePrefs.getString(KEY_DARK_GROUND, null))
         val cornerStyle = com.example.ui.theme.WidgetCornerStyle.fromStorageKey(
             themePrefs.getString(KEY_WIDGET_CORNER_STYLE, com.example.ui.theme.WidgetCornerStyle.SYSTEM.storageKey)
         )
@@ -205,7 +211,8 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
                 todayEpochDay = localEpochDayAtMillis(System.currentTimeMillis())
             ),
             showCleanupStreak = showCleanupStreak,
-            palette = WidgetCurator.resolvePalette(themeMode, isSystemNight, cornerStyle)
+            palette = WidgetCurator.resolvePalette(themeMode, isSystemNight, cornerStyle),
+            darkGround = darkGround
         )
     }
 
@@ -273,6 +280,12 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             views.setImageViewBitmap(R.id.widget_artwork, artwork)
         } else {
             views.setImageViewResource(R.id.widget_artwork, palette.innerImageClipRes)
+        }
+
+        // Tinting RemoteViews backgrounds needs API 31; older launchers keep the ink-green drawable.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && palette.isDark && state != null) {
+            val ground = darkPaletteFor(state.darkGround).decoGround.toArgb()
+            views.setColorStateList(android.R.id.background, "setBackgroundTintList", ColorStateList.valueOf(ground))
         }
 
         // Theme styling and tier-specific bindings
@@ -549,7 +562,8 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val freedBytes: Long,
         val cleanupStreakDays: Int,
         val showCleanupStreak: Boolean,
-        val palette: WidgetThemePalette
+        val palette: WidgetThemePalette,
+        val darkGround: DarkGround
     )
 
     companion object {
@@ -565,6 +579,7 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         private const val KEY_LAST_CLEANUP_ACTIVITY_DAY = "cleanup_streak_last_activity_epoch_day"
         private const val THEME_PREFS = "flipyear_theme_prefs"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_DARK_GROUND = "dark_ground"
         private const val KEY_WIDGET_CORNER_STYLE = "widget_corner_style"
         private const val KEY_SHOW_CLEANUP_STREAK = "show_cleanup_streak"
         private const val MEMORY_REVIEW_PREFS = "memory_review"

@@ -235,7 +235,7 @@ object YearbookCoverCurator {
     fun resolveCoverPresentation(
         yearPhotos: List<PhotoItemEntity>,
         config: YearbookCoverConfigEntity?,
-        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.SINGLE,
         maxSlides: Int = MAX_COVER_SLIDES
     ): ResolvedYearbookCover = resolveCoverPresentation(
         year = config?.year ?: yearPhotos.firstOrNull()?.year ?: 2025,
@@ -254,7 +254,7 @@ object YearbookCoverCurator {
         year: Int,
         yearPhotos: List<PhotoItemEntity>,
         config: YearbookCoverConfigEntity?,
-        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.SINGLE,
         maxSlides: Int = MAX_COVER_SLIDES
     ): ResolvedYearbookCover {
         val smartSlides = curateSmartCoverSlides(yearPhotos, maxSlides)
@@ -264,7 +264,7 @@ object YearbookCoverCurator {
 
         fun smartDefaultResult(): ResolvedYearbookCover = ResolvedYearbookCover(
             coverPhoto = smartSlides.firstOrNull(),
-            slides = smartSlides,
+            slides = if (defaultCoverStyle == YearbookCoverStyle.SINGLE) smartSlides.take(1) else smartSlides,
             mode = YearbookCoverMode.SMART_CAROUSEL,
             intervalSeconds = interval,
             customPhotoIds = emptyList(),

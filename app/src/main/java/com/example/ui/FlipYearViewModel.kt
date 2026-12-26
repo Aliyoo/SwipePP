@@ -1908,7 +1908,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 )
                 val msg = when (mode) {
                     YearbookCoverMode.SMART_CAROUSEL -> {
-                        val label = if (defaultYearbookCoverStyle.value == YearbookCoverStyle.COLLAGE) "智能拼图" else "智能轮播"
+                        val label = getApplication<Application>().getString(defaultYearbookCoverStyle.value.labelRes)
                         "${year}年已恢复跟随全局默认（$label）"
                     }
                     YearbookCoverMode.CUSTOM_COLLAGE -> "已保存 ${year}年专属不规则拼图封面"
@@ -1930,7 +1930,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     fun resetYearbookCoverToSmart(year: Int) {
         viewModelScope.launch {
             repository.resetYearbookCover(year)
-            val label = if (defaultYearbookCoverStyle.value == YearbookCoverStyle.COLLAGE) "智能拼图" else "智能轮播"
+            val label = getApplication<Application>().getString(defaultYearbookCoverStyle.value.labelRes)
             showBanner("${year}年已恢复全局默认（$label）")
         }
     }

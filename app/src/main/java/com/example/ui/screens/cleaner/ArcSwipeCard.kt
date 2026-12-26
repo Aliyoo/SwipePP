@@ -1,5 +1,7 @@
 package com.example.ui.screens.cleaner
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -72,7 +75,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.InlineVideoPlayer
 import com.example.ui.components.PhotoArtwork
-import com.example.ui.components.formatEditorialPhotoTitle
+import com.example.ui.components.isMachineGeneratedFilename
 import com.example.ui.components.formatStorageSize
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoInkDeep
@@ -414,13 +417,14 @@ internal fun ModernArcSwipeCard(
                     .clip(RoundedCornerShape(2.dp))
                     .border(1.dp, decoGold.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
             ) {
+                PhotoMat(item.primaryPhoto)
                 if (item.primaryPhoto.isVideo && isFocused && isVideoPlaybackActive) {
                     InlineVideoPlayer(
                         photo = item.primaryPhoto,
                         playWhenReady = isVideoPlaybackActive,
                         initialMuted = videoPlaybackMemory.isMuted,
                         initialPositionMs = videoPlaybackMemory.positionMs,
-                        fillCrop = true,
+                        fillCrop = false,
                         showFullControls = false,
                         onOpenFullscreen = { onOpenFullscreen(item.primaryPhoto) },
                         onFullscreenPlaybackState = { positionMs, muted ->
@@ -439,6 +443,8 @@ internal fun ModernArcSwipeCard(
                         contentDescription = stringResource(R.string.cd_photo_card),
                         downsampleTier = ImageDownsampleTier.HERO_CARD,
                         targetSizePx = 960,
+                        contentScale = ContentScale.Fit,
+                        containerColor = Color.Transparent,
                         badgeBottomPadding = 42.dp,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -463,19 +469,6 @@ internal fun ModernArcSwipeCard(
                         }
                     }
                 }
-
-                // 压照片暗 scrim（可读性红线：线性 0.62 → 透明，含顶部弱压）
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to DecoScrimInk.copy(alpha = 0.30f),
-                                0.38f to Color.Transparent,
-                                1f to DecoScrimInk.copy(alpha = 0.62f)
-                            )
-                        )
-                )
 
                 // Top Deco Badge Chips（压照片暗部：纸黄文字 + 暗房芯片）
                 Row(
@@ -671,33 +664,61 @@ internal fun ModernArcSwipeCard(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = formatEditorialPhotoTitle(item.primaryPhoto),
-                        fontSize = 14.sp,
-                        fontFamily = DecoDisplayFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        color = DecoPaperCream,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    val caption = item.primaryPhoto.caption.trim().takeUnless(::isMachineGeneratedFilename)
+                    Box(Modifier.weight(1f)) {
+                        if (caption != null) CardNote(caption)
+                    }
                     if (item is CleanupCardItem.BurstStack) {
-                        Text(
-                            text = stringResource(R.string.cleaner_expand_burst),
-                            style = DecoType.ActionCompact,
-                            color = decoGold
-                        )
+                        CardNote(stringResource(R.string.cleaner_expand_burst))
                     } else if (item.primaryPhoto.isVideo) {
-                        Text(
-                            text = stringResource(R.string.cleaner_playing_tap_fullscreen),
-                            style = DecoType.ActionCompact,
-                            color = decoGold
-                        )
+                        CardNote(stringResource(R.string.cleaner_playing_tap_fullscreen))
                     }
                 }
                 }
             }
         }
+    }
+}
+
+/**
+ * Fills whatever the uncropped photo leaves open with the photo's own colours. The tiny decode is
+ * already soft when enlarged, so Android 11 and older still get a wash without RenderEffect.
+ */
+@Composable
+private fun PhotoMat(photo: PhotoItemEntity) {
+    val cardAspect = 0.75f
+    val fillsCard = photo.widthPx > 0 && photo.heightPx > 0 &&
+        (photo.widthPx.toFloat() / photo.heightPx - cardAspect).absoluteValue < 0.02f
+    if (fillsCard) return
+    Box(Modifier.fillMaxSize().clipToBounds().testTag("cleaner_photo_mat")) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            showVideoBadge = false,
+            showFormatBadge = false,
+            downsampleTier = ImageDownsampleTier.AMBIENT_BLUR,
+            targetSizePx = 32,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }
+                .blur(28.dp)
+        )
+        Box(Modifier.fillMaxSize().background(DecoScrimInk.copy(alpha = 0.30f)))
+    }
+}
+
+@Composable
+private fun CardNote(text: String) {
+    DecoPhotoChip {
+        Text(
+            text = text,
+            style = DecoType.ActionCompact,
+            color = DecoPaperCream,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+        )
     }
 }
 

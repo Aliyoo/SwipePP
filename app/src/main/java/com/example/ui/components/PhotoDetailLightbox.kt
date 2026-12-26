@@ -1363,7 +1363,7 @@ private fun LightboxBottomHud(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (editorialTitle.isNotEmpty()) {
                             Text(
                                 text = editorialTitle,
                                 style = if (footprintChrome) DecoType.Place else DecoType.Heading,

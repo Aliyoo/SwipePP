@@ -132,7 +132,6 @@ internal fun FootprintLocationOverview(
     onOpenUnlocated: () -> Unit,
     onOpenPlace: (FootprintScrubStop) -> Unit,
     onOpenPlaceMedia: (FootprintScrubStop) -> Unit,
-    onOrganizePlace: (FootprintScrubStop) -> Unit,
     onRescan: () -> Unit
 ) {
     // 山河图的底单：跟随画报主题，浅色是纸面墨字，深色是暗房底米字。
@@ -439,42 +438,6 @@ internal fun FootprintLocationOverview(
                                 modifier = Modifier.testTag("footprint_browse_media_${place.id}"),
                                 iconSize = 18.dp
                             )
-
-                            if (place.unreviewedCount > 0) {
-                                val organizeLabel = stringResource(
-                                    R.string.footprint_book_organize_place_cd,
-                                    place.displayName,
-                                    place.unreviewedCount,
-                                    scopeLabel
-                                )
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .widthIn(min = 48.dp)
-                                        .clickable(role = Role.Button) {
-                                            keyboard?.hide()
-                                            onOrganizePlace(place)
-                                        }
-                                        .semantics { contentDescription = organizeLabel }
-                                        .testTag("footprint_organize_place_${place.id}")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(PhotoPrint)
-                                            .background(AtlasVermilion.copy(alpha = 0.14f))
-                                            .border(1.dp, AtlasVermilion.copy(alpha = 0.55f), PhotoPrint)
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.footprint_book_organize_place_short, place.unreviewedCount),
-                                            style = DecoType.ActionCompact,
-                                            color = AtlasVermilion,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }

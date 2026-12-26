@@ -219,20 +219,19 @@ internal fun FootprintCardActions(
     @Composable fun organize(modifier: Modifier) {
         TextButton(onClick = onOrganize, shape = shape, contentPadding = contentPadding,
             modifier = modifier.heightIn(min = 48.dp).clip(shape)
-                .background(AtlasVermilion)
-                .border(1.5.dp, DecoPaperCream.copy(alpha = 0.5f), shape)
+                .border(1.dp, ink.copy(alpha = 0.42f), shape)
                 .testTag(cleanerTag)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoPaperCream, iconSize = 16.dp)
+                    DecoIcon(DecoIconKind.SWIPE_CLEANUP, ink, iconSize = 16.dp)
                     Text(stringResource(organizeLabelRes), style = DecoType.Action,
-                        color = DecoPaperCream, textAlign = TextAlign.Center,
+                        color = ink, textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f).testTag("footprint_organize_label"))
                 }
                 val amount = NumberFormat.getIntegerInstance().format(pending.toLong())
                 Text(stringResource(R.string.footprint_organize_quantity, amount, scopeLabel),
-                    color = DecoPaperCream.copy(alpha = 0.86f), style = DecoType.Meta,
+                    color = ink.copy(alpha = 0.76f), style = DecoType.Meta,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("footprint_organize_quantity"))
             }
         }

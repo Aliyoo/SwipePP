@@ -194,21 +194,17 @@ class GalleryAccessStatusRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("gallery_swipe_clean_button")
-            .assertIsDisplayed()
-            .assertContentDescriptionEquals("开始整理")
+        composeRule.onNodeWithTag("gallery_swipe_clean_button").assertDoesNotExist()
         composeRule.onNodeWithText("继续整理").assertDoesNotExist()
         composeRule.onNodeWithTag("gallery_memory_review_button").assertIsDisplayed()
-        val cleanupBounds = composeRule.onNodeWithTag("gallery_swipe_clean_button").assertIsDisplayed()
-            .fetchSemanticsNode().boundsInRoot
         val selectionBounds = composeRule.onNodeWithTag("gallery_enter_multiselect_button").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
         val overflowBounds = composeRule.onNodeWithTag("gallery_tools_button").assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
-        assertTrue("clean action should precede multi-select", cleanupBounds.left < selectionBounds.left)
         assertTrue("multi-select should precede the overflow menu", selectionBounds.right <= overflowBounds.left)
 
-        composeRule.onNodeWithTag("gallery_swipe_clean_button").performClick()
+        composeRule.onNodeWithTag("gallery_tools_button").performClick()
+        composeRule.onNodeWithTag("gallery_swipe_clean_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
         composeRule.waitForIdle()
         assertTrue("cleanup should still launch for the displayed photo", startedCleanupIds == setOf(photo.id))

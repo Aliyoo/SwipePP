@@ -961,7 +961,7 @@ private fun TimelineMonthStampOverlayCore(
                                 .width(10.dp)
                                 .height(34.dp)
                                 .clip(ScrollFlagShape)
-                                .background(verm.copy(alpha = 0.9f))
+                                .background(DecoInkOnGround.copy(alpha = 0.6f))
                                 .border(1.dp, VermTagCreamRim, ScrollFlagShape)
                         )
                     }

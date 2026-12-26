@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 @Immutable
 data class FlipYearPalette(
@@ -149,6 +150,33 @@ val DarkFlipYearPalette = FlipYearPalette(
     decoVermInk = Color(0xFFF0705F),
     decoMat = Color(0xFF17352F)
 )
+
+fun darkPaletteFor(ground: DarkGround): FlipYearPalette = when (ground) {
+    DarkGround.INK_GREEN -> DarkFlipYearPalette
+    DarkGround.MIRROR_BLACK -> neutralDarkPalette(Color(0xFF0F1010), Color(0xFF090A0A), Color(0xFF191A1A))
+    DarkGround.WARM_CHARCOAL -> neutralDarkPalette(Color(0xFF1C1916), Color(0xFF151310), Color(0xFF27231E))
+    DarkGround.DEEP_INDIGO -> neutralDarkPalette(Color(0xFF121722), Color(0xFF0D111A), Color(0xFF1C2331))
+}
+
+private fun neutralDarkPalette(ground: Color, deep: Color, mat: Color): FlipYearPalette {
+    val ink = Color(0xFFEDEAE2)
+    return DarkFlipYearPalette.copy(
+        studioCanvas = ground,
+        studioCanvasTop = ground,
+        studioCanvasBottom = deep,
+        surfacePure = mat,
+        surfaceMuted = lerp(mat, ink, 0.05f),
+        surfaceSubtle = lerp(mat, ink, 0.10f),
+        hairlineBorder = lerp(mat, ink, 0.16f),
+        inkPrimary = ink,
+        inkSecondary = Color(0xFFB0ADA6),
+        inkTertiary = Color(0xFF8D8A84),
+        decoGround = ground,
+        decoGroundDeep = deep,
+        decoInkOnGround = ink,
+        decoMat = mat
+    )
+}
 
 val LocalFlipYearPalette = staticCompositionLocalOf { LightFlipYearPalette }
 val LocalIsDarkTheme = staticCompositionLocalOf { false }

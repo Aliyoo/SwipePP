@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -141,7 +142,7 @@ fun buildMonthFeature(
 }
 
 /**
- * 月 · 特写跨页：页眉（返回目录 / 栏目头 / 整理章）→ 整幅开篇图压地名大字 → 按日分栏的三列图版，
+ * 月 · 特写跨页：页眉（返回目录 / 栏目头 / 整理）→ 整幅开篇图，地名大字落在图下纸面 → 按日分栏的三列图版，
  * 每天第一张在当天 ≥3 张时占 2×2。长按进入多选，底部纸色条：取消 / 已选 N 张 / 移出。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -379,9 +380,8 @@ private fun FeatureOpener(
     onTap: (PhotoItemEntity) -> Unit,
     onPress: (PhotoItemEntity) -> Unit
 ) {
-    val ground = DecoGround
     val overlayAlpha by rememberEditorialOverlayAlpha("month_opener_${model.year}_${model.month}_${model.opener?.id}")
-    Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(380.dp).background(Color(0xFF0B1714))) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         model.opener?.let { photo ->
             PlateCell(
                 photo = photo,
@@ -396,26 +396,17 @@ private fun FeatureOpener(
                         key = monthOpenerKey(model.year, model.month, photo.id),
                         clipShape = RoundedCornerShape(0.dp)
                     )
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .aspectRatio(photo.openerAspect())
                     .testTag("feature_opener")
             )
         }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(240.dp)
-                .graphicsLayer { alpha = overlayAlpha }
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to ground.copy(alpha = 0.64f), 1f to ground))
-        )
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 24.dp, end = 24.dp, bottom = 18.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp)
                 .graphicsLayer { alpha = overlayAlpha }
         ) {
-            MonoLine("FEATURE · NO.${model.page} · ${pad2(model.total)} FRAMES", DecoGold)
             ArtText(
                 model.places,
                 style = run {
@@ -424,7 +415,6 @@ private fun FeatureOpener(
                     EditorialText.disp(size, spacing = 4.sp).copy(lineHeight = size * 1.18f)
                 },
                 color = DecoInkOnGround,
-                depth = 2,
                 maxLines = 2
             )
             Text(model.deck, style = EditorialText.disp(17.sp, DecoInkOnGround.copy(alpha = 0.86f)).copy(lineHeight = 24.sp))
@@ -432,7 +422,11 @@ private fun FeatureOpener(
     }
 }
 
-/** 一天的三列图版：首张在当天 ≥3 张时占 2×2，旁边竖排两张，其余每行三张。 */
+/** The opener keeps its own shape within what one screen can hold; the title sits on paper below it. */
+private fun PhotoItemEntity.openerAspect(): Float =
+    if (widthPx > 0 && heightPx > 0) (widthPx.toFloat() / heightPx).coerceIn(0.86f, 1.9f) else 1.2f
+
+/** 一天的图版：首张在当天 ≥3 张时占 2×2；末行不足三张时撑满整宽，不留空格。 */
 @Composable
 private fun DayPlate(
     day: FeatureDay,
@@ -443,7 +437,8 @@ private fun DayPlate(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 3.dp)) {
         val gap = 3.dp
-        val cell = (maxWidth - gap * 2) / 3
+        val fullWidth = maxWidth
+        val cell = (fullWidth - gap * 2) / 3
         val photos = day.photos
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             var start = 0
@@ -458,8 +453,19 @@ private fun DayPlate(
                 start = 3
             }
             photos.drop(start).chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { Cell(it, cell, selecting, selected, onTap, onPress) }
+                when (row.size) {
+                    1 -> {
+                        val photo = row.first()
+                        val ratio = if (photo.widthPx > 0 && photo.heightPx > 0) {
+                            photo.widthPx.toFloat() / photo.heightPx
+                        } else 1.5f
+                        val height = fullWidth / ratio.coerceIn(0.8f, 2.4f)
+                        Cell(photo, fullWidth, selecting, selected, onTap, onPress, height)
+                    }
+                    else -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        val width = (fullWidth - gap * (row.size - 1)) / row.size
+                        row.forEach { Cell(it, width, selecting, selected, onTap, onPress) }
+                    }
                 }
             }
         }
@@ -473,7 +479,8 @@ private fun Cell(
     selecting: Boolean,
     selected: List<Long>,
     onTap: (PhotoItemEntity) -> Unit,
-    onPress: (PhotoItemEntity) -> Unit
+    onPress: (PhotoItemEntity) -> Unit,
+    height: Dp = side
 ) {
     PlateCell(
         photo = photo,
@@ -482,7 +489,7 @@ private fun Cell(
         onTap = onTap,
         onPress = onPress,
         tier = if (side > 200.dp) ImageDownsampleTier.PREVIEW_CARD else ImageDownsampleTier.GRID_THUMB,
-        modifier = Modifier.size(side).clip(RoundedCornerShape(2.dp)).testTag("feature_photo_${photo.id}")
+        modifier = Modifier.size(side, height).clip(RoundedCornerShape(2.dp)).testTag("feature_photo_${photo.id}")
     )
 }
 

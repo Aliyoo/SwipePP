@@ -593,7 +593,8 @@ fun DecoPosterPanel(
 fun DecoSunburst(
     modifier: Modifier = Modifier,
     color: Color? = null,
-    opacity: Float = 0.14f
+    opacity: Float = 0.14f,
+    fadeOut: Boolean = false
 ) {
     val rayColor = color ?: DecoGold
     Canvas(modifier = modifier) {
@@ -601,6 +602,16 @@ fun DecoSunburst(
         val cy = size.height / 2f
         val radius = size.minDimension / 2f
         val halfSweep = 3.25f * (PI.toFloat() / 180f)
+        val brush = if (fadeOut) {
+            Brush.radialGradient(
+                0.45f to rayColor,
+                1f to rayColor.copy(alpha = 0f),
+                center = Offset(cx, cy),
+                radius = radius
+            )
+        } else {
+            androidx.compose.ui.graphics.SolidColor(rayColor)
+        }
         val path = Path()
         for (i in 0 until 24) {
             val center = (i * 15f) * (PI.toFloat() / 180f)
@@ -611,7 +622,7 @@ fun DecoSunburst(
             path.lineTo(cx + cos(a1) * radius, cy + sin(a1) * radius)
             path.lineTo(cx + cos(a2) * radius, cy + sin(a2) * radius)
             path.close()
-            drawPath(path = path, color = rayColor, alpha = opacity)
+            drawPath(path = path, brush = brush, alpha = opacity)
         }
     }
 }

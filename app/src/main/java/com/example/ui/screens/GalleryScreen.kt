@@ -78,7 +78,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import com.example.ui.screens.issue.CleanupSeal
 import com.example.ui.screens.issue.DoubleRule
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.FittedArtText
@@ -202,71 +201,24 @@ internal fun PhotoItemEntity.isBlurryOrLowQuality(): Boolean {
 internal val GalleryTileOutline = RoundedCornerShape(3.dp)
 private const val DECO_FULL_ART_SHADOW_MIN_SP = 36f
 
-/**
- * 美术字标题：DecoDisplay Bold + artShadow 三层错位影（随字号等比：
- * 黑 0.024em → 朱红 0.049em → 软模糊 0.073em，同 VaultArtText，deco-app.html:140 artShadow）。
- */
+/** 展示标题：DecoDisplay Bold，不叠投影。 */
 @Composable
 internal fun DecoArtTitle(
     text: String,
     fontSize: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier
 ) {
-    val verm = DecoVerm
-    val density = LocalDensity.current
-    fun emOffset(ratio: Float): androidx.compose.ui.unit.Dp = with(fontSize) { value * ratio }.dp
-    val blurShadow = remember(fontSize, density) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.35f),
-            offset = with(density) { Offset(emOffset(0.073f).toPx(), emOffset(0.073f).toPx()) },
-            blurRadius = with(density) { emOffset(0.17f).toPx() }
-        )
-    }
-    val vermOffset = remember(fontSize, density) { emOffset(0.049f) }
-    val inkOffset = remember(fontSize, density) { emOffset(0.024f) }
-    val baseStyle = TextStyle(
-        fontFamily = DecoDisplayFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = fontSize,
-        letterSpacing = 0.8.sp
+    Text(
+        text = text,
+        color = DecoInkOnGround,
+        style = TextStyle(
+            fontFamily = DecoDisplayFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = fontSize,
+            letterSpacing = 0.8.sp
+        ),
+        modifier = modifier
     )
-    // 三层错位影只给 ≥36sp 展示级大字；常规页眉仅保留一层清爽朱红错位（无黑影、无模糊），
-    // 避免浅色纸地上中小字号叠影发虚发脏
-    val fullArtShadow = fontSize.value >= DECO_FULL_ART_SHADOW_MIN_SP
-    Box(modifier) {
-        // 错位阴影层对无障碍隐藏，仅顶层正稿参与语义（同 VaultArtText）
-        if (fullArtShadow) {
-            Text(
-                text = text,
-                color = Color.Transparent,
-                style = baseStyle.copy(shadow = blurShadow),
-                modifier = Modifier.clearAndSetSemantics { }
-            )
-        }
-        Text(
-            text = text,
-            color = verm.copy(alpha = if (fullArtShadow) 0.60f else 0.42f),
-            style = baseStyle,
-            modifier = Modifier
-                .offset(x = vermOffset, y = vermOffset)
-                .clearAndSetSemantics { }
-        )
-        if (fullArtShadow) {
-            Text(
-                text = text,
-                color = Color.Black.copy(alpha = 0.55f),
-                style = baseStyle,
-                modifier = Modifier
-                    .offset(x = inkOffset, y = inkOffset)
-                    .clearAndSetSemantics { }
-            )
-        }
-        Text(
-            text = text,
-            color = DecoInkOnGround,
-            style = baseStyle
-        )
-    }
 }
 
 /** 金边跳签（选中金底 + 内衬字，未选中金描边透明底） */
@@ -1190,7 +1142,6 @@ fun GalleryScreen(
                                                 color = DecoInkOnGround,
                                                 maxFontSize = 32.sp,
                                                 minFontSize = 20.sp,
-                                                subtleOnDark = true
                                             )
                                             MonoLine(
                                                 text = stringResource(R.string.gallery_contact_sheet_meta, sheetCounts.first, sheetCounts.second),
@@ -1199,23 +1150,13 @@ fun GalleryScreen(
                                                 size = 10.sp
                                             )
                                         }
-                                        if (canCleanCurrentScope) {
-                                            CleanupSeal(
-                                                onClick = {
-                                                    hapticEngine.pageFlipLift()
-                                                    onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
-                                                },
-                                                contentDescription = cleanupLabel,
-                                                modifier = Modifier.padding(end = 2.dp).testTag("gallery_swipe_clean_button")
-                                            )
-                                        }
                                         if (allEntries.isNotEmpty() || similarityMode) {
                                             DecoIconControl(
                                                 kind = if (isSearchExpanded) DecoIconKind.CLOSE else DecoIconKind.SEARCH,
                                                 contentDescription = stringResource(
                                                     if (isSearchExpanded) R.string.gallery_search_close_cd else R.string.gallery_search_open_cd
                                                 ),
-                                                tint = if (isSearchExpanded || hasActiveSearchConditions) DecoVerm else DecoGold,
+                                                tint = if (isSearchExpanded || hasActiveSearchConditions) DecoInkOnGround else DecoGold,
                                                 onClick = {
                                                     hapticEngine.pageFlipLift()
                                                     isSearchExpanded = !isSearchExpanded
@@ -1270,6 +1211,18 @@ fun GalleryScreen(
                                                     onClick = {
                                                         showTools = false
                                                         showGalleryStatusPanel = true
+                                                    }
+                                                )
+                                                if (canCleanCurrentScope) GalleryDrawerAction(
+                                                    text = {
+                                                        Text(cleanupLabel, style = DecoType.Action, color = DecoInkOnGround)
+                                                    },
+                                                    leadingIcon = { DecoIcon(DecoIconKind.SWIPE_CLEANUP, DecoGold) },
+                                                    modifier = Modifier.testTag("gallery_swipe_clean_button"),
+                                                    onClick = {
+                                                        showTools = false
+                                                        hapticEngine.pageFlipLift()
+                                                        onStartCustomCleanup(cleanupTitle, cleanupPhotoIds, true)
                                                     }
                                                 )
                                                 if (resumableGalleryCleanup != null) GalleryDrawerAction(
@@ -1945,11 +1898,6 @@ fun GalleryScreen(
                             .nestedScroll(headerCollapseConnection)
                             .testTag("main_gallery_grid")
                     ) {
-                        val onCleanMonthStable = remember(onStartMonthCleanup) {
-                            { y: Int, m: Int, isCleaned: Boolean ->
-                                onStartMonthCleanup(y, m, isCleaned)
-                            }
-                        }
                         val onActiveClusterChangedStable = remember {
                             { cluster: MonthlyClusterSummary? ->
                                 activeMonthClusterState.value = cluster
@@ -1982,7 +1930,6 @@ fun GalleryScreen(
                             selectedPhotoIds = selectedPhotoIds,
                             onToggleSelectPhotos = toggleSelectPhotos,
                             onLongPressSelectPhotos = longPressSelectPhotos,
-                            onCleanMonth = onCleanMonthStable,
                             monthStamps = uiState.monthStamps,
                             showMonthStampOverlay = !isRelevanceRanked,
                             precomputedClusterLayout = if (!isRelevanceRanked && precomputed != null && displayedEntries === allEntries) {

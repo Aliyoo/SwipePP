@@ -79,6 +79,12 @@ fun selectMemoryReviewCandidates(
     } else {
         pool.shuffled(Random(randomSeed)).take(cap)
     }
+    if (mode == MemoryReviewMode.ON_THIS_DAY) {
+        val byYear = selected.sortedWith(compareBy({ it.year }, { it.takenAtMillis }, { it.id }))
+        // Start at the photo that was opened and wrap, so every year is still reached in order.
+        val start = pinned?.let { byYear.indexOf(it) }?.coerceAtLeast(0) ?: 0
+        return byYear.drop(start) + byYear.take(start)
+    }
     // Annual rounds read as a timeline; stored rounds retain their original order.
     return if (reviewYear == null) selected else selected.sortedWith(
         compareBy({ it.month }, { it.day }, { it.takenAtMillis }, { it.id })

@@ -124,8 +124,8 @@ class CleanupResumeTest {
         toggle.performClick()
         toggle.assertIsDisplayed()
         compose.onNodeWithTag("gallery_context_resume").assertDoesNotExist()
-        compose.onNodeWithTag("gallery_swipe_clean_button").assertContentDescriptionEquals("开始整理")
         compose.onNodeWithTag("gallery_tools_button").performClick()
+        compose.onNodeWithTag("gallery_swipe_clean_button").assertIsDisplayed()
         compose.onNodeWithTag("gallery_context_resume").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(session, resumed) }
     }

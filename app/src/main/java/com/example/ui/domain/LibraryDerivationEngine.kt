@@ -100,7 +100,7 @@ object LibraryDerivationEngine {
         stamps: Map<String, MonthStampEntity>,
         coverConfigs: Map<Int, YearbookCoverConfigEntity>,
         sortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
-        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE
+        defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.SINGLE
     ): List<YearbookSummary> {
         if (photos.isEmpty()) return emptyList()
         val byYear = HashMap<Int, YearAcc>(16)
