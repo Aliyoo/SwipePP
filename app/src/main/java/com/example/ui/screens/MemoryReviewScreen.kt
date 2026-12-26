@@ -253,6 +253,9 @@ private fun loadExclusions(prefs: android.content.SharedPreferences): MemoryRevi
     )
 }
 
+internal fun loadMemoryReviewExclusions(context: Context): MemoryReviewExclusions =
+    loadExclusions(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
 private fun storeExclusions(prefs: android.content.SharedPreferences, exclusions: MemoryReviewExclusions) {
     prefs.edit()
         .putInt(KEY_BLOCK_START, exclusions.blockedStartDateKey ?: -1)
@@ -1171,7 +1174,7 @@ private fun ReviewDateRail(
     modifier: Modifier = Modifier
 ) {
     val ink = DecoInkOnGround
-    val accent = DecoVerm
+    val accent = DecoInkOnGround
     // 即使只剩最后 1 张也保留等高槽位，防止底部印章栏在末张突然下沉跳动。
     if (stops.size < 2) {
         Box(

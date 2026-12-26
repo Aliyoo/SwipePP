@@ -64,7 +64,6 @@ class EditorialTourDeviceTest {
             node("yearbook_card_2026").performClick()
             node("issue_contents_cover")
             node("flipbook_back_button")
-            node("issue_cleanup_seal")
             node("flipbook_yearbook_header")
             // 共享元素过渡结束、书架那一页离开之后再截图。
             ui.waitUntil(10_000) { !exists("yearbook_card_2026") }
@@ -125,7 +124,7 @@ class EditorialTourDeviceTest {
             node("contact_sheet_kicker")
             node("contact_sheet_meta")
             node("contact_sheet")
-            node("gallery_swipe_clean_button")
+            node("gallery_tools_button")
             settle()
         }
         step("07-darkroom-tools") {
@@ -135,6 +134,7 @@ class EditorialTourDeviceTest {
         }
         step("08-review-desk", shotAfter = true) {
             runCatching { ui.onNodeWithTag("contact_sheet").performScrollToIndex(0) }
+            node("gallery_tools_button").performClick()
             node("gallery_swipe_clean_button").performClick()
             node("cleanup_scope_review_drawer")
             enabled("cleanup_scope_review_confirm").performScrollTo().performClick()

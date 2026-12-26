@@ -200,12 +200,12 @@ fun FootprintLocationScrubRail(
         val indicatorOffsetY = (displayFraction * travelPx).roundToInt()
 
         // 摩登画报取色：轨道 = 压照片暗 scrim 细轨（同 TimelineMonthStampOverlay 语法）；
-        // 停留点 = 金(已整理/当前) / 朱红(待理) / 墨(无定位)，拖动指示 = 金发丝
+        // 停留点 = 金(已整理/当前) / 淡金(待理) / 墨(无定位)，拖动指示 = 金发丝
         val trackScrimColor = DecoScrimInk.copy(alpha = 0.32f)
         val unlocatedDotColor = DecoInkOnGround.copy(alpha = 0.55f)
         val cleanedDotColor = DecoGold
         val activeDotColor = DecoGold
-        val unreviewedDotColor = DecoVerm.copy(alpha = 0.85f)
+        val unreviewedDotColor = DecoGold.copy(alpha = 0.5f)
         val railGold = DecoGold
 
         // Full-height 48dp-wide touch zone on the right edge (handles immediate drag + direct tap
@@ -422,7 +422,7 @@ private fun CompactIdleFootprintFlag() {
             .width(10.dp)
             .heightIn(min = 34.dp)
             .clip(FootprintFlagIdleShape)
-            .background(DecoVerm.copy(alpha = 0.90f))
+            .background(DecoInkOnGround.copy(alpha = 0.72f))
             .border(1.dp, DecoPaperCream.copy(alpha = 0.36f), FootprintFlagIdleShape)
     )
 }

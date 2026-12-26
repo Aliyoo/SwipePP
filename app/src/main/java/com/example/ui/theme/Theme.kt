@@ -47,35 +47,35 @@ private val FlipYearLightColorScheme = lightColorScheme(
     outlineVariant = LightFlipYearPalette.decoGold.copy(alpha = 0.4f)
 )
 
-private val FlipYearDarkColorScheme = darkColorScheme(
-    primary = DarkFlipYearPalette.decoGold,
+private fun flipYearDarkColorScheme(palette: FlipYearPalette) = darkColorScheme(
+    primary = palette.decoGold,
     onPrimary = DecoInkDeep,
-    primaryContainer = DarkFlipYearPalette.decoGroundDeep,
-    onPrimaryContainer = DarkFlipYearPalette.decoInkOnGround,
-    secondary = DarkFlipYearPalette.decoGold,
+    primaryContainer = palette.decoGroundDeep,
+    onPrimaryContainer = palette.decoInkOnGround,
+    secondary = palette.decoGold,
     onSecondary = DecoInkDeep,
-    secondaryContainer = DarkFlipYearPalette.decoGroundDeep,
-    onSecondaryContainer = DarkFlipYearPalette.decoInkOnGround,
-    tertiary = DarkFlipYearPalette.decoVermInk,
+    secondaryContainer = palette.decoGroundDeep,
+    onSecondaryContainer = palette.decoInkOnGround,
+    tertiary = palette.decoVermInk,
     onTertiary = DecoInkDeep,
-    tertiaryContainer = DarkFlipYearPalette.decoGroundDeep,
-    onTertiaryContainer = DarkFlipYearPalette.decoVermInk,
-    error = DarkFlipYearPalette.decoVermInk,
+    tertiaryContainer = palette.decoGroundDeep,
+    onTertiaryContainer = palette.decoVermInk,
+    error = palette.decoVermInk,
     onError = DecoInkDeep,
-    errorContainer = DarkFlipYearPalette.decoVerm,
+    errorContainer = palette.decoVerm,
     onErrorContainer = DecoPaperCream,
-    background = DarkFlipYearPalette.decoGround,
-    onBackground = DarkFlipYearPalette.decoInkOnGround,
-    surface = DarkFlipYearPalette.decoGround,
-    onSurface = DarkFlipYearPalette.decoInkOnGround,
-    surfaceVariant = DarkFlipYearPalette.decoGroundDeep,
-    onSurfaceVariant = DarkFlipYearPalette.inkSecondary,
-    surfaceContainerLowest = DarkFlipYearPalette.decoGroundDeep,
-    surfaceContainerLow = DarkFlipYearPalette.decoGround,
-    surfaceContainer = DarkFlipYearPalette.decoGroundDeep,
-    surfaceContainerHigh = DarkFlipYearPalette.decoMat,
-    outline = DarkFlipYearPalette.decoGold,
-    outlineVariant = DarkFlipYearPalette.decoGold.copy(alpha = 0.4f)
+    background = palette.decoGround,
+    onBackground = palette.decoInkOnGround,
+    surface = palette.decoGround,
+    onSurface = palette.decoInkOnGround,
+    surfaceVariant = palette.decoGroundDeep,
+    onSurfaceVariant = palette.inkSecondary,
+    surfaceContainerLowest = palette.decoGroundDeep,
+    surfaceContainerLow = palette.decoGround,
+    surfaceContainer = palette.decoGroundDeep,
+    surfaceContainerHigh = palette.decoMat,
+    outline = palette.decoGold,
+    outlineVariant = palette.decoGold.copy(alpha = 0.4f)
 )
 
 // 画片方角语法：2~4dp 微圆角（design-demos/deco-app.html GoldFrame radius=2），
@@ -91,11 +91,14 @@ val FlipYearShapes = Shapes(
 @Composable
 fun FlipYearTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    darkGround: DarkGround = DarkGround.INK_GREEN,
     content: @Composable () -> Unit
 ) {
     val isDark = resolveIsDarkTheme(themeMode, isSystemInDarkTheme())
-    val palette = if (isDark) DarkFlipYearPalette else LightFlipYearPalette
-    val colorScheme = if (isDark) FlipYearDarkColorScheme else FlipYearLightColorScheme
+    val palette = remember(isDark, darkGround) { if (isDark) darkPaletteFor(darkGround) else LightFlipYearPalette }
+    val colorScheme = remember(palette) {
+        if (isDark) flipYearDarkColorScheme(palette) else FlipYearLightColorScheme
+    }
     val context = LocalContext.current
     // 系统「移除动画」：全局动效降级为 150ms 淡入淡出（见 Motion.kt）。
     val motion = remember(context) { MotionScheme(reduced = isReducedMotionEnabled(context)) }

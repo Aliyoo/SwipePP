@@ -70,6 +70,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.res.stringResource
+import com.example.ui.theme.DecoType
+import com.example.R
+import com.example.ui.YearbookCoverCurator
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.ui.theme.DecoDataFontFamily
@@ -149,8 +154,9 @@ fun weekdayCn(year: Int, month: Int, day: Int): String =
 /** 按设置里的时间顺序排：最新优先为倒序，最早优先为正序。 */
 /** 开篇图：最新的一张竖图，没有竖图就取最新一张；和排序设置无关，保证各页同一张。 */
 fun featureOpenerOf(photos: List<PhotoItemEntity>): PhotoItemEntity? {
-    val newest = photos.sortedByDescending { it.takenAtMillis }
-    return newest.firstOrNull { it.heightPx >= it.widthPx } ?: newest.firstOrNull()
+    return photos.maxWithOrNull(
+        compareBy({ YearbookCoverCurator.scoreCoverCandidate(it) }, { it.takenAtMillis }, { it.id })
+    )
 }
 
 fun List<PhotoItemEntity>.inTimelineOrder(order: com.example.ui.theme.TimelineSortOrder): List<PhotoItemEntity> =
@@ -175,63 +181,27 @@ fun dayRange(days: Collection<Int>): String {
     return if (sorted.size == 1) "${sorted.first()}" else "${sorted.first()}–${sorted.last()}"
 }
 
-/** 艺术投影字：浅色宣纸用墨影 + 朱红活版印影；深色画报在开启 [subtleOnDark] 时收轻为清朗墨影 + 微金光影。 */
+/** 展示级大字：只有字形本身，不叠投影。 */
 @Composable
 fun ArtText(
     text: String,
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
-    depth: Int = 3,
-    maxLines: Int = 1,
-    subtleOnDark: Boolean = false
+    maxLines: Int = 1
 ) {
-    val isDark = com.example.ui.theme.LocalIsDarkTheme.current
-    val unit = (style.fontSize.value / 22f).coerceIn(0.6f, 3f)
-    val refineDark = subtleOnDark && isDark
-    val effectiveDepth = if (refineDark) depth.coerceAtMost(2) else depth
-    val shadowPad = when {
-        effectiveDepth >= 3 -> (3 * unit).dp
-        effectiveDepth == 2 -> (2 * unit).dp
-        else -> 0.dp
-    }
-    Box(modifier = modifier.padding(end = shadowPad, bottom = shadowPad)) {
-        if (effectiveDepth >= 3) {
-            Text(
-                text, style = style.copy(color = Color.Black.copy(alpha = 0.18f)), maxLines = maxLines,
-                modifier = Modifier.offset((3 * unit).dp, (3 * unit).dp).clearAndSetSemantics {}
-            )
-        }
-        if (effectiveDepth >= 2) {
-            val accentShadow = if (refineDark) {
-                DecoGold.copy(alpha = 0.24f)
-            } else {
-                DecoVerm.copy(alpha = 0.44f)
-            }
-            Text(
-                text, style = style.copy(color = accentShadow), maxLines = maxLines,
-                modifier = Modifier.offset((1.8f * unit).dp, (1.8f * unit).dp).clearAndSetSemantics {}
-            )
-        }
-        if (effectiveDepth >= 2) {
-            val nearShadow = if (refineDark) Color(0x99040A08) else Color(0xB8060C0A)
-            Text(
-                text, style = style.copy(color = nearShadow), maxLines = maxLines,
-                modifier = Modifier.offset((0.9f * unit).dp, (0.9f * unit).dp).clearAndSetSemantics {}
-            )
-        }
-        Text(
-            text,
-            style = style.copy(color = color),
-            maxLines = maxLines,
-            overflow = TextOverflow.Clip
-        )
-    }
+    Text(
+        text,
+        style = style.copy(color = color),
+        maxLines = maxLines,
+        overflow = TextOverflow.Clip,
+        modifier = modifier
+    )
 }
 
 /**
  * 自适应单行艺术大字：先按容器可用宽度与字符数给出安全的几何字号上限，再结合 [rememberTextMeasurer]
- * 按实际字体字形与系统字体缩放精确校验（含错位投影留白），彻底避免窄屏或大字体下年份末位被裁切。
+ * 按实际字体字形与系统字体缩放精确校验，彻底避免窄屏或大字体下年份末位被裁切。
  */
 @Composable
 fun FittedArtText(
@@ -241,9 +211,7 @@ fun FittedArtText(
     modifier: Modifier = Modifier,
     maxFontSize: TextUnit = baseStyle.fontSize,
     minFontSize: TextUnit = 24.sp,
-    lineHeightRatio: Float = 0.92f,
-    depth: Int = 3,
-    subtleOnDark: Boolean = false
+    lineHeightRatio: Float = 0.92f
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -257,8 +225,7 @@ fun FittedArtText(
             minFontSize,
             maxWidthPx,
             density.density,
-            density.fontScale,
-            depth
+            density.fontScale
         ) {
             fun styleAt(sizeSp: Float): TextStyle {
                 val scale = if (maxFontSize.value > 0f) sizeSp / maxFontSize.value else 1f
@@ -276,18 +243,13 @@ fun FittedArtText(
             if (maxWidthPx <= 0 || text.isEmpty()) {
                 styleAt(maxFontSize.value)
             } else {
-                fun reserveDp(sizeSp: Float): Float {
-                    val unit = (sizeSp / 22f).coerceIn(0.6f, 3f)
-                    val layers = if (depth >= 3) 3f else if (depth == 2) 2f else 0f
-                    return layers * unit + 2f
-                }
                 val maxWidthDp = maxWidthPx / density.density
                 val fontScale = density.fontScale.coerceAtLeast(0.5f)
-                val geometricCapSp = (((maxWidthDp - reserveDp(maxFontSize.value)) / (text.length * 0.64f)) / fontScale)
+                val geometricCapSp = (((maxWidthDp - 2f) / (text.length * 0.64f)) / fontScale)
                     .coerceIn(minFontSize.value, maxFontSize.value)
                 var candidateSp = geometricCapSp
                 repeat(4) {
-                    val availPx = (maxWidthPx - with(density) { reserveDp(candidateSp).dp.toPx() }).coerceAtLeast(1f)
+                    val availPx = (maxWidthPx - with(density) { 2.dp.toPx() }).coerceAtLeast(1f)
                     val style = styleAt(candidateSp)
                     val unconstrained = textMeasurer.measure(
                         text = text,
@@ -321,9 +283,7 @@ fun FittedArtText(
             text = text,
             style = fittedStyle,
             color = color,
-            depth = depth,
-            maxLines = 1,
-            subtleOnDark = subtleOnDark
+            maxLines = 1
         )
     }
 }
@@ -358,42 +318,22 @@ fun DottedLeader(modifier: Modifier = Modifier, color: Color = DecoGold) {
     }
 }
 
-/** 朱红「整理」方章：视觉 44×52（内衬纸黄细框、两字竖排），点击命中区扩至 48×52。 */
+/** 「整理」入口：安静的文字按钮，48dp 命中区。 */
 @Composable
 fun CleanupSeal(
     onClick: () -> Unit,
     contentDescription: String,
-    modifier: Modifier = Modifier,
-    chars: String = "整理"
+    modifier: Modifier = Modifier
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(width = 48.dp, height = 52.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(RoundedCornerShape(3.dp))
-            .clickable(
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = DecoPaperCream),
-                onClick = onClick
-            )
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(width = 44.dp, height = 52.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(DecoVerm)
-                .padding(3.dp)
-                .border(1.dp, DecoPaperCream.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                chars.forEach { c ->
-                    Text(c.toString(), style = EditorialText.disp(15.sp, DecoPaperCream).copy(lineHeight = 16.sp))
-                }
-            }
-        }
+        Text(stringResource(R.string.similarity_organize), style = DecoType.Control, color = DecoInkOnGround)
     }
 }
 
@@ -447,62 +387,6 @@ fun GoldCircleButton(
 }
 
 enum class CircleGlyph { BACK, CLOSE }
-
-/** 镂空条形码小签：深色封面压细金条，浅色宣纸封面压松烟墨条，融入底色而不抢照片风头。 */
-@Composable
-fun BarcodeTag(
-    code: String,
-    modifier: Modifier = Modifier,
-    darkSurface: Boolean = true
-) {
-    val widths = remember { intArrayOf(2, 1, 1, 3, 1, 2, 1, 1, 2, 1, 3, 1, 1, 2, 2, 1, 1, 3, 2, 1, 1, 2, 1, 1, 3, 1, 2, 2) }
-    val barColor = if (darkSurface) {
-        com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.80f)
-    } else {
-        Color(0xFF1D322B).copy(alpha = 0.78f)
-    }
-    val fillColor = if (darkSurface) Color(0x33050C0A) else Color(0x4AFBF7EE)
-    val borderColor = if (darkSurface) {
-        com.example.ui.theme.DecoGoldOnPhoto.copy(alpha = 0.28f)
-    } else {
-        DecoGold.copy(alpha = 0.42f)
-    }
-    val textColor = if (darkSurface) {
-        DecoPaperCream.copy(alpha = 0.78f)
-    } else {
-        Color(0xFF1D322B).copy(alpha = 0.76f)
-    }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
-            .background(fillColor)
-            .border(0.6.dp, borderColor, RoundedCornerShape(2.dp))
-            .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 3.dp)
-    ) {
-        Canvas(Modifier.size(width = 48.dp, height = 17.dp)) {
-            val total = widths.sum().toFloat()
-            val unit = size.width / total
-            var x = 0f
-            widths.forEachIndexed { i, w ->
-                if (i % 2 == 0) {
-                    drawRect(
-                        barColor,
-                        topLeft = Offset(x, 0f),
-                        size = androidx.compose.ui.geometry.Size(w * unit, size.height)
-                    )
-                }
-                x += w * unit
-            }
-        }
-        Text(
-            code,
-            style = EditorialText.data(6.8.sp, textColor)
-                .copy(lineHeight = 8.sp, letterSpacing = 0.9.sp)
-        )
-    }
-}
 
 /** 「珍」字小方框。 */
 @Composable

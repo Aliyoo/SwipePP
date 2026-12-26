@@ -2,6 +2,8 @@ package com.example.ui.theme
 
 import android.content.Context
 import com.example.data.LibraryPrivacyPreferences
+import com.example.R
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,22 @@ enum class AppThemeMode(
     }
 }
 
+/** Fixed dark grounds; deliberately no free-form colour picker. */
+enum class DarkGround(
+    val storageKey: String,
+    @StringRes val labelRes: Int
+) {
+    INK_GREEN("ink_green", R.string.dark_ground_ink_green),
+    MIRROR_BLACK("mirror_black", R.string.dark_ground_mirror_black),
+    WARM_CHARCOAL("warm_charcoal", R.string.dark_ground_warm_charcoal),
+    DEEP_INDIGO("deep_indigo", R.string.dark_ground_deep_indigo);
+
+    companion object {
+        fun fromStorageKey(key: String?): DarkGround =
+            entries.firstOrNull { it.storageKey == key } ?: INK_GREEN
+    }
+}
+
 enum class TimelineSortOrder(
     val storageKey: String,
     val label: String,
@@ -63,13 +81,15 @@ enum class DefaultStartTab(
     val storageKey: String,
     val route: String
 ) {
-    BOOKSHELF(storageKey = "bookshelf", route = "bookshelf"),
+    TODAY(storageKey = "today", route = "today"),
+    // The pre-Today "bookshelf" key resolves to TODAY, which replaced the yearbook as the home page.
+    BOOKSHELF(storageKey = "yearbook", route = "bookshelf"),
     GALLERY(storageKey = "gallery", route = "gallery"),
-    MAP(storageKey = "map", route = "map");
+    MAP(storageKey = "map", route = "footprint_map");
 
     companion object {
         fun fromStorageKey(key: String?): DefaultStartTab =
-            entries.firstOrNull { it.storageKey == key } ?: BOOKSHELF
+            entries.firstOrNull { it.storageKey == key } ?: TODAY
     }
 }
 
@@ -89,26 +109,16 @@ enum class GalleryGridDensity(
 
 enum class YearbookCoverStyle(
     val storageKey: String,
-    val label: String,
-    val shortLabel: String,
-    val previewSummary: String
+    @StringRes val labelRes: Int,
+    @StringRes val summaryRes: Int
 ) {
-    COLLAGE(
-        storageKey = "collage",
-        label = "智能不规则拼图",
-        shortLabel = "智能拼图",
-        previewSummary = "首页年度封面默认自动精选多图拼贴，呈现画报与手账质感"
-    ),
-    CAROUSEL(
-        storageKey = "carousel",
-        label = "智能精选轮播",
-        shortLabel = "精选轮播",
-        previewSummary = "首页年度封面默认按节拍柔和轮播该年高分摄影作品"
-    );
+    SINGLE("single", R.string.cover_style_single, R.string.cover_style_single_summary),
+    COLLAGE("collage", R.string.cover_style_collage, R.string.cover_style_collage_summary),
+    CAROUSEL("carousel", R.string.cover_style_carousel, R.string.cover_style_carousel_summary);
 
     companion object {
         fun fromStorageKey(key: String?): YearbookCoverStyle =
-            entries.firstOrNull { it.storageKey == key } ?: COLLAGE
+            entries.firstOrNull { it.storageKey == key } ?: SINGLE
     }
 }
 
@@ -132,11 +142,12 @@ enum class WidgetCornerStyle(
 @Immutable
 data class UserPreferences(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val darkGround: DarkGround = DarkGround.INK_GREEN,
     val widgetCornerStyle: WidgetCornerStyle = WidgetCornerStyle.SYSTEM,
     val timelineSortOrder: TimelineSortOrder = TimelineSortOrder.NEWEST_FIRST,
-    val defaultStartTab: DefaultStartTab = DefaultStartTab.BOOKSHELF,
+    val defaultStartTab: DefaultStartTab = DefaultStartTab.TODAY,
     val galleryGridDensity: GalleryGridDensity = GalleryGridDensity.STANDARD,
-    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+    val yearbookCoverStyle: YearbookCoverStyle = YearbookCoverStyle.SINGLE,
     val shakeUndoEnabled: Boolean = false,
     val showCleanupStreak: Boolean = true,
     val smartTagIndexingEnabled: Boolean = true,
@@ -186,17 +197,18 @@ class ThemePreferences(context: Context) {
             widgetCornerStyle = WidgetCornerStyle.fromStorageKey(
                 prefs.getString(KEY_WIDGET_CORNER_STYLE, WidgetCornerStyle.SYSTEM.storageKey)
             ),
+            darkGround = DarkGround.fromStorageKey(prefs.getString(KEY_DARK_GROUND, null)),
             timelineSortOrder = TimelineSortOrder.fromStorageKey(
                 prefs.getString(KEY_TIMELINE_SORT_ORDER, TimelineSortOrder.NEWEST_FIRST.storageKey)
             ),
             defaultStartTab = DefaultStartTab.fromStorageKey(
-                prefs.getString(KEY_DEFAULT_START_TAB, DefaultStartTab.BOOKSHELF.storageKey)
+                prefs.getString(KEY_DEFAULT_START_TAB, DefaultStartTab.TODAY.storageKey)
             ),
             galleryGridDensity = GalleryGridDensity.fromStorageKey(
                 prefs.getString(KEY_GALLERY_GRID_DENSITY, GalleryGridDensity.STANDARD.storageKey)
             ),
             yearbookCoverStyle = YearbookCoverStyle.fromStorageKey(
-                prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.COLLAGE.storageKey)
+                prefs.getString(KEY_YEARBOOK_COVER_STYLE, YearbookCoverStyle.SINGLE.storageKey)
             ),
             shakeUndoEnabled = prefs.getBoolean(KEY_SHAKE_UNDO_ENABLED, false),
             showCleanupStreak = prefs.getBoolean(KEY_SHOW_CLEANUP_STREAK, true),
@@ -216,6 +228,12 @@ class ThemePreferences(context: Context) {
         _themeMode.value = mode
         _userPreferences.value = _userPreferences.value.copy(themeMode = mode)
         prefs.edit().putString(KEY_THEME_MODE, mode.storageKey).apply()
+    }
+
+    fun setDarkGround(ground: DarkGround) {
+        if (_userPreferences.value.darkGround == ground) return
+        _userPreferences.value = _userPreferences.value.copy(darkGround = ground)
+        prefs.edit().putString(KEY_DARK_GROUND, ground.storageKey).apply()
     }
 
     fun setWidgetCornerStyle(style: WidgetCornerStyle) {
@@ -281,6 +299,7 @@ class ThemePreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "flipyear_theme_prefs"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_DARK_GROUND = "dark_ground"
         private const val KEY_WIDGET_CORNER_STYLE = "widget_corner_style"
         private const val KEY_TIMELINE_SORT_ORDER = "timeline_sort_order"
         private const val KEY_DEFAULT_START_TAB = "default_start_tab"

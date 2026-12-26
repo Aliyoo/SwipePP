@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -77,6 +79,8 @@ import com.example.data.modeldist.ModelDownloadPhase
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.DarkGround
+import com.example.ui.theme.darkPaletteFor
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
@@ -137,6 +141,7 @@ fun AppSettingsSheet(
     onSelectGalleryGridDensity: (GalleryGridDensity) -> Unit,
     onSelectYearbookCoverStyle: (YearbookCoverStyle) -> Unit = {},
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectDarkGround: (DarkGround) -> Unit = {},
     onSelectWidgetCornerStyle: (WidgetCornerStyle) -> Unit = {},
     onRescanDeviceMedia: () -> Unit,
     onRequestMediaPermission: () -> Unit,
@@ -333,14 +338,19 @@ fun AppSettingsSheet(
                     SettingsSegmentedCapsule(
                         items = listOf(
                             SegmentedOption(
+                                value = YearbookCoverStyle.SINGLE,
+                                label = stringResource(YearbookCoverStyle.SINGLE.labelRes),
+                                testTag = "settings_cover_single"
+                            ),
+                            SegmentedOption(
                                 value = YearbookCoverStyle.COLLAGE,
-                                label = YearbookCoverStyle.COLLAGE.shortLabel,
+                                label = stringResource(YearbookCoverStyle.COLLAGE.labelRes),
                                 iconKind = DecoIconKind.DASHBOARD,
                                 testTag = "settings_cover_collage"
                             ),
                             SegmentedOption(
                                 value = YearbookCoverStyle.CAROUSEL,
-                                label = YearbookCoverStyle.CAROUSEL.shortLabel,
+                                label = stringResource(YearbookCoverStyle.CAROUSEL.labelRes),
                                 iconKind = DecoIconKind.PHOTO_LIBRARY,
                                 testTag = "settings_cover_carousel"
                             )
@@ -360,7 +370,7 @@ fun AppSettingsSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = preferences.yearbookCoverStyle.previewSummary,
+                            text = stringResource(preferences.yearbookCoverStyle.summaryRes),
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 11.sp,
                             color = InkSecondary,
@@ -524,6 +534,11 @@ fun AppSettingsSheet(
                     SettingsSegmentedCapsule(
                         items = listOf(
                             SegmentedOption(
+                                value = DefaultStartTab.TODAY,
+                                label = stringResource(R.string.nav_today),
+                                testTag = "settings_start_tab_today"
+                            ),
+                            SegmentedOption(
                                 value = DefaultStartTab.BOOKSHELF,
                                 label = stringResource(R.string.nav_bookshelf),
                                 testTag = "settings_start_tab_bookshelf"
@@ -597,8 +612,16 @@ fun AppSettingsSheet(
                         onSelectThemeMode(mode)
                     }
                 )
+                DarkGroundSettingsCard(
+                    selected = preferences.darkGround,
+                    onSelect = { ground ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectDarkGround(ground)
+                    }
+                )
                 WidgetCornerSettingsCard(
                     themeMode = preferences.themeMode,
+                    darkGround = preferences.darkGround,
                     selectedStyle = preferences.widgetCornerStyle,
                     onSelectStyle = { style ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1139,8 +1162,63 @@ private fun SettingsSectionGroup(
 }
 
 @Composable
+private fun DarkGroundSettingsCard(
+    selected: DarkGround,
+    onSelect: (DarkGround) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = DecoMat,
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth().testTag("settings_dark_ground")
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.settings_dark_ground), style = DecoType.Section, color = InkPrimary)
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DarkGround.entries.forEach { ground ->
+                    val isSelected = ground == selected
+                    val palette = darkPaletteFor(ground)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(ground) }
+                            )
+                            .testTag("settings_dark_ground_${ground.storageKey}")
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.decoGround)
+                                .border(
+                                    if (isSelected) 2.dp else 1.dp,
+                                    if (isSelected) DecoGold else InkTertiary.copy(alpha = 0.4f),
+                                    RoundedCornerShape(3.dp)
+                                )
+                        )
+                        Text(
+                            stringResource(ground.labelRes),
+                            style = DecoType.Control,
+                            color = if (isSelected) InkPrimary else InkTertiary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun WidgetCornerSettingsCard(
     themeMode: AppThemeMode,
+    darkGround: DarkGround,
     selectedStyle: WidgetCornerStyle,
     onSelectStyle: (WidgetCornerStyle) -> Unit
 ) {
@@ -1165,7 +1243,7 @@ private fun WidgetCornerSettingsCard(
         stringResource(R.string.settings_widget_corner_badge_dp, dp)
     } ?: stringResource(R.string.settings_widget_corner_badge_system)
 
-    val widgetCardBg = if (isWidgetDark) Color(0xFF132620) else Color(0xFFF8F1E3)
+    val widgetCardBg = if (isWidgetDark) darkPaletteFor(darkGround).decoGround else Color(0xFFF8F1E3)
     val widgetPrimaryInk = if (isWidgetDark) Color(0xFFF2E7CF) else Color(0xFF2A221A)
     val widgetSecondaryInk = if (isWidgetDark) Color(0xFFB2C2B9) else Color(0xFF6D6252)
     val widgetKicker = if (isWidgetDark) Color(0xFFE07A68) else Color(0xFFA33A2A)

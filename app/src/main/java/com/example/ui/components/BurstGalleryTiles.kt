@@ -103,6 +103,9 @@ import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.monoNumericDataAnnotatedString
 
+/** Shared by photo tiles and the blank frames that complete a contact-sheet row. */
+internal const val GALLERY_TILE_ASPECT = 0.86f
+
 /*
  * 印样网格的格子：单张、连拍叠片、展开的连拍托盘、帧卡和月份题头。从 BurstGalleryGrid.kt 拆出。
  */
@@ -273,7 +276,7 @@ internal fun SingleGalleryTile(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(0.86f)
+            .aspectRatio(GALLERY_TILE_ASPECT)
             .then(selectionScaleModifier)
             .clip(TileShape)
             .background(deco.decoMat)
@@ -541,7 +544,7 @@ internal fun CollapsedBurstStackTile(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(0.86f)
+            .aspectRatio(GALLERY_TILE_ASPECT)
             .then(selectionScaleModifier)
             .drawBehind {
                 val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
@@ -1038,7 +1041,7 @@ internal fun BurstFrameCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.86f)
+                .aspectRatio(GALLERY_TILE_ASPECT)
                 .clip(FrameImageShape)
                 .photoTransitionSource(photo.id)
                 .combinedClickable(

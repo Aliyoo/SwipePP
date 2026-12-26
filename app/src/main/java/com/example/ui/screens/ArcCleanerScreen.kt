@@ -684,7 +684,7 @@ fun ArcCleanerScreen(
                 )
                 val rulerGold = DecoGold
                 val queueDrained = displayedQueue.isEmpty()
-                val rulerVerm = DecoVerm
+                val rulerInk = DecoInkOnGround
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -693,7 +693,7 @@ fun ArcCleanerScreen(
                         .height(10.dp)
                         .testTag("cleaner_tick_ruler")
                 ) {
-                    // 审稿台刻度尺：48 根细刻度，每 6 根一长；已审为实金，未审弱金，朱红游标标出当前位置。
+                    // 审稿台刻度尺：48 根细刻度，每 6 根一长；已审为实金，未审弱金，墨色游标标出当前位置。
                     val tickCount = 48
                     val stroke = 1.5.dp.toPx()
                     val step = (size.width - stroke) / (tickCount - 1)
@@ -714,7 +714,7 @@ fun ArcCleanerScreen(
                     if (!queueDrained) {
                         val cx = stroke / 2f + (progress * (tickCount - 1)).coerceIn(0f, (tickCount - 1).toFloat()) * step
                         drawLine(
-                            color = rulerVerm,
+                            color = rulerInk,
                             start = Offset(cx, size.height),
                             end = Offset(cx, 0f),
                             strokeWidth = 2.5.dp.toPx()

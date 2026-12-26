@@ -268,6 +268,7 @@ class VaultReviewRemediationDeviceTest {
             openDemo()
             stage = "confirm Gallery scope"
             node("nav_tab_gallery").performClick()
+            node("gallery_tools_button").performClick()
             node("gallery_swipe_clean_button").performTouchInput { click() }
             ui.onNodeWithTag("gallery_cleanup_scope_drawer").assertDoesNotExist()
             node("cleanup_scope_review_drawer")
@@ -486,7 +487,6 @@ class VaultReviewRemediationDeviceTest {
     @Test fun galleryBatchDescriptionsShowCompleteText() {
         openDemo()
         node("nav_tab_gallery").performClick()
-        node("gallery_swipe_clean_button")
         node("gallery_tools_button").performClick()
         node("gallery_access_status_action").performClick()
         node("gallery_access_status_panel")

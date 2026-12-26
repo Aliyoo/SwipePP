@@ -587,7 +587,6 @@ fun FootprintMapScreen(
                             color = cream,
                             maxFontSize = 32.sp,
                             minFontSize = 22.sp,
-                            subtleOnDark = true,
                             modifier = Modifier.weight(1f)
                         )
                         if (showSegments) {
@@ -1634,16 +1633,6 @@ fun FootprintMapScreen(
                 commitFootprintStop(it, null)
             },
             onOpenPlaceMedia = { stop -> openPlaceMedia(stop.id, fromBook = true) },
-            onOrganizePlace = { stop ->
-                val cluster = clusters.firstOrNull { it.locationName == stop.id }
-                if (cluster != null) {
-                    val ordered = when (uiState.timelineSortOrder) {
-                        TimelineSortOrder.NEWEST_FIRST -> cluster.photos.sortedByDescending { it.takenAtMillis }
-                        TimelineSortOrder.OLDEST_FIRST -> cluster.photos.sortedBy { it.takenAtMillis }
-                    }
-                    organize(cluster.locationName, cluster.locationName, ordered)
-                }
-            },
             onRescan = { onTriggerGpsBackfill(true) }
         )
     }

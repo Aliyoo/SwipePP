@@ -69,6 +69,9 @@ fun monthEnglishName(month: Int): String = when (month) {
     else -> "${month}月"
 }
 
+private fun formatMonthDay(photo: PhotoItemEntity): String =
+    SimpleDateFormat("M月d日", Locale.CHINA).format(Calendar.getInstance().apply { set(photo.year, photo.month - 1, photo.day) }.time)
+
 fun formatMonthSummaryStamp(year: Int, month: Int): String = "${year}年${month}月"
 
 fun monthChineseName(month: Int): String = "${month}月"
@@ -148,18 +151,11 @@ fun formatEditorialPhotoTitle(photo: PhotoItemEntity, includeDateFallback: Boole
     if (lowerRaw.startsWith("screenshot") || lowerBucket == "screenshots") {
         return "屏幕截图 · ${photo.month}月${photo.day}日"
     }
-    val timeMood = formatTimeOfDayLabel(photo.takenAtMillis)
-    val mediaNoun = if (photo.isVideo) "动态影像" else "光影记录"
     val cleanLoc = photo.locationName?.trim()?.takeIf {
         it.isNotEmpty() && it.lowercase(Locale.ROOT) !in GENERIC_FOLDER_NAMES
     }
-    return if (cleanLoc != null) {
-        "$cleanLoc · ${timeMood}${mediaNoun}"
-    } else if (includeDateFallback) {
-        "${photo.month}月${photo.day}日 · ${timeMood}${mediaNoun}"
-    } else {
-        "${timeMood}${mediaNoun}"
-    }
+    // A missing caption stays missing: only facts the photo carries, never invented prose.
+    return cleanLoc ?: if (includeDateFallback) formatMonthDay(photo) else ""
 }
 
 fun formatVaultStagedLabel(trashedAtMillis: Long?, nowMillis: Long = System.currentTimeMillis()): String {

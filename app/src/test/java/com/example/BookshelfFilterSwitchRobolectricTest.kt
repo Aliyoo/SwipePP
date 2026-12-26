@@ -70,7 +70,8 @@ class BookshelfFilterSwitchRobolectricTest {
 
     private fun buildState(
         allItems: List<PhotoItemEntity>,
-        filter: MediaFilter
+        filter: MediaFilter,
+        coverStyle: com.example.ui.theme.YearbookCoverStyle = com.example.ui.theme.YearbookCoverStyle.SINGLE
     ): FlipYearUiState {
         val filtered = when (filter) {
             MediaFilter.ALL -> allItems
@@ -82,7 +83,7 @@ class BookshelfFilterSwitchRobolectricTest {
             .entries
             .sortedByDescending { it.key }
             .mapIndexed { idx, (year, yearPhotos) ->
-                val resolved = YearbookCoverCurator.resolveCoverPresentation(yearPhotos, null)
+                val resolved = YearbookCoverCurator.resolveCoverPresentation(yearPhotos, null, coverStyle)
                 YearbookSummary(
                     year = year,
                     coverPhoto = resolved.coverPhoto,
@@ -389,7 +390,7 @@ class BookshelfFilterSwitchRobolectricTest {
         composeRule.setContent {
             FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
                 BookshelfScreen(
-                    uiState = buildState(allItems, MediaFilter.ALL),
+                    uiState = buildState(allItems, MediaFilter.ALL, com.example.ui.theme.YearbookCoverStyle.COLLAGE),
                     onOpenYearbook = {},
                     onRequestMediaPermission = {},
                     onRescanDeviceMedia = {},

@@ -112,7 +112,7 @@ private enum class CoverPickerFilter(val label: String) {
 fun YearbookCoverStudioSheet(
     summary: YearbookSummary,
     yearPhotos: List<PhotoItemEntity>,
-    defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.COLLAGE,
+    defaultCoverStyle: YearbookCoverStyle = YearbookCoverStyle.SINGLE,
     onDismiss: () -> Unit,
     onSaveCover: (
         mode: YearbookCoverMode,
@@ -232,9 +232,10 @@ fun YearbookCoverStudioSheet(
         filledIds.mapNotNull { photoById[it] }.take(activeCollageTemplate.slotCount)
     }
 
-    val previewSlides = remember(selectedMode, selectedIds, smartCuratedSlides, photoById) {
+    val previewSlides = remember(defaultCoverStyle, selectedMode, selectedIds, smartCuratedSlides, photoById) {
         when (selectedMode) {
-            YearbookCoverMode.SMART_CAROUSEL -> smartCuratedSlides
+            YearbookCoverMode.SMART_CAROUSEL ->
+                if (defaultCoverStyle == YearbookCoverStyle.SINGLE) smartCuratedSlides.take(1) else smartCuratedSlides
             YearbookCoverMode.CUSTOM_COLLAGE -> {
                 val chosen = selectedIds.mapNotNull { photoById[it] }
                 if (chosen.isNotEmpty()) chosen else smartCuratedSlides
@@ -396,7 +397,7 @@ fun YearbookCoverStudioSheet(
                         border = BorderStroke(0.7.dp, DecoGold.copy(alpha = 0.22f))
                     ) {
                         Text(
-                            text = "全局：${defaultCoverStyle.shortLabel}",
+                            text = stringResource(R.string.cover_style_global, stringResource(defaultCoverStyle.labelRes)),
                             fontFamily = DecoDataFontFamily,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -768,6 +769,8 @@ fun YearbookCoverStudioSheet(
                                         text = when (selectedMode) {
                                             YearbookCoverMode.SMART_CAROUSEL -> if (smartUsesCollage) {
                                                 "智能拼图 · ${smartDefaultTemplate.title} (${smartDefaultTemplate.slotCount}图)"
+                                            } else if (defaultCoverStyle == YearbookCoverStyle.SINGLE) {
+                                                stringResource(R.string.cover_smart_single_status)
                                             } else {
                                                 "智能优选 ${previewSlides.size} 张 · 每${intervalSeconds}秒轮播"
                                             }
@@ -883,7 +886,7 @@ fun YearbookCoverStudioSheet(
 
                     // Carousel Cadence ONLY when effective preview is a carousel
                     val showCadence = selectedMode == YearbookCoverMode.CUSTOM_CAROUSEL ||
-                        (selectedMode == YearbookCoverMode.SMART_CAROUSEL && !smartUsesCollage)
+                        (selectedMode == YearbookCoverMode.SMART_CAROUSEL && defaultCoverStyle == YearbookCoverStyle.CAROUSEL)
                     AnimatedVisibility(visible = showCadence) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

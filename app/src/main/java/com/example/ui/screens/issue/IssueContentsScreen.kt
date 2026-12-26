@@ -63,6 +63,7 @@ import com.example.ui.components.decoPaperGroundBackground
 import com.example.ui.components.photoTransitionSource
 import com.example.ui.theme.LocalFlipYearPalette
 import com.example.ui.theme.DecoGold
+import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -120,7 +121,7 @@ fun buildIssueContents(
 }
 
 /**
- * 本期目录：封面头版（金圈返回 + 整理章 + 年份大字）→ 目录 Contents → 本期特辑 · 年度珍藏
+ * 本期目录：封面头版（返回 + 年份大字）→ 目录 Contents → 本期特辑 · 年度珍藏
  * → 各月条目（大号月数字、点线页码、三张歪贴小样）→ 页脚。双指捏合回到年鉴。
  */
 @Composable
@@ -129,7 +130,6 @@ fun IssueContentsScreen(
     onBack: () -> Unit,
     onOpenMonth: (Int) -> Unit,
     onOpenPhoto: (PhotoItemEntity, List<PhotoItemEntity>) -> Unit,
-    onStartYearCleanup: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenMemoryReview: (() -> Unit)? = null
 ) {
@@ -148,7 +148,7 @@ fun IssueContentsScreen(
             .testTag("issue_contents")
     ) {
         item(key = "cover") {
-            IssueContentsCover(model = model, ground = ground, onBack = onBack, onStartYearCleanup = onStartYearCleanup)
+            IssueContentsCover(model = model, ground = ground, onBack = onBack)
         }
         item(key = "contents_title") {
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
@@ -157,7 +157,6 @@ fun IssueContentsScreen(
                         "目录",
                         style = EditorialText.disp(36.sp, spacing = 14.sp).copy(lineHeight = 44.sp),
                         color = DecoInkOnGround,
-                        depth = 2,
                         modifier = Modifier.testTag("flipbook_yearbook_header")
                     )
                     Text(
@@ -299,8 +298,7 @@ fun IssueContentsScreen(
 private fun IssueContentsCover(
     model: IssueContentsModel,
     ground: Color,
-    onBack: () -> Unit,
-    onStartYearCleanup: () -> Unit
+    onBack: () -> Unit
 ) {
     val overlayAlpha by rememberEditorialOverlayAlpha("issue_cover_${model.year}_${model.cover?.id}")
     Box(
@@ -343,16 +341,7 @@ private fun IssueContentsCover(
                 .fillMaxWidth()
                 .height(210.dp)
                 .graphicsLayer { alpha = overlayAlpha }
-                .background(Brush.verticalGradient(0f to Color.Transparent, 0.42f to ground.copy(alpha = 0.65f), 1f to ground))
-        )
-        DecoSunburst(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 170.dp, y = 170.dp)
-                .size(340.dp)
-                .graphicsLayer { alpha = overlayAlpha },
-            color = Color(0xFFE2C47A),
-            opacity = 0.14f
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.42f to ground.copy(alpha = 0.78f), 0.68f to ground.copy(alpha = 0.96f), 1f to ground))
         )
         Row(
             Modifier
@@ -364,7 +353,6 @@ private fun IssueContentsCover(
             verticalAlignment = Alignment.Top
         ) {
             GoldCircleButton(onClick = onBack, contentDescription = "返回年鉴", onPhoto = true, modifier = Modifier.testTag("flipbook_back_button"))
-            CleanupSeal(onClick = onStartYearCleanup, contentDescription = "整理这一年", modifier = Modifier.testTag("issue_cleanup_seal"))
         }
         Column(
             verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -375,8 +363,7 @@ private fun IssueContentsCover(
                 .graphicsLayer { alpha = overlayAlpha }
         ) {
             // 刊头下半截已经渐变成纸面，字色跟随主题：浅色用墨和暗金，深色用纸黄和金。
-            MonoLine("NO.${model.year} · 年刊 · ${pad2(model.total)} FRAMES", DecoGold)
-            FittedArtText(
+                        FittedArtText(
                 text = model.year.toString(),
                 baseStyle = EditorialText.serif(82.sp),
                 maxFontSize = 82.sp,
@@ -386,7 +373,8 @@ private fun IssueContentsCover(
             )
             Text(
                 "${ganzhiOf(model.year)}年 · ${model.total} 张 · ${model.months.size} 个月",
-                style = EditorialText.disp(17.sp, DecoGold).copy(lineHeight = 23.sp)
+                style = DecoType.Reading.copy(fontSize = 15.sp),
+                color = DecoInkOnGround.copy(alpha = 0.84f)
             )
         }
     }

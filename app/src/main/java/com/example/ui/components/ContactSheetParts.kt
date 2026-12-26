@@ -245,7 +245,7 @@ internal fun FilmFrame(label: String, content: @Composable () -> Unit) {
 
 @Composable
 internal fun FilmBlank() {
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).background(FilmBase))
+    Box(Modifier.background(FilmBase).padding(2.dp).fillMaxWidth().aspectRatio(GALLERY_TILE_ASPECT))
 }
 
 /** 「暗房工具」框：最近移出 / 相似照片。 */

@@ -145,6 +145,7 @@ import com.example.ui.screens.FootprintMapScreen
 import com.example.ui.screens.GalleryScreen
 import com.example.ui.screens.MemoryReviewScreen
 import com.example.ui.screens.PrivateAlbumScreen
+import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.TrashVaultScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DefaultStartTab
@@ -183,6 +184,7 @@ val LocalFloatingDockInset = compositionLocalOf { 0.dp }
 val LocalDockTopYPx = compositionLocalOf { Float.NaN }
 
 object FlipYearRoutes {
+    const val TODAY = "today"
     const val BOOKSHELF = "bookshelf"
     const val GALLERY = "gallery"
     const val MAP = "footprint_map"
@@ -223,6 +225,7 @@ object FlipYearRoutes {
 }
 
 internal val TOP_LEVEL_ROUTE_ORDER = listOf(
+    FlipYearRoutes.TODAY,
     FlipYearRoutes.BOOKSHELF,
     FlipYearRoutes.GALLERY,
     FlipYearRoutes.MAP
@@ -281,6 +284,7 @@ fun FlipYearApp(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     userPreferences: UserPreferences = UserPreferences(themeMode = themeMode),
     onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onSelectDarkGround: (com.example.ui.theme.DarkGround) -> Unit = {},
     onSelectWidgetCornerStyle: (com.example.ui.theme.WidgetCornerStyle) -> Unit = {},
     onSelectTimelineSortOrder: (TimelineSortOrder) -> Unit = {},
     onSelectDefaultStartTab: (DefaultStartTab) -> Unit = {},
@@ -464,6 +468,12 @@ fun FlipYearApp(
 
     val tabs = remember {
         listOf(
+            TopLevelTab(
+                route = FlipYearRoutes.TODAY,
+                labelRes = R.string.nav_today,
+                iconKind = DecoIconKind.TODAY,
+                testTag = "nav_tab_today"
+            ),
             TopLevelTab(
                 route = FlipYearRoutes.BOOKSHELF,
                 labelRes = R.string.nav_bookshelf,
@@ -1002,6 +1012,7 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
+                                fromRoute == FlipYearRoutes.TODAY && toRoute == FlipYearRoutes.BOOKSHELF -> motion.sheetEnter()
                                 isTabSwitch -> motion.fadeThroughEnter()
                                 // 年鉴→目录→月特写自带共享照片缩放，宿主只做纯柔和淡入，不叠加冲突缩放。
                                 toRoute?.startsWith("flipbook") == true -> motion.editorialEnter()
@@ -1044,6 +1055,24 @@ fun FlipYearApp(
                         },
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        composable(FlipYearRoutes.TODAY) {
+                            TodayScreen(
+                                uiState = uiState,
+                                onOpenMemory = { photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.ON_THIS_DAY,
+                                            focusPhotoId = photo.id,
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
+                                onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
+                                onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                onRequestMediaPermission = requestMediaAccess
+                            )
+                        }
+
                         composable(FlipYearRoutes.BOOKSHELF) {
                             EditorialRoute(this) {
                             BookshelfScreen(
@@ -1051,6 +1080,7 @@ fun FlipYearApp(
                                 themeMode = themeMode,
                                 userPreferences = userPreferences,
                                 onSelectThemeMode = onSelectThemeMode,
+                                onSelectDarkGround = onSelectDarkGround,
                                 onSelectWidgetCornerStyle = onSelectWidgetCornerStyle,
                                 onSelectTimelineSortOrder = { order ->
                                     onSelectTimelineSortOrder(order)
@@ -1355,20 +1385,6 @@ fun FlipYearApp(
                                         onOpenMonth = { m -> navController.navigate(FlipYearRoutes.chapter(year, m)) },
                                         onOpenPhoto = { photo, list -> reading = photo to list },
                                         onOpenMemoryReview = { navController.navigate(FlipYearRoutes.memoryReview(year)) },
-                                        onStartYearCleanup = {
-                                            if (summary != null && summary.unreviewedCount == 0) {
-                                                navController.navigate(FlipYearRoutes.memoryReview(year))
-                                            } else {
-                                                launchCleanerSession(
-                                                    CleanerSessionSpec(
-                                                        title = "整理 ${year}年影集",
-                                                        source = CleanerEntrySource.BOOKSHELF,
-                                                        year = year,
-                                                        includeReviewed = false
-                                                    )
-                                                )
-                                            }
-                                        }
                                     )
                                 } else {
                                     val feature = remember(year, chapterArg, yearPhotos, uiState.timelineSortOrder) {

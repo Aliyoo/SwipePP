@@ -41,7 +41,7 @@ import kotlin.math.sin
  */
 enum class DecoIconKind {
     // 导航四签与地点册
-    ALBUM, GALLERY, FOOTPRINT, VAULT, PLACE_BOOK,
+    TODAY, ALBUM, GALLERY, FOOTPRINT, VAULT, PLACE_BOOK,
 
     // 基础符号
     CLOSE, CHECK, CHECK_CIRCLE, RADIO_UNCHECKED, SELECT_ALL, MORE_HORIZ, ADD, MINUS,
@@ -163,6 +163,10 @@ fun DecoIcon(
 
 private fun DrawScope.drawDecoIcon(kind: DecoIconKind, color: Color, selected: Boolean, strokeStyle: Stroke) {
     when (kind) {
+        DecoIconKind.TODAY -> {
+            drawRoundRect(color, Offset(3.5f, 4f), Size(13f, 12.5f), CornerRadius(1f, 1f), style = strokeStyle)
+            drawCircle(color, radius = if (selected) 3f else 1.8f, center = Offset(10f, 10.2f))
+        }
         DecoIconKind.ALBUM -> drawAlbum(color, selected, strokeStyle)
         DecoIconKind.GALLERY -> drawGallery(color, selected, strokeStyle)
         DecoIconKind.FOOTPRINT -> drawFootprint(color, selected, strokeStyle)
