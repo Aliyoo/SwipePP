@@ -70,7 +70,8 @@ fun monthEnglishName(month: Int): String = when (month) {
 }
 
 private fun formatMonthDay(photo: PhotoItemEntity): String =
-    SimpleDateFormat("M月d日", Locale.CHINA).format(Calendar.getInstance().apply { set(photo.year, photo.month - 1, photo.day) }.time)
+    SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.CHINA, "MMMd"), Locale.CHINA)
+        .format(Calendar.getInstance().apply { set(photo.year, photo.month - 1, photo.day) }.time)
 
 fun formatMonthSummaryStamp(year: Int, month: Int): String = "${year}年${month}月"
 
