@@ -108,6 +108,17 @@ class PhotoRepository(
     val similarityGroups: Flow<List<SimilarityGroupEntity>> = dao.observeSimilarityGroups()
     val similarityEdges: Flow<List<SimilarityEdgeEntity>> = dao.observeSimilarityEdges()
 
+    suspend fun loadTodayImpressions(todayEpochDay: Long): List<TodayImpressionEntity> =
+        withContext(Dispatchers.IO) {
+            dao.deleteTodayImpressionsBefore(todayEpochDay - 400L)
+            dao.getTodayImpressionsSince(todayEpochDay - 90L)
+        }
+
+    suspend fun recordTodayImpressions(line: String, ids: List<Long>, epochDay: Long) =
+        withContext(Dispatchers.IO) {
+            dao.recordTodayImpressions(line, ids, epochDay)
+        }
+
     suspend fun saveYearbookCover(
         year: Int,
         mode: YearbookCoverMode,

@@ -587,6 +587,18 @@ data class YearbookCoverConfigEntity(
                 .split(',')
                 .mapNotNull { it.trim().toLongOrNull() }
                 .distinct()
-        }
+    }
 }
 
+@Entity(
+    tableName = "today_impressions",
+    primaryKeys = ["photoId", "line"],
+    indices = [Index(value = ["lastShownEpochDay"])]
+)
+data class TodayImpressionEntity(
+    val photoId: Long,
+    val line: String,
+    val firstShownEpochDay: Long,
+    val lastShownEpochDay: Long,
+    val shownDays: Int
+)

@@ -35,6 +35,7 @@ import com.example.data.SimilarityEdgeEntity
 import com.example.data.SimilarityGroupEntity
 import com.example.data.RecommendationFeedbackAction
 import com.example.data.MediaVisibility
+import com.example.data.TodayImpressionEntity
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.SystemFavoriteWriteStatus
@@ -65,6 +66,7 @@ import com.example.data.textindex.PhotoTextSearchProcessor
 import com.example.ui.components.resolveSampleDrawable
 import com.example.ui.components.formatStorageSize
 import com.example.work.LibraryIndexingWorker
+import com.example.widget.DecoMemoryWidgetProvider
 import com.example.ui.components.CollageTemplate
 import com.example.ui.components.buildTimelineClusterLayout
 import com.example.ui.domain.LibraryDerivationEngine
@@ -266,6 +268,19 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     val recoveryOperations = database.flipYearDao().observeRecoveryOperations()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun loadTodayImpressions(todayEpochDay: Long): List<TodayImpressionEntity> =
+        repository.loadTodayImpressions(todayEpochDay)
+
+    fun recordTodayImpressions(line: TodayLine, ids: List<Long>, epochDay: Long) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.recordTodayImpressions(line.name, ids, epochDay)
+            if (line == TodayLine.NEAR) {
+                DecoMemoryWidgetProvider.requestRefresh(getApplication<Application>())
+            }
+        }
+    }
 
     fun acknowledgeRecoveryOperation(operationId: String) {
         viewModelScope.launch {

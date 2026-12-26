@@ -112,6 +112,47 @@ interface FlipYearDao {
         ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC LIMIT :limit""")
     suspend fun getRecentWidgetCandidates(limit: Int = 40): List<PhotoItemEntity>
 
+    @Query("SELECT * FROM today_impressions WHERE lastShownEpochDay >= :sinceEpochDay")
+    suspend fun getTodayImpressionsSince(sinceEpochDay: Long): List<TodayImpressionEntity>
+
+    @Query("DELETE FROM today_impressions WHERE lastShownEpochDay < :epochDay")
+    suspend fun deleteTodayImpressionsBefore(epochDay: Long)
+
+    @Query("SELECT * FROM today_impressions WHERE photoId = :photoId AND line = :line LIMIT 1")
+    suspend fun getTodayImpression(photoId: Long, line: String): TodayImpressionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTodayImpression(impression: TodayImpressionEntity)
+
+    @Transaction
+    suspend fun recordTodayImpressions(line: String, photoIds: List<Long>, epochDay: Long) {
+        for (photoId in photoIds.distinct()) {
+            val existing = getTodayImpression(photoId, line)
+            when {
+                existing == null -> upsertTodayImpression(
+                    TodayImpressionEntity(
+                        photoId = photoId,
+                        line = line,
+                        firstShownEpochDay = epochDay,
+                        lastShownEpochDay = epochDay,
+                        shownDays = 1
+                    )
+                )
+                existing.lastShownEpochDay < epochDay -> upsertTodayImpression(
+                    existing.copy(
+                        lastShownEpochDay = epochDay,
+                        shownDays = existing.shownDays + 1
+                    )
+                )
+            }
+        }
+    }
+
+    @Query("""SELECT * FROM photos WHERE year < :currentYear AND month IN (:months)
+        AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
+        ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC""")
+    suspend fun getTodayNearWidgetPool(currentYear: Int, months: List<Int>): List<PhotoItemEntity>
+
     @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0 AND isPrivate = 0")
     suspend fun getAllDeviceMediaKeysSync(): List<DeviceMediaKeyRow>
 
