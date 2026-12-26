@@ -1,5 +1,6 @@
 package com.example.ui.screens.issue
 
+import androidx.compose.foundation.layout.requiredSize
 import com.example.R
 import com.example.ui.theme.TimelineSortOrder
 import androidx.compose.animation.AnimatedVisibility
@@ -116,6 +117,8 @@ data class IssueCoverModel(
     val code: String,
     val issueNumber: Int = 1,
     val monthCount: Int = 0,
+    val monthlyCounts: List<Int> = emptyList(),
+    val treasuredCount: Int = 0,
     val slides: List<PhotoItemEntity> = listOfNotNull(cover),
     val coverIntervalSeconds: Int = 5,
     val effectiveIsCollage: Boolean = false,
@@ -152,6 +155,8 @@ fun buildIssueCover(
         code = code,
         issueNumber = issueNumber,
         monthCount = monthCount,
+        monthlyCounts = (1..12).map { m -> live.count { it.month == m } },
+        treasuredCount = live.count { it.isFavorite },
         slides = slides,
         coverIntervalSeconds = summary.coverIntervalSeconds,
         effectiveIsCollage = summary.effectiveIsCollage && slides.size >= 2,
@@ -312,6 +317,23 @@ fun VerticalIssueShelf(
                         radius = coverHeightPx * 0.82f
                     )
                 )
+        )
+
+        // 放射纹铺在封面背后的纸面，只在四周透出；翻到下一期时随滚动转过一格。
+        DecoSunburst(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = topPad + coverHeight / 2 - coverHeight * 0.9f)
+                .requiredSize(coverHeight * 1.8f)
+                .graphicsLayer {
+                    if (!motion.reduced) {
+                        rotationZ = (listState.firstVisibleItemIndex +
+                            listState.firstVisibleItemScrollOffset / coverHeightPx) * 15f
+                    }
+                },
+            color = gold,
+            opacity = if (isDark) 0.13f else 0.12f,
+            fadeOut = true
         )
 
         LazyColumn(
@@ -716,6 +738,9 @@ fun IssueCover(
                     }
                 }
             }
+            if (model.treasuredCount > 0) {
+                TreasureSeal(model.treasuredCount, Modifier.align(Alignment.TopEnd).padding(12.dp))
+            }
             // 双层编排底栏：大年份独占视觉锚点，底栏主行为记忆地标/岁记，副行为收录帧数与月度跨度
             Column(
                 verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -731,6 +756,7 @@ fun IssueCover(
                     minFontSize = 24.sp,
                     lineHeightRatio = 0.88f,
                     color = yearInkColor,
+                    plateInk = accentGold.copy(alpha = 0.62f),
                     modifier = Modifier.testTag("yearbook_cover_year_${model.year}")
                 )
                 Row(
@@ -761,6 +787,9 @@ fun IssueCover(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (fontScale < 1.3f && innerWidth >= 196.dp && model.monthCount > 0 && model.monthlyCounts.isNotEmpty()) {
+                        MonthBarcode(model.monthlyCounts, accentGold)
                     }
                 }
             }

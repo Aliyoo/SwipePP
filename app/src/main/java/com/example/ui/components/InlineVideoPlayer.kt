@@ -190,6 +190,7 @@ fun InlineVideoPlayer(
             contentDescription = if (cardPlayback) null else posterPhoto.caption,
             contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
             showVideoBadge = false,
+            containerColor = if (cardPlayback) SurfaceMuted else Color.Transparent,
             modifier = modifier.fillMaxSize()
         )
         return
@@ -380,7 +381,7 @@ fun InlineVideoPlayer(
                 contentScale = if (fillCrop) ContentScale.Crop else ContentScale.Fit,
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.HERO_CARD,
-                containerColor = if (showFullControls) Color.Transparent else SurfaceMuted,
+                containerColor = if (showFullControls || !cardPlayback) Color.Transparent else SurfaceMuted,
                 modifier = Modifier.fillMaxSize()
             )
         }

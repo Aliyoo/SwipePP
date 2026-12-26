@@ -181,22 +181,69 @@ fun dayRange(days: Collection<Int>): String {
     return if (sorted.size == 1) "${sorted.first()}" else "${sorted.first()}–${sorted.last()}"
 }
 
-/** 展示级大字：只有字形本身，不叠投影。 */
+/** 展示级大字。[plateInk] 非空时垫一层套印错位，像印刷时第二块色版没有完全对齐；只给年份大字用。 */
 @Composable
 fun ArtText(
     text: String,
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
-    maxLines: Int = 1
+    maxLines: Int = 1,
+    plateInk: Color? = null
 ) {
     Text(
         text,
-        style = style.copy(color = color),
+        style = style.copy(
+            color = color,
+            shadow = plateInk?.let {
+                val shift = with(LocalDensity.current) { style.fontSize.toPx() } * 0.026f
+                androidx.compose.ui.graphics.Shadow(it, Offset(shift, shift), blurRadius = 0f)
+            }
+        ),
         maxLines = maxLines,
         overflow = TextOverflow.Clip,
         modifier = modifier
     )
+}
+
+/** 「珍」字章：朱红只在有珍藏照片时出现。 */
+@Composable
+fun TreasureSeal(count: Int, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.treasure_seal_cd, count)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(DecoVerm)
+            .padding(2.dp)
+            .border(0.75.dp, DecoPaperCream.copy(alpha = 0.72f), RoundedCornerShape(1.dp))
+            .semantics { contentDescription = label }
+            .testTag("treasure_seal")
+    ) {
+        Text(stringResource(R.string.treasure_seal), style = EditorialText.disp(15.sp, DecoPaperCream))
+    }
+}
+
+/** 年度条码：十二根竖线对应十二个月，高度是当月照片量，空月只留一个点。 */
+@Composable
+fun MonthBarcode(counts: List<Int>, color: Color, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.month_barcode_cd)
+    Canvas(modifier.size(width = 58.dp, height = 24.dp).semantics { contentDescription = label }) {
+        val peak = counts.maxOrNull()?.coerceAtLeast(1) ?: return@Canvas
+        val slot = size.width / counts.size
+        val bar = 2.5.dp.toPx()
+        counts.forEachIndexed { index, count ->
+            // Square root keeps quiet months visible beside a single very busy one.
+            val height = if (count == 0) 1.dp.toPx()
+            else (kotlin.math.sqrt(count / peak.toFloat()) * size.height).coerceAtLeast(3.dp.toPx())
+            drawRect(
+                color.copy(alpha = if (count == 0) 0.4f else 0.92f),
+                topLeft = Offset(index * slot + (slot - bar) / 2f, size.height - height),
+                size = androidx.compose.ui.geometry.Size(bar, height)
+            )
+        }
+    }
 }
 
 /**
@@ -211,7 +258,8 @@ fun FittedArtText(
     modifier: Modifier = Modifier,
     maxFontSize: TextUnit = baseStyle.fontSize,
     minFontSize: TextUnit = 24.sp,
-    lineHeightRatio: Float = 0.92f
+    lineHeightRatio: Float = 0.92f,
+    plateInk: Color? = null
 ) {
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -283,7 +331,8 @@ fun FittedArtText(
             text = text,
             style = fittedStyle,
             color = color,
-            maxLines = 1
+            maxLines = 1,
+            plateInk = plateInk
         )
     }
 }

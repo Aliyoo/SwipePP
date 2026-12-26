@@ -1242,4 +1242,7 @@
     <string name="cover_style_carousel">轮播</string>
     <string name="cover_style_carousel_summary">按节拍轮播当年的精选照片</string>
     <string name="cover_style_global">全局：%1$s</string>
+    <string name="treasure_seal">珍</string>
+    <string name="treasure_seal_cd">珍藏 %1$d 张</string>
+    <string name="month_barcode_cd">十二个月的照片疏密</string>
 </resources>

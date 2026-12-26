@@ -1,5 +1,7 @@
 package com.example.ui.screens.cleaner
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -415,6 +417,7 @@ internal fun ModernArcSwipeCard(
                     .clip(RoundedCornerShape(2.dp))
                     .border(1.dp, decoGold.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
             ) {
+                PhotoMat(item.primaryPhoto)
                 if (item.primaryPhoto.isVideo && isFocused && isVideoPlaybackActive) {
                     InlineVideoPlayer(
                         photo = item.primaryPhoto,
@@ -441,7 +444,7 @@ internal fun ModernArcSwipeCard(
                         downsampleTier = ImageDownsampleTier.HERO_CARD,
                         targetSizePx = 960,
                         contentScale = ContentScale.Fit,
-                        containerColor = decoMat,
+                        containerColor = Color.Transparent,
                         badgeBottomPadding = 42.dp,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -674,6 +677,34 @@ internal fun ModernArcSwipeCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * Fills whatever the uncropped photo leaves open with the photo's own colours. The tiny decode is
+ * already soft when enlarged, so Android 11 and older still get a wash without RenderEffect.
+ */
+@Composable
+private fun PhotoMat(photo: PhotoItemEntity) {
+    val cardAspect = 0.75f
+    val fillsCard = photo.widthPx > 0 && photo.heightPx > 0 &&
+        (photo.widthPx.toFloat() / photo.heightPx - cardAspect).absoluteValue < 0.02f
+    if (fillsCard) return
+    Box(Modifier.fillMaxSize().clipToBounds().testTag("cleaner_photo_mat")) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            showVideoBadge = false,
+            showFormatBadge = false,
+            downsampleTier = ImageDownsampleTier.AMBIENT_BLUR,
+            targetSizePx = 32,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }
+                .blur(28.dp)
+        )
+        Box(Modifier.fillMaxSize().background(DecoScrimInk.copy(alpha = 0.30f)))
     }
 }
 

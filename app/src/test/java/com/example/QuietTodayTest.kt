@@ -10,6 +10,8 @@ import com.example.ui.CalendarDay
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.MemoryReviewMode
 import com.example.ui.TodayCurator
+import com.example.ui.domain.LibraryDerivationEngine
+import com.example.ui.screens.issue.buildIssueCover
 import com.example.ui.TodayEditionKind
 import com.example.ui.YearbookCoverCurator
 import com.example.ui.FlipYearRoutes
@@ -133,5 +135,19 @@ class QuietTodayTest {
         val numerals = context.getString(R.string.today_numerals)
         assertEquals(listOf("一", "两", "七", "十", "十二", "二十", "二十一"),
             listOf(1, 2, 7, 10, 12, 20, 21).map { chineseYearCount(it, numerals) })
+    }
+
+    @Test
+    fun coverSealAndBarcodeReflectLivePhotosOnly() {
+        val photos = listOf(
+            photo(1, 2026, 1, 3).copy(isFavorite = true),
+            photo(2, 2026, 1, 4),
+            photo(3, 2026, 10, 4),
+            photo(4, 2026, 10, 5).copy(isFavorite = true, status = PhotoStatus.TRASHED.name)
+        )
+        val summary = LibraryDerivationEngine.buildYearbooksLinear(photos, emptyMap(), emptyMap()).single()
+        val cover = buildIssueCover(summary, photos)
+        assertEquals(listOf(2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0), cover.monthlyCounts)
+        assertEquals(1, cover.treasuredCount)
     }
 }

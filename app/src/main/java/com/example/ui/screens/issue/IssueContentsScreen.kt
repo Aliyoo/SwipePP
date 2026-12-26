@@ -363,13 +363,14 @@ private fun IssueContentsCover(
                 .graphicsLayer { alpha = overlayAlpha }
         ) {
             // 刊头下半截已经渐变成纸面，字色跟随主题：浅色用墨和暗金，深色用纸黄和金。
-                        FittedArtText(
+            FittedArtText(
                 text = model.year.toString(),
                 baseStyle = EditorialText.serif(82.sp),
                 maxFontSize = 82.sp,
                 minFontSize = 46.sp,
                 lineHeightRatio = 0.91f,
-                color = DecoInkOnGround
+                color = DecoInkOnGround,
+                plateInk = DecoGold.copy(alpha = 0.55f)
             )
             Text(
                 "${ganzhiOf(model.year)}年 · ${model.total} 张 · ${model.months.size} 个月",
