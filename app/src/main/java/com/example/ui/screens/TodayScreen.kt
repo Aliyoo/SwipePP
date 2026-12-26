@@ -57,6 +57,7 @@ import com.example.ui.screens.today.NearIssuePage
 import com.example.ui.screens.today.ReunionIssuePage
 import com.example.ui.screens.today.TidyIssuePage
 import com.example.ui.screens.today.fillsPortraitPage
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
@@ -360,7 +361,7 @@ private fun PositionMarks(
 ) {
     val description = stringResource(R.string.today_page_position_cd, selected + 1, count)
     Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.statusBarsPadding().padding(end = 8.dp)
             .size(width = 48.dp, height = 48.dp)
@@ -368,9 +369,12 @@ private fun PositionMarks(
             .semantics { contentDescription = description }
             .testTag("today_marks")
     ) {
-        repeat(count) { index ->
-            Box(Modifier.size(width = 3.dp, height = 13.dp).background(ink.copy(alpha = if (index == selected) 1f else 0.32f)))
-        }
+        Text(
+            stringResource(R.string.today_page_position, selected + 1, count),
+            fontFamily = DecoDataFontFamily,
+            fontSize = 12.sp,
+            color = ink
+        )
     }
 }
 

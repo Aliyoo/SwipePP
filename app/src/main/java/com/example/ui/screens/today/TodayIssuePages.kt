@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,12 +68,15 @@ import com.example.ui.screens.issue.TreasureSeal
 import com.example.ui.screens.IssueLip
 import com.example.ui.screens.chineseYearCount
 import com.example.ui.theme.DecoDisplayFontFamily
+import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalIsDarkTheme
+
+private val OnPhoto = Color(0xFFF8F5EE)
 
 @Composable
 internal fun ReunionIssuePage(
@@ -97,8 +103,7 @@ internal fun ReunionIssuePage(
             reunion.place.orEmpty()
         )
     }
-    val yearLine = years.joinToString(stringResource(R.string.today_year_separator))
-    val subtitle = stringResource(R.string.today_reunion_subtitle, years.size, yearLine)
+    val subtitle = stringResource(R.string.today_reunion_subtitle, years.size, years.first(), years.last())
     Column(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().statusBarsPadding()
@@ -122,24 +127,35 @@ internal fun ReunionIssuePage(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
             )
-            ReunionMosaic(reunion.photos, onOpenPhoto, Modifier.fillMaxWidth())
+            ReunionMosaic(reunion.photos, onOpenPhoto, Modifier.weight(1f).fillMaxWidth())
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
             ) {
-                TextButton(
+                OutlinedButton(
                     onClick = onShuffle,
+                    border = BorderStroke(1.dp, DecoInkOnGround.copy(alpha = 0.62f)),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("today_reunion_shuffle")
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        tint = DecoInkOnGround,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.today_reunion_shuffle), style = DecoType.Action, color = DecoInkOnGround)
                 }
                 if (reunion.kind != ReunionKind.CHANCE) {
                     TextButton(
                         onClick = { onMute(reunion.themeKey) },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("today_reunion_mute")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("today_reunion_mute"),
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                            contentColor = DecoInkOnGround.copy(alpha = 0.72f)
+                        )
                     ) {
-                        Text(stringResource(R.string.today_reunion_mute), style = DecoType.Action, color = DecoInkOnGround)
+                        Text(stringResource(R.string.today_reunion_mute), style = DecoType.Action)
                     }
                 }
             }
@@ -154,17 +170,20 @@ private fun ReunionMosaic(
     onOpenPhoto: (PhotoItemEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val mosaicWidth = minOf(maxWidth, maxHeight / 1.375f)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val smallRows = photos.drop(1).take(4).chunked(2)
+        val heightRatio = 0.625f + 0.375f * smallRows.size
+        val availableWidth = (maxHeight - 5.dp * smallRows.size.toFloat()) / heightRatio
+        val mosaicWidth = minOf(maxWidth, availableWidth.coerceAtLeast(0.dp))
         Column(
             verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(mosaicWidth)
+            modifier = Modifier.width(mosaicWidth).align(Alignment.Center)
         ) {
             photos.firstOrNull()?.let { photo ->
                 ReunionTile(photo, onOpenPhoto, Modifier.fillMaxWidth().aspectRatio(16f / 10f))
             }
-            photos.drop(1).take(4).chunked(2).forEach { row ->
+            smallRows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { photo ->
                         ReunionTile(photo, onOpenPhoto, Modifier.weight(1f).aspectRatio(4f / 3f))
@@ -178,16 +197,37 @@ private fun ReunionMosaic(
 
 @Composable
 private fun ReunionTile(photo: PhotoItemEntity, onOpenPhoto: (PhotoItemEntity) -> Unit, modifier: Modifier = Modifier) {
-    PhotoArtwork(
-        photo = photo,
-        contentDescription = formatEditorialPhotoTitle(photo),
-        contentScale = ContentScale.Crop,
-        showFormatBadge = false,
-        showVideoBadge = false,
-        downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-        modifier = modifier.clip(RoundedCornerShape(2.dp))
+    Box(
+        modifier.clip(RoundedCornerShape(2.dp))
             .clickable(role = Role.Button, onClick = { onOpenPhoto(photo) })
-    )
+    ) {
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = formatEditorialPhotoTitle(photo),
+            contentScale = ContentScale.Crop,
+            showFormatBadge = false,
+            showVideoBadge = false,
+            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(30.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, DecoInkDeep.copy(alpha = 0.72f))
+                    )
+                )
+        )
+        Text(
+            stringResource(R.string.today_reunion_tile_year, photo.year),
+            fontFamily = DecoDataFontFamily,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            color = OnPhoto,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 7.dp, bottom = 5.dp)
+                .testTag("today_reunion_year_${photo.id}")
+        )
+    }
 }
 
 @Composable
@@ -325,66 +365,96 @@ private fun BurstTidyContent(
 ) {
     val members = (tidy.candidates + keep).distinctBy { it.id }
     val chosen = members.firstOrNull { it.id == currentKeepId } ?: keep
-    Column(modifier) {
-        Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(DecoGround)
-        ) {
-            PhotoMat(chosen, Modifier.fillMaxSize())
-            PhotoArtwork(
-                photo = chosen,
-                contentDescription = formatEditorialPhotoTitle(chosen),
-                contentScale = ContentScale.Fit,
-                showFormatBadge = false,
-                showVideoBadge = false,
-                downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
-                containerColor = Color.Transparent,
-                modifier = Modifier.fillMaxSize().padding(5.dp)
-            )
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val aspectRatio = chosen.widthPx.takeIf { it > 0 }?.let { width ->
+            chosen.heightPx.takeIf { it > 0 }?.let { height -> width.toFloat() / height }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp)
-        ) {
-            Text(stringResource(R.string.today_tidy_keep_label), style = DecoType.Action, fontWeight = FontWeight.Bold, color = DecoInkOnGround)
-            Text(
-                stringResource(
-                    if (chosen.bestInStackUserPinned || chosen.id != keep.id) {
-                        R.string.today_tidy_reason_pinned
-                    } else {
-                        R.string.today_tidy_reason_quality
-                    }
-                ),
-                style = DecoType.Meta,
-                color = DecoInkOnGround.copy(alpha = 0.68f)
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 2.dp)
-        ) {
-            members.forEach { photo ->
-                val selected = photo.id == chosen.id
-                val description = stringResource(
-                    if (selected) R.string.today_tidy_thumb_keep_cd else R.string.today_tidy_thumb_candidate_cd,
-                    formatEditorialPhotoTitle(photo)
-                )
+        val maxFrameHeight = (maxHeight - 104.dp).coerceAtLeast(1.dp)
+        val frameHeight = aspectRatio?.let { minOf(maxFrameHeight, maxWidth / it) } ?: maxFrameHeight
+        val frameWidth = aspectRatio?.let { frameHeight * it } ?: maxWidth
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .width(frameWidth)
+                    .height(frameHeight)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(DecoGround)
+                    .testTag("today_tidy_frame")
+            ) {
+                if (aspectRatio == null) PhotoMat(chosen, Modifier.fillMaxSize())
                 PhotoArtwork(
-                    photo = photo,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                    photo = chosen,
+                    contentDescription = formatEditorialPhotoTitle(chosen),
+                    contentScale = ContentScale.Fit,
                     showFormatBadge = false,
                     showVideoBadge = false,
-                    downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                    modifier = Modifier.size(72.dp).graphicsLayer {
-                        alpha = if (selected) 1f else 0.45f
-                    }
-                        .clickable(role = Role.Button, onClick = { onSelectKeep(photo.id) })
-                        .semantics { contentDescription = description }
-                        .drawSelection(selected)
-                        .testTag("today_tidy_thumb_${photo.id}")
+                    downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier.fillMaxSize().then(
+                        if (aspectRatio == null) Modifier.padding(5.dp) else Modifier
+                    )
                 )
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().height(28.dp)
+            ) {
+                Text(
+                    stringResource(R.string.today_tidy_keep_label),
+                    style = DecoType.Action,
+                    fontWeight = FontWeight.Bold,
+                    color = DecoInkOnGround
+                )
+                Text(
+                    stringResource(
+                        if (chosen.bestInStackUserPinned || chosen.id != keep.id) {
+                            R.string.today_tidy_reason_pinned
+                        } else {
+                            R.string.today_tidy_reason_quality
+                        }
+                    ),
+                    style = DecoType.Meta,
+                    color = DecoInkOnGround.copy(alpha = 0.68f)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.fillMaxWidth().height(76.dp)
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                members.forEach { photo ->
+                    val selected = photo.id == chosen.id
+                    val description = stringResource(
+                        if (selected) R.string.today_tidy_thumb_keep_cd else R.string.today_tidy_thumb_candidate_cd,
+                        formatEditorialPhotoTitle(photo)
+                    )
+                    Box(
+                        Modifier.size(72.dp).clip(RoundedCornerShape(2.dp))
+                            .clickable(role = Role.Button, onClick = { onSelectKeep(photo.id) })
+                            .semantics { contentDescription = description }
+                            .then(if (selected) Modifier.border(2.dp, DecoGold, RoundedCornerShape(2.dp)) else Modifier)
+                            .testTag("today_tidy_thumb_${photo.id}")
+                    ) {
+                        PhotoArtwork(
+                            photo = photo,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            showFormatBadge = false,
+                            showVideoBadge = false,
+                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                alpha = if (selected) 1f else 0.62f
+                            }
+                        )
+                        if (!selected) {
+                            TidyRemoveMark(photo.id, Modifier.align(Alignment.BottomStart).padding(3.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -411,21 +481,29 @@ private fun ScreenshotTidyGrid(
                         formatEditorialPhotoTitle(photo),
                         state
                     )
-                    PhotoArtwork(
-                        photo = photo,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        showFormatBadge = false,
-                        showVideoBadge = false,
-                        downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                        modifier = Modifier.weight(1f).fillMaxSize()
+                    Box(
+                        Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(2.dp))
                             .clickable(role = Role.Button, onClick = {
                                 onSelectIds(if (selected) selectedIds - photo.id else selectedIds + photo.id)
                             })
                             .semantics { contentDescription = description }
-                            .drawSelection(selected)
                             .testTag("today_tidy_thumb_${photo.id}")
-                    )
+                    ) {
+                        PhotoArtwork(
+                            photo = photo,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            showFormatBadge = false,
+                            showVideoBadge = false,
+                            downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                alpha = if (selected) 0.62f else 1f
+                            }
+                        )
+                        if (selected) {
+                            TidyRemoveMark(photo.id, Modifier.align(Alignment.BottomStart).padding(3.dp))
+                        }
+                    }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -434,9 +512,20 @@ private fun ScreenshotTidyGrid(
 }
 
 @Composable
-private fun Modifier.drawSelection(selected: Boolean): Modifier = then(
-    if (selected) Modifier.border(2.dp, DecoGold, RoundedCornerShape(2.dp)) else Modifier
-)
+private fun TidyRemoveMark(photoId: Long, modifier: Modifier = Modifier) {
+    Box(
+        modifier.background(DecoInkOnGround.copy(alpha = 0.78f), RoundedCornerShape(2.dp))
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("today_tidy_remove_mark_$photoId")
+    ) {
+        Text(
+            stringResource(R.string.today_tidy_remove_mark),
+            style = DecoType.Meta.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            color = DecoGround,
+            maxLines = 1
+        )
+    }
+}
 
 @Composable
 private fun TidyDone(action: String, count: Int, bytes: Long) {

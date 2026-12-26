@@ -2,11 +2,12 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.MediaAccessLevel
 import com.example.data.MediaSubtype
@@ -61,7 +62,9 @@ class TodayIssueTest {
         best: Boolean = false,
         pinned: Boolean = false,
         bytes: Long = id * 100L,
-        ocrScore: Int = 0
+        ocrScore: Int = 0,
+        widthPx: Int = 3000,
+        heightPx: Int = 4000
     ) = PhotoItemEntity(
         id = id,
         year = year,
@@ -69,8 +72,8 @@ class TodayIssueTest {
         day = day,
         takenAtMillis = at(year, month, day) + id,
         fileSizeBytes = bytes,
-        widthPx = 3000,
-        heightPx = 4000,
+        widthPx = widthPx,
+        heightPx = heightPx,
         qualityScore = quality,
         status = status.name,
         isFavorite = favorite,
@@ -81,6 +84,73 @@ class TodayIssueTest {
         bestInStackUserPinned = pinned,
         ocrReceiptScore = ocrScore
     )
+
+    private fun datePhoto(
+        id: Long,
+        date: LocalDate,
+        labels: String = "",
+        subtype: MediaSubtype = MediaSubtype.STANDARD,
+        burst: String? = null,
+        best: Boolean = false,
+        favorite: Boolean = false,
+        widthPx: Int = 3000,
+        heightPx: Int = 4000
+    ) = photo(
+        id = id,
+        year = date.year,
+        month = date.monthValue,
+        day = date.dayOfMonth,
+        labels = labels,
+        subtype = subtype,
+        burst = burst,
+        best = best,
+        favorite = favorite,
+        widthPx = widthPx,
+        heightPx = heightPx
+    )
+
+    private fun nearAnniversary(today: CalendarDay, yearsAgo: Int) =
+        LocalDate.of(today.year, today.month, today.day).minusYears(yearsAgo.toLong())
+
+    private fun showToday(library: List<PhotoItemEntity>, onTrash: (List<PhotoItemEntity>) -> Unit = {}) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                TodayScreen(
+                    uiState = FlipYearUiState(
+                        isLoading = false,
+                        mediaAccessLevel = MediaAccessLevel.FULL,
+                        allPhotos = library,
+                        allAccessiblePhotos = library
+                    ),
+                    onOpenMemory = {},
+                    onOpenReunionPhoto = {},
+                    onOpenMonth = { _, _ -> },
+                    onOpenYearbook = {},
+                    onTrash = onTrash,
+                    onKeep = {},
+                    onRequestMediaPermission = {}
+                )
+            }
+        }
+    }
+
+    private fun nearAndReunionLibrary(today: CalendarDay): List<PhotoItemEntity> {
+        val nearYear = nearAnniversary(today, 3)
+        val secondNearYear = nearAnniversary(today, 2)
+        val reunionYearA = today.year - 5
+        val reunionYearB = today.year - 4
+        return listOf(
+            datePhoto(101, nearYear.minusDays(2)),
+            datePhoto(102, nearYear.plusDays(2)),
+            datePhoto(103, nearYear.plusDays(3)),
+            datePhoto(104, secondNearYear),
+            datePhoto(201, LocalDate.of(reunionYearA, 5, 1), labels = "FOOD"),
+            datePhoto(202, LocalDate.of(reunionYearA, 7, 3), labels = "FOOD"),
+            datePhoto(203, LocalDate.of(reunionYearB, 6, 2), labels = "FOOD")
+        )
+    }
 
     @Test
     fun nearDaysPreferExactAndResolveDefaultOffsetTiesTowardYesterday() {
@@ -402,5 +472,102 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_page_reunion").assertIsDisplayed()
+    }
+
+    @Test
+    fun nearTitlesUseOffsetDatesAndExposeYearTicksAndPagePosition() {
+        val today = CalendarDay.today()
+        val library = nearAndReunionLibrary(today)
+        showToday(library)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_year_ticks").assertExists()
+        composeRule.onNodeWithText("1 / 2").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_day_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("三年前的后天").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_day_-2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("三年前的前天").assertIsDisplayed()
+
+        val date = nearAnniversary(today, 3).plusDays(3)
+        composeRule.onNodeWithTag("today_day_3").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("三年前的 ${date.monthValue} 月 ${date.dayOfMonth} 日").assertIsDisplayed()
+    }
+
+    @Test
+    fun burstRemovalMarksFollowKeepSelectionAndFrameKeepsPhotoAspectRatio() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        val library = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(2, burstDate, burst = "burst", widthPx = 4000, heightPx = 3000),
+            datePhoto(3, burstDate, burst = "burst"),
+            datePhoto(4, burstDate, burst = "burst", best = true, widthPx = 4000, heightPx = 3000)
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_tidy_remove_mark_2", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_3", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_4", useUnmergedTree = true).assertDoesNotExist()
+        val bounds = composeRule.onNodeWithTag("today_tidy_frame").fetchSemanticsNode().boundsInRoot
+        assertEquals(4f / 3f, bounds.width / bounds.height, (4f / 3f) * 0.02f)
+
+        composeRule.onNodeWithTag("today_tidy_thumb_3", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_2", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_3", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_4", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun selectedScreenshotHasRemovalMarkAndDeselectingRemovesIt() {
+        val today = CalendarDay.today()
+        val screenshotDate = LocalDate.now().minusDays(120)
+        val library = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(20, screenshotDate, subtype = MediaSubtype.SCREENSHOT),
+            datePhoto(21, screenshotDate.minusDays(1), subtype = MediaSubtype.SCREENSHOT)
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_20", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag("today_tidy_thumb_20", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_20", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun everyReunionTileExposesItsYearTag() {
+        val today = CalendarDay.today()
+        val library = nearAndReunionLibrary(today)
+        val expectedPhotos = TodayCurator.issue(
+            photos = library,
+            today = today,
+            nowMillis = System.currentTimeMillis(),
+            exclusions = exclusions,
+            shuffle = 0,
+            mutedThemes = emptySet()
+        ).reunion!!.photos
+        showToday(library)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_reunion").assertIsDisplayed()
+
+        expectedPhotos.forEach { photo ->
+            composeRule.onNodeWithTag("today_reunion_year_${photo.id}", useUnmergedTree = true).assertExists()
+        }
     }
 }

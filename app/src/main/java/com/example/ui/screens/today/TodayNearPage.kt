@@ -2,28 +2,27 @@ package com.example.ui.screens.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -59,8 +58,6 @@ import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoType
-import com.example.ui.theme.LocalMotion
-import kotlinx.coroutines.launch
 
 private val ScrimInk = Color(0xFF0B0F0E)
 private val OnPhoto = Color(0xFFF8F5EE)
@@ -83,8 +80,6 @@ internal fun NearIssuePage(
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
-    val motion = LocalMotion.current
     val pagerState = rememberPagerState(pageCount = { edition.picks.size })
     val pickIndex = pagerState.currentPage.coerceIn(edition.picks.indices)
     val pick = edition.picks[pickIndex]
@@ -109,24 +104,21 @@ internal fun NearIssuePage(
                 }
             }
             TodayCaption(
-                title = todayTitle(edition.kind, pick, offset, today),
-                detail = todayDetail(photo, pick.days[offset].orEmpty().size),
+                title = todayTitle(edition.kind, pick, offset, today, photo),
+                detail = todayDetail(photo),
+                detailCount = pick.days[offset].orEmpty().size,
                 ink = if (fullBleed) OnPhoto else DecoInkOnGround,
-                modifier = Modifier.align(Alignment.BottomStart)
-            ) {
-                if (edition.picks.size > 1) {
-                    YearRow(
-                        years = edition.picks.map { it.year },
-                        selectedIndex = pickIndex,
-                        ink = if (fullBleed) OnPhoto else DecoInkOnGround,
-                        onSelect = { index ->
-                            scope.launch {
-                                if (motion.reduced) pagerState.scrollToPage(index)
-                                else pagerState.animateScrollToPage(index)
-                            }
-                        }
-                    )
+                modifier = Modifier.align(Alignment.BottomStart),
+                beforeTitle = {
+                    if (edition.picks.size > 1) {
+                        YearTicks(
+                            years = edition.picks.map { it.year },
+                            selectedIndex = pickIndex,
+                            ink = if (fullBleed) OnPhoto else DecoInkOnGround
+                        )
+                    }
                 }
+            ) {
                 DayRuler(
                     pick = pick,
                     today = today,
@@ -209,11 +201,14 @@ private fun TodayPlate(photo: PhotoItemEntity, onClick: () -> Unit) {
 private fun TodayCaption(
     title: String,
     detail: String,
+    detailCount: Int,
     ink: Color,
     modifier: Modifier = Modifier,
+    beforeTitle: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
     Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp)) {
+        beforeTitle()
         Text(
             text = title,
             fontFamily = DecoDisplayFontFamily,
@@ -223,48 +218,59 @@ private fun TodayCaption(
             color = ink,
             modifier = Modifier.semantics { heading() }.testTag("today_title")
         )
-        Text(
-            text = detail,
-            style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
-            color = ink.copy(alpha = 0.86f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, bottom = 5.dp)
-        )
+        DetailLine(detail = detail, count = detailCount, ink = ink)
         content()
     }
 }
 
 @Composable
-private fun YearRow(years: List<Int>, selectedIndex: Int, ink: Color, onSelect: (Int) -> Unit) {
+private fun YearTicks(years: List<Int>, selectedIndex: Int, ink: Color) {
+    val description = stringResource(
+        R.string.today_year_position_cd,
+        years[selectedIndex],
+        selectedIndex + 1,
+        years.size
+    )
     Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup()
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(bottom = 8.dp)
+            .semantics { contentDescription = description }
+            .testTag("today_year_ticks")
     ) {
-        years.forEachIndexed { index, year ->
+        years.indices.forEach { index ->
             val selected = index == selectedIndex
             Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.heightIn(min = 48.dp)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) })
-                    .padding(end = 14.dp)
-                    .testTag("today_year_$year")
-            ) {
-                Text(
-                    text = year.toString(),
-                    fontFamily = DecoDataFontFamily,
-                    fontSize = 13.sp,
-                    color = if (selected) ink else ink.copy(alpha = 0.72f),
-                    modifier = Modifier.drawBehind {
-                        if (selected) drawLine(
-                            color = ink,
-                            start = Offset(0f, size.height),
-                            end = Offset(size.width, size.height),
-                            strokeWidth = 1.5.dp.toPx()
-                        )
-                    }.padding(vertical = 5.dp)
-                )
-            }
+                Modifier.width(if (selected) 22.dp else 12.dp)
+                    .height(2.dp)
+                    .background(if (selected) ink else ink.copy(alpha = 0.40f))
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailLine(detail: String, count: Int, ink: Color) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 5.dp)
+    ) {
+        Text(
+            text = detail,
+            style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
+            color = ink.copy(alpha = 0.86f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (count > 1) {
+            Text(
+                text = stringResource(R.string.today_detail_count, count),
+                style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                color = ink.copy(alpha = 0.86f),
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
@@ -280,13 +286,6 @@ private fun DayRuler(
     onSelect: (Int) -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 5.dp)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.25f)))
-        Text(
-            text = stringResource(R.string.today_day_ruler_label),
-            style = DecoType.Meta.copy(fontSize = 12.sp),
-            color = ink.copy(alpha = 0.70f),
-            modifier = Modifier.padding(top = 2.dp)
-        )
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
             DayOffsets.forEach { offset ->
                 val day = anniversaryDay(pick.year, today, offset)
@@ -311,13 +310,13 @@ private fun DayRuler(
                         fontFamily = DecoDataFontFamily,
                         fontSize = 13.sp,
                         color = when {
-                            !available -> ink.copy(alpha = 0.38f)
+                            !available -> ink.copy(alpha = 0.28f)
                             selected -> ink
-                            else -> ink.copy(alpha = 0.70f)
+                            else -> ink.copy(alpha = 0.92f)
                         },
                         modifier = Modifier.drawBehind {
                             if (selected) drawLine(
-                                ink,
+                                gold,
                                 Offset(0f, size.height),
                                 Offset(size.width, size.height),
                                 1.5.dp.toPx()
@@ -347,31 +346,31 @@ private fun todayTitle(
     kind: TodayEditionKind,
     pick: TodayPick,
     offset: Int,
-    today: CalendarDay
+    today: CalendarDay,
+    photo: PhotoItemEntity
 ): String {
     val yearsAgo = chineseYearCount(today.year - pick.year, stringResource(R.string.today_numerals))
     return when (kind) {
-        TodayEditionKind.NEAR_DAYS -> stringResource(
-            when (offset) {
-                0 -> R.string.today_title_day
-                -1 -> R.string.today_title_yesterday
-                1 -> R.string.today_title_tomorrow
-                else -> R.string.today_title_week
-            },
-            yearsAgo
-        )
+        TodayEditionKind.NEAR_DAYS -> when (offset) {
+            0 -> stringResource(R.string.today_title_day, yearsAgo)
+            -1 -> stringResource(R.string.today_title_yesterday, yearsAgo)
+            1 -> stringResource(R.string.today_title_tomorrow, yearsAgo)
+            -2 -> stringResource(R.string.today_title_day_before, yearsAgo)
+            2 -> stringResource(R.string.today_title_day_after, yearsAgo)
+            -3, 3 -> stringResource(R.string.today_title_date, yearsAgo, photo.month, photo.day)
+            else -> stringResource(R.string.today_title_day, yearsAgo)
+        }
         TodayEditionKind.SAME_MONTH -> stringResource(R.string.today_title_month, yearsAgo)
         TodayEditionKind.LATEST -> stringResource(R.string.today_title_latest)
     }
 }
 
 @Composable
-private fun todayDetail(photo: PhotoItemEntity, count: Int): String {
+private fun todayDetail(photo: PhotoItemEntity): String {
     val place = photo.locationName?.trim().orEmpty()
-    val detail = if (place.isEmpty()) {
+    return if (place.isEmpty()) {
         stringResource(R.string.today_detail_date, photo.year, photo.month, photo.day)
     } else {
         stringResource(R.string.today_detail_place, photo.year, photo.month, photo.day, place)
     }
-    return if (count > 1) stringResource(R.string.today_detail_with_count, detail, count) else detail
 }
