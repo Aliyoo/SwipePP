@@ -499,6 +499,20 @@ class TodayIssueTest {
     }
 
     @Test
+    fun nearMultiPhotoDetailKeepsCommaWithDateText() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 1)
+        showToday(listOf(datePhoto(51, date), datePhoto(52, date)))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(
+            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("这天有 2 张").assertIsDisplayed()
+    }
+
+    @Test
     fun burstRemovalMarksFollowKeepSelectionAndFrameKeepsPhotoAspectRatio() {
         val today = CalendarDay.today()
         val burstDate = LocalDate.now().minusDays(180)

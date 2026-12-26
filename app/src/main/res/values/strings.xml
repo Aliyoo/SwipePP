@@ -1233,6 +1233,7 @@
     <string name="today_title_latest">最近的一天</string>
     <string name="today_detail_date">%1$d 年 %2$d 月 %3$d 日</string>
     <string name="today_detail_place">%1$d 年 %2$d 月 %3$d 日，%4$s</string>
+    <string name="today_detail_before_count">%1$s，</string>
     <string name="today_detail_count">这天有 %1$d 张</string>
     <string name="today_day_cd">%1$d 日</string>
     <string name="today_page_position_cd">第 %1$d 页，共 %2$d 页</string>

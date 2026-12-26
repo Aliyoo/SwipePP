@@ -252,12 +252,16 @@ private fun YearTicks(years: List<Int>, selectedIndex: Int, ink: Color) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailLine(detail: String, count: Int, ink: Color) {
+    val displayedDetail = if (count > 1) {
+        stringResource(R.string.today_detail_before_count, detail)
+    } else {
+        detail
+    }
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 5.dp)
     ) {
         Text(
-            text = detail,
+            text = displayedDetail,
             style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
             color = ink.copy(alpha = 0.86f),
             maxLines = 2,

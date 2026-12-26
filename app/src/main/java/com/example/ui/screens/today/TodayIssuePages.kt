@@ -372,7 +372,10 @@ private fun BurstTidyContent(
         val maxFrameHeight = (maxHeight - 104.dp).coerceAtLeast(1.dp)
         val frameHeight = aspectRatio?.let { minOf(maxFrameHeight, maxWidth / it) } ?: maxFrameHeight
         val frameWidth = aspectRatio?.let { frameHeight * it } ?: maxWidth
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally)
                     .width(frameWidth)
@@ -454,7 +457,6 @@ private fun BurstTidyContent(
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
         }
     }
 }
