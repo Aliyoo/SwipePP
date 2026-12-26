@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.TodayImpressionEntity
 import com.example.data.smarttag.SmartCategory
 import com.example.data.smarttag.smartCategories
 import com.example.data.textindex.PhotoTextSearchProcessor
@@ -29,10 +30,19 @@ data class CalendarDay(val year: Int, val month: Int, val day: Int) {
 
 enum class TodayEditionKind { NEAR_DAYS, SAME_MONTH, LATEST }
 
-data class TodayPick(val year: Int, val days: Map<Int, List<PhotoItemEntity>>, val defaultOffset: Int) {
-    fun photoAt(offset: Int): PhotoItemEntity = (days[offset].orEmpty()
+data class TodayPick(
+    val year: Int,
+    val days: Map<Int, List<PhotoItemEntity>>,
+    val defaultOffset: Int,
+    val seen: Set<Long> = emptySet()
+) {
+    fun photoAt(offset: Int): PhotoItemEntity {
+        val pool = days[offset].orEmpty()
         .ifEmpty { days[defaultOffset].orEmpty() }
-        .ifEmpty { days.values.flatten() }).maxWith(::compareBest)
+        .ifEmpty { days.values.flatten() }
+        return pool.filterNot { it.id in seen }.maxWithOrNull(::compareBest)
+            ?: pool.maxWith(::compareBest)
+    }
     val photo: PhotoItemEntity get() = photoAt(defaultOffset)
 }
 
@@ -64,6 +74,51 @@ data class TodayIssue(val near: TodayEdition?, val reunion: TodayReunion?, val t
     val isEmpty: Boolean get() = near == null && reunion == null && tidy == null
 }
 
+enum class TodayLine { NEAR, REUNION, TIDY }
+
+data class TodayHistory(
+    val nearSeen: Set<Long> = emptySet(),
+    val reunionLastShown: Map<Long, Long> = emptyMap(),
+    val reunionShownToday: Set<Long> = emptySet(),
+    val tidySnoozed: Set<Long> = emptySet(),
+    val offerTidy: Boolean = true
+) {
+    companion object {
+        fun from(
+            rows: List<TodayImpressionEntity>,
+            todayEpochDay: Long,
+            offerTidy: Boolean
+        ): TodayHistory {
+            val nearSeen = rows.asSequence()
+                .filter {
+                    it.line == TodayLine.NEAR.name &&
+                        it.lastShownEpochDay >= todayEpochDay - 7L &&
+                        it.lastShownEpochDay < todayEpochDay
+                }
+                .map { it.photoId }
+                .toSet()
+            val reunionRows = rows.filter { it.line == TodayLine.REUNION.name }
+            val reunionLastShown = reunionRows.asSequence()
+                .filter { it.lastShownEpochDay < todayEpochDay }
+                .associate { it.photoId to it.lastShownEpochDay }
+            val reunionShownToday = reunionRows.asSequence()
+                .filter { it.lastShownEpochDay == todayEpochDay }
+                .map { it.photoId }
+                .toSet()
+            val tidySnoozed = rows.asSequence()
+                .filter {
+                    it.line == TodayLine.TIDY.name &&
+                        it.lastShownEpochDay < todayEpochDay &&
+                        it.shownDays >= 3 &&
+                        todayEpochDay - it.lastShownEpochDay < 30L
+                }
+                .map { it.photoId }
+                .toSet()
+            return TodayHistory(nearSeen, reunionLastShown, reunionShownToday, tidySnoozed, offerTidy)
+        }
+    }
+}
+
 object TodayCurator {
     private const val DAY_MILLIS = 86_400_000L
     private const val NEAR_RADIUS_DAYS = 3L
@@ -82,21 +137,42 @@ object TodayCurator {
         nowMillis: Long,
         exclusions: MemoryReviewExclusions = MemoryReviewExclusions(),
         shuffle: Int = 0,
-        mutedThemes: Set<String> = emptySet()
+        mutedThemes: Set<String> = emptySet(),
+        history: TodayHistory = TodayHistory()
     ): TodayIssue {
-        val near = curate(photos, today, exclusions)
+        val near = curate(photos, today, exclusions, history.nearSeen)
         val excluded = near?.picks.orEmpty().flatMap { it.days.values.flatten() }.mapTo(mutableSetOf()) { it.id }
+        val todayEpochDay = today.epochDay()
+        val shownToday = if (shuffle > 0) history.reunionShownToday else emptySet()
+        val reunionBlocks = listOf(
+            history.reunionLastShown.filterValues { todayEpochDay - it <= 90L }.keys + shownToday,
+            history.reunionLastShown.filterValues { todayEpochDay - it <= 30L }.keys + shownToday,
+            emptySet()
+        )
+        val reunion = reunionBlocks.firstNotNullOfOrNull { blockedIds ->
+            reunion(
+                photos = photos,
+                today = today,
+                nowMillis = nowMillis,
+                exclusions = exclusions,
+                excludeIds = excluded,
+                shuffle = shuffle,
+                mutedThemes = mutedThemes,
+                extraBlockedIds = blockedIds
+            )
+        }
         return TodayIssue(
             near = near,
-            reunion = reunion(photos, today, nowMillis, exclusions, excluded, shuffle, mutedThemes),
-            tidy = tidy(photos, nowMillis)
+            reunion = reunion,
+            tidy = if (history.offerTidy) tidy(photos, nowMillis, history.tidySnoozed) else null
         )
     }
 
     fun curate(
         photos: List<PhotoItemEntity>,
         today: CalendarDay,
-        exclusions: MemoryReviewExclusions = MemoryReviewExclusions()
+        exclusions: MemoryReviewExclusions = MemoryReviewExclusions(),
+        seen: Set<Long> = emptySet()
     ): TodayEdition? {
         val eligible = photos.filter(::isLive).filter {
             !it.isMemoryReviewBlocked(exclusions) && !YearbookCoverCurator.isLikelyScreenshotOrUtility(it)
@@ -119,14 +195,16 @@ object TodayCurator {
         if (anniversaryDays.isNotEmpty()) {
             val picks = anniversaryDays.toSortedMap().map { (year, days) ->
                 val frozenDays = days.mapValues { (_, pool) -> pool.sortedBy { it.id } }
-                val defaultOffset = frozenDays.keys.minWith(compareBy<Int>({ abs(it) }, { it }))
-                TodayPick(year, frozenDays, defaultOffset)
+                val unseenOffsets = frozenDays.filterValues { pool -> pool.any { it.id !in seen } }.keys
+                val defaultOffset = (unseenOffsets.ifEmpty { frozenDays.keys })
+                    .minWith(compareBy<Int>({ abs(it) }, { it }))
+                TodayPick(year, frozenDays, defaultOffset, seen)
             }
             return TodayEdition(TodayEditionKind.NEAR_DAYS, picks, picks.sumOf { pick -> pick.days.values.sumOf { it.size } })
         }
 
         val sameMonth = eligible.filter { it.year < today.year && it.month == today.month }
-        sameMonth.edition(TodayEditionKind.SAME_MONTH)?.let { return it }
+        sameMonth.edition(TodayEditionKind.SAME_MONTH, seen)?.let { return it }
 
         val latest = eligible.maxByOrNull { it.takenAtMillis } ?: return null
         val latestDay = eligible.filter {
@@ -134,7 +212,7 @@ object TodayCurator {
         }
         return TodayEdition(
             TodayEditionKind.LATEST,
-            listOf(TodayPick(latest.year, mapOf(0 to latestDay), 0)),
+            listOf(TodayPick(latest.year, mapOf(0 to latestDay), 0, seen)),
             latestDay.size
         )
     }
@@ -146,7 +224,8 @@ object TodayCurator {
         exclusions: MemoryReviewExclusions,
         excludeIds: Set<Long>,
         shuffle: Int,
-        mutedThemes: Set<String>
+        mutedThemes: Set<String>,
+        extraBlockedIds: Set<Long> = emptySet()
     ): TodayReunion? {
         val eligible = photos.filter { photo ->
             isLive(photo) &&
@@ -155,7 +234,8 @@ object TodayCurator {
                 !YearbookCoverCurator.isLikelyScreenshotOrUtility(photo) &&
                 !photo.isVideo &&
                 photo.mediaSubtypeKind in setOf(MediaSubtype.STANDARD, MediaSubtype.CAMERA) &&
-                photo.id !in excludeIds
+                photo.id !in excludeIds &&
+                photo.id !in extraBlockedIds
         }
         val days = eligible.groupBy { it.year to it.month to it.day }
         if (days.size < 3) return null
@@ -198,7 +278,11 @@ object TodayCurator {
         )
     }
 
-    fun tidy(photos: List<PhotoItemEntity>, nowMillis: Long): TodayTidy? {
+    fun tidy(
+        photos: List<PhotoItemEntity>,
+        nowMillis: Long,
+        snoozed: Set<Long> = emptySet()
+    ): TodayTidy? {
         val live = photos.filter(::isLive)
         val burst = live.filter { it.burstGroupId != null }
             .groupBy { it.burstGroupId }
@@ -209,7 +293,7 @@ object TodayCurator {
                         .thenBy { it.id }
                 ) ?: return@mapNotNull null
                 val candidates = group.filter {
-                    it.id != keep.id && it.photoStatus == PhotoStatus.UNREVIEWED && !it.isFavorite
+                    it.id != keep.id && it.id !in snoozed && it.photoStatus == PhotoStatus.UNREVIEWED && !it.isFavorite
                 }
                 if (candidates.isEmpty()) null else keep to candidates
             }
@@ -227,6 +311,7 @@ object TodayCurator {
                 it.takenAtMillis < cutoff &&
                 it.photoStatus == PhotoStatus.UNREVIEWED &&
                 !it.isFavorite &&
+                it.id !in snoozed &&
                 it.ocrReceiptScore < PhotoTextSearchProcessor.RECEIPT_DOCUMENT_THRESHOLD &&
                 SmartCategory.DOCUMENT !in it.smartCategories()
         }
@@ -238,10 +323,10 @@ object TodayCurator {
         return TodayTidy(TidyKind.OLD_SCREENSHOTS, null, oldestFirst, selectedMonth.key.first, selectedMonth.key.second)
     }
 
-    private fun List<PhotoItemEntity>.edition(kind: TodayEditionKind): TodayEdition? {
+    private fun List<PhotoItemEntity>.edition(kind: TodayEditionKind, seen: Set<Long>): TodayEdition? {
         if (isEmpty()) return null
         val picks = groupBy { it.year }.toSortedMap().map { (year, pool) ->
-            TodayPick(year, mapOf(0 to pool.sortedBy { it.id }), 0)
+            TodayPick(year, mapOf(0 to pool.sortedBy { it.id }), 0, seen)
         }
         return TodayEdition(kind, picks, size)
     }
@@ -267,6 +352,38 @@ object TodayCurator {
 class TodayPreferences(context: Context) {
     private val preferences = context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE)
 
+    fun recordTidyShown(day: Long) {
+        val lastShown = preferences.getLong(KEY_TIDY_LAST_SHOWN_DAY, NO_EPOCH_DAY)
+        if (lastShown == day) return
+        val lastAction = preferences.getLong(KEY_TIDY_LAST_ACTION_DAY, NO_EPOCH_DAY)
+        val streak = preferences.getInt(KEY_TIDY_IGNORED_STREAK, 0)
+        preferences.edit()
+            .putLong(KEY_TIDY_LAST_SHOWN_DAY, day)
+            .putInt(
+                KEY_TIDY_IGNORED_STREAK,
+                if (lastShown != NO_EPOCH_DAY && lastAction < lastShown) streak + 1 else streak
+            )
+            .apply()
+    }
+
+    fun recordTidyAction(day: Long) {
+        preferences.edit()
+            .putInt(KEY_TIDY_IGNORED_STREAK, 0)
+            .putLong(KEY_TIDY_LAST_ACTION_DAY, day)
+            .apply()
+    }
+
+    fun offerTidy(day: Long): Boolean {
+        val lastShown = preferences.getLong(KEY_TIDY_LAST_SHOWN_DAY, NO_EPOCH_DAY)
+        if (lastShown == day) return true
+        val streak = preferences.getInt(KEY_TIDY_IGNORED_STREAK, 0)
+        return when {
+            streak < 3 -> true
+            streak < 6 -> day - lastShown >= 3L
+            else -> day - lastShown >= 7L
+        }
+    }
+
     fun mutedThemes(nowMillis: Long): Set<String> {
         val cutoff = nowMillis - 90L * 86_400_000L
         return preferences.getStringSet(KEY_MUTED_THEMES, emptySet()).orEmpty().mapNotNull { entry ->
@@ -289,6 +406,10 @@ class TodayPreferences(context: Context) {
 
     private companion object {
         const val KEY_MUTED_THEMES = "muted_themes"
+        const val KEY_TIDY_IGNORED_STREAK = "tidy_ignored_streak"
+        const val KEY_TIDY_LAST_SHOWN_DAY = "tidy_last_shown_day"
+        const val KEY_TIDY_LAST_ACTION_DAY = "tidy_last_action_day"
+        const val NO_EPOCH_DAY = Long.MIN_VALUE
     }
 }
 

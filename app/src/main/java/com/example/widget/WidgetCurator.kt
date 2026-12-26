@@ -6,6 +6,8 @@ import androidx.annotation.DrawableRes
 import com.example.R
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
+import com.example.ui.TodayEdition
+import com.example.ui.TodayEditionKind
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.isMemoryReviewBlocked
 import com.example.ui.theme.AppThemeMode
@@ -159,6 +161,11 @@ internal object WidgetCurator {
 
         return interleaveDistinctYears(sorted)
     }
+
+    fun todayNearMemoryCandidates(edition: TodayEdition?): List<PhotoItemEntity>? =
+        edition?.takeIf {
+            it.kind == TodayEditionKind.NEAR_DAYS || it.kind == TodayEditionKind.SAME_MONTH
+        }?.picks?.map { it.photo }
 
     fun aestheticScore(photo: PhotoItemEntity): Int {
         var score = 0

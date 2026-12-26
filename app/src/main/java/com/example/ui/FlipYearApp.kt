@@ -310,6 +310,7 @@ fun FlipYearApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val lifecycleOwner = LocalLifecycleOwner.current
+    var todayFocusPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -588,17 +589,8 @@ fun FlipYearApp(
                 val validFocusPhotoId = request.focusPhotoId?.takeIf {
                     request.widgetDateKey == null || request.widgetDateKey == todayDateKey
                 }
-                val route = FlipYearRoutes.memoryReview(
-                    autoMode = MemoryReviewMode.ON_THIS_DAY,
-                    focusPhotoId = validFocusPhotoId,
-                    launchToken = request.token
-                )
-                navController.navigate(route) {
-                    if (currentRoute == FlipYearRoutes.MEMORY_REVIEW) {
-                        popUpTo(FlipYearRoutes.MEMORY_REVIEW) { inclusive = true }
-                    }
-                    launchSingleTop = true
-                }
+                todayFocusPhotoId = validFocusPhotoId
+                navigateToTab(FlipYearRoutes.TODAY)
             }
             com.example.widget.DecoMemoryWidgetProvider.DESTINATION_CONTINUE_CLEANUP -> {
                 val activeSession = uiState.activeCleanerSession.resumableCleanup()
@@ -1080,7 +1072,11 @@ fun FlipYearApp(
                                 onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
                                 onTrash = viewModel::bulkTrashPhotos,
                                 onKeep = { viewModel.bulkKeepPhotos(it) },
-                                onRequestMediaPermission = requestMediaAccess
+                                onRequestMediaPermission = requestMediaAccess,
+                                loadImpressions = viewModel::loadTodayImpressions,
+                                onRecordImpressions = viewModel::recordTodayImpressions,
+                                focusPhotoId = todayFocusPhotoId,
+                                onFocusConsumed = { todayFocusPhotoId = null }
                             )
                         }
 

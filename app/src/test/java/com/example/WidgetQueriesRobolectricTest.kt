@@ -6,6 +6,11 @@ import com.example.data.FlipYearDatabase
 import com.example.data.MediaVisibility
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.ui.CalendarDay
+import com.example.ui.MemoryReviewExclusions
+import com.example.ui.TodayCurator
+import com.example.ui.TodayEditionKind
+import com.example.widget.WidgetCurator
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,6 +50,30 @@ class WidgetQueriesRobolectricTest {
         assertEquals(2, dao.countOnThisDayPhotos(month = 6, day = 5, currentYear = 2026))
         assertEquals(device.id, dao.getOnThisDayWidgetPhoto(month = 6, day = 5, currentYear = 2026)?.id)
         assertEquals(currentYear.id, dao.getLatestWidgetPhoto()?.id)
+    }
+
+    @Test
+    fun nearWidgetPoolUsesTodayCuratorPicksForMemoryCandidates() = runTest {
+        val dao = db.flipYearDao()
+        val yesterday = photo(10L).copy(year = 2024, month = 6, day = 14)
+        val tomorrow = photo(11L).copy(year = 2024, month = 6, day = 16)
+        val adjacentMonth = photo(12L).copy(year = 2024, month = 7, day = 15)
+        val outsideMonths = photo(13L).copy(year = 2024, month = 8, day = 15)
+        val currentYearPhoto = photo(14L).copy(year = 2026, month = 6, day = 14)
+        val hidden = photo(15L).copy(year = 2024, month = 6, day = 14, isPrivate = true)
+        dao.insertPhotos(listOf(yesterday, tomorrow, adjacentMonth, outsideMonths, currentYearPhoto, hidden))
+
+        val pool = dao.getTodayNearWidgetPool(currentYear = 2026, months = listOf(5, 6, 7))
+        assertEquals(setOf(10L, 11L, 12L), pool.map { it.id }.toSet())
+
+        val edition = TodayCurator.curate(
+            pool,
+            CalendarDay(2026, 6, 15),
+            MemoryReviewExclusions()
+        )!!
+        assertEquals(TodayEditionKind.NEAR_DAYS, edition.kind)
+        val widgetMemoryCandidates = WidgetCurator.todayNearMemoryCandidates(edition)!!
+        assertEquals(edition.picks.map { it.photo }, widgetMemoryCandidates)
     }
 
     private fun photo(id: Long) = PhotoItemEntity(

@@ -13,6 +13,7 @@ import com.example.data.MediaAccessLevel
 import com.example.data.MediaSubtype
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
+import com.example.data.TodayImpressionEntity
 import com.example.data.smarttag.SmartCategory
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
@@ -20,6 +21,8 @@ import com.example.ui.MemoryReviewExclusions
 import com.example.ui.ReunionKind
 import com.example.ui.TodayCurator
 import com.example.ui.TodayEditionKind
+import com.example.ui.TodayHistory
+import com.example.ui.TodayLine
 import com.example.ui.TodayPreferences
 import com.example.ui.TidyKind
 import com.example.ui.screens.TodayScreen
@@ -29,6 +32,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -112,6 +116,31 @@ class TodayIssueTest {
     private fun nearAnniversary(today: CalendarDay, yearsAgo: Int) =
         LocalDate.of(today.year, today.month, today.day).minusYears(yearsAgo.toLong())
 
+    @Test
+    fun todayHistoryUsesNearAndTidyWindowsAndSeparatesReunionToday() {
+        val todayEpochDay = CalendarDay(2026, 12, 26).epochDay()
+        val history = TodayHistory.from(
+            listOf(
+                TodayImpressionEntity(1, TodayLine.NEAR.name, todayEpochDay - 7, todayEpochDay - 7, 1),
+                TodayImpressionEntity(2, TodayLine.NEAR.name, todayEpochDay - 8, todayEpochDay - 8, 1),
+                TodayImpressionEntity(3, TodayLine.NEAR.name, todayEpochDay, todayEpochDay, 1),
+                TodayImpressionEntity(10, TodayLine.REUNION.name, todayEpochDay - 10, todayEpochDay - 10, 1),
+                TodayImpressionEntity(11, TodayLine.REUNION.name, todayEpochDay, todayEpochDay, 1),
+                TodayImpressionEntity(20, TodayLine.TIDY.name, todayEpochDay - 1, todayEpochDay - 1, 3),
+                TodayImpressionEntity(21, TodayLine.TIDY.name, todayEpochDay, todayEpochDay, 3),
+                TodayImpressionEntity(22, TodayLine.TIDY.name, todayEpochDay - 30, todayEpochDay - 30, 3)
+            ),
+            todayEpochDay,
+            offerTidy = false
+        )
+
+        assertEquals(setOf(1L), history.nearSeen)
+        assertEquals(mapOf(10L to todayEpochDay - 10), history.reunionLastShown)
+        assertEquals(setOf(11L), history.reunionShownToday)
+        assertEquals(setOf(20L), history.tidySnoozed)
+        assertFalse(history.offerTidy)
+    }
+
     private fun showToday(library: List<PhotoItemEntity>, onTrash: (List<PhotoItemEntity>) -> Unit = {}) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
@@ -188,6 +217,35 @@ class TodayIssueTest {
         assertEquals(3, edition.picks.single { it.year == 2021 }.defaultOffset)
         assertFalse(edition.picks.flatMap { it.days.values.flatten() }.any { it.id == 2L })
         assertTrue(edition.picks.flatMap { it.days.values.flatten() }.any { it.id == 1L })
+    }
+
+    @Test
+    fun nearDefaultsToNearestUnseenOffsetAndSelectsUnseenPhotoWithinDay() {
+        val today = CalendarDay(2026, 12, 26)
+        val yesterday = datePhoto(1, LocalDate.of(2024, 12, 25))
+        val tomorrow = datePhoto(2, LocalDate.of(2024, 12, 27))
+        val oneUnseenOffset = TodayCurator.curate(
+            listOf(yesterday, tomorrow),
+            today,
+            seen = setOf(yesterday.id)
+        )!!
+        assertEquals(1, oneUnseenOffset.picks.single().defaultOffset)
+
+        val allSeen = TodayCurator.curate(
+            listOf(yesterday, tomorrow),
+            today,
+            seen = setOf(yesterday.id, tomorrow.id)
+        )!!
+        assertEquals(-1, allSeen.picks.single().defaultOffset)
+
+        val bestSeen = photo(3, 2024, 12, 26, quality = 99)
+        val secondUnseen = photo(4, 2024, 12, 26, quality = 40)
+        val withinDay = TodayCurator.curate(
+            listOf(bestSeen, secondUnseen),
+            today,
+            seen = setOf(bestSeen.id)
+        )!!
+        assertEquals(secondUnseen.id, withinDay.picks.single().photoAt(0).id)
     }
 
     @Test
@@ -317,6 +375,44 @@ class TodayIssueTest {
     }
 
     @Test
+    fun reunionHistoryRelaxesAndOnlyExcludesTodayShownPhotosWhenShuffling() {
+        val today = CalendarDay(2026, 12, 26)
+        val now = at(today.year, today.month, today.day)
+        val photos = reunionPhotos() + photo(5, 2024, 9, 5, labels = "FOOD")
+        val shownToday = TodayHistory(reunionShownToday = setOf(1L))
+
+        val unshuffled = TodayCurator.issue(photos, today, now, history = shownToday).reunion!!
+        assertTrue(unshuffled.photos.any { it.id == 1L })
+
+        val directFiltered = TodayCurator.reunion(
+            photos,
+            today,
+            now,
+            exclusions,
+            emptySet(),
+            shuffle = 1,
+            mutedThemes = emptySet(),
+            extraBlockedIds = shownToday.reunionShownToday
+        )!!
+        assertFalse(directFiltered.photos.any { it.id == 1L })
+
+        val shuffled = TodayCurator.issue(photos, today, now, shuffle = 1, history = shownToday).reunion!!
+        assertFalse("shuffled ids=${shuffled.photos.map { it.id }}", shuffled.photos.any { it.id == 1L })
+
+        val shownTenDaysAgo = TodayHistory(
+            reunionLastShown = mapOf(1L to today.epochDay() - 10L)
+        )
+        val recentFiltered = TodayCurator.issue(photos, today, now, history = shownTenDaysAgo).reunion!!
+        assertFalse(recentFiltered.photos.any { it.id == 1L })
+
+        val tinyLibrary = photos.take(4)
+        val allShownRecently = TodayHistory(
+            reunionLastShown = tinyLibrary.associate { it.id to today.epochDay() - 10L }
+        )
+        assertNotNull(TodayCurator.issue(tinyLibrary, today, now, history = allShownRecently).reunion)
+    }
+
+    @Test
     fun tidyPrefersUserPinnedKeepAndExcludesFavoritesAndKeptMembers() {
         val now = at(2026, 12, 1)
         val tidy = TodayCurator.tidy(
@@ -387,6 +483,32 @@ class TodayIssueTest {
     }
 
     @Test
+    fun tidySnoozesCandidatesAndSkipsAllSnoozedBursts() {
+        val now = at(2026, 12, 1)
+        val burst = listOf(
+            photo(10, 2025, 1, 1, burst = "first", best = true, bytes = 10_000),
+            photo(11, 2025, 1, 1, burst = "first", bytes = 9_000),
+            photo(12, 2025, 1, 1, burst = "first", bytes = 8_000),
+            photo(20, 2025, 2, 1, burst = "second", best = true, bytes = 2_000),
+            photo(21, 2025, 2, 1, burst = "second", bytes = 1_000)
+        )
+        val nextBurst = TodayCurator.tidy(burst, now, snoozed = setOf(11L, 12L))!!
+        assertEquals(TidyKind.BURST, nextBurst.kind)
+        assertEquals(setOf(21L), nextBurst.candidates.map { it.id }.toSet())
+
+        val screenshots = (30L..41L).map { id ->
+            photo(id, 2025, 5, (id - 29).toInt(), subtype = MediaSubtype.SCREENSHOT)
+        }
+        val screenshotFallback = TodayCurator.tidy(
+            burst + screenshots,
+            now,
+            snoozed = setOf(11L, 12L, 21L)
+        )!!
+        assertEquals(TidyKind.OLD_SCREENSHOTS, screenshotFallback.kind)
+        assertEquals((30L..41L).toList(), screenshotFallback.candidates.map { it.id })
+    }
+
+    @Test
     fun mutedThemePreferencesExpireAfterNinetyDaysAndSkipChance() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
@@ -396,6 +518,30 @@ class TodayIssueTest {
         prefs.mute("chance", now)
         assertEquals(setOf("scene:FOOD"), prefs.mutedThemes(now + 30L * 86_400_000L))
         assertTrue(prefs.mutedThemes(now + 91L * 86_400_000L).isEmpty())
+    }
+
+    @Test
+    fun tidyBackoffCountsIgnoredDaysAndActionResetsTheStreak() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val preferences = TodayPreferences(context)
+        val day = CalendarDay(2026, 12, 1).epochDay()
+
+        assertTrue(preferences.offerTidy(day))
+        preferences.recordTidyShown(day)
+        preferences.recordTidyShown(day)
+        assertTrue(preferences.offerTidy(day + 1))
+        preferences.recordTidyShown(day + 1)
+        assertTrue(preferences.offerTidy(day + 2))
+        preferences.recordTidyShown(day + 2)
+        preferences.recordTidyShown(day + 3)
+
+        assertTrue(preferences.offerTidy(day + 3))
+        assertFalse(preferences.offerTidy(day + 4))
+        assertTrue(preferences.offerTidy(day + 6))
+        preferences.recordTidyAction(day + 6)
+        assertEquals(0, context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).getInt("tidy_ignored_streak", -1))
+        assertTrue(preferences.offerTidy(day + 7))
     }
 
     @Test

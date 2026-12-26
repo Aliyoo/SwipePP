@@ -20,9 +20,14 @@ import com.example.data.FlipYearDatabase
 import com.example.data.PhotoItemEntity
 import com.example.data.localEpochDayAtMillis
 import com.example.data.visibleCleanupStreak
+import com.example.ui.CalendarDay
+import com.example.ui.TodayCurator
+import com.example.ui.TodayEditionKind
+import com.example.ui.TodayHistory
 import com.example.ui.DateRangeFilter
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.components.formatStorageSize
+import com.example.ui.screens.today.todayNearTitle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DarkGround
 import com.example.ui.theme.darkPaletteFor
@@ -168,16 +173,28 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val month = now.get(Calendar.MONTH) + 1
         val day = now.get(Calendar.DAY_OF_MONTH)
         val todayDateKey = DateRangeFilter.encodeDateKey(currentYear, month, day)
+        val today = CalendarDay(currentYear, month, day)
+        val todayEpochDay = today.epochDay()
 
         val exclusions = readMemoryReviewExclusions(context)
-        val rawOnThisDay = dao.getOnThisDayWidgetCandidates(month, day, currentYear, limit = 200)
-        val curatedOnThisDay = WidgetCurator.curateCandidates(rawOnThisDay, exclusions)
-        val isMemoryMode = curatedOnThisDay.isNotEmpty()
-        val candidates = if (isMemoryMode) {
-            curatedOnThisDay
-        } else {
-            WidgetCurator.curateCandidates(dao.getRecentWidgetCandidates(limit = 40), exclusions)
+        val nearSeen = TodayHistory.from(
+            dao.getTodayImpressionsSince(todayEpochDay - 7L),
+            todayEpochDay,
+            offerTidy = true
+        ).nearSeen
+        val months = listOf(if (month == 1) 12 else month - 1, month, if (month == 12) 1 else month + 1)
+        val edition = TodayCurator.curate(
+            dao.getTodayNearWidgetPool(currentYear, months),
+            today,
+            exclusions,
+            nearSeen
+        )
+        val nearEdition = edition?.takeIf {
+            it.kind == TodayEditionKind.NEAR_DAYS || it.kind == TodayEditionKind.SAME_MONTH
         }
+        val memoryPicks = nearEdition?.picks.orEmpty()
+        val candidates = WidgetCurator.todayNearMemoryCandidates(edition)
+            ?: WidgetCurator.curateCandidates(dao.getRecentWidgetCandidates(limit = 40), exclusions)
 
         val stats = dao.getCleanupStatsSync() ?: CleanupStatsEntity()
         val cleanupPrefs = context.getSharedPreferences(CLEANUP_PREFS, Context.MODE_PRIVATE)
@@ -202,8 +219,11 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             day = day,
             todayDateKey = todayDateKey,
             candidates = candidates,
-            isMemoryMode = isMemoryMode,
-            memoryTotalCount = if (isMemoryMode) curatedOnThisDay.size else 0,
+            isMemoryMode = nearEdition != null,
+            memoryTotalCount = nearEdition?.totalCount ?: 0,
+            kind = nearEdition?.kind,
+            pickYears = memoryPicks.map { it.year },
+            defaultOffsets = memoryPicks.map { it.defaultOffset },
             freedBytes = stats.totalPurgedBytes,
             cleanupStreakDays = visibleCleanupStreak(
                 storedStreak = stats.cleanedStreakDays,
@@ -235,13 +255,27 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val palette = state?.palette ?: WidgetCurator.resolvePalette(AppThemeMode.SYSTEM, false)
         val isMemoryMode = state?.isMemoryMode == true && state.memoryTotalCount > 0
         val candidateCount = state?.candidates?.size ?: 0
-        val dateStamp = if (state != null) {
+        val dateStamp = if (isMemoryMode && selectedPhoto != null) {
+            String.format(Locale.US, "%02d.%02d", selectedPhoto.month, selectedPhoto.day)
+        } else if (state != null) {
             String.format(Locale.US, "%02d.%02d", state.month, state.day)
         } else {
             context.getString(R.string.widget_preview_date)
         }
 
-        val title = context.getString(
+        val memoryTitle = if (isMemoryMode && selectedPhoto != null && state?.kind != null) {
+            todayNearTitle(
+                context.resources,
+                state.kind,
+                state.pickYears.getOrNull(selectedIndex) ?: selectedPhoto.year,
+                state.defaultOffsets.getOrNull(selectedIndex) ?: 0,
+                CalendarDay(state.currentYear, state.month, state.day),
+                selectedPhoto
+            )
+        } else {
+            null
+        }
+        val title = memoryTitle ?: context.getString(
             if (isMemoryMode) R.string.widget_memory_title else R.string.widget_today_title
         )
         val place = selectedPhoto?.locationName?.trim()?.takeIf { it.isNotEmpty() }
@@ -559,6 +593,9 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         val candidates: List<PhotoItemEntity>,
         val isMemoryMode: Boolean,
         val memoryTotalCount: Int,
+        val kind: TodayEditionKind?,
+        val pickYears: List<Int>,
+        val defaultOffsets: List<Int>,
         val freedBytes: Long,
         val cleanupStreakDays: Int,
         val showCleanupStreak: Boolean,

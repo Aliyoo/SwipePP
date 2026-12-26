@@ -45,10 +45,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.R
 import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
+import com.example.data.TodayImpressionEntity
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
 import com.example.ui.LocalFloatingDockInset
 import com.example.ui.TodayCurator
+import com.example.ui.TodayHistory
+import com.example.ui.TodayLine
 import com.example.ui.TodayPreferences
 import com.example.ui.TodayTidy
 import com.example.ui.TidyKind
@@ -80,6 +83,10 @@ fun TodayScreen(
     onTrash: (List<PhotoItemEntity>) -> Unit,
     onKeep: (List<PhotoItemEntity>) -> Unit,
     onRequestMediaPermission: () -> Unit,
+    loadImpressions: suspend (Long) -> List<TodayImpressionEntity> = { emptyList() },
+    onRecordImpressions: (TodayLine, List<Long>, Long) -> Unit = { _, _, _ -> },
+    focusPhotoId: Long? = null,
+    onFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -102,10 +109,14 @@ fun TodayScreen(
     var viewedIds by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var currentNearPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
     var hasResumed by rememberSaveable { mutableStateOf(false) }
+    var historyLoadKey by remember { mutableStateOf(0) }
+    var history by remember { mutableStateOf<TodayHistory?>(null) }
+    var focusNearYear by remember { mutableStateOf<Int?>(null) }
 
     LifecycleResumeEffect(Unit) {
         if (hasResumed) {
             today = CalendarDay.today()
+            history = null
             exclusions = loadMemoryReviewExclusions(context)
             mutedThemes = preferences.mutedThemes(System.currentTimeMillis())
             frozenTidyIds = null
@@ -117,9 +128,16 @@ fun TodayScreen(
             doneAction = null
             doneCount = 0
             doneBytes = 0L
+            historyLoadKey += 1
         }
         hasResumed = true
         onPauseOrDispose {}
+    }
+
+    LaunchedEffect(historyLoadKey, today) {
+        val todayEpochDay = today.epochDay()
+        val rows = loadImpressions(todayEpochDay)
+        history = TodayHistory.from(rows, todayEpochDay, preferences.offerTidy(todayEpochDay))
     }
 
     val photos = remember(
@@ -129,22 +147,34 @@ fun TodayScreen(
         uiState.mediaAccessLevel,
         uiState.mediaFilter
     ) { uiState.activePhotosForCurrentFilter() }
-    val issue = remember(photos, today, exclusions, shuffle, mutedThemes) {
-        TodayCurator.issue(photos, today, System.currentTimeMillis(), exclusions, shuffle, mutedThemes)
+    val issue = remember(photos, today, exclusions, shuffle, mutedThemes, history) {
+        history?.let {
+            TodayCurator.issue(
+                photos,
+                today,
+                System.currentTimeMillis(),
+                exclusions,
+                shuffle,
+                mutedThemes,
+                it
+            )
+        }
     }
-    val visibleTidy = frozenTidyIds?.let { ids ->
-        val byId = photos.associateBy { it.id }
-        TodayTidy(
-            kind = runCatching { TidyKind.valueOf(frozenTidyKind ?: issue.tidy?.kind?.name.orEmpty()) }
-                .getOrDefault(issue.tidy?.kind ?: TidyKind.BURST),
-            keep = frozenKeepId?.let(byId::get) ?: issue.tidy?.keep,
-            candidates = ids.mapNotNull(byId::get),
-            year = frozenTidyYear.takeIf { it > 0 } ?: issue.tidy?.year ?: 0,
-            month = frozenTidyMonth.takeIf { it > 0 } ?: issue.tidy?.month ?: 0
-        )
-    } ?: issue.tidy
-    LaunchedEffect(issue.tidy, frozenTidyIds) {
-        val tidy = issue.tidy
+    val visibleTidy = issue?.let { currentIssue ->
+        frozenTidyIds?.let { ids ->
+            val byId = photos.associateBy { it.id }
+            TodayTidy(
+                kind = runCatching { TidyKind.valueOf(frozenTidyKind ?: currentIssue.tidy?.kind?.name.orEmpty()) }
+                    .getOrDefault(currentIssue.tidy?.kind ?: TidyKind.BURST),
+                keep = frozenKeepId?.let(byId::get) ?: currentIssue.tidy?.keep,
+                candidates = ids.mapNotNull(byId::get),
+                year = frozenTidyYear.takeIf { it > 0 } ?: currentIssue.tidy?.year ?: 0,
+                month = frozenTidyMonth.takeIf { it > 0 } ?: currentIssue.tidy?.month ?: 0
+            )
+        } ?: currentIssue.tidy
+    }
+    LaunchedEffect(issue?.tidy, frozenTidyIds) {
+        val tidy = issue?.tidy ?: return@LaunchedEffect
         if (frozenTidyIds == null && tidy != null) {
             frozenTidyIds = tidy.candidates.map { it.id }
             frozenTidyKind = tidy.kind.name
@@ -156,11 +186,15 @@ fun TodayScreen(
     }
 
     val pages = remember(issue, frozenTidyIds) {
-        buildList {
-            if (issue.near != null) add(TodayPage.NEAR)
-            if (issue.reunion != null) add(TodayPage.REUNION)
-            if (visibleTidy != null) add(TodayPage.TIDY)
-            add(TodayPage.END)
+        if (issue == null) {
+            emptyList()
+        } else {
+            buildList {
+                if (issue.near != null) add(TodayPage.NEAR)
+                if (issue.reunion != null) add(TodayPage.REUNION)
+                if (visibleTidy != null) add(TodayPage.TIDY)
+                add(TodayPage.END)
+            }
         }
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -182,12 +216,22 @@ fun TodayScreen(
         viewedIds = (viewedIds + ids).distinct()
     }
 
-    LaunchedEffect(currentPage, selectedNearPhoto?.id, issue.reunion, issue.tidy) {
+    LaunchedEffect(currentPage, selectedNearPhoto?.id, issue?.reunion, visibleTidy) {
+        val currentIssue = issue ?: return@LaunchedEffect
         when (currentPage) {
-            TodayPage.NEAR -> selectedNearPhoto?.id?.let { markViewed(listOf(it)) }
-            TodayPage.REUNION -> issue.reunion?.photos?.map { it.id }?.let(::markViewed)
+            TodayPage.NEAR -> selectedNearPhoto?.id?.let {
+                markViewed(listOf(it))
+                onRecordImpressions(TodayLine.NEAR, listOf(it), today.epochDay())
+            }
+            TodayPage.REUNION -> currentIssue.reunion?.photos?.map { it.id }?.let {
+                markViewed(it)
+                onRecordImpressions(TodayLine.REUNION, it, today.epochDay())
+            }
             TodayPage.TIDY -> visibleTidy?.let { tidy ->
-                markViewed(tidy.candidates.map { it.id } + listOfNotNull(tidy.keep?.id))
+                val ids = tidy.candidates.map { it.id }
+                markViewed(ids + listOfNotNull(tidy.keep?.id))
+                onRecordImpressions(TodayLine.TIDY, ids, today.epochDay())
+                preferences.recordTidyShown(today.epochDay())
             }
             TodayPage.END -> Unit
         }
@@ -204,8 +248,33 @@ fun TodayScreen(
         selectedOffsetEntries = (offsetMap + (year to offset)).map { "${it.key}:${it.value}" }
     }
 
+    LaunchedEffect(focusPhotoId, issue?.near) {
+        val requestedId = focusPhotoId ?: return@LaunchedEffect
+        val currentIssue = issue ?: return@LaunchedEffect
+        val target = currentIssue.near?.picks?.firstNotNullOfOrNull { pick ->
+            pick.days.entries.firstOrNull { (_, pool) -> pool.any { it.id == requestedId } }
+                ?.let { (offset, _) -> pick.year to offset }
+        }
+        if (target == null) {
+            onFocusConsumed()
+            return@LaunchedEffect
+        }
+        val nearPage = pages.indexOf(TodayPage.NEAR)
+        if (nearPage < 0) {
+            onFocusConsumed()
+            return@LaunchedEffect
+        }
+        if (motion.reduced) pagerState.scrollToPage(nearPage)
+        else pagerState.animateScrollToPage(nearPage)
+        selectOffset(target.first, target.second)
+        focusNearYear = target.first
+        onFocusConsumed()
+    }
+
     Box(modifier.fillMaxSize().background(DecoGround).testTag("today_screen")) {
-        if (issue.isEmpty) {
+        if (issue == null) {
+            Unit
+        } else if (issue.isEmpty) {
             if (!uiState.isLoading) {
                 TodayEmpty(
                     needsAccess = uiState.mediaAccessLevel == MediaAccessLevel.NONE,
@@ -233,6 +302,10 @@ fun TodayScreen(
                             onOpenMonth = onOpenMonth,
                             isVisible = currentPage == TodayPage.NEAR,
                             onPhotoVisible = { currentNearPhotoId = it.id },
+                            focusYear = focusNearYear,
+                            onFocusYearApplied = { year ->
+                                if (focusNearYear == year) focusNearYear = null
+                            },
                             nextTitle = pages.getOrNull(pageIndex + 1)?.let(::titleResource)
                                 ?: R.string.today_end_title,
                             onNext = { jumpTo((pageIndex + 1).coerceAtMost(pages.lastIndex)) },
@@ -272,6 +345,7 @@ fun TodayScreen(
                             },
                             onTrash = { selected ->
                                 if (selected.isNotEmpty()) {
+                                    preferences.recordTidyAction(today.epochDay())
                                     doneCount = selected.size
                                     doneBytes = selected.sumOf { it.fileSizeBytes }
                                     doneAction = "trash"
@@ -279,6 +353,7 @@ fun TodayScreen(
                                 }
                             },
                             onKeep = { keepAll ->
+                                preferences.recordTidyAction(today.epochDay())
                                 doneCount = keepAll.size
                                 doneBytes = keepAll.sumOf { it.fileSizeBytes }
                                 doneAction = "keep"

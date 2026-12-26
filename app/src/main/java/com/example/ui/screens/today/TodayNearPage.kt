@@ -1,5 +1,6 @@
 package com.example.ui.screens.today
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -78,9 +80,21 @@ internal fun NearIssuePage(
     onPhotoVisible: (PhotoItemEntity) -> Unit,
     nextTitle: Int,
     onNext: () -> Unit,
+    focusYear: Int? = null,
+    onFocusYearApplied: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pagerState = rememberPagerState(pageCount = { edition.picks.size })
+    val resources = LocalContext.current.resources
+    LaunchedEffect(focusYear, edition.picks) {
+        val year = focusYear ?: return@LaunchedEffect
+        val targetIndex = edition.picks.indexOfFirst { it.year == year }.takeIf { it >= 0 }
+            ?: return@LaunchedEffect
+        if (pagerState.currentPage != targetIndex) {
+            pagerState.animateScrollToPage(targetIndex)
+        }
+        onFocusYearApplied(year)
+    }
     val pickIndex = pagerState.currentPage.coerceIn(edition.picks.indices)
     val pick = edition.picks[pickIndex]
     val offset = offsetMap[pick.year] ?: pick.defaultOffset
@@ -104,7 +118,7 @@ internal fun NearIssuePage(
                 }
             }
             TodayCaption(
-                title = todayTitle(edition.kind, pick, offset, today, photo),
+                title = todayNearTitle(resources, edition.kind, pick.year, offset, today, photo),
                 detail = todayDetail(photo),
                 detailCount = pick.days[offset].orEmpty().size,
                 ink = if (fullBleed) OnPhoto else DecoInkOnGround,
@@ -345,27 +359,27 @@ private fun anniversaryDay(year: Int, today: CalendarDay, offset: Int): Int =
         get(java.util.Calendar.DAY_OF_MONTH)
     }
 
-@Composable
-private fun todayTitle(
+internal fun todayNearTitle(
+    resources: Resources,
     kind: TodayEditionKind,
-    pick: TodayPick,
+    pickYear: Int,
     offset: Int,
     today: CalendarDay,
     photo: PhotoItemEntity
 ): String {
-    val yearsAgo = chineseYearCount(today.year - pick.year, stringResource(R.string.today_numerals))
+    val yearsAgo = chineseYearCount(today.year - pickYear, resources.getString(R.string.today_numerals))
     return when (kind) {
         TodayEditionKind.NEAR_DAYS -> when (offset) {
-            0 -> stringResource(R.string.today_title_day, yearsAgo)
-            -1 -> stringResource(R.string.today_title_yesterday, yearsAgo)
-            1 -> stringResource(R.string.today_title_tomorrow, yearsAgo)
-            -2 -> stringResource(R.string.today_title_day_before, yearsAgo)
-            2 -> stringResource(R.string.today_title_day_after, yearsAgo)
-            -3, 3 -> stringResource(R.string.today_title_date, yearsAgo, photo.month, photo.day)
-            else -> stringResource(R.string.today_title_day, yearsAgo)
+            0 -> resources.getString(R.string.today_title_day, yearsAgo)
+            -1 -> resources.getString(R.string.today_title_yesterday, yearsAgo)
+            1 -> resources.getString(R.string.today_title_tomorrow, yearsAgo)
+            -2 -> resources.getString(R.string.today_title_day_before, yearsAgo)
+            2 -> resources.getString(R.string.today_title_day_after, yearsAgo)
+            -3, 3 -> resources.getString(R.string.today_title_date, yearsAgo, photo.month, photo.day)
+            else -> resources.getString(R.string.today_title_day, yearsAgo)
         }
-        TodayEditionKind.SAME_MONTH -> stringResource(R.string.today_title_month, yearsAgo)
-        TodayEditionKind.LATEST -> stringResource(R.string.today_title_latest)
+        TodayEditionKind.SAME_MONTH -> resources.getString(R.string.today_title_month, yearsAgo)
+        TodayEditionKind.LATEST -> resources.getString(R.string.today_title_latest)
     }
 }
 

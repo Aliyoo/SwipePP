@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FlipYearDatabase
+import com.example.data.TodayImpressionEntity
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -62,7 +63,7 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22, FlipYearDatabase.MIGRATION_22_23).allowMainThreadQueries().build()
+        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22, FlipYearDatabase.MIGRATION_22_23, FlipYearDatabase.MIGRATION_23_24).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -436,6 +437,18 @@ class SpaceLedgerMigrationTest {
             assertEquals(emptyList<Any>(), dao.getSubjectClusters())
             assertEquals(1, dao.countPendingSubjectPhotos(8, 1, includeDevice = false))
             assertEquals("PET", dao.getPhotosByIds(listOf(60L)).single().contentLabels)
+        }
+    }
+
+    @Test
+    fun v23UpgradeCreatesTodayImpressionsTableAndIndex() = runTest {
+        val name = "today-impressions-v23"
+        schemaFixture(name, version = 23) {}
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            assertEquals(emptyList<TodayImpressionEntity>(), dao.getTodayImpressionsSince(0L))
+            dao.recordTodayImpressions("NEAR", listOf(5L), 100L)
+            assertEquals(TodayImpressionEntity(5L, "NEAR", 100L, 100L, 1), dao.getTodayImpressionsSince(100L).single())
         }
     }
 }
