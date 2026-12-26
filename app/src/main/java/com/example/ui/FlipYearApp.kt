@@ -1067,8 +1067,19 @@ fun FlipYearApp(
                                         )
                                     )
                                 },
+                                onOpenReunionPhoto = { photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.RANDOM,
+                                            focusPhotoId = photo.id,
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
                                 onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
                                 onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                onTrash = viewModel::bulkTrashPhotos,
+                                onKeep = { viewModel.bulkKeepPhotos(it) },
                                 onRequestMediaPermission = requestMediaAccess
                             )
                         }

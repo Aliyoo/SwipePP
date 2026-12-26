@@ -1,7 +1,5 @@
 package com.example.ui.screens.cleaner
 
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.blur
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
@@ -75,6 +73,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.InlineVideoPlayer
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoMat
 import com.example.ui.components.isMachineGeneratedFilename
 import com.example.ui.components.formatStorageSize
 import com.example.ui.theme.DecoDisplayFontFamily
@@ -88,8 +87,8 @@ import com.example.ui.theme.MotionTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.absoluteValue
 
 private const val COMMIT_UNMOUNT_GRACE_MS = 320L
 
@@ -417,7 +416,7 @@ internal fun ModernArcSwipeCard(
                     .clip(RoundedCornerShape(2.dp))
                     .border(1.dp, decoGold.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
             ) {
-                PhotoMat(item.primaryPhoto)
+                PhotoMat(item.primaryPhoto, Modifier.fillMaxSize(), "cleaner_photo_mat")
                 if (item.primaryPhoto.isVideo && isFocused && isVideoPlaybackActive) {
                     InlineVideoPlayer(
                         photo = item.primaryPhoto,
@@ -684,29 +683,6 @@ internal fun ModernArcSwipeCard(
  * Fills whatever the uncropped photo leaves open with the photo's own colours. The tiny decode is
  * already soft when enlarged, so Android 11 and older still get a wash without RenderEffect.
  */
-@Composable
-private fun PhotoMat(photo: PhotoItemEntity) {
-    val cardAspect = 0.75f
-    val fillsCard = photo.widthPx > 0 && photo.heightPx > 0 &&
-        (photo.widthPx.toFloat() / photo.heightPx - cardAspect).absoluteValue < 0.02f
-    if (fillsCard) return
-    Box(Modifier.fillMaxSize().clipToBounds().testTag("cleaner_photo_mat")) {
-        PhotoArtwork(
-            photo = photo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            showVideoBadge = false,
-            showFormatBadge = false,
-            downsampleTier = ImageDownsampleTier.AMBIENT_BLUR,
-            targetSizePx = 32,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { scaleX = 1.2f; scaleY = 1.2f }
-                .blur(28.dp)
-        )
-        Box(Modifier.fillMaxSize().background(DecoScrimInk.copy(alpha = 0.30f)))
-    }
-}
 
 @Composable
 private fun CardNote(text: String) {

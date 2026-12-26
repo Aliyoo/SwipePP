@@ -58,14 +58,14 @@ class QuietTodayTest {
             listOf(photo(1, 2024, 12, 26), photo(2, 2019, 12, 26, 40), photo(3, 2019, 12, 26, 95), photo(4, 2026, 12, 26)),
             today
         )!!
-        assertEquals(TodayEditionKind.ON_THIS_DAY, edition.kind)
+        assertEquals(TodayEditionKind.NEAR_DAYS, edition.kind)
         assertEquals(listOf(3L, 1L), edition.photos.map { it.id })
         assertEquals(3, edition.totalCount)
     }
 
     @Test
-    fun todayWidensToWeekThenMonthThenLatest() {
-        assertEquals(TodayEditionKind.SAME_WEEK, TodayCurator.curate(listOf(photo(1, 2022, 12, 24)), today)!!.kind)
+    fun todayWidensToNearDaysThenMonthThenLatest() {
+        assertEquals(TodayEditionKind.NEAR_DAYS, TodayCurator.curate(listOf(photo(1, 2022, 12, 24)), today)!!.kind)
         assertEquals(TodayEditionKind.SAME_MONTH, TodayCurator.curate(listOf(photo(1, 2022, 12, 2)), today)!!.kind)
         assertEquals(TodayEditionKind.LATEST, TodayCurator.curate(listOf(photo(1, 2022, 5, 2)), today)!!.kind)
         assertNull(TodayCurator.curate(emptyList(), today))
@@ -74,7 +74,7 @@ class QuietTodayTest {
     @Test
     fun sameWeekCrossesTheYearBoundary() {
         val newYear = CalendarDay(2026, 1, 1)
-        assertEquals(TodayEditionKind.SAME_WEEK, TodayCurator.curate(listOf(photo(1, 2024, 12, 30)), newYear)!!.kind)
+        assertEquals(TodayEditionKind.NEAR_DAYS, TodayCurator.curate(listOf(photo(1, 2024, 12, 30)), newYear)!!.kind)
     }
 
     @Test
