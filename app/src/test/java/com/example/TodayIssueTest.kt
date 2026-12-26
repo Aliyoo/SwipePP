@@ -157,6 +157,7 @@ class TodayIssueTest {
         val result = TodayCurator.reunion(
             reunionPhotos(),
             CalendarDay(2026, 12, 26),
+            at(2026, 12, 26),
             exclusions,
             emptySet(),
             shuffle = 1,
@@ -176,16 +177,36 @@ class TodayIssueTest {
     @Test
     fun reunionSelectionIsDeterministicForTodayAndShuffle() {
         val data = reunionPhotos()
-        val first = TodayCurator.reunion(data, CalendarDay(2026, 12, 26), exclusions, emptySet(), 19, emptySet())
-        val second = TodayCurator.reunion(data.reversed(), CalendarDay(2026, 12, 26), exclusions, emptySet(), 19, emptySet())
+        val first = TodayCurator.reunion(data, CalendarDay(2026, 12, 26), at(2026, 12, 26), exclusions, emptySet(), 19, emptySet())
+        val second = TodayCurator.reunion(data.reversed(), CalendarDay(2026, 12, 26), at(2026, 12, 26), exclusions, emptySet(), 19, emptySet())
         assertEquals(first?.themeKey, second?.themeKey)
         assertEquals(first?.photos?.map { it.id }, second?.photos?.map { it.id })
     }
 
     @Test
+    fun reunionExcludesRecentPhotosButAllowsCurrentYearPhotosOlderThanThirtyDays() {
+        val now = at(2026, 12, 26)
+        val photos = reunionPhotos() +
+            photo(5, 2026, 10, 27, labels = "FOOD") +
+            photo(6, 2026, 12, 6, labels = "FOOD")
+        val result = TodayCurator.reunion(
+            photos,
+            CalendarDay(2026, 12, 26),
+            now,
+            exclusions,
+            emptySet(),
+            shuffle = 0,
+            mutedThemes = emptySet()
+        )!!
+        assertTrue(result.photos.any { it.id == 5L })
+        assertFalse(result.photos.any { it.id == 6L })
+    }
+
+    @Test
     fun mutedThemesAreSkippedAndExcludeIdsAndScreenshotsNeverAppear() {
         val muted = TodayCurator.reunion(
-            reunionPhotos(), CalendarDay(2026, 12, 26), exclusions, emptySet(), 0, setOf("scene:FOOD")
+            reunionPhotos(), CalendarDay(2026, 12, 26), at(2026, 12, 26), exclusions,
+            emptySet(), 0, setOf("scene:FOOD")
         )!!
         assertEquals(ReunionKind.CHANCE, muted.kind)
 
@@ -195,6 +216,7 @@ class TodayIssueTest {
         val result = TodayCurator.reunion(
             photos,
             CalendarDay(2026, 12, 26),
+            at(2026, 12, 26),
             exclusions,
             excludeIds = setOf(1L),
             shuffle = 2,
@@ -213,10 +235,14 @@ class TodayIssueTest {
         )
         assertEquals(
             ReunionKind.CHANCE,
-            TodayCurator.reunion(sameYear, CalendarDay(2026, 12, 26), exclusions, emptySet(), 0, emptySet())!!.kind
+            TodayCurator.reunion(
+                sameYear, CalendarDay(2026, 12, 26), at(2026, 12, 26), exclusions, emptySet(), 0, emptySet()
+            )!!.kind
         )
         assertNull(
-            TodayCurator.reunion(sameYear.take(2), CalendarDay(2026, 12, 26), exclusions, emptySet(), 0, emptySet())
+            TodayCurator.reunion(
+                sameYear.take(2), CalendarDay(2026, 12, 26), at(2026, 12, 26), exclusions, emptySet(), 0, emptySet()
+            )
         )
     }
 
@@ -240,29 +266,31 @@ class TodayIssueTest {
 
     @Test
     fun tidyScreenshotsApplyAgeReceiptDocumentAndMonthRules() {
-        val nowDate = LocalDate.of(2026, 1, 10)
+        val nowDate = LocalDate.of(2026, 1, 30)
         val now = nowDate.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun dated(id: Long, date: LocalDate, score: Int = 0, labels: String = "") =
             photo(
                 id, date.year, date.monthValue, date.dayOfMonth,
                 subtype = MediaSubtype.SCREENSHOT, ocrScore = score, labels = labels
             )
-        val photos = listOf(
-            dated(1, LocalDate.of(2025, 10, 1)),
-            dated(2, LocalDate.of(2025, 10, 2)),
-            dated(3, LocalDate.of(2025, 10, 3)),
-            dated(4, LocalDate.of(2025, 4, 1)),
-            dated(5, LocalDate.of(2025, 4, 2)),
-            dated(6, nowDate.minusDays(89)),
-            dated(7, LocalDate.of(2025, 8, 1), score = 50),
-            dated(8, LocalDate.of(2025, 7, 1), labels = SmartCategory.DOCUMENT.key)
+        val october = (1L..15L).map { id ->
+            dated(id, LocalDate.of(2025, 10, 1).plusDays(id - 1))
+        }
+        val photos = october + listOf(
+            dated(20, LocalDate.of(2025, 4, 1)),
+            dated(21, LocalDate.of(2025, 4, 2)),
+            dated(22, LocalDate.of(2025, 4, 3)),
+            dated(30, nowDate.minusDays(89)),
+            dated(31, LocalDate.of(2025, 8, 1), score = 50),
+            dated(32, LocalDate.of(2025, 7, 1), labels = SmartCategory.DOCUMENT.key)
         )
         val tidy = TodayCurator.tidy(photos, now)!!
         assertEquals(TidyKind.OLD_SCREENSHOTS, tidy.kind)
         assertEquals(2025, tidy.year)
         assertEquals(10, tidy.month)
-        assertEquals(setOf(1L, 2L, 3L), tidy.candidates.map { it.id }.toSet())
-        assertNull(TodayCurator.tidy(photos.drop(0).filter { it.id >= 6L }, now))
+        assertEquals(12, tidy.candidates.size)
+        assertEquals((1L..12L).toList(), tidy.candidates.map { it.id })
+        assertNull(TodayCurator.tidy(photos.filter { it.id >= 30L }, now))
     }
 
     @Test
@@ -340,5 +368,39 @@ class TodayIssueTest {
         composeRule.runOnIdle {
             assertEquals(setOf(3L, 6L), trashed.map { it.id }.toSet())
         }
+    }
+
+    @Test
+    fun verticalSwipeUpOnTodayPagerShowsReunion() {
+        val today = CalendarDay.today()
+        val library = listOf(
+            photo(1, today.year - 1, today.month, today.day),
+            photo(10, today.year - 2, 4, 1, labels = "FOOD"),
+            photo(11, today.year - 3, 5, 2, labels = "FOOD"),
+            photo(12, today.year - 2, 6, 3, labels = "FOOD")
+        )
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                TodayScreen(
+                    uiState = FlipYearUiState(
+                        isLoading = false,
+                        mediaAccessLevel = MediaAccessLevel.FULL,
+                        allPhotos = library,
+                        allAccessiblePhotos = library
+                    ),
+                    onOpenMemory = {},
+                    onOpenReunionPhoto = {},
+                    onOpenMonth = { _, _ -> },
+                    onOpenYearbook = {},
+                    onTrash = {},
+                    onKeep = {},
+                    onRequestMediaPermission = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_reunion").assertIsDisplayed()
     }
 }

@@ -67,6 +67,7 @@ data class TodayIssue(val near: TodayEdition?, val reunion: TodayReunion?, val t
 object TodayCurator {
     private const val DAY_MILLIS = 86_400_000L
     private const val NEAR_RADIUS_DAYS = 3L
+    private const val REUNION_MIN_AGE_DAYS = 30L
     private const val OLD_SCREENSHOT_AGE_DAYS = 90L
     private val reunionCategories = setOf(
         SmartCategory.FOOD, SmartCategory.DRINK, SmartCategory.PET, SmartCategory.ANIMAL,
@@ -87,7 +88,7 @@ object TodayCurator {
         val excluded = near?.picks.orEmpty().flatMap { it.days.values.flatten() }.mapTo(mutableSetOf()) { it.id }
         return TodayIssue(
             near = near,
-            reunion = reunion(photos, today, exclusions, excluded, shuffle, mutedThemes),
+            reunion = reunion(photos, today, nowMillis, exclusions, excluded, shuffle, mutedThemes),
             tidy = tidy(photos, nowMillis)
         )
     }
@@ -141,6 +142,7 @@ object TodayCurator {
     fun reunion(
         photos: List<PhotoItemEntity>,
         today: CalendarDay,
+        nowMillis: Long,
         exclusions: MemoryReviewExclusions,
         excludeIds: Set<Long>,
         shuffle: Int,
@@ -148,7 +150,7 @@ object TodayCurator {
     ): TodayReunion? {
         val eligible = photos.filter { photo ->
             isLive(photo) &&
-                photo.year < today.year &&
+                photo.takenAtMillis < nowMillis - REUNION_MIN_AGE_DAYS * DAY_MILLIS &&
                 !photo.isMemoryReviewBlocked(exclusions) &&
                 !YearbookCoverCurator.isLikelyScreenshotOrUtility(photo) &&
                 !photo.isVideo &&
@@ -232,7 +234,7 @@ object TodayCurator {
             .sortedWith(compareByDescending<Map.Entry<Pair<Int, Int>, List<PhotoItemEntity>>> { it.value.size }
                 .thenBy { it.key.first }.thenBy { it.key.second })
             .firstOrNull() ?: return null
-        val oldestFirst = selectedMonth.value.sortedWith(compareBy({ it.takenAtMillis }, { it.id })).take(24)
+        val oldestFirst = selectedMonth.value.sortedWith(compareBy({ it.takenAtMillis }, { it.id })).take(12)
         return TodayTidy(TidyKind.OLD_SCREENSHOTS, null, oldestFirst, selectedMonth.key.first, selectedMonth.key.second)
     }
 

@@ -1277,7 +1277,6 @@
     <string name="today_tidy_done_title">这一件理好了</string>
     <string name="today_tidy_done_kept_title">都留下了</string>
     <string name="today_tidy_done_moved">移出 %1$d 张，约 %2$s</string>
-    <string name="today_tidy_screenshots_more">还有 %1$d 张</string>
     <string name="today_selected">已选</string>
     <string name="today_not_selected">未选</string>
     <string name="today_tidy_thumb_keep_cd">%1$s，当前留下</string>

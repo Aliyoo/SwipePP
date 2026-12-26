@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -60,6 +59,7 @@ import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoMat
 import com.example.ui.components.formatEditorialPhotoTitle
+import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.FittedArtText
 import com.example.ui.screens.issue.TreasureSeal
 import com.example.ui.screens.IssueLip
@@ -122,7 +122,7 @@ internal fun ReunionIssuePage(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
             )
-            ReunionMosaic(reunion.photos, onOpenPhoto, Modifier.weight(1f).fillMaxWidth())
+            ReunionMosaic(reunion.photos, onOpenPhoto, Modifier.fillMaxWidth())
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -430,15 +430,6 @@ private fun ScreenshotTidyGrid(
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        val remaining = candidates.size - visible.size
-        if (remaining > 0) {
-            Text(
-                stringResource(R.string.today_tidy_screenshots_more, remaining),
-                style = DecoType.Meta,
-                color = DecoInkOnGround.copy(alpha = 0.72f),
-                modifier = Modifier.heightIn(min = 24.dp)
-            )
-        }
     }
 }
 
@@ -519,11 +510,7 @@ internal fun EndIssuePage(
                     )
                     FittedArtText(
                         text = newest.year.toString(),
-                        baseStyle = TextStyle(
-                            fontFamily = DecoDisplayFontFamily,
-                            fontSize = 50.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
+                        baseStyle = EditorialText.serif(50.sp),
                         maxFontSize = 50.sp,
                         minFontSize = 24.sp,
                         color = Color.White,
