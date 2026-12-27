@@ -100,6 +100,7 @@ import com.example.ui.theme.DecoGroundDeep
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
+import com.example.ui.theme.DecoThemeScrim
 import com.example.ui.theme.DecoVerm
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalMotion
@@ -551,8 +552,10 @@ fun IssueCover(
         CollageBackdropStyle.EDITION -> !isDarkTheme
     }
     val useDarkOverlay = !isLightCollageSurface
-    val collageEditionColor = if (isDarkTheme) Color(0xFF0E211D) else Color(0xFFEDE6D6)
-    val surfaceBg = if (useDarkOverlay) Color(0xFF0E211D) else Color(0xFFEDE6D6)
+    val darkCoverBase = DecoGroundDeep
+    val darkCoverScrim = DecoThemeScrim
+    val collageEditionColor = if (isDarkTheme) darkCoverBase else Color(0xFFEDE6D6)
+    val surfaceBg = if (useDarkOverlay) darkCoverBase else Color(0xFFEDE6D6)
     val outerBorderColor = if (useDarkOverlay) {
         DecoGoldOnPhoto.copy(alpha = 0.56f)
     } else {
@@ -655,7 +658,7 @@ fun IssueCover(
                             showVideoBadge = false,
                             showFormatBadge = false,
                             downsampleTier = ImageDownsampleTier.HERO_CARD,
-                            containerColor = Color(0xFF0B1714)
+                            containerColor = darkCoverScrim
                         )
                     }
                 }
@@ -668,8 +671,8 @@ fun IssueCover(
                     .background(
                         if (useDarkOverlay) {
                             Brush.verticalGradient(
-                                0f to Color(0xAD07110F),
-                                0.44f to Color(0x3607110F),
+                                0f to darkCoverScrim.copy(alpha = 0.68f),
+                                0.44f to darkCoverScrim.copy(alpha = 0.21f),
                                 1f to Color.Transparent
                             )
                         } else {
@@ -690,10 +693,10 @@ fun IssueCover(
                         if (useDarkOverlay) {
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.30f to Color(0x3807110F),
-                                0.64f to Color(0xBA07110F),
-                                0.86f to Color(0xE8060F0D),
-                                1f to Color(0xF7050C0A)
+                                0.30f to darkCoverScrim.copy(alpha = 0.22f),
+                                0.64f to darkCoverScrim.copy(alpha = 0.73f),
+                                0.86f to darkCoverScrim.copy(alpha = 0.91f),
+                                1f to darkCoverScrim.copy(alpha = 0.97f)
                             )
                         } else {
                             Brush.verticalGradient(

@@ -9,24 +9,46 @@ import com.example.data.smarttag.SmartCategory
 import com.example.data.smarttag.smartCategories
 import com.example.data.textindex.PhotoTextSearchProcessor
 import java.util.Calendar
-import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.random.Random
 
 data class CalendarDay(val year: Int, val month: Int, val day: Int) {
-    /** Days since the epoch, independent of the device zone. */
-    fun epochDay(): Long = Calendar.getInstance(TimeZone.getTimeZone("UTC")).run {
-        clear()
-        set(year, month - 1, day)
-        timeInMillis.floorDiv(86_400_000L)
+    /** Days since the epoch (1970-01-01), independent of the device zone and without allocations. */
+    fun epochDay(): Long {
+        val y = year.toLong() - if (month <= 2) 1L else 0L
+        val era = (if (y >= 0L) y else y - 399L) / 400L
+        val yoe = y - era * 400L
+        val m = month.toLong()
+        val doy = (153L * (m + if (m > 2L) -3L else 9L) + 2L) / 5L + day.toLong() - 1L
+        val doe = yoe * 365L + yoe / 4L - yoe / 100L + doy
+        return era * 146_097L + doe - 719_468L
     }
 
     companion object {
         fun today(): CalendarDay = Calendar.getInstance().run {
             CalendarDay(get(Calendar.YEAR), get(Calendar.MONTH) + 1, get(Calendar.DAY_OF_MONTH))
         }
+
+        /** Inverse of [epochDay], converting days since 1970-01-01 back to a calendar date without allocations. */
+        fun fromEpochDay(epochDay: Long): CalendarDay {
+            val z = epochDay + 719_468L
+            val era = (if (z >= 0L) z else z - 146_096L) / 146_097L
+            val doe = z - era * 146_097L
+            val yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L
+            val y = yoe + era * 400L
+            val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+            val mp = (5L * doy + 2L) / 153L
+            val d = doy - (153L * mp + 2L) / 5L + 1L
+            val m = mp + if (mp < 10L) 3L else -9L
+            val year = y + if (m <= 2L) 1L else 0L
+            return CalendarDay(year.toInt(), m.toInt(), d.toInt())
+        }
     }
 }
+
+/** True only when a photo is unreviewed and not favorited, so Today tidy actions never trash protected memories. */
+fun PhotoItemEntity.isTidyRemovable(): Boolean =
+    photoStatus == PhotoStatus.UNREVIEWED && !isFavorite
 
 enum class TodayEditionKind { NEAR_DAYS, SAME_MONTH, LATEST }
 
@@ -181,14 +203,23 @@ object TodayCurator {
         val anniversaryDays = mutableMapOf<Int, MutableMap<Int, MutableList<PhotoItemEntity>>>()
         eligible.forEach { photo ->
             val taken = CalendarDay(photo.year, photo.month, photo.day).epochDay()
-            val nearest = (photo.year - 1..photo.year + 1)
-                .filter { it < today.year }
-                .map { year -> year to today.copy(year = year).epochDay() }
-                .minWithOrNull(compareBy<Pair<Int, Long>>({ abs(taken - it.second) }, { it.second }))
-                ?: return@forEach
-            val offset = (taken - nearest.second).toInt()
+            var bestYear = Int.MIN_VALUE
+            var bestTarget = 0L
+            var bestDiff = Long.MAX_VALUE
+            for (year in photo.year - 1..photo.year + 1) {
+                if (year >= today.year) continue
+                val target = CalendarDay(year, today.month, today.day).epochDay()
+                val diff = abs(taken - target)
+                if (diff < bestDiff || (diff == bestDiff && target < bestTarget)) {
+                    bestDiff = diff
+                    bestTarget = target
+                    bestYear = year
+                }
+            }
+            if (bestYear == Int.MIN_VALUE) return@forEach
+            val offset = (taken - bestTarget).toInt()
             if (abs(offset.toLong()) <= NEAR_RADIUS_DAYS) {
-                anniversaryDays.getOrPut(nearest.first) { mutableMapOf() }
+                anniversaryDays.getOrPut(bestYear) { mutableMapOf() }
                     .getOrPut(offset) { mutableListOf() }.add(photo)
             }
         }
@@ -293,7 +324,7 @@ object TodayCurator {
                         .thenBy { it.id }
                 ) ?: return@mapNotNull null
                 val candidates = group.filter {
-                    it.id != keep.id && it.id !in snoozed && it.photoStatus == PhotoStatus.UNREVIEWED && !it.isFavorite
+                    it.id != keep.id && it.id !in snoozed && it.isTidyRemovable()
                 }
                 if (candidates.isEmpty()) null else keep to candidates
             }
@@ -309,8 +340,7 @@ object TodayCurator {
         val screenshots = live.filter {
             it.mediaSubtypeKind in setOf(MediaSubtype.SCREENSHOT, MediaSubtype.LONG_SCREENSHOT) &&
                 it.takenAtMillis < cutoff &&
-                it.photoStatus == PhotoStatus.UNREVIEWED &&
-                !it.isFavorite &&
+                it.isTidyRemovable() &&
                 it.id !in snoozed &&
                 it.ocrReceiptScore < PhotoTextSearchProcessor.RECEIPT_DOCUMENT_THRESHOLD &&
                 SmartCategory.DOCUMENT !in it.smartCategories()

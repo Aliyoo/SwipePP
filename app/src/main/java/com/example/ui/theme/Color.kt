@@ -50,7 +50,8 @@ data class FlipYearPalette(
     val decoGold: Color,
     val decoVerm: Color,
     val decoVermInk: Color,
-    val decoMat: Color
+    val decoMat: Color,
+    val decoScrim: Color = Color(0xFF0D1814)
 )
 
 /**
@@ -148,17 +149,38 @@ val DarkFlipYearPalette = FlipYearPalette(
     decoGold = Color(0xFFC9A24A),
     decoVerm = Color(0xFF9E2A1D),
     decoVermInk = Color(0xFFF0705F),
-    decoMat = Color(0xFF17352F)
+    decoMat = Color(0xFF17352F),
+    decoScrim = Color(0xFF0D1814)
 )
 
 fun darkPaletteFor(ground: DarkGround): FlipYearPalette = when (ground) {
     DarkGround.INK_GREEN -> DarkFlipYearPalette
-    DarkGround.MIRROR_BLACK -> neutralDarkPalette(Color(0xFF0F1010), Color(0xFF090A0A), Color(0xFF191A1A))
-    DarkGround.WARM_CHARCOAL -> neutralDarkPalette(Color(0xFF1C1916), Color(0xFF151310), Color(0xFF27231E))
-    DarkGround.DEEP_INDIGO -> neutralDarkPalette(Color(0xFF121722), Color(0xFF0D111A), Color(0xFF1C2331))
+    DarkGround.MIRROR_BLACK -> neutralDarkPalette(
+        ground = Color(0xFF0F1010),
+        deep = Color(0xFF090A0A),
+        mat = Color(0xFF191A1A),
+        scrim = Color(0xFF060707)
+    )
+    DarkGround.WARM_CHARCOAL -> neutralDarkPalette(
+        ground = Color(0xFF1C1916),
+        deep = Color(0xFF151310),
+        mat = Color(0xFF27231E),
+        scrim = Color(0xFF100E0C)
+    )
+    DarkGround.DEEP_INDIGO -> neutralDarkPalette(
+        ground = Color(0xFF121722),
+        deep = Color(0xFF0D111A),
+        mat = Color(0xFF1C2331),
+        scrim = Color(0xFF090C14)
+    )
 }
 
-private fun neutralDarkPalette(ground: Color, deep: Color, mat: Color): FlipYearPalette {
+private fun neutralDarkPalette(
+    ground: Color,
+    deep: Color,
+    mat: Color,
+    scrim: Color
+): FlipYearPalette {
     val ink = Color(0xFFEDEAE2)
     return DarkFlipYearPalette.copy(
         studioCanvas = ground,
@@ -171,10 +193,17 @@ private fun neutralDarkPalette(ground: Color, deep: Color, mat: Color): FlipYear
         inkPrimary = ink,
         inkSecondary = Color(0xFFB0ADA6),
         inkTertiary = Color(0xFF8D8A84),
+        glassLightTop = lerp(mat, ink, 0.06f).copy(alpha = 0.86f),
+        glassLightBottom = ground.copy(alpha = 0.80f),
+        glassLightSubtle = mat.copy(alpha = 0.72f),
+        activeChromeTop = lerp(mat, ink, 0.10f),
+        activeChromeMid = mat,
+        activeChromeBottom = deep,
         decoGround = ground,
         decoGroundDeep = deep,
         decoInkOnGround = ink,
-        decoMat = mat
+        decoMat = mat,
+        decoScrim = scrim
     )
 }
 
@@ -270,6 +299,8 @@ val DecoVermInk: Color
     @Composable get() = LocalFlipYearPalette.current.decoVermInk
 val DecoMat: Color
     @Composable get() = LocalFlipYearPalette.current.decoMat
+val DecoThemeScrim: Color
+    @Composable get() = LocalFlipYearPalette.current.decoScrim
 
 // Collector Monograph Hardcover Spine & Editorial Accent Tones (invariant across themes)
 val EditionObsidian = Color(0xFF16181F)

@@ -396,7 +396,7 @@ fun GoldCircleButton(
     glyph: CircleGlyph = CircleGlyph.BACK
 ) {
     val ring = if (onPhoto) com.example.ui.theme.DecoGoldOnPhoto else DecoGold
-    val fill = if (onPhoto) Color(0x8C0F231F) else Color.Transparent
+    val fill = if (onPhoto) com.example.ui.theme.DecoThemeScrim.copy(alpha = 0.58f) else Color.Transparent
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier

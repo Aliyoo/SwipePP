@@ -278,6 +278,7 @@ fun MemoryReviewScreen(
     autoStartMode: MemoryReviewMode? = null,
     autoStartFocusPhotoId: Long? = null,
     autoStartLaunchToken: Long = 0L,
+    curatedPhotoIds: List<Long> = emptyList(),
     onKeepPhoto: (PhotoItemEntity, Boolean, String, (Boolean) -> Unit) -> Unit,
     onTrashPhoto: (PhotoItemEntity, String, (Boolean) -> Unit) -> Unit,
     onUndoLastAction: (String, Long, (Boolean) -> Unit) -> Unit,
@@ -288,8 +289,10 @@ fun MemoryReviewScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val prefs = remember(context, reviewYear) {
-        context.getSharedPreferences(memoryReviewSessionPreferenceName(reviewYear), Context.MODE_PRIVATE)
+    val hasCuratedList = curatedPhotoIds.isNotEmpty()
+    val prefs = remember(context, reviewYear, hasCuratedList) {
+        val prefName = if (hasCuratedList) "memory_review_curated" else memoryReviewSessionPreferenceName(reviewYear)
+        context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
     }
     val rulePrefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var storedSession by remember(prefs) { mutableStateOf(loadStoredSession(prefs)) }
@@ -377,16 +380,43 @@ fun MemoryReviewScreen(
         }
     }
 
+    fun startCuratedSession(ids: List<Long>, priorityPhotoId: Long?) {
+        val (curYear, curMonth, curDay) = currentCalendarTriple()
+        todayTriple = Triple(curYear, curMonth, curDay)
+        val curDateKey = DateRangeFilter.encodeDateKey(curYear, curMonth, curDay)
+        val available = ids.distinct().filter { it in byId }
+        val startIndex = priorityPhotoId?.let { available.indexOf(it).takeIf { idx -> idx >= 0 } } ?: 0
+        showEmptyStartNotice = available.isEmpty()
+        if (available.isEmpty()) {
+            persist(null)
+        } else {
+            persist(
+                StoredMemorySession(
+                    mode = autoStartMode ?: MemoryReviewMode.RANDOM,
+                    ids = available,
+                    index = startIndex,
+                    kept = 0,
+                    treasured = 0,
+                    trashed = 0,
+                    currentPhotoId = available.getOrNull(startIndex),
+                    actions = emptyList(),
+                    roundId = UUID.randomUUID().toString(),
+                    sessionDateKey = curDateKey
+                )
+            )
+        }
+    }
+
     // Annual review has only one mode (Random within that year): enter directly into the card stage.
     // Widget deep links with autoStartMode (e.g. On This Day) also launch directly and align with
     // the current calendar day and the specific photo shown on the widget.
-    var lastConsumedLaunchToken by rememberSaveable(reviewYear, autoStartMode) { mutableStateOf(-1L) }
+    var lastConsumedLaunchToken by rememberSaveable(reviewYear, autoStartMode, curatedPhotoIds) { mutableStateOf(-1L) }
     val validAutoStartFocusId = autoStartFocusPhotoId?.takeIf { it > 0L }
     val deviceCatalogHydrating = uiState.mediaAccessLevel != com.example.data.MediaAccessLevel.NONE &&
         uiState.hasDeviceMedia &&
         uiState.allAccessiblePhotos.none { !it.isSample } &&
         uiState.inaccessibleMediaIds.isNotEmpty()
-    val awaitingCatalogForAutoStart = autoStartMode != null &&
+    val awaitingCatalogForAutoStart = (autoStartMode != null || hasCuratedList) &&
         lastConsumedLaunchToken != autoStartLaunchToken &&
         (
             uiState.isLoading ||
@@ -394,7 +424,8 @@ fun MemoryReviewScreen(
                 (
                     uiState.isScanningDevice &&
                         (
-                            (autoStartMode == MemoryReviewMode.ON_THIS_DAY && onThisDayPreviewPool.isEmpty()) ||
+                            (hasCuratedList && curatedPhotoIds.none { it in byId }) ||
+                                (autoStartMode == MemoryReviewMode.ON_THIS_DAY && onThisDayPreviewPool.isEmpty()) ||
                                 (validAutoStartFocusId != null && validAutoStartFocusId !in byId) ||
                                 eligiblePhotos.isEmpty()
                             )
@@ -404,7 +435,7 @@ fun MemoryReviewScreen(
         (reviewYear != null && storedSession == null && (uiState.isLoading || uiState.isScanningDevice || deviceCatalogHydrating || eligiblePhotos.isNotEmpty())) ||
             (
                 reviewYear == null &&
-                    autoStartMode != null &&
+                    (autoStartMode != null || hasCuratedList) &&
                     lastConsumedLaunchToken != autoStartLaunchToken
                 )
         )
@@ -412,6 +443,7 @@ fun MemoryReviewScreen(
     LaunchedEffect(
         reviewYear,
         autoStartMode,
+        curatedPhotoIds,
         validAutoStartFocusId,
         autoStartLaunchToken,
         todayDateKey,
@@ -439,6 +471,13 @@ fun MemoryReviewScreen(
             if (active == null && eligiblePhotos.isNotEmpty()) {
                 startSession(MemoryReviewMode.RANDOM)
             }
+            return@LaunchedEffect
+        }
+
+        if (hasCuratedList && lastConsumedLaunchToken != autoStartLaunchToken) {
+            if (awaitingCatalogForAutoStart) return@LaunchedEffect
+            lastConsumedLaunchToken = autoStartLaunchToken
+            startCuratedSession(curatedPhotoIds, validAutoStartFocusId)
             return@LaunchedEffect
         }
 
@@ -542,12 +581,14 @@ fun MemoryReviewScreen(
                 .align(Alignment.TopCenter)
         ) {
             // Editorial Masthead Top Bar
-            val titleText = if (reviewYear != null) {
-                stringResource(R.string.memory_review_year_title, reviewYear)
-            } else when (session?.mode ?: autoStartMode) {
-                MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
-                MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
-                null -> stringResource(R.string.memory_review_title)
+            val titleText = when {
+                reviewYear != null -> stringResource(R.string.memory_review_year_title, reviewYear)
+                hasCuratedList -> stringResource(R.string.memory_review_curated_title)
+                else -> when (session?.mode ?: autoStartMode) {
+                    MemoryReviewMode.RANDOM -> stringResource(R.string.memory_review_random_title)
+                    MemoryReviewMode.ON_THIS_DAY -> stringResource(R.string.memory_review_on_this_day_title)
+                    null -> stringResource(R.string.memory_review_title)
+                }
             }
             val rulesCd = stringResource(
                 if (hasActiveRules) R.string.memory_review_rules_active_cd else R.string.memory_review_block_rules

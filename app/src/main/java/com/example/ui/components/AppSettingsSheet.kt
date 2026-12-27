@@ -614,6 +614,7 @@ fun AppSettingsSheet(
                 )
                 DarkGroundSettingsCard(
                     selected = preferences.darkGround,
+                    isDarkActive = resolveIsDarkTheme(preferences.themeMode, isSystemInDarkTheme()),
                     onSelect = { ground ->
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectDarkGround(ground)
@@ -1164,17 +1165,35 @@ private fun SettingsSectionGroup(
 @Composable
 private fun DarkGroundSettingsCard(
     selected: DarkGround,
+    isDarkActive: Boolean,
     onSelect: (DarkGround) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(3.dp),
         color = DecoMat,
-        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, DecoGold.copy(alpha = if (isDarkActive) 0.55f else 0.34f)),
         modifier = Modifier.fillMaxWidth().testTag("settings_dark_ground")
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.settings_dark_ground), style = DecoType.Section, color = InkPrimary)
-            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.settings_dark_ground), style = DecoType.Section, color = InkPrimary)
+                Text(
+                    text = stringResource(
+                        if (isDarkActive) R.string.settings_dark_ground_active_hint
+                        else R.string.settings_dark_ground_light_hint
+                    ),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = InkSecondary
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .alpha(if (isDarkActive) 1f else 0.72f)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 DarkGround.entries.forEach { ground ->
                     val isSelected = ground == selected
                     val palette = darkPaletteFor(ground)
@@ -1243,11 +1262,12 @@ private fun WidgetCornerSettingsCard(
         stringResource(R.string.settings_widget_corner_badge_dp, dp)
     } ?: stringResource(R.string.settings_widget_corner_badge_system)
 
-    val widgetCardBg = if (isWidgetDark) darkPaletteFor(darkGround).decoGround else Color(0xFFF8F1E3)
-    val widgetPrimaryInk = if (isWidgetDark) Color(0xFFF2E7CF) else Color(0xFF2A221A)
-    val widgetSecondaryInk = if (isWidgetDark) Color(0xFFB2C2B9) else Color(0xFF6D6252)
+    val darkWidgetPalette = darkPaletteFor(darkGround)
+    val widgetCardBg = if (isWidgetDark) darkWidgetPalette.decoGround else Color(0xFFF8F1E3)
+    val widgetPrimaryInk = if (isWidgetDark) darkWidgetPalette.decoInkOnGround else Color(0xFF2A221A)
+    val widgetSecondaryInk = if (isWidgetDark) darkWidgetPalette.inkSecondary else Color(0xFF6D6252)
     val widgetKicker = if (isWidgetDark) Color(0xFFE07A68) else Color(0xFFA33A2A)
-    val widgetPhotoBg = if (isWidgetDark) Color(0xFF244339) else Color(0xFF2A4A3E)
+    val widgetPhotoBg = if (isWidgetDark) darkWidgetPalette.decoMat else Color(0xFF2A4A3E)
 
     Surface(
         shape = RoundedCornerShape(3.dp),

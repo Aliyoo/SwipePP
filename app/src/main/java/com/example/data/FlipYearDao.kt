@@ -148,10 +148,17 @@ interface FlipYearDao {
         }
     }
 
-    @Query("""SELECT * FROM photos WHERE year < :currentYear AND month IN (:months)
+    @Query("""SELECT * FROM photos WHERE (
+            (year < :currentYear AND month IN (:months))
+            OR (:includeCurrentYearJan = 1 AND year = :currentYear AND month = 1 AND day <= 3)
+        )
         AND status NOT IN ('TRASHED', 'PURGED') AND mediaVisibility = 'VISIBLE' AND isPrivate = 0
         ORDER BY isSample ASC, isFavorite DESC, qualityScore DESC, takenAtMillis DESC""")
-    suspend fun getTodayNearWidgetPool(currentYear: Int, months: List<Int>): List<PhotoItemEntity>
+    suspend fun getTodayNearWidgetPool(
+        currentYear: Int,
+        months: List<Int>,
+        includeCurrentYearJan: Boolean = false
+    ): List<PhotoItemEntity>
 
     @Query("SELECT id, mediaStoreKey FROM photos WHERE isSample = 0 AND isPrivate = 0")
     suspend fun getAllDeviceMediaKeysSync(): List<DeviceMediaKeyRow>

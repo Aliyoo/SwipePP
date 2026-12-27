@@ -25,11 +25,25 @@ import com.example.ui.TodayHistory
 import com.example.ui.TodayLine
 import com.example.ui.TodayPreferences
 import com.example.ui.TidyKind
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.MemoryReviewMode
+import com.example.ui.screens.MemoryReviewScreen
 import com.example.ui.screens.TodayScreen
+import com.example.ui.screens.today.EndIssuePage
+import com.example.ui.screens.today.todayNearTitle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.FlipYearTheme
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -729,5 +743,371 @@ class TodayIssueTest {
         expectedPhotos.forEach { photo ->
             composeRule.onNodeWithTag("today_reunion_year_${photo.id}", useUnmergedTree = true).assertExists()
         }
+    }
+
+    @Test
+    fun calendarDayEpochDayMatchesLocalDateAndLenientFeb29Rollover() {
+        val sampleDates = listOf(
+            LocalDate.of(1900, 3, 1),
+            LocalDate.of(1970, 1, 1),
+            LocalDate.of(1999, 12, 31),
+            LocalDate.of(2000, 2, 29),
+            LocalDate.of(2000, 3, 1),
+            LocalDate.of(2024, 2, 29),
+            LocalDate.of(2025, 1, 1),
+            LocalDate.of(2026, 12, 31)
+        )
+        sampleDates.forEach { date ->
+            assertEquals(
+                date.toEpochDay(),
+                CalendarDay(date.year, date.monthValue, date.dayOfMonth).epochDay()
+            )
+        }
+        val calendarFeb29NonLeap = Calendar.getInstance(TimeZone.getTimeZone("UTC")).run {
+            clear()
+            set(2025, Calendar.FEBRUARY, 29)
+            timeInMillis.floorDiv(86_400_000L)
+        }
+        assertEquals(calendarFeb29NonLeap, CalendarDay(2025, 2, 29).epochDay())
+        assertEquals(LocalDate.of(2025, 3, 1).toEpochDay(), CalendarDay(2025, 2, 29).epochDay())
+    }
+
+    @Test
+    fun sameDayResumePreservesCurrentPageAndTidyDoneState() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        val library = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(2, burstDate, burst = "burst", best = true),
+            datePhoto(3, burstDate, burst = "burst")
+        )
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        composeRule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                    TodayScreen(
+                        uiState = FlipYearUiState(
+                            isLoading = false,
+                            mediaAccessLevel = MediaAccessLevel.FULL,
+                            allPhotos = library,
+                            allAccessiblePhotos = library
+                        ),
+                        onOpenMemory = {},
+                        onOpenReunionPhoto = {},
+                        onOpenMonth = { _, _ -> },
+                        onOpenYearbook = {},
+                        onTrash = {},
+                        onKeep = {},
+                        onRequestMediaPermission = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_tidy_trash").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("这一件理好了").assertIsDisplayed()
+
+        // Simulate returning from a secondary screen on the same day.
+        composeRule.runOnIdle {
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+        composeRule.onNodeWithText("这一件理好了").assertIsDisplayed()
+    }
+
+    @Test
+    fun endIssuePageUsesGenericYearbookLabelWhenNoYearbooksExist() {
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                EndIssuePage(
+                    uiState = FlipYearUiState(isLoading = false, yearbooks = emptyList()),
+                    viewedCount = 2,
+                    movedCount = 0,
+                    onOpenYearbook = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("翻开年鉴").assertIsDisplayed()
+        composeRule.onNodeWithText("翻开 0").assertDoesNotExist()
+    }
+
+    @Test
+    fun burstKeepSwitchNeverMarksOrTrashesFavoritedOriginalKeep() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        val library = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(2, burstDate, burst = "burst", best = true, favorite = true),
+            datePhoto(3, burstDate, burst = "burst"),
+            datePhoto(4, burstDate, burst = "burst")
+        )
+        var trashed: List<PhotoItemEntity> = emptyList()
+        showToday(library, onTrash = { trashed = it })
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+
+        // Switch keep from favorited photo 2 to photo 3: photo 2 must stay protected.
+        composeRule.onNodeWithTag("today_tidy_thumb_3", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_2", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("today_tidy_protected_mark_2", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_4", useUnmergedTree = true).assertExists()
+
+        composeRule.onNodeWithTag("today_tidy_trash").performClick()
+        composeRule.runOnIdle {
+            assertEquals(setOf(4L), trashed.map { it.id }.toSet())
+        }
+    }
+
+    @Test
+    fun dayRulerIsHiddenOnLatestFallbackEdition() {
+        val today = CalendarDay.today()
+        val otherMonth = if (today.month == 6) 1 else 6
+        showToday(listOf(photo(1, today.year - 1, otherMonth, 10)))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_page_near").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_day_0").assertDoesNotExist()
+    }
+
+    @Test
+    fun todayNearTitleUsesExplicitYearWhenThreeDayOffsetCrossesYearBoundary() {
+        val resources = ApplicationProvider.getApplicationContext<Context>().resources
+        val crossYear = todayNearTitle(
+            resources = resources,
+            kind = TodayEditionKind.NEAR_DAYS,
+            pickYear = 2025,
+            offset = -3,
+            today = CalendarDay(2026, 1, 1),
+            photo = photo(1, 2024, 12, 29)
+        )
+        assertEquals("2024 年 12 月 29 日", crossYear)
+
+        val sameYear = todayNearTitle(
+            resources = resources,
+            kind = TodayEditionKind.NEAR_DAYS,
+            pickYear = 2023,
+            offset = 3,
+            today = CalendarDay(2026, 12, 26),
+            photo = photo(2, 2023, 12, 29)
+        )
+        assertEquals("三年前的 12 月 29 日", sameYear)
+    }
+
+    @Test
+    fun tidyDoneRestoresCardWhenPhotosRevertViaUndo() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        val initial = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(2, burstDate, burst = "burst", best = true),
+            datePhoto(3, burstDate, burst = "burst")
+        )
+        var liveLibrary by mutableStateOf(initial)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                TodayScreen(
+                    uiState = FlipYearUiState(
+                        isLoading = false,
+                        mediaAccessLevel = MediaAccessLevel.FULL,
+                        allPhotos = liveLibrary,
+                        allAccessiblePhotos = liveLibrary
+                    ),
+                    onOpenMemory = {},
+                    onOpenReunionPhoto = {},
+                    onOpenMonth = { _, _ -> },
+                    onOpenYearbook = {},
+                    onTrash = { removed ->
+                        val removedIds = removed.map { it.id }.toSet()
+                        liveLibrary = liveLibrary.filterNot { it.id in removedIds }
+                    },
+                    onKeep = {},
+                    onRequestMediaPermission = {},
+                    onUndoTidy = { liveLibrary = initial }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_trash").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("这一件理好了").assertIsDisplayed()
+
+        // Undo brings photo 3 back to UNREVIEWED and restores the tidy card automatically.
+        composeRule.onNodeWithTag("today_tidy_undo_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_trash").assertIsDisplayed()
+    }
+
+    @Test
+    fun curatedMemoryReviewOpensFocusedPhotoWithCuratedHeader() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE).edit().clear().commit()
+        val pool = listOf(
+            photo(10, 2022, 5, 1),
+            photo(11, 2023, 6, 2),
+            photo(12, 2024, 7, 3)
+        )
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                MemoryReviewScreen(
+                    uiState = FlipYearUiState(
+                        isLoading = false,
+                        mediaAccessLevel = MediaAccessLevel.FULL,
+                        allPhotos = pool,
+                        allAccessiblePhotos = pool
+                    ),
+                    autoStartMode = MemoryReviewMode.RANDOM,
+                    autoStartFocusPhotoId = 11L,
+                    autoStartLaunchToken = 100L,
+                    curatedPhotoIds = listOf(10L, 11L, 12L),
+                    onKeepPhoto = { _, _, _, done -> done(true) },
+                    onTrashPhoto = { _, _, done -> done(true) },
+                    onUndoLastAction = { _, _, done -> done(true) },
+                    undoableRoundIds = emptySet(),
+                    onOpenVault = {},
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("今日精选回顾").assertIsDisplayed()
+        composeRule.onNodeWithTag("memory_review_card_date", useUnmergedTree = true).assertIsDisplayed()
+        val curatedPrefs = context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE)
+        assertEquals("10,11,12", curatedPrefs.getString("ids", null))
+        assertEquals(1, curatedPrefs.getInt("index", -1))
+        assertEquals(11L, curatedPrefs.getLong("current_id", -1L))
+    }
+
+    @Test
+    fun nearPageSwitchesSameDayPhotosInPlaceViaFilmstrip() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 2)
+        val first = datePhoto(61, date).copy(qualityScore = 95)
+        val second = datePhoto(62, date).copy(qualityScore = 60, locationName = "京都鸭川")
+        showToday(listOf(first, second))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_same_day_strip").assertIsDisplayed()
+        composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_same_day_thumb_62", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，京都鸭川，",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun nearPageDirectFavoriteSealTogglesPhotoAndReflectsInEndStats() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 1)
+        val initial = listOf(datePhoto(71, date, favorite = false))
+        var liveLibrary by mutableStateOf(initial)
+        val toggled = mutableListOf<Pair<Long, Boolean>>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                TodayScreen(
+                    uiState = FlipYearUiState(
+                        isLoading = false,
+                        mediaAccessLevel = MediaAccessLevel.FULL,
+                        allPhotos = liveLibrary,
+                        allAccessiblePhotos = liveLibrary
+                    ),
+                    onOpenMemory = {},
+                    onOpenReunionPhoto = {},
+                    onOpenMonth = { _, _ -> },
+                    onOpenYearbook = {},
+                    onTrash = {},
+                    onKeep = {},
+                    onRequestMediaPermission = {},
+                    onToggleFavorite = { target, fav ->
+                        toggled += target.id to fav
+                        liveLibrary = liveLibrary.map { if (it.id == target.id) it.copy(isFavorite = fav) else it }
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_near_favorite").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(71L to true), toggled)
+
+        // Advance to End colophon and verify favorite count + back to cover
+        composeRule.onNodeWithTag("today_issue_lip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_end").assertIsDisplayed()
+        composeRule.onNodeWithText("看了 1 张，珍藏 1 张").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_end_back_to_cover").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_near").assertIsDisplayed()
+    }
+
+    @Test
+    fun nearPageYearChipSwitchesYearAndLandscapeShowsArchivalPlateEdition() {
+        val today = CalendarDay.today()
+        val olderDate = nearAnniversary(today, 3)
+        val newerDate = nearAnniversary(today, 1)
+        val library = listOf(
+            datePhoto(81, olderDate, widthPx = 4000, heightPx = 3000),
+            datePhoto(82, newerDate, widthPx = 4000, heightPx = 3000)
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("NO.01 · ${olderDate.year}").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_year_chip_${newerDate.year}", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("NO.01 · ${newerDate.year}").assertIsDisplayed()
+    }
+
+    @Test
+    fun screenshotTidySelectAllToggleClearsAndRestoresAllSelections() {
+        val today = CalendarDay.today()
+        val screenshotDate = LocalDate.now().minusDays(120)
+        val library = listOf(
+            datePhoto(1, nearAnniversary(today, 1)),
+            datePhoto(90, screenshotDate, subtype = MediaSubtype.SCREENSHOT),
+            datePhoto(91, screenshotDate.minusDays(1), subtype = MediaSubtype.SCREENSHOT)
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_tidy_select_all_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_90", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_91", useUnmergedTree = true).assertDoesNotExist()
+
+        composeRule.onNodeWithTag("today_tidy_select_all_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_90", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_tidy_remove_mark_91", useUnmergedTree = true).assertExists()
     }
 }

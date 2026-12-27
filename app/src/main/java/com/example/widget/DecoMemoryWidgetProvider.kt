@@ -184,7 +184,11 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
         ).nearSeen
         val months = listOf(if (month == 1) 12 else month - 1, month, if (month == 12) 1 else month + 1)
         val edition = TodayCurator.curate(
-            dao.getTodayNearWidgetPool(currentYear, months),
+            dao.getTodayNearWidgetPool(
+                currentYear = currentYear,
+                months = months,
+                includeCurrentYearJan = month == 12 && day >= 29
+            ),
             today,
             exclusions,
             nearSeen
@@ -279,14 +283,18 @@ class DecoMemoryWidgetProvider : AppWidgetProvider() {
             if (isMemoryMode) R.string.widget_memory_title else R.string.widget_today_title
         )
         val place = selectedPhoto?.locationName?.trim()?.takeIf { it.isNotEmpty() }
+        val isSameMonthMode = isMemoryMode && state?.kind == TodayEditionKind.SAME_MONTH
         val headline = when {
             isMemoryMode && tier == WidgetSizeTier.SQUARE_POSTER -> {
                 if (place != null) {
                     context.getString(R.string.widget_memory_place_headline, place, state!!.memoryTotalCount)
+                } else if (isSameMonthMode) {
+                    context.getString(R.string.widget_memory_month_compact_count, state!!.memoryTotalCount)
                 } else {
                     context.getString(R.string.widget_memory_compact_count, state!!.memoryTotalCount)
                 }
             }
+            isSameMonthMode -> context.getString(R.string.widget_memory_month_line, state!!.memoryTotalCount)
             isMemoryMode -> context.getString(R.string.widget_memory_line, state!!.memoryTotalCount)
             selectedPhoto != null -> context.getString(R.string.widget_fallback_line)
             else -> context.getString(R.string.widget_empty_line)

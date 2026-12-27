@@ -115,6 +115,7 @@ import com.example.data.MediaAccessLevel
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoStatus
 import com.example.data.YearbookCoverMode
+import com.example.ui.components.AppSettingsSheet
 import com.example.ui.components.DecoPosterPanel
 import com.example.ui.components.DecoBottomDrawer
 import com.example.ui.components.DecoSheetHeading
@@ -190,11 +191,12 @@ object FlipYearRoutes {
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
     const val PRIVATE_ALBUM = "private_album"
-    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}&focusPhotoId={focusPhotoId}&launchToken={launchToken}"
+    const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}&focusPhotoId={focusPhotoId}&launchToken={launchToken}&curatedIds={curatedIds}"
     fun memoryReview(
         year: Int? = null,
         autoMode: MemoryReviewMode? = null,
         focusPhotoId: Long? = null,
+        curatedPhotoIds: List<Long> = emptyList(),
         launchToken: Long = 0L
     ): String {
         val params = buildList {
@@ -202,6 +204,7 @@ object FlipYearRoutes {
             if (autoMode != null) add("autoMode=${autoMode.prefKey}")
             if (focusPhotoId != null && focusPhotoId > 0L) add("focusPhotoId=$focusPhotoId")
             if (launchToken != 0L) add("launchToken=$launchToken")
+            if (curatedPhotoIds.isNotEmpty()) add("curatedIds=${curatedPhotoIds.distinct().joinToString(",")}")
         }
         return if (params.isEmpty()) "memory_review" else "memory_review?${params.joinToString("&")}"
     }
@@ -553,6 +556,7 @@ fun FlipYearApp(
         homeVisible = currentRoute == FlipYearRoutes.BOOKSHELF && hasSeenOnboarding
     )
     var cleanupResumeHint by remember { mutableStateOf<Pair<String, ActiveCleanerSession>?>(null) }
+    var showTodaySettingsSheet by remember { mutableStateOf(false) }
     val destinationId = navBackStackEntry?.id
     LaunchedEffect(destinationId, cleanupResumeHint) {
         val hint = cleanupResumeHint ?: return@LaunchedEffect
@@ -1068,6 +1072,16 @@ fun FlipYearApp(
                                         )
                                     )
                                 },
+                                onOpenCuratedPhotos = { pool, photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.RANDOM,
+                                            focusPhotoId = photo.id,
+                                            curatedPhotoIds = pool.map { it.id },
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
                                 onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
                                 onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
                                 onTrash = viewModel::bulkTrashPhotos,
@@ -1076,7 +1090,16 @@ fun FlipYearApp(
                                 loadImpressions = viewModel::loadTodayImpressions,
                                 onRecordImpressions = viewModel::recordTodayImpressions,
                                 focusPhotoId = todayFocusPhotoId,
-                                onFocusConsumed = { todayFocusPhotoId = null }
+                                onFocusConsumed = { todayFocusPhotoId = null },
+                                onOpenVault = {
+                                    viewModel.setVaultSessionFilter(null)
+                                    openVault()
+                                },
+                                onUndoTidy = { viewModel.undoLastAction() },
+                                onToggleFavorite = { photo, favorite ->
+                                    viewModel.toggleFavoritePhoto(photo, favorite)
+                                },
+                                onOpenSettings = { showTodaySettingsSheet = true }
                             )
                         }
 
@@ -1256,19 +1279,25 @@ fun FlipYearApp(
                                 navArgument("reviewYear") { type = NavType.IntType; defaultValue = 0 },
                                 navArgument("autoMode") { type = NavType.StringType; defaultValue = "" },
                                 navArgument("focusPhotoId") { type = NavType.LongType; defaultValue = -1L },
-                                navArgument("launchToken") { type = NavType.LongType; defaultValue = 0L }
+                                navArgument("launchToken") { type = NavType.LongType; defaultValue = 0L },
+                                navArgument("curatedIds") { type = NavType.StringType; defaultValue = "" }
                             )
                         ) { entry ->
                             val autoModeKey = entry.arguments?.getString("autoMode").orEmpty()
                             val autoStartMode = MemoryReviewMode.entries.firstOrNull { it.prefKey == autoModeKey }
                             val autoStartFocusPhotoId = entry.arguments?.getLong("focusPhotoId", -1L)?.takeIf { it > 0L }
                             val autoStartLaunchToken = entry.arguments?.getLong("launchToken", 0L) ?: 0L
+                            val curatedPhotoIds = entry.arguments?.getString("curatedIds")
+                                .orEmpty()
+                                .split(',')
+                                .mapNotNull { it.toLongOrNull() }
                             MemoryReviewScreen(
                                 uiState = uiState,
                                 reviewYear = entry.arguments?.getInt("reviewYear")?.takeIf { it > 0 },
                                 autoStartMode = autoStartMode,
                                 autoStartFocusPhotoId = autoStartFocusPhotoId,
                                 autoStartLaunchToken = autoStartLaunchToken,
+                                curatedPhotoIds = curatedPhotoIds,
                                 onKeepPhoto = { photo, favorite, roundId, onCompleted ->
                                     viewModel.keepPhoto(
                                         photo = photo,
@@ -2184,8 +2213,61 @@ fun FlipYearApp(
                         onTryDemo = if (access.level == MediaAccessLevel.NONE) ({
                             onboardingPrefs.markOnboardingGuideSeen()
                             viewModel.loadDemoArchive()
-                            if (currentRoute != FlipYearRoutes.BOOKSHELF) navigateToTabDiscardingIntermediates(FlipYearRoutes.BOOKSHELF)
+                            if (currentRoute != FlipYearRoutes.TODAY && currentRoute != FlipYearRoutes.BOOKSHELF) {
+                                navigateToTabDiscardingIntermediates(FlipYearRoutes.BOOKSHELF)
+                            }
                         }) else null
+                    )
+                }
+
+                if (showTodaySettingsSheet) {
+                    AppSettingsSheet(
+                        preferences = userPreferences,
+                        mediaAccessLevel = uiState.mediaAccessLevel,
+                        totalImageCount = uiState.totalImageCount,
+                        totalVideoCount = uiState.totalVideoCount,
+                        isScanningDevice = uiState.isScanningDevice,
+                        hasSamplePhotos = uiState.hasSamplePhotos,
+                        onSelectTimelineSortOrder = { order ->
+                            onSelectTimelineSortOrder(order)
+                            viewModel.setTimelineSortOrder(order)
+                        },
+                        onToggleShakeUndo = onToggleShakeUndo,
+                        onToggleCleanupStreak = onToggleCleanupStreak,
+                        onToggleSmartTagIndexing = { enabled ->
+                            onToggleSmartTagIndexing(enabled)
+                            viewModel.applySmartTagIndexingEnabled(enabled)
+                        },
+                        onToggleOcrTextIndexing = { enabled ->
+                            onToggleOcrTextIndexing(enabled)
+                            viewModel.applyOcrTextIndexingEnabled(enabled)
+                        },
+                        loadPrivacyIndexSnapshot = viewModel::loadPrivacyIndexSnapshot,
+                        onClearSmartTagIndex = viewModel::requestClearSmartTagIndexData,
+                        onClearOcrTextIndex = viewModel::requestClearPhotoTextIndexData,
+                        onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
+                        onSelectDefaultStartTab = onSelectDefaultStartTab,
+                        onSelectGalleryGridDensity = onSelectGalleryGridDensity,
+                        onSelectYearbookCoverStyle = { style ->
+                            onSelectYearbookCoverStyle(style)
+                            viewModel.setDefaultYearbookCoverStyle(style)
+                        },
+                        onSelectThemeMode = onSelectThemeMode,
+                        onSelectDarkGround = onSelectDarkGround,
+                        onSelectWidgetCornerStyle = onSelectWidgetCornerStyle,
+                        onRescanDeviceMedia = rescanDeviceMedia,
+                        onRequestMediaPermission = requestMediaAccess,
+                        onRemoveDemoArchive = viewModel::removeDemoArchive,
+                        onOpenSystemAppSettings = openSystemAppSettings,
+                        onOpenRecovery = { showRecoveryDialog = true },
+                        onOpenVault = {
+                            viewModel.setVaultSessionFilter(null)
+                            openVault()
+                        },
+                        recoveryCount = recoveryOperations.size,
+                        deviceImageCount = uiState.allAccessiblePhotos.count { !it.isSample && !it.isVideo },
+                        deviceVideoCount = uiState.allAccessiblePhotos.count { !it.isSample && it.isVideo },
+                        onDismiss = { showTodaySettingsSheet = false }
                     )
                 }
             }

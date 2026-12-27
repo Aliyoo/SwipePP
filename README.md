@@ -134,7 +134,7 @@ SwipePP 的智能功能默认在设备端运行；媒体内容不会上传到云
 |---|---|
 | UI | Jetpack Compose（Material 3、Navigation-Compose、自绘 Canvas、SharedTransitionLayout、RemoteViews 小组件） |
 | 架构 | 单 Activity + MVVM：`MainActivity` → `FlipYearApp` → `FlipYearViewModel` + `LibraryDerivationEngine` → `PhotoRepository` |
-| 持久化 | Room 2.7.0（数据库 v23，KSP，导出 schema，注册 v2→v23 迁移）+ SharedPreferences |
+| 持久化 | Room 2.7.0（数据库 v24，KSP，导出 schema，注册 v2→v24 迁移）+ SharedPreferences |
 | 媒体 | MediaStore 增量扫描、部分照片授权、分区存储写/删授权、EXIF 读取与写回、媒体可访问性 reconciler |
 | 图像 | Coil 2.7.0（图片/GIF/视频帧）、分级降采样、离屏封面拼图导出 |
 | 视频 | Media3 ExoPlayer / Transformer 1.5.1（内联播放与 H.264/AAC 压缩转码） |
@@ -157,7 +157,7 @@ SwipePP 的智能功能默认在设备端运行；媒体内容不会上传到云
     ├── data/
     │   ├── LocalMediaScanner.kt            # MediaStore 扫描、媒体探测、GPS/地理编码回填
     │   ├── PhotoRepository.kt              # 统一媒体仓库与批处理入口
-    │   ├── FlipYearDatabase.kt             # Room v23 与迁移
+    │   ├── FlipYearDatabase.kt             # Room v24 与迁移
     │   ├── FlipYearDao.kt                  # 查询/事务 DAO
     │   ├── PhotoEntities.kt                # 媒体、连拍、封面、清理会话、相似组等实体
     │   ├── BatchMediaEditor.kt             # 压缩、EXIF 定位写入、同日定位推断

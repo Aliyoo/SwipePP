@@ -110,6 +110,23 @@ class QuietTodayTest {
         ThemePreferences(context).setDarkGround(DarkGround.MIRROR_BLACK)
         assertEquals(DarkGround.MIRROR_BLACK, ThemePreferences(context).userPreferences.value.darkGround)
         assertEquals(DarkGround.entries.size, DarkGround.entries.map { darkPaletteFor(it).decoGround }.distinct().size)
+        assertEquals(DarkGround.entries.size, DarkGround.entries.map { darkPaletteFor(it).decoScrim }.distinct().size)
+    }
+
+    @Test
+    fun calendarDayFromEpochDayRoundTripsAcrossLeapAndCenturyBoundaries() {
+        val days = listOf(
+            CalendarDay(1900, 3, 1),
+            CalendarDay(1970, 1, 1),
+            CalendarDay(1999, 12, 31),
+            CalendarDay(2000, 2, 29),
+            CalendarDay(2024, 2, 29),
+            CalendarDay(2025, 12, 31),
+            CalendarDay(2026, 1, 1)
+        )
+        days.forEach { day ->
+            assertEquals(day, CalendarDay.fromEpochDay(day.epochDay()))
+        }
     }
 
     @Test

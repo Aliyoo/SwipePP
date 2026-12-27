@@ -76,6 +76,32 @@ class WidgetQueriesRobolectricTest {
         assertEquals(edition.picks.map { it.photo }, widgetMemoryCandidates)
     }
 
+    @Test
+    fun nearWidgetPoolIncludesCurrentYearEarlyJanuaryOnLateDecember() = runTest {
+        val dao = db.flipYearDao()
+        val prevDec = photo(20L).copy(year = 2025, month = 12, day = 29)
+        val currentJan1 = photo(21L).copy(year = 2026, month = 1, day = 1)
+        val currentJan3 = photo(22L).copy(year = 2026, month = 1, day = 3)
+        val currentJan4 = photo(23L).copy(year = 2026, month = 1, day = 4)
+        val currentDec30 = photo(24L).copy(year = 2026, month = 12, day = 30)
+        dao.insertPhotos(listOf(prevDec, currentJan1, currentJan3, currentJan4, currentDec30))
+
+        val pool = dao.getTodayNearWidgetPool(
+            currentYear = 2026,
+            months = listOf(11, 12, 1),
+            includeCurrentYearJan = true
+        )
+        assertEquals(setOf(20L, 21L, 22L), pool.map { it.id }.toSet())
+
+        val edition = TodayCurator.curate(
+            pool,
+            CalendarDay(2026, 12, 30),
+            MemoryReviewExclusions()
+        )!!
+        assertEquals(TodayEditionKind.NEAR_DAYS, edition.kind)
+        assertEquals(listOf(21L), edition.picks.single().days[2]?.map { it.id })
+    }
+
     private fun photo(id: Long) = PhotoItemEntity(
         id = id,
         mediaStoreKey = "img_$id",
