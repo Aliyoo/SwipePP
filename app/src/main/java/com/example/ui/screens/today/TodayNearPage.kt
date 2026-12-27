@@ -1,9 +1,7 @@
 package com.example.ui.screens.today
 
 import android.content.res.Resources
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -20,10 +18,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +31,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,15 +54,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,7 +69,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -85,21 +82,18 @@ import com.example.ui.TodayPick
 import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoMat
 import com.example.ui.components.formatEditorialPhotoTitle
 import com.example.ui.screens.IssueLip
 import com.example.ui.screens.chineseYearCount
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoDisplayFontFamily
-import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoGoldOnPhoto
 import com.example.ui.theme.DecoGround
-import com.example.ui.theme.DecoInkOnGround
-import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoThemeScrim
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.DecoVerm
-import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.LocalMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -107,8 +101,15 @@ import kotlinx.coroutines.launch
 private val OnPhoto = Color(0xFFF8F5EE)
 private val DayOffsets = -3..3
 
-internal fun PhotoItemEntity.fillsPortraitPage(): Boolean =
-    widthPx > 0 && heightPx > 0 && widthPx.toFloat() / heightPx <= 0.85f
+/**
+ * Only genuinely ultra-wide panoramas (> 2.2:1) preserve their full horizontal sweep over an
+ * ambient darkroom mat wash; all normal portrait, square, landscape, and EXIF-rotated photos
+ * render edge-to-edge full-bleed with center crop for a unified magazine poster rhythm.
+ */
+internal fun PhotoItemEntity.isUltraWidePanorama(): Boolean =
+    widthPx > 0 && heightPx > 0 && widthPx.toFloat() / heightPx > 2.2f
+
+internal fun PhotoItemEntity.fillsPortraitPage(): Boolean = !isUltraWidePanorama()
 
 private fun orderedDayPool(pick: TodayPick, offset: Int): List<PhotoItemEntity> {
     val raw = pick.days[offset].orEmpty()
@@ -153,9 +154,7 @@ internal fun NearIssuePage(
     val scope = rememberCoroutineScope()
     val haptic = rememberHapticEngine()
     val resources = LocalContext.current.resources
-    val density = LocalDensity.current
     val reducedMotion = LocalMotion.current.reduced
-    var captionHeightPx by remember { mutableIntStateOf(0) }
     var heartPulseToken by remember { mutableIntStateOf(0) }
     var heartPulseVisible by remember { mutableStateOf(false) }
 
@@ -165,12 +164,6 @@ internal fun NearIssuePage(
             delay(680L)
             heartPulseVisible = false
         }
-    }
-
-    val landscapeBottomClearance = if (captionHeightPx > 0) {
-        with(density) { captionHeightPx.toDp() } + 10.dp
-    } else {
-        176.dp
     }
 
     LaunchedEffect(focusYear, edition.picks) {
@@ -190,17 +183,6 @@ internal fun NearIssuePage(
     val (dayPool, photo) = remember(pick, offset, selectedPhotoInDayMap) {
         resolveActiveDayPhoto(pick, offset, selectedPhotoInDayMap)
     }
-    val fullBleed = photo.fillsPortraitPage()
-    val captionInk by animateColorAsState(
-        targetValue = if (fullBleed) OnPhoto else DecoInkOnGround,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
-        label = "today_near_caption_ink"
-    )
-    val captionGold by animateColorAsState(
-        targetValue = if (fullBleed) DecoGoldOnPhoto else DecoGold,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
-        label = "today_near_caption_gold"
-    )
 
     LaunchedEffect(isVisible, photo.id) {
         if (isVisible) onPhotoVisible(photo)
@@ -218,7 +200,6 @@ internal fun NearIssuePage(
                 val (pagePool, pagePhoto) = remember(pagePick, pageOffset, selectedPhotoInDayMap) {
                     resolveActiveDayPhoto(pagePick, pageOffset, selectedPhotoInDayMap)
                 }
-                val plateIndex = pagePool.indexOfFirst { it.id == pagePhoto.id }.coerceAtLeast(0) + 1
                 Crossfade(
                     targetState = pagePhoto,
                     animationSpec = tween(durationMillis = if (reducedMotion) 0 else 220),
@@ -226,8 +207,6 @@ internal fun NearIssuePage(
                 ) { activePlatePhoto ->
                     TodayPlate(
                         photo = activePlatePhoto,
-                        plateNumber = plateIndex,
-                        bottomClearance = landscapeBottomClearance,
                         onClick = {
                             openNearPhoto(
                                 kind = edition.kind,
@@ -281,9 +260,8 @@ internal fun NearIssuePage(
                 title = todayNearTitle(resources, edition.kind, pick.year, offset, today, photo),
                 detail = todayDetail(photo),
                 detailCount = dayPool.size,
-                ink = captionInk,
-                gold = captionGold,
-                overPhoto = fullBleed,
+                ink = OnPhoto,
+                gold = DecoGoldOnPhoto,
                 photo = photo,
                 onOpenMonth = { onOpenMonth(photo.year, photo.month) },
                 onToggleFavorite = onToggleFavorite?.let { toggle ->
@@ -292,17 +270,14 @@ internal fun NearIssuePage(
                         toggle(photo, !photo.isFavorite)
                     }
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .onSizeChanged { captionHeightPx = it.height },
+                modifier = Modifier.align(Alignment.BottomStart),
                 beforeTitle = {
                     if (edition.picks.size > 1) {
                         YearTicks(
                             years = edition.picks.map { it.year },
                             selectedIndex = pickIndex,
-                            ink = captionInk,
-                            gold = captionGold,
-                            overPhoto = fullBleed,
+                            ink = OnPhoto,
+                            gold = DecoGoldOnPhoto,
                             onSelectYear = { targetIdx ->
                                 haptic.bookshelfDetent()
                                 scope.launch {
@@ -318,9 +293,8 @@ internal fun NearIssuePage(
                     SameDayFilmstrip(
                         pool = dayPool,
                         activePhotoId = photo.id,
-                        ink = captionInk,
-                        gold = captionGold,
-                        overPhoto = fullBleed,
+                        ink = OnPhoto,
+                        gold = DecoGoldOnPhoto,
                         onSelectPhoto = { chosen ->
                             haptic.bookshelfDetent()
                             onSelectPhotoInDay(pick.year, offset, chosen.id)
@@ -332,8 +306,8 @@ internal fun NearIssuePage(
                         pick = pick,
                         today = today,
                         selectedOffset = offset,
-                        ink = captionInk,
-                        gold = captionGold,
+                        ink = OnPhoto,
+                        gold = DecoGoldOnPhoto,
                         enabled = true,
                         onSelect = { targetOffset ->
                             haptic.bookshelfDetent()
@@ -355,9 +329,7 @@ private fun openNearPhoto(
     onOpenMemory: (PhotoItemEntity) -> Unit,
     onOpenCuratedPhotos: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit
 ) {
-    if (kind == TodayEditionKind.NEAR_DAYS && offset == 0 && dayPool.size <= 1) {
-        onOpenMemory(photo)
-    } else if (kind == TodayEditionKind.NEAR_DAYS && offset == 0) {
+    if (kind == TodayEditionKind.NEAR_DAYS && offset == 0) {
         onOpenMemory(photo)
     } else {
         onOpenCuratedPhotos(dayPool.ifEmpty { listOf(photo) }, photo)
@@ -368,14 +340,11 @@ private fun openNearPhoto(
 @Composable
 private fun TodayPlate(
     photo: PhotoItemEntity,
-    plateNumber: Int,
-    bottomClearance: Dp,
     onClick: () -> Unit,
     onDoubleTapFavorite: (() -> Unit)?
 ) {
     val description = formatEditorialPhotoTitle(photo)
     val scrim = DecoThemeScrim
-    val isDark = LocalIsDarkTheme.current
     val openClickLabel = stringResource(R.string.today_open_photo)
     val interactionModifier = if (onDoubleTapFavorite != null) {
         Modifier.combinedClickable(
@@ -392,8 +361,32 @@ private fun TodayPlate(
         )
     }
 
-    if (photo.fillsPortraitPage()) {
-        Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(scrim)) {
+        if (photo.isUltraWidePanorama()) {
+            // Ultra-wide panorama: preserve full sweep over matching ambient darkroom wash
+            PhotoMat(photo = photo, modifier = Modifier.fillMaxSize())
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 56.dp, bottom = 196.dp)
+                    .then(interactionModifier)
+                    .testTag("today_photo")
+            ) {
+                PhotoArtwork(
+                    photo = photo,
+                    contentDescription = description,
+                    contentScale = ContentScale.FillWidth,
+                    showFormatBadge = false,
+                    showVideoBadge = false,
+                    downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
+                    containerColor = Color.Transparent,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            // Unified full-bleed poster for portrait, square, standard landscape & EXIF-rotated photos
             PhotoArtwork(
                 photo = photo,
                 contentDescription = description,
@@ -404,106 +397,19 @@ private fun TodayPlate(
                 containerColor = DecoGround,
                 modifier = Modifier.fillMaxSize().then(interactionModifier).testTag("today_photo")
             )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0f to scrim.copy(alpha = 0.44f),
-                        0.16f to Color.Transparent,
-                        0.45f to Color.Transparent,
-                        0.76f to scrim.copy(alpha = 0.66f),
-                        1f to scrim.copy(alpha = 0.90f)
-                    )
+        }
+        // Adaptive editorial top & bottom scrim for effortless contrast over any photo
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to scrim.copy(alpha = 0.46f),
+                    0.17f to Color.Transparent,
+                    0.46f to Color.Transparent,
+                    0.74f to scrim.copy(alpha = 0.68f),
+                    1f to scrim.copy(alpha = 0.92f)
                 )
             )
-        }
-    } else {
-        // Gallery Museum-Mounted Archival Plate for landscape & square photography
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = 58.dp, start = 18.dp, end = 18.dp, bottom = bottomClearance)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(bottom = 10.dp)
-            ) {
-                Box(
-                    Modifier
-                        .width(18.dp)
-                        .height(0.75.dp)
-                        .background(DecoGold.copy(alpha = 0.45f))
-                )
-                Text(
-                    text = stringResource(R.string.today_plate_edition, plateNumber, photo.year),
-                    fontFamily = DecoDataFontFamily,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.6.sp,
-                    color = DecoGold.copy(alpha = 0.85f)
-                )
-                Box(
-                    Modifier
-                        .width(18.dp)
-                        .height(0.75.dp)
-                        .background(DecoGold.copy(alpha = 0.45f))
-                )
-            }
-            BoxWithConstraints(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth()
-            ) {
-                val aspect = if (photo.widthPx > 0 && photo.heightPx > 0) {
-                    (photo.widthPx.toFloat() / photo.heightPx.toFloat()).coerceIn(0.55f, 3.0f)
-                } else {
-                    4f / 3f
-                }
-                val matPad = 8.dp
-                val innerMaxW = (maxWidth - matPad * 2).coerceAtLeast(1.dp)
-                val innerMaxH = (maxHeight - matPad * 2).coerceAtLeast(1.dp)
-                val photoHeight = minOf(innerMaxH, innerMaxW / aspect).coerceAtLeast(1.dp)
-                val photoWidth = (photoHeight * aspect).coerceAtMost(innerMaxW).coerceAtLeast(1.dp)
-                val outerShape = RoundedCornerShape(3.dp)
-                val innerShape = RoundedCornerShape(1.5.dp)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .shadow(
-                            elevation = if (isDark) 10.dp else 6.dp,
-                            shape = outerShape,
-                            ambientColor = scrim.copy(alpha = 0.35f),
-                            spotColor = scrim.copy(alpha = 0.42f)
-                        )
-                        .clip(outerShape)
-                        .background(DecoMat)
-                        .border(0.75.dp, DecoGold.copy(alpha = 0.36f), outerShape)
-                        .padding(matPad)
-                        .then(interactionModifier)
-                        .testTag("today_photo")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(photoWidth)
-                            .height(photoHeight)
-                            .clip(innerShape)
-                            .border(0.5.dp, DecoInkOnGround.copy(alpha = 0.16f), innerShape)
-                    ) {
-                        PhotoArtwork(
-                            photo = photo,
-                            contentDescription = description,
-                            contentScale = ContentScale.Fit,
-                            showFormatBadge = false,
-                            showVideoBadge = false,
-                            downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
-                            containerColor = Color.Transparent,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 }
 
@@ -514,7 +420,6 @@ private fun TodayCaption(
     detailCount: Int,
     ink: Color,
     gold: Color,
-    overPhoto: Boolean,
     photo: PhotoItemEntity,
     onOpenMonth: () -> Unit,
     onToggleFavorite: (() -> Unit)?,
@@ -529,15 +434,9 @@ private fun TodayCaption(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
+            SingleLineEditorialTitle(
                 text = title,
-                fontFamily = DecoDisplayFontFamily,
-                fontSize = 34.sp,
-                lineHeight = 42.sp,
-                letterSpacing = 0.8.sp,
                 color = ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() }
@@ -548,7 +447,6 @@ private fun TodayCaption(
                     isFavorite = photo.isFavorite,
                     ink = ink,
                     gold = gold,
-                    overPhoto = overPhoto,
                     onClick = onToggleFavorite
                 )
             }
@@ -567,11 +465,41 @@ private fun TodayCaption(
 }
 
 @Composable
+private fun SingleLineEditorialTitle(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val initialSize = when {
+        text.length >= 11 -> 27f
+        text.length >= 8 -> 30f
+        else -> 34f
+    }
+    var fontSizeSp by remember(text) { mutableFloatStateOf(initialSize) }
+    Text(
+        text = text,
+        fontFamily = DecoDisplayFontFamily,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 8f).sp,
+        letterSpacing = if (fontSizeSp >= 32f) 0.8.sp else 0.4.sp,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && fontSizeSp > 21f) {
+                fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(21f)
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun TodayFavoriteSealButton(
     isFavorite: Boolean,
     ink: Color,
     gold: Color,
-    overPhoto: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -585,12 +513,8 @@ private fun TodayFavoriteSealButton(
         label = "today_favorite_scale"
     )
     val sealShape = RoundedCornerShape(3.dp)
-    val plateColor = when {
-        isFavorite -> DecoVerm
-        overPhoto -> DecoThemeScrim.copy(alpha = 0.44f)
-        else -> DecoMat.copy(alpha = 0.90f)
-    }
-    val borderColor = if (isFavorite) DecoGoldOnPhoto.copy(alpha = 0.72f) else gold.copy(alpha = 0.48f)
+    val plateColor = if (isFavorite) DecoVerm else DecoThemeScrim.copy(alpha = 0.46f)
+    val borderColor = if (isFavorite) DecoGoldOnPhoto.copy(alpha = 0.72f) else gold.copy(alpha = 0.50f)
     val iconColor = if (isFavorite) DecoPaperCream else ink
     val description = stringResource(if (isFavorite) R.string.today_unfavorite_cd else R.string.today_favorite_cd)
     Box(
@@ -632,9 +556,15 @@ private fun YearTicks(
     selectedIndex: Int,
     ink: Color,
     gold: Color,
-    overPhoto: Boolean,
     onSelectYear: (Int) -> Unit
 ) {
+    val reducedMotion = LocalMotion.current.reduced
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedIndex) {
+        val target = (selectedIndex - 2).coerceAtLeast(0)
+        if (reducedMotion) listState.scrollToItem(target)
+        else listState.animateScrollToItem(target)
+    }
     val description = stringResource(
         R.string.today_year_position_cd,
         years[selectedIndex],
@@ -642,18 +572,19 @@ private fun YearTicks(
         years.size
     )
     val pillShape = RoundedCornerShape(3.dp)
-    val activeBackdrop = if (overPhoto) DecoThemeScrim.copy(alpha = 0.50f) else DecoMat.copy(alpha = 0.90f)
-    Row(
+    val activeBackdrop = DecoThemeScrim.copy(alpha = 0.54f)
+    LazyRow(
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
+        contentPadding = PaddingValues(end = 8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .selectableGroup()
             .semantics { contentDescription = description }
             .testTag("today_year_ticks")
     ) {
-        years.forEachIndexed { index, year ->
+        itemsIndexed(years, key = { _, year -> year }) { index, year ->
             val isSelected = index == selectedIndex
             val yearCd = stringResource(R.string.today_year_select_cd, year)
             Box(
@@ -668,15 +599,15 @@ private fun YearTicks(
                     .semantics { contentDescription = yearCd }
                     .testTag("today_year_chip_$year")
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(pillShape)
                         .then(
                             if (isSelected) {
                                 Modifier
                                     .background(activeBackdrop)
-                                    .border(0.75.dp, gold.copy(alpha = 0.55f), pillShape)
+                                    .border(0.85.dp, gold.copy(alpha = 0.65f), pillShape)
                             } else {
                                 Modifier
                             }
@@ -688,7 +619,7 @@ private fun YearTicks(
                         fontFamily = DecoDataFontFamily,
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) gold else ink.copy(alpha = 0.62f)
+                        color = if (isSelected) gold else ink.copy(alpha = 0.68f)
                     )
                 }
             }
@@ -702,12 +633,11 @@ private fun SameDayFilmstrip(
     activePhotoId: Long,
     ink: Color,
     gold: Color,
-    overPhoto: Boolean,
     onSelectPhoto: (PhotoItemEntity) -> Unit
 ) {
     val activeIdx = pool.indexOfFirst { it.id == activePhotoId }.coerceAtLeast(0)
     val thumbShape = RoundedCornerShape(2.5.dp)
-    val counterBackdrop = if (overPhoto) DecoThemeScrim.copy(alpha = 0.44f) else DecoMat.copy(alpha = 0.85f)
+    val counterBackdrop = DecoThemeScrim.copy(alpha = 0.48f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -743,7 +673,7 @@ private fun SameDayFilmstrip(
                             .clip(thumbShape)
                             .border(
                                 width = if (isCurrent) 1.75.dp else 0.75.dp,
-                                color = if (isCurrent) gold else ink.copy(alpha = 0.32f),
+                                color = if (isCurrent) gold else ink.copy(alpha = 0.36f),
                                 shape = thumbShape
                             )
                     ) {
@@ -777,7 +707,7 @@ private fun SameDayFilmstrip(
             modifier = Modifier
                 .clip(RoundedCornerShape(3.dp))
                 .background(counterBackdrop)
-                .border(0.75.dp, gold.copy(alpha = 0.36f), RoundedCornerShape(3.dp))
+                .border(0.75.dp, gold.copy(alpha = 0.42f), RoundedCornerShape(3.dp))
                 .padding(horizontal = 7.dp, vertical = 3.dp)
                 .testTag("today_same_day_counter")
         ) {
@@ -785,7 +715,7 @@ private fun SameDayFilmstrip(
                 text = stringResource(R.string.today_same_day_counter, activeIdx + 1, pool.size),
                 fontFamily = DecoDataFontFamily,
                 fontSize = 11.sp,
-                color = ink.copy(alpha = 0.90f)
+                color = ink.copy(alpha = 0.92f)
             )
         }
     }
@@ -826,7 +756,7 @@ private fun DetailLine(
             Text(
                 text = displayedDetail,
                 style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                color = ink.copy(alpha = 0.88f),
+                color = ink.copy(alpha = 0.90f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -834,7 +764,7 @@ private fun DetailLine(
                 Text(
                     text = stringResource(R.string.today_detail_count, count),
                     style = DecoType.Reading.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                    color = ink.copy(alpha = 0.88f),
+                    color = ink.copy(alpha = 0.90f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -886,7 +816,7 @@ private fun DayRuler(
                         fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = when {
-                            !available -> ink.copy(alpha = 0.28f)
+                            !available -> ink.copy(alpha = 0.32f)
                             selected -> ink
                             else -> ink.copy(alpha = 0.92f)
                         },

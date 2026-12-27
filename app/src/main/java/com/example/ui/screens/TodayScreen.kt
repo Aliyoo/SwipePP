@@ -75,7 +75,6 @@ import com.example.ui.screens.today.EndIssuePage
 import com.example.ui.screens.today.NearIssuePage
 import com.example.ui.screens.today.ReunionIssuePage
 import com.example.ui.screens.today.TidyIssuePage
-import com.example.ui.screens.today.fillsPortraitPage
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoGold
@@ -298,7 +297,7 @@ fun TodayScreen(
         }.toMap()
     }
     val selectedNearPhoto = currentNearPhotoId?.let(photosById::get)
-    val overPortraitPhoto = currentPage == TodayPage.NEAR && selectedNearPhoto?.fillsPortraitPage() == true
+    val overPortraitPhoto = currentPage == TodayPage.NEAR && selectedNearPhoto != null
     LightStatusBarIcons(enabled = overPortraitPhoto)
 
     fun markViewed(ids: Collection<Long>) {

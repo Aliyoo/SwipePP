@@ -1068,7 +1068,7 @@ class TodayIssueTest {
     }
 
     @Test
-    fun nearPageYearChipSwitchesYearAndLandscapeShowsArchivalPlateEdition() {
+    fun nearPageYearChipSwitchesYearAndLandscapeRendersFullBleedPoster() {
         val today = CalendarDay.today()
         val olderDate = nearAnniversary(today, 3)
         val newerDate = nearAnniversary(today, 1)
@@ -1079,10 +1079,15 @@ class TodayIssueTest {
         showToday(library)
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("NO.01 · ${olderDate.year}").assertIsDisplayed()
+        val screenBounds = composeRule.onNodeWithTag("today_screen").fetchSemanticsNode().boundsInRoot
+        val photoBounds = composeRule.onNodeWithTag("today_photo", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(screenBounds.width, photoBounds.width, 2f)
+
+        composeRule.onNodeWithText("三年前的今天").assertIsDisplayed()
         composeRule.onNodeWithTag("today_year_chip_${newerDate.year}", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("NO.01 · ${newerDate.year}").assertIsDisplayed()
+        composeRule.onNodeWithText("一年前的今天").assertIsDisplayed()
     }
 
     @Test
