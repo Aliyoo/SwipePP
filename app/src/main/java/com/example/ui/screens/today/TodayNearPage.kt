@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -80,6 +81,7 @@ import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CalendarDay
+import com.example.ui.LocalFloatingDockInset
 import com.example.ui.TodayEdition
 import com.example.ui.TodayEditionKind
 import com.example.ui.TodayPick
@@ -89,7 +91,6 @@ import com.example.ui.components.DecoIconControl
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoMat
 import com.example.ui.components.formatEditorialPhotoTitle
-import com.example.ui.screens.IssueLip
 import com.example.ui.screens.chineseYearCount
 import com.example.ui.theme.DecoDataFontFamily
 import com.example.ui.theme.DecoDisplayFontFamily
@@ -148,14 +149,14 @@ internal fun NearIssuePage(
     onOpenMonth: (Int, Int) -> Unit,
     isVisible: Boolean,
     onPhotoVisible: (PhotoItemEntity) -> Unit,
-    nextTitle: Int,
-    onNext: () -> Unit,
     selectedPhotoInDayMap: Map<String, Long> = emptyMap(),
     onSelectPhotoInDay: (Int, Int, Long) -> Unit = { _, _, _ -> },
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
     focusYear: Int? = null,
     onFocusYearApplied: (Int) -> Unit = {},
     onOpenCuratedPhotos: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, photo -> onOpenMemory(photo) },
+    dateIndexOpen: Boolean = false,
+    onDismissDateIndex: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val pagerState = rememberPagerState(pageCount = { edition.picks.size })
@@ -163,7 +164,6 @@ internal fun NearIssuePage(
     val haptic = rememberHapticEngine()
     val resources = LocalContext.current.resources
     val reducedMotion = LocalMotion.current.reduced
-    var dateIndexOpen by remember { mutableStateOf(false) }
     var heartPulseToken by remember { mutableIntStateOf(0) }
     var heartPulseVisible by remember { mutableStateOf(false) }
 
@@ -298,27 +298,14 @@ internal fun NearIssuePage(
                 gold = DecoGoldOnPhoto,
                 photo = photo,
                 onOpenMonth = { onOpenMonth(photo.year, photo.month) },
-                onToggleFavorite = onToggleFavorite?.let { toggle ->
-                    {
-                        haptic.swipeKeepConfirm()
-                        toggle(photo, !photo.isFavorite)
-                    }
-                },
-                onNextPhoto = {
-                    haptic.bookshelfDetent()
-                    selectNextPlate()
-                },
-                canShuffle = availablePlates.size > 1,
-                onOpenDateIndex = { dateIndexOpen = true },
                 modifier = Modifier.align(Alignment.BottomStart),
             )
         }
-        IssueLip(nextTitle, onNext)
     }
 
-    if (dateIndexOpen) {
+    if (dateIndexOpen && isVisible) {
         ModalBottomSheet(
-            onDismissRequest = { dateIndexOpen = false },
+            onDismissRequest = onDismissDateIndex,
             containerColor = DecoGround,
             contentColor = DecoInkOnGround,
             modifier = Modifier.testTag("today_date_index_sheet")
@@ -387,7 +374,7 @@ internal fun NearIssuePage(
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(DecoPaperCream)
-                        .clickable(role = Role.Button, onClick = { dateIndexOpen = false })
+                        .clickable(role = Role.Button, onClick = onDismissDateIndex)
                         .testTag("today_date_index_done")
                 ) {
                     Text(
@@ -502,13 +489,14 @@ private fun TodayCaption(
     gold: Color,
     photo: PhotoItemEntity,
     onOpenMonth: () -> Unit,
-    onToggleFavorite: (() -> Unit)?,
-    onNextPhoto: () -> Unit,
-    canShuffle: Boolean,
-    onOpenDateIndex: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 6.dp)) {
+    val floatingDockInset = LocalFloatingDockInset.current
+    Column(
+        modifier.fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 20.dp, end = 20.dp, bottom = 6.dp + floatingDockInset)
+    ) {
         TwoLineEditorialTitle(
             text = title,
             color = ink,
@@ -525,82 +513,6 @@ private fun TodayCaption(
             year = photo.year,
             month = photo.month,
             onOpenMonth = onOpenMonth
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-        ) {
-            if (onToggleFavorite != null) {
-                PhotoStoryAction(
-                    label = stringResource(if (photo.isFavorite) R.string.today_favorited_short else R.string.today_favorite_short),
-                    selected = photo.isFavorite,
-                    icon = DecoIconKind.FAVORITE,
-                    ink = ink,
-                    gold = gold,
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.weight(1f).testTag("today_near_favorite")
-                )
-            }
-            if (canShuffle) {
-                PhotoStoryAction(
-                    label = stringResource(R.string.today_reunion_shuffle),
-                    selected = false,
-                    icon = DecoIconKind.REFRESH,
-                    ink = ink,
-                    gold = gold,
-                    onClick = onNextPhoto,
-                    modifier = Modifier.weight(1f).testTag("today_near_next_photo")
-                )
-            }
-            PhotoStoryAction(
-                label = stringResource(R.string.today_date_index_short),
-                selected = false,
-                icon = DecoIconKind.CALENDAR,
-                ink = ink,
-                gold = gold,
-                onClick = onOpenDateIndex,
-                modifier = Modifier.weight(0.8f).testTag("today_open_date_index")
-            )
-        }
-    }
-}
-
-@Composable
-private fun PhotoStoryAction(
-    label: String,
-    selected: Boolean,
-    icon: DecoIconKind,
-    ink: Color,
-    gold: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(4.dp)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(if (selected) DecoGold.copy(alpha = 0.90f) else DecoThemeScrim.copy(alpha = 0.50f))
-            .border(0.75.dp, gold.copy(alpha = 0.60f), shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { if (selected) this.selected = true }
-    ) {
-        DecoIcon(
-            kind = icon,
-            color = if (selected) DecoGround else ink,
-            selected = selected,
-            iconSize = 16.dp
-        )
-        Spacer(Modifier.size(6.dp))
-        Text(
-            text = label,
-            style = DecoType.Action.copy(fontSize = 13.sp),
-            color = if (selected) DecoGround else ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }

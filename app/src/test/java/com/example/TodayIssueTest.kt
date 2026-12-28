@@ -3,12 +3,16 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.MediaAccessLevel
 import com.example.data.MediaSubtype
@@ -18,6 +22,7 @@ import com.example.data.TodayImpressionEntity
 import com.example.data.smarttag.SmartCategory
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
+import com.example.ui.LocalFloatingDockInset
 import com.example.ui.MemoryReviewExclusions
 import com.example.ui.ScanErrorKind
 import com.example.ui.ScanErrorState
@@ -164,32 +169,35 @@ class TodayIssueTest {
         focusPhotoId: Long? = null,
         onOpenYearbookForYear: (Int) -> Unit = {},
         onOpenGallery: (PhotoItemEntity) -> Unit = {},
-        onOpenMap: (PhotoItemEntity) -> Unit = {}
+        onOpenMap: (PhotoItemEntity) -> Unit = {},
+        floatingDockInsetDp: Int = 0
     ) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         composeRule.setContent {
             FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
-                TodayScreen(
-                    uiState = FlipYearUiState(
-                        isLoading = false,
-                        mediaAccessLevel = MediaAccessLevel.FULL,
-                        allPhotos = library,
-                        allAccessiblePhotos = library
-                    ),
-                    onOpenMemory = {},
-                    onOpenReunionPhoto = {},
-                    onOpenMonth = { _, _ -> },
-                    onOpenYearbook = {},
-                    onOpenYearbookForYear = onOpenYearbookForYear,
-                    onOpenGallery = onOpenGallery,
-                    onOpenMap = onOpenMap,
-                    onTrash = onTrash,
-                    onKeep = {},
-                    onRequestMediaPermission = {},
-                    focusPhotoId = focusPhotoId,
-                    onOpenSettings = {}
-                )
+                CompositionLocalProvider(LocalFloatingDockInset provides floatingDockInsetDp.dp) {
+                    TodayScreen(
+                        uiState = FlipYearUiState(
+                            isLoading = false,
+                            mediaAccessLevel = MediaAccessLevel.FULL,
+                            allPhotos = library,
+                            allAccessiblePhotos = library
+                        ),
+                        onOpenMemory = {},
+                        onOpenReunionPhoto = {},
+                        onOpenMonth = { _, _ -> },
+                        onOpenYearbook = {},
+                        onOpenYearbookForYear = onOpenYearbookForYear,
+                        onOpenGallery = onOpenGallery,
+                        onOpenMap = onOpenMap,
+                        onTrash = onTrash,
+                        onKeep = {},
+                        onRequestMediaPermission = {},
+                        focusPhotoId = focusPhotoId,
+                        onOpenSettings = {}
+                    )
+                }
             }
         }
     }
@@ -233,6 +241,29 @@ class TodayIssueTest {
         composeRule.onNodeWithText("在足迹查看此地").performClick()
         assertEquals(target.id, footprintPhoto?.id)
         assertEquals(target.locationName, footprintPhoto?.locationName)
+    }
+
+    @Test
+    fun todayCaptionAndDateStayAboveFloatingDockInset() {
+        val today = CalendarDay.today()
+        val target = datePhoto(881, nearAnniversary(today, 3))
+        val dockInsetDp = 70
+        showToday(
+            library = listOf(target),
+            focusPhotoId = target.id,
+            floatingDockInsetDp = dockInsetDp
+        )
+        composeRule.waitForIdle()
+
+        val screenBottom = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.bottom
+        val dockTop = screenBottom - with(composeRule.density) { dockInsetDp.dp.toPx() }
+        val titleBounds = composeRule.onNodeWithTag("today_title").fetchSemanticsNode().boundsInRoot
+        val dateBounds = composeRule.onNodeWithTag("today_detail_month_link").fetchSemanticsNode().boundsInRoot
+
+        composeRule.onNodeWithTag("today_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_detail_month_link").assertIsDisplayed()
+        assertTrue("Today 标题应在 Dock 上方", titleBounds.bottom < dockTop)
+        assertTrue("Today 日期行应在 Dock 上方", dateBounds.bottom < dockTop)
     }
 
     private fun showTodayState(
@@ -783,19 +814,52 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_page_reunion").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
     }
 
     @Test
-    fun nearTitlesUseOffsetDatesAndExposeYearTicksAndPagePosition() {
+    fun nearPageKeepsDateIndexAndYearbookEntryWithoutShuffleOrBottomBar() {
         val today = CalendarDay.today()
-        val library = nearAndReunionLibrary(today)
-        showToday(library)
+        val date = nearAnniversary(today, 3)
+        val earlierDate = nearAnniversary(today, 4)
+        showToday(
+            listOf(
+                datePhoto(87, date).copy(qualityScore = 95),
+                datePhoto(88, earlierDate).copy(qualityScore = 60, locationName = "Seattle")
+            )
+        )
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_position").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_yearbook").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_near_next_photo").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_near_favorite").assertDoesNotExist()
         composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed()
+        assertEquals(1, composeRule.onAllNodesWithTag("today_open_date_index").fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("today_year_ticks").assertDoesNotExist()
+
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_date_index_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_date_index_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_year_ticks").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_day_ruler").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_date_index_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun nearDateIndexSelectsOffsetsFromHeaderEntry() {
+        val today = CalendarDay.today()
+        showToday(nearAndReunionLibrary(today))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_year_ticks").assertExists()
 
         composeRule.onNodeWithTag("today_day_2").performClick()
@@ -804,6 +868,7 @@ class TodayIssueTest {
         composeRule.onNodeWithText("三年前的后天").assertIsDisplayed()
 
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_day_-2").performClick()
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
@@ -811,10 +876,30 @@ class TodayIssueTest {
 
         val date = nearAnniversary(today, 3).plusDays(3)
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_day_3").performClick()
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("三年前的 ${date.monthValue} 月 ${date.dayOfMonth} 日").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xxhdpi")
+    fun nearPageHasNoShuffleActionOnNarrowScreens() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 3)
+        showToday(
+            listOf(
+                datePhoto(31, date).copy(qualityScore = 95),
+                datePhoto(32, date).copy(qualityScore = 60, locationName = "Seattle")
+            )
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_near_next_photo").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_near_favorite").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed()
     }
 
     @Test
@@ -826,6 +911,7 @@ class TodayIssueTest {
         showToday(listOf(datePhoto(31, date)))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
 
         val screenBounds = composeRule.onNodeWithTag("today_screen").fetchSemanticsNode().boundsInRoot
         val rulerBounds = composeRule.onNodeWithTag("today_day_ruler").fetchSemanticsNode().boundsInRoot
@@ -1209,6 +1295,7 @@ class TodayIssueTest {
         showToday(listOf(first, second))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("today_same_day_strip").assertIsDisplayed()
         composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
@@ -1223,8 +1310,8 @@ class TodayIssueTest {
 
         composeRule.onNodeWithTag("today_same_day_thumb_62", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
-
         composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
+
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(
@@ -1234,25 +1321,7 @@ class TodayIssueTest {
     }
 
     @Test
-    fun nearPageDirectNextPhotoActionAdvancesToAnotherPlate() {
-        val today = CalendarDay.today()
-        val date = nearAnniversary(today, 2)
-        val first = datePhoto(63, date).copy(qualityScore = 95)
-        val second = datePhoto(64, date).copy(qualityScore = 60, locationName = "京都鸭川")
-        showToday(listOf(first, second))
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("京都鸭川", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithTag("today_near_next_photo").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(
-            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，京都鸭川，",
-            useUnmergedTree = true
-        ).assertIsDisplayed()
-    }
-
-    @Test
-    fun nearPageDirectFavoriteSealTogglesPhotoAndReflectsInEndStats() {
+    fun nearPageDoubleTapFavoriteTogglesPhotoAndReflectsInEndStats() {
         val today = CalendarDay.today()
         val date = nearAnniversary(today, 1)
         val initial = listOf(datePhoto(71, date, favorite = false))
@@ -1285,12 +1354,14 @@ class TodayIssueTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("today_near_favorite").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("today_near_favorite").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_photo", useUnmergedTree = true).performTouchInput { doubleClick() }
         composeRule.waitForIdle()
         assertEquals(listOf(71L to true), toggled)
 
         // Advance to End colophon and verify favorite count + back to cover
-        composeRule.onNodeWithTag("today_issue_lip").performClick()
+        composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_page_end").assertIsDisplayed()
         composeRule.onNodeWithText("看了 1 张，珍藏 1 张").assertIsDisplayed()
@@ -1301,7 +1372,7 @@ class TodayIssueTest {
     }
 
     @Test
-    fun nearPageYearChipSwitchesYearAndLandscapeRendersFullBleedPoster() {
+    fun nearYearbookEntryUsesSelectedYearAndLandscapeRendersFullBleedPoster() {
         val today = CalendarDay.today()
         val olderDate = nearAnniversary(today, 3)
         val newerDate = nearAnniversary(today, 1)
@@ -1309,7 +1380,8 @@ class TodayIssueTest {
             datePhoto(81, olderDate, widthPx = 4000, heightPx = 3000),
             datePhoto(82, newerDate, widthPx = 4000, heightPx = 3000)
         )
-        showToday(library)
+        var openedYear: Int? = null
+        showToday(library, onOpenYearbookForYear = { openedYear = it })
         composeRule.waitForIdle()
 
         val screenBounds = composeRule.onNodeWithTag("today_screen").fetchSemanticsNode().boundsInRoot
@@ -1318,7 +1390,31 @@ class TodayIssueTest {
         assertEquals(screenBounds.width, photoBounds.width, 2f)
 
         composeRule.onNodeWithText("三年前的今天").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_yearbook").performClick()
+        assertEquals(olderDate.year, openedYear)
+    }
+
+    @Test
+    fun nearDateIndexSwitchesYearAndLandscapeRendersFullBleedPoster() {
+        val today = CalendarDay.today()
+        val olderDate = nearAnniversary(today, 3)
+        val newerDate = nearAnniversary(today, 1)
+        showToday(
+            listOf(
+                datePhoto(81, olderDate, widthPx = 4000, heightPx = 3000),
+                datePhoto(82, newerDate, widthPx = 4000, heightPx = 3000)
+            )
+        )
+        composeRule.waitForIdle()
+
+        val screenBounds = composeRule.onNodeWithTag("today_screen").fetchSemanticsNode().boundsInRoot
+        val photoBounds = composeRule.onNodeWithTag("today_photo", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(screenBounds.width, photoBounds.width, 2f)
+        composeRule.onNodeWithText("三年前的今天").assertIsDisplayed()
+
         composeRule.onNodeWithTag("today_open_date_index").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_year_chip_${newerDate.year}", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()

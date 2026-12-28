@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,6 +67,7 @@ import com.example.data.PhotoItemEntity
 import com.example.data.smarttag.SmartCategory
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
+import com.example.ui.LocalFloatingDockInset
 import com.example.ui.ReunionKind
 import com.example.ui.TodayReunion
 import com.example.ui.TodayTidy
@@ -76,7 +78,6 @@ import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoMat
 import com.example.ui.components.formatEditorialPhotoTitle
-import com.example.ui.screens.IssueLip
 import com.example.ui.screens.chineseYearCount
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.FittedArtText
@@ -105,11 +106,10 @@ internal fun ReunionIssuePage(
     onOpenPhoto: (PhotoItemEntity) -> Unit,
     onShuffle: () -> Unit,
     onMute: (String) -> Unit,
-    nextTitle: Int,
-    onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalMotion.current.reduced
+    val floatingDockInset = LocalFloatingDockInset.current
     val numerals = stringResource(R.string.today_numerals)
     Column(modifier.fillMaxSize()) {
         Column(
@@ -117,7 +117,8 @@ internal fun ReunionIssuePage(
                 .weight(1f)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp)
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp + floatingDockInset)
         ) {
             AnimatedContent(
                 targetState = reunion,
@@ -232,7 +233,6 @@ internal fun ReunionIssuePage(
                 }
             }
         }
-        IssueLip(nextTitle, onNext)
     }
 }
 
@@ -339,14 +339,13 @@ internal fun TidyIssuePage(
     onSelectKeep: (Long) -> Unit,
     onTrash: (List<PhotoItemEntity>) -> Unit,
     onKeep: (List<PhotoItemEntity>) -> Unit,
-    nextTitle: Int,
-    onNext: () -> Unit,
     onInspectPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onUndo: (() -> Unit)? = null,
     onOpenVault: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val floatingDockInset = LocalFloatingDockInset.current
     val keep = tidy.keep
     val selectedPhotos = tidy.candidates.filter { it.id in selectedIds }
     val selectedBytes = selectedPhotos.sumOf { it.fileSizeBytes }
@@ -366,7 +365,8 @@ internal fun TidyIssuePage(
             Column(
                 modifier = bodyModifier
                     .statusBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp)
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp + floatingDockInset)
                     .testTag("today_tidy_scroll")
             ) {
             if (doneAction != null) {
@@ -525,7 +525,6 @@ internal fun TidyIssuePage(
             }
         }
         }
-        IssueLip(nextTitle, onNext)
     }
 }
 
@@ -899,6 +898,7 @@ internal fun EndIssuePage(
 ) {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val floatingDockInset = LocalFloatingDockInset.current
     val scrim = DecoThemeScrim
     val newest = uiState.yearbooks.maxByOrNull { it.year }
     val statsLine = buildString {
@@ -920,7 +920,9 @@ internal fun EndIssuePage(
             .fillMaxSize()
             .background(DecoGround)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 24.dp)
+            .padding(bottom = floatingDockInset)
             .testTag("today_page_end_content")
     ) {
         Row(

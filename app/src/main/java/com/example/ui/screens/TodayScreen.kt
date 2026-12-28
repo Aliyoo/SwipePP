@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,8 +21,6 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -65,7 +62,6 @@ import com.example.data.TodayImpressionEntity
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
-import com.example.ui.LocalFloatingDockInset
 import com.example.ui.ScanErrorKind
 import com.example.ui.TodayCurator
 import com.example.ui.TodayHistory
@@ -291,6 +287,10 @@ fun TodayScreen(
     val scope = rememberCoroutineScope()
     val motion = LocalMotion.current
     val currentPage = pages.getOrNull(pagerState.currentPage) ?: TodayPage.END
+    var dateIndexOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(currentPage) {
+        if (currentPage != TodayPage.NEAR) dateIndexOpen = false
+    }
     val offsetMap = remember(selectedOffsetEntries) {
         selectedOffsetEntries.mapNotNull { entry ->
             val parts = entry.split(':')
@@ -446,12 +446,8 @@ fun TodayScreen(
                                 if (focusNearYear == year) focusNearYear = null
                             },
                             onOpenCuratedPhotos = onOpenCuratedPhotos,
-                            nextTitle = pages.getOrNull(pageIndex + 1)?.let(::titleResource)
-                                ?: R.string.today_end_title,
-                            onNext = {
-                                haptic.pageFlipSettle()
-                                jumpTo((pageIndex + 1).coerceAtMost(pages.lastIndex))
-                            },
+                            dateIndexOpen = dateIndexOpen,
+                            onDismissDateIndex = { dateIndexOpen = false },
                             modifier = pageMotionModifier.testTag("today_page_near")
                         )
                     }
@@ -467,12 +463,6 @@ fun TodayScreen(
                                 preferences.mute(key, System.currentTimeMillis())
                                 mutedThemes = preferences.mutedThemes(System.currentTimeMillis())
                                 shuffle += 1
-                            },
-                            nextTitle = pages.getOrNull(pageIndex + 1)?.let(::titleResource)
-                                ?: R.string.today_end_title,
-                            onNext = {
-                                haptic.pageFlipSettle()
-                                jumpTo((pageIndex + 1).coerceAtMost(pages.lastIndex))
                             },
                             modifier = pageMotionModifier.testTag("today_page_reunion")
                         )
@@ -538,12 +528,6 @@ fun TodayScreen(
                                 }
                             },
                             onOpenVault = onOpenVault,
-                            nextTitle = pages.getOrNull(pageIndex + 1)?.let(::titleResource)
-                                ?: R.string.today_end_title,
-                            onNext = {
-                                haptic.pageFlipSettle()
-                                jumpTo((pageIndex + 1).coerceAtMost(pages.lastIndex))
-                            },
                             modifier = pageMotionModifier.testTag("today_page_tidy")
                         )
                     }
@@ -597,6 +581,9 @@ fun TodayScreen(
                 ink = chromeInk,
                 gold = chromeGold,
                 contextPhoto = selectedNearPhoto.takeIf { currentPage == TodayPage.NEAR },
+                onOpenDateIndex = if (currentPage == TodayPage.NEAR) {
+                    { dateIndexOpen = true }
+                } else null,
                 onOpenYearbookForYear = onOpenYearbookForYear,
                 onOpenGallery = onOpenGallery,
                 onOpenMap = onOpenMap,
@@ -631,6 +618,7 @@ private fun TodayStoryHeader(
     ink: Color,
     gold: Color,
     contextPhoto: PhotoItemEntity?,
+    onOpenDateIndex: (() -> Unit)?,
     onOpenYearbookForYear: (Int) -> Unit,
     onOpenGallery: (PhotoItemEntity) -> Unit,
     onOpenMap: (PhotoItemEntity) -> Unit,
@@ -665,7 +653,17 @@ private fun TodayStoryHeader(
                 fontSize = 10.sp,
                 letterSpacing = 0.35.sp,
                 color = ink.copy(alpha = 0.76f),
-                maxLines = 1
+                maxLines = 1,
+                modifier = if (onOpenDateIndex != null) {
+                    Modifier
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.today_date_index_title),
+                            onClick = onOpenDateIndex
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("today_open_date_index")
+                } else Modifier
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -717,13 +715,6 @@ private fun TodayStoryHeader(
     }
 }
 
-private fun titleResource(page: TodayPage): Int = when (page) {
-    TodayPage.NEAR -> R.string.today_title_near
-    TodayPage.REUNION -> R.string.today_title_reunion
-    TodayPage.TIDY -> R.string.today_title_tidy
-    TodayPage.END -> R.string.today_end_title
-}
-
 @Composable
 private fun MastheadBadge(
     label: String,
@@ -758,39 +749,6 @@ private fun MastheadBadge(
             letterSpacing = 0.9.sp,
             color = ink
         )
-    }
-}
-
-@Composable
-internal fun IssueLip(nextTitle: Int, onClick: () -> Unit) {
-    val dockInset = LocalFloatingDockInset.current
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(4.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = DecoPaperCream,
-            contentColor = DecoGround
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp + dockInset)
-            .heightIn(min = 56.dp)
-            .testTag("today_issue_lip")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = stringResource(R.string.today_continue_action, stringResource(nextTitle)),
-                style = DecoType.Action,
-                color = DecoGround,
-                maxLines = 1
-            )
-            DecoIcon(kind = DecoIconKind.ARROW_UP, color = DecoGround, iconSize = 18.dp)
-        }
     }
 }
 
