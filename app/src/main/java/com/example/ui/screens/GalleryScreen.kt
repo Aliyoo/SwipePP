@@ -116,6 +116,7 @@ import com.example.ui.LocalFloatingDockInset
 import com.example.ui.LocalMediaPreviewAvailability
 import com.example.ui.LocalMemoryContinuityController
 import com.example.ui.MemoryContinuityScope
+import com.example.ui.MemoryContextOrigin
 import com.example.ui.previewIdentity
 import com.example.ui.MediaFilter
 import com.example.ui.SemanticSearchResult
@@ -363,6 +364,7 @@ fun GalleryScreen(
     onResetGlobalMediaFilter: () -> Unit = {},
     onConsumeTreasureGalleryRequest: () -> Unit = {},
     onOpenVault: () -> Unit = {},
+    onReturnToToday: () -> Unit = {},
     onOpenPrivateAlbum: () -> Unit = {},
     galleryColumns: Int = 3,
     editorial: EditorialNavigation? = null,
@@ -579,6 +581,16 @@ fun GalleryScreen(
         if (previewFailures.isEmpty()) memoryScopedEntries else memoryScopedEntries.restrictGalleryPhotos {
             it.previewIdentity() !in previewFailures
         }
+    }
+    LaunchedEffect(memoryScope?.focusPhotoId, allEntries) {
+        val focusId = memoryScope?.focusPhotoId ?: return@LaunchedEffect
+        val isInScope = allEntries.any { entry ->
+            when (entry) {
+                is GalleryEntry.Single -> entry.photo.id == focusId
+                is GalleryEntry.Burst -> entry.photos.any { it.id == focusId }
+            }
+        }
+        if (isInScope) readingAnchor = focusId
     }
     val hiddenPreviewCount = remember(memoryScopedEntries, previewFailures) {
         if (previewFailures.isEmpty()) 0 else memoryScopedEntries.sumOf { entry ->
@@ -1369,8 +1381,22 @@ fun GalleryScreen(
                                                     color = DecoInkOnGround,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
+                                                modifier = Modifier.weight(1f)
                                                 )
+                                                if (memoryScope.origin == MemoryContextOrigin.TODAY) {
+                                                    TextButton(
+                                                        onClick = onReturnToToday,
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("gallery_return_to_today")
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.memory_context_return_today),
+                                                            style = DecoType.Action,
+                                                            color = DecoGold
+                                                        )
+                                                    }
+                                                }
                                                 TextButton(
                                                     onClick = { memoryContinuityController.clear() },
                                                     modifier = Modifier
@@ -2375,4 +2401,3 @@ private fun GalleryCollapsibleHeaderHost(
         }
     }
 }
-

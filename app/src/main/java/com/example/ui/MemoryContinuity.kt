@@ -15,15 +15,25 @@ import com.example.data.PhotoItemEntity
  * so newly indexed candidates from the same time/place can still appear.
  */
 @Immutable
+enum class MemoryContextOrigin {
+    TODAY
+}
+
+@Immutable
 data class MemoryContinuityScope(
     val title: String,
     val year: Int? = null,
     val month: Int? = null,
+    val day: Int? = null,
+    /** Anchor for opening the same photo; it does not narrow the surrounding memory slice. */
+    val focusPhotoId: Long? = null,
+    val origin: MemoryContextOrigin? = null,
     val locationKey: String? = null
 ) {
     fun matches(photo: PhotoItemEntity): Boolean {
         if (year != null && photo.year != year) return false
         if (month != null && photo.month != month) return false
+        if (day != null && photo.day != day) return false
         if (locationKey != null) {
             val photoLocation = photo.locationName?.trim().orEmpty()
             val matchesLocation = if (locationKey == UNLOCATED_LOCATION_KEY) {

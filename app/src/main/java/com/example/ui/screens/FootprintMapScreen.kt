@@ -131,6 +131,7 @@ import com.example.ui.FlipYearUiState
 import com.example.ui.BackgroundWorkKind
 import com.example.ui.LocalDockTopYPx
 import com.example.ui.LocalFloatingDockInset
+import com.example.ui.MemoryContextOrigin
 import com.example.ui.LocalMemoryContinuityController
 import com.example.ui.MediaFilter
 import com.example.ui.OnlineMapRecovery
@@ -191,6 +192,7 @@ fun FootprintMapScreen(
     onMediaFilterChanged: (MediaFilter) -> Unit = {},
     focusPhotoId: Long? = null,
     onBack: (() -> Unit)? = null,
+    onReturnToToday: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
@@ -205,6 +207,7 @@ fun FootprintMapScreen(
     val floatingDockInset = LocalFloatingDockInset.current
     val memoryContinuityController = LocalMemoryContinuityController.current
     val memoryScope = memoryContinuityController?.current
+    val activeFocusPhotoId = focusPhotoId ?: memoryScope?.focusPhotoId
     // 回忆范围下从筛选后的照片重新派生分组：同名地点跨月坐标不同时，
     // 仅过滤照片而保留整组平均坐标会让图钉落在回忆之外的位置。
     val scopedFootprint = remember(uiState.locationClusters, uiState.unlocatedPhotos, memoryScope) {
@@ -389,25 +392,42 @@ fun FootprintMapScreen(
         insetBottomPx = (overviewBottomOcclusion - frame.bottomPx).coerceAtLeast(0f),
         units = density
     )
-    val focusCluster = remember(clusters, focusPhotoId) {
-        focusPhotoId?.let { id -> clusters.firstOrNull { place -> place.photos.any { it.id == id && it.canReadCaption() } } }
+    val focusCluster = remember(clusters, activeFocusPhotoId) {
+        activeFocusPhotoId?.let { id -> clusters.firstOrNull { place -> place.photos.any { it.id == id && it.canReadCaption() } } }
     }
     var hasAutoFitted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(clusters.size, mapViewportSize, overlayHeightPx, focusCluster, uiState.isLoading) {
-        if (clusters.isNotEmpty() && !hasAutoFitted && mapViewportSize != IntSize.Zero && overlayHeightPx > 0) {
-            if (focusPhotoId != null && focusCluster == null && uiState.isLoading) return@LaunchedEffect
-            hasAutoFitted = true
-            if (focusCluster != null) {
-                selectedLocationName = focusCluster.locationName
-                isCardExpanded = true
-                cameraState.animateToLatLng(scope = scope, lat = focusCluster.latitude,
-                    lon = focusCluster.longitude, targetZoom = 11f,
-                    durationMs = if (com.example.ui.theme.isReducedMotionEnabled(context)) 0 else 350,
-                    verticalOffsetPx = 0f, tileSizePx = with(density) { 256.dp.toPx() })
-            } else if (mapStyle == FootprintMapStyle.AMAP_ZH) {
-                cameraState.focusChinaRegion(scope, clusters, viewport = fitViewport, durationMs = 450)
-            } else {
-                cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)
+    var lastAutoFocusedPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(clusters.size, mapViewportSize, overlayHeightPx, activeFocusPhotoId, focusCluster, uiState.isLoading) {
+        if (clusters.isNotEmpty() && mapViewportSize != IntSize.Zero && overlayHeightPx > 0) {
+            if (activeFocusPhotoId != null) {
+                if (focusCluster == null && uiState.isLoading) return@LaunchedEffect
+                if (lastAutoFocusedPhotoId != activeFocusPhotoId) {
+                    lastAutoFocusedPhotoId = activeFocusPhotoId
+                    hasAutoFitted = true
+                    if (focusCluster != null) {
+                        selectedLocationName = focusCluster.locationName
+                        isCardExpanded = true
+                        cameraState.animateToLatLng(scope = scope, lat = focusCluster.latitude,
+                            lon = focusCluster.longitude, targetZoom = 11f,
+                            durationMs = if (com.example.ui.theme.isReducedMotionEnabled(context)) 0 else 350,
+                            verticalOffsetPx = 0f, tileSizePx = with(density) { 256.dp.toPx() })
+                    } else {
+                        selectedLocationName = null
+                        isCardExpanded = false
+                        if (mapStyle == FootprintMapStyle.AMAP_ZH) {
+                            cameraState.focusChinaRegion(scope, clusters, viewport = fitViewport, durationMs = 450)
+                        } else {
+                            cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)
+                        }
+                    }
+                }
+            } else if (!hasAutoFitted) {
+                hasAutoFitted = true
+                if (mapStyle == FootprintMapStyle.AMAP_ZH) {
+                    cameraState.focusChinaRegion(scope, clusters, viewport = fitViewport, durationMs = 450)
+                } else {
+                    cameraState.fitClusters(scope, clusters, fitViewport, durationMs = 450)
+                }
             }
         }
     }
@@ -693,6 +713,18 @@ fun FootprintMapScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (memoryScope.origin == MemoryContextOrigin.TODAY) {
+                            TextButton(
+                                onClick = onReturnToToday,
+                                modifier = Modifier.heightIn(min = 40.dp).testTag("map_return_to_today")
+                            ) {
+                                Text(
+                                    stringResource(R.string.memory_context_return_today),
+                                    style = DecoType.Action,
+                                    color = gold
+                                )
+                            }
+                        }
                         TextButton(
                             onClick = { memoryContinuityController.clear() },
                             modifier = Modifier.heightIn(min = 40.dp).testTag("map_clear_memory_context")

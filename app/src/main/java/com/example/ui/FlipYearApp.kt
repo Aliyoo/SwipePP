@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -907,6 +908,25 @@ fun FlipYearApp(
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
         val memoryContinuityController = remember { MemoryContinuityController() }
+        val memoryDayTitleTemplate = stringResource(R.string.memory_scope_day_title)
+        fun showTodayPhotoContext(photo: PhotoItemEntity) {
+            memoryContinuityController.show(
+                MemoryContinuityScope(
+                    title = memoryDayTitleTemplate.format(photo.year, photo.month, photo.day),
+                    year = photo.year,
+                    month = photo.month,
+                    day = photo.day,
+                    focusPhotoId = photo.id,
+                    origin = MemoryContextOrigin.TODAY
+                )
+            )
+        }
+        val shouldReturnToTodayFromContext =
+            (currentRoute == FlipYearRoutes.GALLERY || currentRoute == FlipYearRoutes.MAP) &&
+                memoryContinuityController.current?.origin == MemoryContextOrigin.TODAY
+        BackHandler(enabled = shouldReturnToTodayFromContext) {
+            navigateToTab(FlipYearRoutes.TODAY)
+        }
         val editorialCoverHandoff = remember { EditorialCoverHandoff() }
         val activePhotosByYear = remember(
             uiState.allAccessiblePhotos,
@@ -1084,9 +1104,11 @@ fun FlipYearApp(
                                 },
                                 onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
                                 onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
+                                onOpenYearbookForYear = { year -> navController.navigate(FlipYearRoutes.flipbook(year)) },
                                 onTrash = viewModel::bulkTrashPhotos,
                                 onKeep = { viewModel.bulkKeepPhotos(it) },
                                 onRequestMediaPermission = requestMediaAccess,
+                                onRetryScan = viewModel::retryScanDeviceMedia,
                                 loadImpressions = viewModel::loadTodayImpressions,
                                 onRecordImpressions = viewModel::recordTodayImpressions,
                                 focusPhotoId = todayFocusPhotoId,
@@ -1099,7 +1121,15 @@ fun FlipYearApp(
                                 onToggleFavorite = { photo, favorite ->
                                     viewModel.toggleFavoritePhoto(photo, favorite)
                                 },
-                                onOpenSettings = { showTodaySettingsSheet = true }
+                                onOpenSettings = { showTodaySettingsSheet = true },
+                                onOpenGallery = { photo ->
+                                    showTodayPhotoContext(photo)
+                                    navigateToTab(FlipYearRoutes.GALLERY)
+                                },
+                                onOpenMap = { photo ->
+                                    showTodayPhotoContext(photo)
+                                    navigateToTab(FlipYearRoutes.MAP)
+                                }
                             )
                         }
 
@@ -1223,6 +1253,7 @@ fun FlipYearApp(
                                     viewModel.setVaultSessionFilter(null)
                                     openVault()
                                 },
+                                onReturnToToday = { navigateToTab(FlipYearRoutes.TODAY) },
                                 onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
                                 onResumeGalleryCleanup = { session ->
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerAfterDrawer(session)
@@ -1356,6 +1387,7 @@ fun FlipYearApp(
                                     },
                                     onGeocodeLocation = viewModel::geocodeLocationQuery,
                                     onMediaFilterChanged = viewModel::setMediaFilter,
+                                    onReturnToToday = { navigateToTab(FlipYearRoutes.TODAY) },
                                     onBack = if (mapRoute == FlipYearRoutes.PHOTO_MAP) ({ navController.popBackStack() }) else null
                                 )
                             }

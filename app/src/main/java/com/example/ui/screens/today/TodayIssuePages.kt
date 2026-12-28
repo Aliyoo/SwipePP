@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -354,13 +356,19 @@ internal fun TidyIssuePage(
         Formatter.formatShortFileSize(context, selectedBytes)
     )
     Column(modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp)
-        ) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val compactLayout = maxHeight < 640.dp || LocalDensity.current.fontScale >= 1.15f
+            val bodyModifier = if (compactLayout) {
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxSize()
+            }
+            Column(
+                modifier = bodyModifier
+                    .statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 4.dp)
+                    .testTag("today_tidy_scroll")
+            ) {
             if (doneAction != null) {
                 TidyDone(
                     action = doneAction,
@@ -412,10 +420,16 @@ internal fun TidyIssuePage(
                         selectedIds = selectedIds,
                         onSelectKeep = onSelectKeep,
                         onInspectPhoto = { photo -> onInspectPhoto(members, photo) },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
+                        modifier = if (compactLayout) {
+                            Modifier.fillMaxWidth().height(360.dp)
+                        } else {
+                            Modifier.weight(1f).fillMaxWidth()
+                        }
                     )
                 } else {
                     val visibleCandidates = tidy.candidates.take(12)
+                    val gridRows = ((visibleCandidates.size + 3) / 4).coerceAtLeast(1)
+                    val compactGridHeight = 96.dp * gridRows + 4.dp
                     val allVisibleSelected = visibleCandidates.isNotEmpty() &&
                         visibleCandidates.all { it.id in selectedIds }
                     Row(
@@ -457,7 +471,11 @@ internal fun TidyIssuePage(
                         selectedIds = selectedIds,
                         onSelectIds = onSelectIds,
                         onInspectPhoto = { photo -> onInspectPhoto(visibleCandidates, photo) },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
+                        modifier = if (compactLayout) {
+                            Modifier.fillMaxWidth().height(compactGridHeight)
+                        } else {
+                            Modifier.weight(1f).fillMaxWidth()
+                        }
                     )
                 }
                 Text(
@@ -505,6 +523,7 @@ internal fun TidyIssuePage(
                     modifier = Modifier.padding(top = 3.dp, bottom = 2.dp)
                 )
             }
+        }
         }
         IssueLip(nextTitle, onNext)
     }

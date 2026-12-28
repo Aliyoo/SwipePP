@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.MediaAccessLevel
@@ -18,6 +19,8 @@ import com.example.data.smarttag.SmartCategory
 import com.example.ui.CalendarDay
 import com.example.ui.FlipYearUiState
 import com.example.ui.MemoryReviewExclusions
+import com.example.ui.ScanErrorKind
+import com.example.ui.ScanErrorState
 import com.example.ui.ReunionKind
 import com.example.ui.TodayCurator
 import com.example.ui.TodayEditionKind
@@ -155,7 +158,14 @@ class TodayIssueTest {
         assertFalse(history.offerTidy)
     }
 
-    private fun showToday(library: List<PhotoItemEntity>, onTrash: (List<PhotoItemEntity>) -> Unit = {}) {
+    private fun showToday(
+        library: List<PhotoItemEntity>,
+        onTrash: (List<PhotoItemEntity>) -> Unit = {},
+        focusPhotoId: Long? = null,
+        onOpenYearbookForYear: (Int) -> Unit = {},
+        onOpenGallery: (PhotoItemEntity) -> Unit = {},
+        onOpenMap: (PhotoItemEntity) -> Unit = {}
+    ) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         composeRule.setContent {
@@ -171,12 +181,153 @@ class TodayIssueTest {
                     onOpenReunionPhoto = {},
                     onOpenMonth = { _, _ -> },
                     onOpenYearbook = {},
+                    onOpenYearbookForYear = onOpenYearbookForYear,
+                    onOpenGallery = onOpenGallery,
+                    onOpenMap = onOpenMap,
                     onTrash = onTrash,
                     onKeep = {},
-                    onRequestMediaPermission = {}
+                    onRequestMediaPermission = {},
+                    focusPhotoId = focusPhotoId,
+                    onOpenSettings = {}
                 )
             }
         }
+    }
+
+    @Test
+    fun nearPhotoContextLinksCarryTheSamePhotoAndDate() {
+        val today = LocalDate.now()
+        val photoDate = if (today.monthValue == 2 && today.dayOfMonth == 29) {
+            LocalDate.of(today.year - 4, 2, 29)
+        } else {
+            today.minusYears(1)
+        }
+        val target = photo(
+            id = 771,
+            year = photoDate.year,
+            month = photoDate.monthValue,
+            day = photoDate.dayOfMonth
+        ).copy(locationName = "Seattle", latitude = 47.6, longitude = -122.3)
+        var openedYear: Int? = null
+        var galleryPhoto: PhotoItemEntity? = null
+        var footprintPhoto: PhotoItemEntity? = null
+
+        showToday(
+            library = listOf(target),
+            focusPhotoId = target.id,
+            onOpenYearbookForYear = { openedYear = it },
+            onOpenGallery = { galleryPhoto = it },
+            onOpenMap = { footprintPhoto = it }
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_story_yearbook").performClick()
+        assertEquals(target.year, openedYear)
+
+        composeRule.onNodeWithTag("today_story_more").performClick()
+        composeRule.onNodeWithText("在画廊查看同日照片").performClick()
+        assertEquals(target.id, galleryPhoto?.id)
+        assertEquals(target.day, galleryPhoto?.day)
+
+        composeRule.onNodeWithTag("today_story_more").performClick()
+        composeRule.onNodeWithText("在足迹查看此地").performClick()
+        assertEquals(target.id, footprintPhoto?.id)
+        assertEquals(target.locationName, footprintPhoto?.locationName)
+    }
+
+    private fun showTodayState(
+        uiState: FlipYearUiState,
+        onRequestMediaPermission: () -> Unit = {},
+        onRetryScan: () -> Unit = {}
+    ) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("today_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                TodayScreen(
+                    uiState = uiState,
+                    onOpenMemory = {},
+                    onOpenReunionPhoto = {},
+                    onOpenMonth = { _, _ -> },
+                    onOpenYearbook = {},
+                    onTrash = {},
+                    onKeep = {},
+                    onRequestMediaPermission = onRequestMediaPermission,
+                    onRetryScan = onRetryScan
+                )
+            }
+        }
+    }
+
+    @Test
+    fun todayEmptyWithFullAccessExplainsThereIsNoContent() {
+        showTodayState(FlipYearUiState(isLoading = false, mediaAccessLevel = MediaAccessLevel.FULL))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("这里还没有照片").assertIsDisplayed()
+        composeRule.onNodeWithText("拍下第一张后，今日会从你的相册里挑一张给你看。").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayEmptyWithoutAccessOffersPermissionRequest() {
+        var requested = 0
+        showTodayState(
+            FlipYearUiState(isLoading = false, mediaAccessLevel = MediaAccessLevel.NONE),
+            onRequestMediaPermission = { requested++ }
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("从你的相册开始").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_grant_media").performClick()
+        assertEquals(1, requested)
+    }
+
+    @Test
+    fun todayEmptyWithPartialAccessOffersAccessExpansion() {
+        var requested = 0
+        showTodayState(
+            FlipYearUiState(isLoading = false, mediaAccessLevel = MediaAccessLevel.PARTIAL),
+            onRequestMediaPermission = { requested++ }
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("仍有照片尚未接入").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_expand_media_access").performClick()
+        assertEquals(1, requested)
+    }
+
+    @Test
+    fun todayEmptyScanFailureOffersRetry() {
+        var retried = 0
+        showTodayState(
+            FlipYearUiState(
+                isLoading = false,
+                mediaAccessLevel = MediaAccessLevel.FULL,
+                scanError = ScanErrorState(ScanErrorKind.QUERY_FAILED)
+            ),
+            onRetryScan = { retried++ }
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("暂时无法整理相册").assertIsDisplayed()
+        composeRule.onNodeWithText("相册索引查询失败").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_retry_scan").performClick()
+        assertEquals(1, retried)
+    }
+
+    @Test
+    fun todayEmptyShowsScanningStateWhileDeviceMediaIsScanning() {
+        showTodayState(
+            FlipYearUiState(
+                isLoading = false,
+                isScanningDevice = true,
+                mediaAccessLevel = MediaAccessLevel.FULL
+            )
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("正在翻看本机相册").assertIsDisplayed()
+        composeRule.onNodeWithText("扫描完成后，今日影集会更新。").assertIsDisplayed()
     }
 
     private fun nearAndReunionLibrary(today: CalendarDay): List<PhotoItemEntity> {
@@ -641,21 +792,49 @@ class TodayIssueTest {
         showToday(library)
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_year_ticks").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.onNodeWithTag("today_year_ticks").assertExists()
-        composeRule.onNodeWithText("1 / 2").assertIsDisplayed()
 
         composeRule.onNodeWithTag("today_day_2").performClick()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("三年前的后天").assertIsDisplayed()
 
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.onNodeWithTag("today_day_-2").performClick()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("三年前的前天").assertIsDisplayed()
 
         val date = nearAnniversary(today, 3).plusDays(3)
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.onNodeWithTag("today_day_3").performClick()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("三年前的 ${date.monthValue} 月 ${date.dayOfMonth} 日").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h800dp-xxhdpi")
+    fun nearDayRulerFitsAndScrollsOnNarrowScreens() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 3)
+        val selectedDate = date.plusDays(3)
+        showToday(listOf(datePhoto(31, date)))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
+
+        val screenBounds = composeRule.onNodeWithTag("today_screen").fetchSemanticsNode().boundsInRoot
+        val rulerBounds = composeRule.onNodeWithTag("today_day_ruler").fetchSemanticsNode().boundsInRoot
+        assertTrue(rulerBounds.width <= screenBounds.width + 1f)
+        composeRule.onNodeWithTag("today_day_ruler").performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("today_day_3").performClick()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("三年前的 ${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日").assertIsDisplayed()
     }
 
     @Test
@@ -699,6 +878,31 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("today_tidy_remove_mark_2", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("today_tidy_remove_mark_3", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("today_tidy_remove_mark_4", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h640dp-xxhdpi")
+    fun compactTidyPageScrollsWithoutCollapsingBurstPreview() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        showToday(
+            listOf(
+                datePhoto(1, nearAnniversary(today, 1)),
+                datePhoto(2, burstDate, burst = "compact", widthPx = 4000, heightPx = 3000),
+                datePhoto(3, burstDate, burst = "compact"),
+                datePhoto(4, burstDate, burst = "compact", best = true, widthPx = 4000, heightPx = 3000)
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+
+        val frame = composeRule.onNodeWithTag("today_tidy_frame")
+        assertTrue(frame.fetchSemanticsNode().boundsInRoot.height > 200f)
+        composeRule.onNodeWithTag("today_tidy_scroll").performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("today_tidy_trash").assertIsDisplayed()
+        assertTrue(frame.fetchSemanticsNode().boundsInRoot.height > 200f)
     }
 
     @Test
@@ -1004,14 +1208,43 @@ class TodayIssueTest {
         val second = datePhoto(62, date).copy(qualityScore = 60, locationName = "京都鸭川")
         showToday(listOf(first, second))
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
 
         composeRule.onNodeWithTag("today_same_day_strip").assertIsDisplayed()
+        composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_same_day_next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("today_same_day_thumb_61", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("today_same_day_thumb_62", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，京都鸭川，",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun nearPageDirectNextPhotoActionAdvancesToAnotherPlate() {
+        val today = CalendarDay.today()
+        val date = nearAnniversary(today, 2)
+        val first = datePhoto(63, date).copy(qualityScore = 95)
+        val second = datePhoto(64, date).copy(qualityScore = 60, locationName = "京都鸭川")
+        showToday(listOf(first, second))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("京都鸭川", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("today_near_next_photo").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(
             "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，京都鸭川，",
             useUnmergedTree = true
@@ -1085,7 +1318,9 @@ class TodayIssueTest {
         assertEquals(screenBounds.width, photoBounds.width, 2f)
 
         composeRule.onNodeWithText("三年前的今天").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.onNodeWithTag("today_year_chip_${newerDate.year}", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("一年前的今天").assertIsDisplayed()
     }
