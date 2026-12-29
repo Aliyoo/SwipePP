@@ -1306,6 +1306,7 @@ class TodayIssueTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("今日精选回顾").assertIsDisplayed()
         composeRule.onNodeWithTag("memory_review_card_date", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("memory_review_photo_mat", useUnmergedTree = true).assertExists()
         val curatedPrefs = context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE)
         assertEquals("10,11,12", curatedPrefs.getString("ids", null))
         assertEquals(1, curatedPrefs.getInt("index", -1))

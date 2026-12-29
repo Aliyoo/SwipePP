@@ -523,7 +523,7 @@ private fun TodayPlate(
     Box(Modifier.fillMaxSize().background(scrim)) {
         if (photo.isUltraWidePanorama()) {
             // Ultra-wide panorama: preserve full sweep over matching ambient darkroom wash
-            PhotoMat(photo = photo, modifier = Modifier.fillMaxSize())
+            PhotoMat(photo = photo, darkroom = true, alwaysRender = true, modifier = Modifier.fillMaxSize())
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

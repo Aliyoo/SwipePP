@@ -458,6 +458,11 @@ private fun BurstDarkroomLoupe(
                     )
                     .testTag("today_tidy_frame")
             ) {
+                PhotoMat(
+                    photo = chosen,
+                    modifier = Modifier.fillMaxSize(),
+                    testTag = "today_tidy_photo_mat"
+                )
                 Crossfade(
                     targetState = chosen,
                     animationSpec = tween(durationMillis = if (reducedMotion || isZoomed) 0 else 160),
@@ -475,7 +480,6 @@ private fun BurstDarkroomLoupe(
                                 translationY = panFractionY * maxTy
                             }
                     ) {
-                        if (aspectRatio == null) PhotoMat(activeChosen, Modifier.fillMaxSize())
                         PhotoArtwork(
                             photo = activeChosen,
                             contentDescription = formatEditorialPhotoTitle(activeChosen),

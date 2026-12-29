@@ -650,11 +650,11 @@ private fun PhotoDetailLightboxContent(
             .pointerInput(Unit) {}
             .testTag("photo_detail_lightbox")
     ) {
-        // Static GPU-blurred ambient photo radiance behind darkroom veil (GPU-modulated alpha, zero recomposition)
+        // Ambient blurred-pigment photo radiance behind sculpted darkroom veil
         BlurredAmbientPhotoBackdrop(
             photo = currentPhoto,
-            alpha = 0.32f,
-            blurRadius = 34.dp,
+            alpha = 0.56f,
+            blurRadius = 36.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -669,7 +669,15 @@ private fun PhotoDetailLightboxContent(
                     val reveal = revealAnim.value.coerceIn(0f, 1f)
                     val viewportHeight = pagerWindowRect?.height?.coerceAtLeast(1f) ?: 1f
                     val pullProgress = (dismissDragY.floatValue / viewportHeight).coerceIn(0f, 1f)
-                    drawRect(DecoScrimInk.copy(alpha = 0.70f * reveal * (1f - pullProgress * 0.55f)))
+                    val fade = reveal * (1f - pullProgress * 0.55f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to DecoScrimInk.copy(alpha = 0.56f * fade),
+                            0.35f to DecoScrimInk.copy(alpha = 0.42f * fade),
+                            0.65f to DecoScrimInk.copy(alpha = 0.42f * fade),
+                            1f to DecoScrimInk.copy(alpha = 0.58f * fade)
+                        )
+                    )
                 }
         )
 

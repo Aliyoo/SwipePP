@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -41,6 +42,7 @@ import com.example.data.ImageDownsampleTier
 import com.example.data.PhotoItemEntity
 import com.example.ui.components.InlineVideoPlayer
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.PhotoMat
 import com.example.ui.components.formatPhotoDateTime
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
@@ -109,6 +111,13 @@ internal fun CleanerInPlaceView(
             .semantics { contentDescription = description }
             .testTag("cleaner_inplace_view")
     ) {
+        PhotoMat(
+            photo = photo,
+            darkroom = true,
+            alwaysRender = true,
+            testTag = "cleaner_inplace_photo_mat",
+            modifier = Modifier.fillMaxSize()
+        )
         val mediaModifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -137,7 +146,7 @@ internal fun CleanerInPlaceView(
                 contentScale = ContentScale.Fit,
                 showVideoBadge = false,
                 downsampleTier = ImageDownsampleTier.LIGHTBOX_FULL,
-                containerColor = DecoScrimInk,
+                containerColor = Color.Transparent,
                 modifier = mediaModifier
                     .pointerInput(photo.id) {
                         detectTransformGestures { _, pan, gestureZoom, _ ->

@@ -55,6 +55,7 @@ import com.example.ui.components.DecoIcon
 import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoSunburst
 import com.example.ui.components.PhotoArtwork
+import com.example.ui.components.rememberIssuePaletteStrip
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.FittedArtText
 import com.example.ui.screens.issue.LocalEditorialCoverHandoff

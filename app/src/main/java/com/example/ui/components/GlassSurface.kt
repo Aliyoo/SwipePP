@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.DecoScrimInk
 import com.example.ui.theme.MotionTokens
 import android.os.Build
 import androidx.compose.animation.Crossfade
@@ -59,6 +60,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -477,53 +479,92 @@ fun BlurredAmbientPhotoBackdrop(
     blurRadius: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
-    if (!supportsHardwareBlur || photo == null) return
+    if (photo == null) return
 
     val context = LocalContext.current
     val epoch = com.example.ui.LocalMediaAccessEpoch.current
+    val scrim = DecoScrimInk
     Crossfade(
         targetState = photo,
         animationSpec = tween(durationMillis = MotionTokens.HERO_MS),
         label = "ambient_photo_blur",
         modifier = modifier
     ) { cover ->
+        val tone = rememberPhotoAmbientTone(cover)
+        val upperTint = remember(tone.upper, scrim) { lerp(scrim, tone.upper, 0.42f) }
+        val lowerTint = remember(tone.lower, scrim) { lerp(scrim, tone.lower, 0.42f) }
         val contentUri = cover.contentUri
         val drawableName = cover.drawableName
         val isVideo = cover.isVideo
-        val blurModifier = Modifier
-            .fillMaxSize()
-            .blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
 
-        if (!contentUri.isNullOrBlank()) {
-            val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
-            val request = remember(contentUri, cover.mediaStoreKey, epoch, isVideo) {
-                FlipYearImageLoaders.buildPhotoImageRequest(
-                    context = context,
-                    contentUri = contentUri,
-                    mediaStoreKey = cover.mediaStoreKey,
-                    accessEpoch = epoch,
-                    isVideo = isVideo,
-                    tier = ImageDownsampleTier.AMBIENT_BLUR,
-                    overrideSizePx = 128,
-                    enableCrossfade = false
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to upperTint,
+                            0.5f to lerp(upperTint, lowerTint, 0.5f),
+                            1f to lowerTint
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tone.dominant.copy(alpha = 0.28f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                            radius = size.maxDimension * 0.65f
+                        ),
+                        radius = size.maxDimension * 0.65f,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    )
+                }
+        ) {
+            val blurModifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.22f
+                    scaleY = 1.22f
+                }
+                .then(
+                    if (supportsHardwareBlur) {
+                        Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    } else {
+                        Modifier
+                    }
+                )
+            val resolvedAlpha = if (supportsHardwareBlur) alpha else (alpha * 0.48f).coerceAtMost(0.32f)
+
+            if (!contentUri.isNullOrBlank()) {
+                val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
+                val request = remember(contentUri, cover.mediaStoreKey, epoch, isVideo) {
+                    FlipYearImageLoaders.buildPhotoImageRequest(
+                        context = context,
+                        contentUri = contentUri,
+                        mediaStoreKey = cover.mediaStoreKey,
+                        accessEpoch = epoch,
+                        isVideo = isVideo,
+                        tier = ImageDownsampleTier.AMBIENT_BLUR,
+                        overrideSizePx = if (supportsHardwareBlur) 96 else 24,
+                        enableCrossfade = false
+                    )
+                }
+                AsyncImage(
+                    model = request,
+                    imageLoader = imageLoader,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = resolvedAlpha,
+                    modifier = blurModifier
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = resolveSampleDrawable(drawableName)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = resolvedAlpha,
+                    modifier = blurModifier
                 )
             }
-            AsyncImage(
-                model = request,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = alpha,
-                modifier = blurModifier
-            )
-        } else {
-            Image(
-                painter = painterResource(id = resolveSampleDrawable(drawableName)),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = alpha,
-                modifier = blurModifier
-            )
         }
     }
 }

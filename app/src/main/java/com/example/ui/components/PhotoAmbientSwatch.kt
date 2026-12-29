@@ -1,0 +1,228 @@
+package com.example.ui.components
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.PhotoItemEntity
+import com.example.ui.theme.DecoGold
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Dual-zone editorial pigment extracted from a tiny 24×24 downsample of a photo so ambient
+ * letterbox washes and full-bleed canvases continue the image's upper and lower color atmosphere
+ * smoothly across every Android API level with zero bitmap bloat.
+ */
+@Immutable
+internal data class PhotoAmbientTone(
+    val dominant: Color,
+    val upper: Color,
+    val lower: Color
+)
+
+private object PhotoAmbientToneCache {
+    private const val MAX_ENTRIES = 96
+    private val map = object : LinkedHashMap<Long, PhotoAmbientTone>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, PhotoAmbientTone>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(id: Long): PhotoAmbientTone? = map[id]
+
+    @Synchronized
+    fun put(id: Long, tone: PhotoAmbientTone) {
+        map[id] = tone
+    }
+}
+
+private val SeasonalEditorialPigments = listOf(
+    Color(0xFF8A4B38), // Warm terracotta
+    Color(0xFF3E6359), // Cypress jade
+    Color(0xFF96723B), // Ochre gold
+    Color(0xFF3D526B), // Twilight slate
+    Color(0xFF7A4E5D), // Plum rose
+    Color(0xFF566B4E)  // Olive moss
+)
+
+/** Deterministic editorial film pigment used when a photo URI cannot be decoded into pixels. */
+internal fun fallbackEditorialSwatch(photo: PhotoItemEntity): Color {
+    val seasonSeed = when (photo.month) {
+        3, 4, 5 -> 5
+        6, 7, 8 -> 1
+        9, 10, 11 -> 0
+        else -> 3
+    }
+    val hash = abs((photo.id * 31L + photo.year * 17L + photo.day * 7L).toInt())
+    val index = (seasonSeed + hash) % SeasonalEditorialPigments.size
+    return SeasonalEditorialPigments[index]
+}
+
+internal fun fallbackEditorialTone(photo: PhotoItemEntity): PhotoAmbientTone {
+    val primary = fallbackEditorialSwatch(photo)
+    val altIdx = (SeasonalEditorialPigments.indexOf(primary) + 2) % SeasonalEditorialPigments.size
+    val secondary = SeasonalEditorialPigments[altIdx]
+    return PhotoAmbientTone(dominant = primary, upper = primary, lower = secondary)
+}
+
+/** Extracts cached dual-zone pigment tone from a 24×24 downsample of [photo]. */
+internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemEntity): PhotoAmbientTone {
+    PhotoAmbientToneCache.get(photo.id)?.let { return it }
+    val extracted = withContext(Dispatchers.IO) {
+        runCatching {
+            val contentUri = photo.contentUri
+            val bitmap: Bitmap? = if (!contentUri.isNullOrBlank()) {
+                val uri = Uri.parse(contentUri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    val minDim = min(bounds.outWidth, bounds.outHeight)
+                    val sampleSize = max(1, minDim / 24)
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, opts)
+                    }
+                }
+            } else {
+                val resId = resolveSampleDrawable(photo.drawableName)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeResource(context.resources, resId, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    null
+                } else {
+                    val minDim = min(bounds.outWidth, bounds.outHeight)
+                    val sampleSize = max(1, minDim / 24)
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    BitmapFactory.decodeResource(context.resources, resId, opts)
+                }
+            }
+            if (bitmap == null) return@runCatching null
+            try {
+                sampleDualZoneTone(bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        }.getOrNull()
+    } ?: fallbackEditorialTone(photo)
+    PhotoAmbientToneCache.put(photo.id, extracted)
+    return extracted
+}
+
+/** Extracts a single balanced dominant pigment swatch (reusing the shared tone cache). */
+internal suspend fun extractPhotoSwatch(context: Context, photo: PhotoItemEntity): Color =
+    extractPhotoAmbientTone(context, photo).dominant
+
+private fun sampleDualZoneTone(bitmap: Bitmap): PhotoAmbientTone? {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0) return null
+    val stepX = max(1, width / 12)
+    val stepY = max(1, height / 12)
+    val halfY = height / 2
+
+    var allR = 0f; var allG = 0f; var allB = 0f; var allW = 0f
+    var topR = 0f; var topG = 0f; var topB = 0f; var topW = 0f
+    var botR = 0f; var botG = 0f; var botB = 0f; var botW = 0f
+
+    val hsv = FloatArray(3)
+    var y = 0
+    while (y < height) {
+        var x = 0
+        while (x < width) {
+            val pixel = bitmap.getPixel(x, y)
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            android.graphics.Color.RGBToHSV(r, g, b, hsv)
+            val sat = hsv[1]
+            val value = hsv[2]
+            if (value in 0.10f..0.94f) {
+                val weight = 0.35f + sat * 1.45f
+                allR += r * weight; allG += g * weight; allB += b * weight; allW += weight
+                if (y < halfY) {
+                    topR += r * weight; topG += g * weight; topB += b * weight; topW += weight
+                } else {
+                    botR += r * weight; botG += g * weight; botB += b * weight; botW += weight
+                }
+            }
+            x += stepX
+        }
+        y += stepY
+    }
+    if (allW <= 0f) return null
+
+    fun pack(rSum: Float, gSum: Float, bSum: Float, w: Float, fallback: Color): Color {
+        if (w <= 0f) return fallback
+        val r = (rSum / w).toInt().coerceIn(0, 255)
+        val g = (gSum / w).toInt().coerceIn(0, 255)
+        val b = (bSum / w).toInt().coerceIn(0, 255)
+        return Color(red = r / 255f, green = g / 255f, blue = b / 255f, alpha = 1f)
+    }
+
+    val dominant = pack(allR, allG, allB, allW, Color.Gray)
+    val upper = pack(topR, topG, topB, topW, dominant)
+    val lower = pack(botR, botG, botB, botW, dominant)
+    return PhotoAmbientTone(dominant = dominant, upper = upper, lower = lower)
+}
+
+@Composable
+internal fun rememberPhotoAmbientTone(photo: PhotoItemEntity?): PhotoAmbientTone {
+    val context = LocalContext.current
+    val fallbackGold = DecoGold
+    val initial = remember(photo?.id, fallbackGold) {
+        photo?.let { PhotoAmbientToneCache.get(it.id) ?: fallbackEditorialTone(it) }
+            ?: PhotoAmbientTone(fallbackGold, fallbackGold, fallbackGold)
+    }
+    var tone by remember(photo?.id) { mutableStateOf(initial) }
+    LaunchedEffect(photo?.id) {
+        if (photo != null) {
+            tone = extractPhotoAmbientTone(context, photo)
+        }
+    }
+    return tone
+}
+
+@Composable
+internal fun rememberPhotoAmbientSwatch(photo: PhotoItemEntity?): Color =
+    rememberPhotoAmbientTone(photo).dominant
+
+@Composable
+internal fun rememberIssuePaletteStrip(photos: List<PhotoItemEntity>): List<Color> {
+    val context = LocalContext.current
+    val samplePhotos = remember(photos) { photos.distinctBy { it.id }.take(7) }
+    val initial = remember(samplePhotos) {
+        samplePhotos.map { PhotoAmbientToneCache.get(it.id)?.dominant ?: fallbackEditorialSwatch(it) }
+    }
+    var colors by remember(samplePhotos) { mutableStateOf(initial) }
+    LaunchedEffect(samplePhotos) {
+        if (samplePhotos.isEmpty()) {
+            colors = emptyList()
+        } else {
+            colors = samplePhotos.map { extractPhotoSwatch(context, it) }
+        }
+    }
+    return colors
+}

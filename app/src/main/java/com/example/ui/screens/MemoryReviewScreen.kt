@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,6 +97,7 @@ import com.example.ui.components.DecoPaperGround
 import com.example.ui.components.InlineVideoPlayer
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoDetailLightbox
+import com.example.ui.components.PhotoMat
 import com.example.ui.components.ReviewCardPlayCue
 import com.example.ui.components.TimelineDateRangePickerDialog
 import com.example.ui.components.formatVideoDuration
@@ -1091,7 +1093,8 @@ private fun MemoryReviewCard(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
                         showVideoBadge = false,
-                        showFormatBadge = false
+                        showFormatBadge = false,
+                        containerColor = Color.Transparent
                     )
                 }
             }
@@ -1143,7 +1146,8 @@ private fun MemoryReviewCard(
                         showVideoBadge = false,
                         showFormatBadge = false,
                         downsampleTier = ImageDownsampleTier.PREVIEW_CARD,
-                        targetSizePx = 480
+                        targetSizePx = 480,
+                        containerColor = Color.Transparent
                     )
                 }
             }
@@ -1333,6 +1337,11 @@ private fun EditorialPhotoPrintMount(
                 .background(DecoGroundDeep)
                 .border(0.75.dp, DecoGold.copy(alpha = 0.30f), RoundedCornerShape(2.dp))
         ) {
+            PhotoMat(
+                photo = photo,
+                modifier = Modifier.fillMaxSize(),
+                testTag = if (isPrimary) "memory_review_photo_mat" else null
+            )
             mediaContent()
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -1459,7 +1468,13 @@ private fun ReviewCardMedia(
                 }
             )
     ) {
-        PhotoArtwork(photo, photo.caption, Modifier.fillMaxSize(), ContentScale.Fit)
+        PhotoArtwork(
+            photo = photo,
+            contentDescription = photo.caption,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit,
+            containerColor = Color.Transparent
+        )
         if (canPlay) {
             if (requested) CircularProgressIndicator(Modifier.size(24.dp), color = DecoGold, strokeWidth = 2.dp)
             else ReviewCardPlayCue()
