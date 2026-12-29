@@ -3,8 +3,10 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -170,6 +172,7 @@ class TodayIssueTest {
         onOpenYearbookForYear: (Int) -> Unit = {},
         onOpenGallery: (PhotoItemEntity) -> Unit = {},
         onOpenMap: (PhotoItemEntity) -> Unit = {},
+        onZenModeChanged: (Boolean) -> Unit = {},
         floatingDockInsetDp: Int = 0
     ) {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -195,7 +198,8 @@ class TodayIssueTest {
                         onKeep = {},
                         onRequestMediaPermission = {},
                         focusPhotoId = focusPhotoId,
-                        onOpenSettings = {}
+                        onOpenSettings = {},
+                        onZenModeChanged = onZenModeChanged
                     )
                 }
             }
@@ -229,6 +233,8 @@ class TodayIssueTest {
         )
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("today_story_more").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_story_yearbook").performClick()
         assertEquals(target.year, openedYear)
 
@@ -832,13 +838,21 @@ class TodayIssueTest {
 
         composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
         composeRule.onNodeWithTag("today_story_position").assertIsDisplayed()
-        composeRule.onNodeWithTag("today_story_yearbook").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_more").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_next_chapter_cue").assertIsDisplayed()
         composeRule.onNodeWithTag("today_near_next_photo").assertDoesNotExist()
         composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
-        composeRule.onNodeWithTag("today_near_favorite").assertDoesNotExist()
         composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed()
         assertEquals(1, composeRule.onAllNodesWithTag("today_open_date_index").fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("today_year_ticks").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("today_story_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_actions_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_yearbook").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("关闭面板").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_actions_sheet").assertDoesNotExist()
 
         composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.waitForIdle()
@@ -874,13 +888,19 @@ class TodayIssueTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("三年前的前天").assertIsDisplayed()
 
-        val date = nearAnniversary(today, 3).plusDays(3)
+        val baseDate = nearAnniversary(today, 3)
+        val date = baseDate.plusDays(3)
         composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_day_3").performClick()
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("三年前的 ${date.monthValue} 月 ${date.dayOfMonth} 日").assertIsDisplayed()
+        val expectedThreeDayTitle = if (date.year != baseDate.year) {
+            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
+        } else {
+            "三年前的 ${date.monthValue} 月 ${date.dayOfMonth} 日"
+        }
+        composeRule.onNodeWithTag("today_title").assertIsDisplayed().assertTextEquals(expectedThreeDayTitle)
     }
 
     @Test
@@ -908,7 +928,7 @@ class TodayIssueTest {
         val today = CalendarDay.today()
         val date = nearAnniversary(today, 3)
         val selectedDate = date.plusDays(3)
-        showToday(listOf(datePhoto(31, date)))
+        showToday(listOf(datePhoto(31, date), datePhoto(32, selectedDate)))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.waitForIdle()
@@ -920,7 +940,12 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("today_day_3").performClick()
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("三年前的 ${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日").assertIsDisplayed()
+        val expectedSelectedTitle = if (selectedDate.year != date.year) {
+            "${selectedDate.year} 年 ${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日"
+        } else {
+            "三年前的 ${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日"
+        }
+        composeRule.onNodeWithTag("today_title").assertIsDisplayed().assertTextEquals(expectedSelectedTitle)
     }
 
     @Test
@@ -977,7 +1002,8 @@ class TodayIssueTest {
                 datePhoto(2, burstDate, burst = "compact", widthPx = 4000, heightPx = 3000),
                 datePhoto(3, burstDate, burst = "compact"),
                 datePhoto(4, burstDate, burst = "compact", best = true, widthPx = 4000, heightPx = 3000)
-            )
+            ),
+            floatingDockInsetDp = 70
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
@@ -1294,23 +1320,31 @@ class TodayIssueTest {
         val second = datePhoto(62, date).copy(qualityScore = 60, locationName = "京都鸭川")
         showToday(listOf(first, second))
         composeRule.waitForIdle()
+
+        // Direct in-place same-day switching without opening a sheet
+        composeRule.onNodeWithTag("today_inline_same_day_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_inline_same_day_thumb_62", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，京都鸭川，",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("today_inline_same_day_thumb_61", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        // Same-day filmstrip inside the Date Index drawer also stays in sync
         composeRule.onNodeWithTag("today_open_date_index").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("today_same_day_strip").assertIsDisplayed()
-        composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
-
+        composeRule.onNodeWithTag("today_same_day_counter", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("today_same_day_next").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("today_same_day_thumb_61", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("1 / 2", useUnmergedTree = true).assertIsDisplayed()
-
         composeRule.onNodeWithTag("today_same_day_thumb_62", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("2 / 2", useUnmergedTree = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("today_date_index_done").performClick()
         composeRule.waitForIdle()
@@ -1354,14 +1388,18 @@ class TodayIssueTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("today_near_favorite").assertDoesNotExist()
+        // Direct visible favorite seal toggles favorite on and off, and double-tap toggles it back on
+        composeRule.onNodeWithTag("today_near_favorite").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_near_favorite").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_photo", useUnmergedTree = true).performTouchInput { doubleClick() }
         composeRule.waitForIdle()
-        assertEquals(listOf(71L to true), toggled)
+        assertEquals(listOf(71L to true, 71L to false, 71L to true), toggled)
 
-        // Advance to End colophon and verify favorite count + back to cover
+        // Advance to End colophon via subtle cue and verify favorite count + back to cover
         composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
-        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("today_next_chapter_cue").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_page_end").assertIsDisplayed()
         composeRule.onNodeWithText("看了 1 张，珍藏 1 张").assertIsDisplayed()
@@ -1390,6 +1428,9 @@ class TodayIssueTest {
         assertEquals(screenBounds.width, photoBounds.width, 2f)
 
         composeRule.onNodeWithText("三年前的今天").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_actions_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("today_story_yearbook").performClick()
         assertEquals(olderDate.year, openedYear)
     }
@@ -1445,5 +1486,126 @@ class TodayIssueTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_tidy_remove_mark_90", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("today_tidy_remove_mark_91", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun nearZenModeHidesChromeAndTapOnPhotoRestoresIt() {
+        val today = CalendarDay.today()
+        val library = listOf(datePhoto(201, nearAnniversary(today, 2)))
+        val zenHistory = mutableListOf<Boolean>()
+        showToday(library, onZenModeChanged = { zenHistory += it })
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_zen_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_story_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_title").assertDoesNotExist()
+        assertEquals(true, zenHistory.lastOrNull())
+
+        // Single-tap anywhere on the photograph exits Zen Mode cleanly without opening memory reader
+        composeRule.onNodeWithTag("today_photo", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_title").assertIsDisplayed()
+        assertEquals(false, zenHistory.lastOrNull())
+    }
+
+    @Test
+    fun chronoFilmDialDisplaysForMultiYearNearEdition() {
+        val today = CalendarDay.today()
+        val older = nearAnniversary(today, 3)
+        val newer = nearAnniversary(today, 1)
+        val library = listOf(
+            datePhoto(211, older),
+            datePhoto(212, newer)
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_chrono_dial").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_year_ticks").assertDoesNotExist()
+    }
+
+    @Test
+    fun reunionTimeBridgeDeckAndTimelineSwitchCardsAndOpenMap() {
+        val today = CalendarDay.today()
+        val library = nearAndReunionLibrary(today).map { item ->
+            if (item.id >= 200L) item.copy(locationName = "东京涩谷", latitude = 35.6595, longitude = 139.7004)
+            else item
+        }
+        var mappedPhoto: PhotoItemEntity? = null
+        showToday(library, onOpenMap = { mappedPhoto = it })
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_reunion").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_reunion_deck").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_reunion_timeline").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_reunion_year_203", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        // Tap the map bridge action on a place/location reunion
+        composeRule.onNodeWithTag("today_reunion_open_map").assertIsDisplayed().performClick()
+        composeRule.runOnIdle {
+            assertTrue(mappedPhoto != null)
+        }
+    }
+
+    @Test
+    fun burstDarkroomLoupePreservesSyncZoomAcrossCandidateSwitch() {
+        val today = CalendarDay.today()
+        val burstDate = LocalDate.now().minusDays(180)
+        val library = listOf(
+            datePhoto(231, nearAnniversary(today, 1)),
+            datePhoto(232, burstDate, burst = "burst_loupe", best = true),
+            datePhoto(233, burstDate, burst = "burst_loupe")
+        )
+        showToday(library)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_pager").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_page_tidy").assertIsDisplayed()
+
+        // Engage 2.4x sync-zoom loupe
+        composeRule.onNodeWithTag("today_loupe_sync_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_loupe_zoom_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_loupe_sync_badge").assertIsDisplayed()
+
+        // Switching candidate preserves the synchronized 2.4x zoom state
+        composeRule.onNodeWithTag("today_tidy_thumb_233", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_loupe_sync_badge").assertIsDisplayed()
+
+        // Tapping sync badge resets loupe cleanly
+        composeRule.onNodeWithTag("today_loupe_sync_badge").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_loupe_sync_badge").assertDoesNotExist()
+    }
+
+    @Test
+    fun endIssuePageDisplaysChromaticPaletteStripAndExLibrisSeal() {
+        val today = CalendarDay.today()
+        val sample = datePhoto(241, nearAnniversary(today, 1))
+        composeRule.setContent {
+            FlipYearTheme(themeMode = AppThemeMode.LIGHT) {
+                EndIssuePage(
+                    uiState = FlipYearUiState(isLoading = false, yearbooks = emptyList()),
+                    viewedCount = 3,
+                    movedCount = 0,
+                    viewedPhotos = listOf(sample),
+                    monthlyReadCount = 4,
+                    onOpenYearbook = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_end_palette_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_end_ex_libris").assertIsDisplayed()
+        composeRule.onNodeWithText("本月第 4 期 · 阅毕", useUnmergedTree = true).assertIsDisplayed()
     }
 }

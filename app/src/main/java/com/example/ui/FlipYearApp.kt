@@ -503,9 +503,13 @@ fun FlipYearApp(
     val showTopLevelNav = currentRoute in TOP_LEVEL_ROUTES
 
     var isGallerySelectionMode by remember { mutableStateOf(false) }
+    var isTodayZenMode by remember { mutableStateOf(false) }
     LaunchedEffect(currentRoute) {
         if (currentRoute != FlipYearRoutes.GALLERY) {
             isGallerySelectionMode = false
+        }
+        if (currentRoute != FlipYearRoutes.TODAY) {
+            isTodayZenMode = false
         }
     }
 
@@ -903,7 +907,7 @@ fun FlipYearApp(
         val useNavigationRail = maxWidth >= 640.dp
         val compactDock = maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.35f
         val dockSlotHeight = if (compactDock) 56.dp else 48.dp
-        val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode
+        val dockVisible = showTopLevelNav && !useNavigationRail && !isGallerySelectionMode && !isTodayZenMode
         val floatingDockInset = if (dockVisible) dockSlotHeight + 14.dp else 0.dp
         val fullScreenOverlayHost = remember { FullScreenOverlayHost() }
         val photoTransitionRegistry = remember { PhotoTransitionRegistry() }
@@ -1129,7 +1133,8 @@ fun FlipYearApp(
                                 onOpenMap = { photo ->
                                     showTodayPhotoContext(photo)
                                     navigateToTab(FlipYearRoutes.MAP)
-                                }
+                                },
+                                onZenModeChanged = { isTodayZenMode = it }
                             )
                         }
 

@@ -434,11 +434,30 @@ class TodayPreferences(context: Context) {
         preferences.edit().putStringSet(KEY_MUTED_THEMES, updated).apply()
     }
 
+    fun recordIssueRead(day: CalendarDay): Int {
+        val monthPrefix = "%04d-%02d-".format(day.year, day.month)
+        val entry = "%04d-%02d-%02d".format(day.year, day.month, day.day)
+        val current = preferences.getStringSet(KEY_READ_DAYS, emptySet()).orEmpty()
+            .filter { it.startsWith(monthPrefix) }
+            .toMutableSet()
+            .apply { add(entry) }
+        preferences.edit().putStringSet(KEY_READ_DAYS, current).apply()
+        return current.size
+    }
+
+    fun monthlyIssuesReadCount(day: CalendarDay): Int {
+        val monthPrefix = "%04d-%02d-".format(day.year, day.month)
+        return preferences.getStringSet(KEY_READ_DAYS, emptySet()).orEmpty()
+            .count { it.startsWith(monthPrefix) }
+            .coerceAtLeast(1)
+    }
+
     private companion object {
         const val KEY_MUTED_THEMES = "muted_themes"
         const val KEY_TIDY_IGNORED_STREAK = "tidy_ignored_streak"
         const val KEY_TIDY_LAST_SHOWN_DAY = "tidy_last_shown_day"
         const val KEY_TIDY_LAST_ACTION_DAY = "tidy_last_action_day"
+        const val KEY_READ_DAYS = "today_read_days"
         const val NO_EPOCH_DAY = Long.MIN_VALUE
     }
 }

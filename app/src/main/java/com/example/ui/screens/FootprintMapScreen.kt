@@ -716,7 +716,7 @@ fun FootprintMapScreen(
                         if (memoryScope.origin == MemoryContextOrigin.TODAY) {
                             TextButton(
                                 onClick = onReturnToToday,
-                                modifier = Modifier.heightIn(min = 40.dp).testTag("map_return_to_today")
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("map_return_to_today")
                             ) {
                                 Text(
                                     stringResource(R.string.memory_context_return_today),
@@ -727,7 +727,7 @@ fun FootprintMapScreen(
                         }
                         TextButton(
                             onClick = { memoryContinuityController.clear() },
-                            modifier = Modifier.heightIn(min = 40.dp).testTag("map_clear_memory_context")
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("map_clear_memory_context")
                         ) {
                             Text(stringResource(R.string.memory_context_clear), style = DecoType.Action, color = verm)
                         }
