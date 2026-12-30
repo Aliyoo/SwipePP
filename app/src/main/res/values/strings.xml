@@ -1314,6 +1314,7 @@
     <string name="today_loupe_reset">1×</string>
     <string name="today_end_palette_label">今日色谱</string>
     <string name="today_end_ex_libris">本月第 %1$d 期 · 阅毕</string>
+    <string name="photo_mat_plate_header">PLATE · %1$d</string>
     <string name="memory_review_curated_title">今日精选回顾</string>
     <string name="today_tidy_done_title">这一件理好了</string>
     <string name="today_tidy_done_kept_title">都留下了</string>

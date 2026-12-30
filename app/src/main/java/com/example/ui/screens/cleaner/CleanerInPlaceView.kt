@@ -43,6 +43,7 @@ import com.example.data.PhotoItemEntity
 import com.example.ui.components.InlineVideoPlayer
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoMat
+import com.example.ui.components.PhotoMatStyle
 import com.example.ui.components.formatPhotoDateTime
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoScrimInk
@@ -113,7 +114,7 @@ internal fun CleanerInPlaceView(
     ) {
         PhotoMat(
             photo = photo,
-            darkroom = true,
+            style = PhotoMatStyle.DARKROOM_MIST,
             alwaysRender = true,
             testTag = "cleaner_inplace_photo_mat",
             modifier = Modifier.fillMaxSize()

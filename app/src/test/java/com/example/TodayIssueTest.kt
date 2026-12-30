@@ -1020,7 +1020,7 @@ class TodayIssueTest {
     @Test
     fun selectedScreenshotHasRemovalMarkAndDeselectingRemovesIt() {
         val today = CalendarDay.today()
-        val screenshotDate = LocalDate.now().minusDays(120)
+        val screenshotDate = LocalDate.now().minusMonths(4).withDayOfMonth(15)
         val library = listOf(
             datePhoto(1, nearAnniversary(today, 1)),
             datePhoto(20, screenshotDate, subtype = MediaSubtype.SCREENSHOT),
@@ -1307,6 +1307,8 @@ class TodayIssueTest {
         composeRule.onNodeWithText("今日精选回顾").assertIsDisplayed()
         composeRule.onNodeWithTag("memory_review_card_date", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("memory_review_photo_mat", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("photo_mat_head_margin", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("photo_mat_foot_palette", useUnmergedTree = true).assertExists()
         val curatedPrefs = context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE)
         assertEquals("10,11,12", curatedPrefs.getString("ids", null))
         assertEquals(1, curatedPrefs.getInt("index", -1))
@@ -1466,7 +1468,7 @@ class TodayIssueTest {
     @Test
     fun screenshotTidySelectAllToggleClearsAndRestoresAllSelections() {
         val today = CalendarDay.today()
-        val screenshotDate = LocalDate.now().minusDays(120)
+        val screenshotDate = LocalDate.now().minusMonths(4).withDayOfMonth(15)
         val library = listOf(
             datePhoto(1, nearAnniversary(today, 1)),
             datePhoto(90, screenshotDate, subtype = MediaSubtype.SCREENSHOT),

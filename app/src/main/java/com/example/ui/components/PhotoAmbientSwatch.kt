@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.example.data.PhotoItemEntity
 import com.example.ui.theme.DecoGold
@@ -22,15 +24,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Dual-zone editorial pigment extracted from a tiny 24×24 downsample of a photo so ambient
- * letterbox washes and full-bleed canvases continue the image's upper and lower color atmosphere
- * smoothly across every Android API level with zero bitmap bloat.
+ * Multi-zone editorial pigment extracted from a tiny 24×24 downsample of a photo so archival
+ * cotton-paper mats, foot-margin chromatic chips, and darkroom mists harmonize with the photograph's
+ * real atmosphere across every Android API level with zero bitmap bloat.
  */
 @Immutable
 internal data class PhotoAmbientTone(
     val dominant: Color,
     val upper: Color,
-    val lower: Color
+    val lower: Color,
+    val chips: List<Color>
 )
 
 private object PhotoAmbientToneCache {
@@ -58,6 +61,19 @@ private val SeasonalEditorialPigments = listOf(
     Color(0xFF566B4E)  // Olive moss
 )
 
+/**
+ * Tames raw photo colors into an archival mineral lithograph gamut before blending with paper or
+ * darkroom grounds so neon subjects produce calm, museum-grade tinted mat boards.
+ */
+internal fun Color.toMineralMatTone(ground: Color, weight: Float, maxSaturation: Float = 0.42f): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(this.toArgb(), hsv)
+    hsv[1] = hsv[1].coerceAtMost(maxSaturation)
+    hsv[2] = hsv[2].coerceIn(0.22f, 0.78f)
+    val mineral = Color(android.graphics.Color.HSVToColor(hsv))
+    return lerp(ground, mineral, weight.coerceIn(0f, 1f))
+}
+
 /** Deterministic editorial film pigment used when a photo URI cannot be decoded into pixels. */
 internal fun fallbackEditorialSwatch(photo: PhotoItemEntity): Color {
     val seasonSeed = when (photo.month) {
@@ -73,12 +89,18 @@ internal fun fallbackEditorialSwatch(photo: PhotoItemEntity): Color {
 
 internal fun fallbackEditorialTone(photo: PhotoItemEntity): PhotoAmbientTone {
     val primary = fallbackEditorialSwatch(photo)
-    val altIdx = (SeasonalEditorialPigments.indexOf(primary) + 2) % SeasonalEditorialPigments.size
-    val secondary = SeasonalEditorialPigments[altIdx]
-    return PhotoAmbientTone(dominant = primary, upper = primary, lower = secondary)
+    val baseIdx = SeasonalEditorialPigments.indexOf(primary).coerceAtLeast(0)
+    val mid = SeasonalEditorialPigments[(baseIdx + 2) % SeasonalEditorialPigments.size]
+    val lower = SeasonalEditorialPigments[(baseIdx + 4) % SeasonalEditorialPigments.size]
+    return PhotoAmbientTone(
+        dominant = primary,
+        upper = primary,
+        lower = lower,
+        chips = listOf(primary, mid, lower)
+    )
 }
 
-/** Extracts cached dual-zone pigment tone from a 24×24 downsample of [photo]. */
+/** Extracts cached multi-zone pigment tone from a 24×24 downsample of [photo]. */
 internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemEntity): PhotoAmbientTone {
     PhotoAmbientToneCache.get(photo.id)?.let { return it }
     val extracted = withContext(Dispatchers.IO) {
@@ -121,7 +143,7 @@ internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemE
             }
             if (bitmap == null) return@runCatching null
             try {
-                sampleDualZoneTone(bitmap)
+                sampleTriZoneTone(bitmap)
             } finally {
                 bitmap.recycle()
             }
@@ -135,16 +157,18 @@ internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemE
 internal suspend fun extractPhotoSwatch(context: Context, photo: PhotoItemEntity): Color =
     extractPhotoAmbientTone(context, photo).dominant
 
-private fun sampleDualZoneTone(bitmap: Bitmap): PhotoAmbientTone? {
+private fun sampleTriZoneTone(bitmap: Bitmap): PhotoAmbientTone? {
     val width = bitmap.width
     val height = bitmap.height
     if (width <= 0 || height <= 0) return null
     val stepX = max(1, width / 12)
     val stepY = max(1, height / 12)
-    val halfY = height / 2
+    val thirdY = max(1, height / 3)
+    val twoThirdY = max(2, (height * 2) / 3)
 
     var allR = 0f; var allG = 0f; var allB = 0f; var allW = 0f
     var topR = 0f; var topG = 0f; var topB = 0f; var topW = 0f
+    var midR = 0f; var midG = 0f; var midB = 0f; var midW = 0f
     var botR = 0f; var botG = 0f; var botB = 0f; var botW = 0f
 
     val hsv = FloatArray(3)
@@ -162,10 +186,16 @@ private fun sampleDualZoneTone(bitmap: Bitmap): PhotoAmbientTone? {
             if (value in 0.10f..0.94f) {
                 val weight = 0.35f + sat * 1.45f
                 allR += r * weight; allG += g * weight; allB += b * weight; allW += weight
-                if (y < halfY) {
-                    topR += r * weight; topG += g * weight; topB += b * weight; topW += weight
-                } else {
-                    botR += r * weight; botG += g * weight; botB += b * weight; botW += weight
+                when {
+                    y < thirdY -> {
+                        topR += r * weight; topG += g * weight; topB += b * weight; topW += weight
+                    }
+                    y < twoThirdY -> {
+                        midR += r * weight; midG += g * weight; midB += b * weight; midW += weight
+                    }
+                    else -> {
+                        botR += r * weight; botG += g * weight; botB += b * weight; botW += weight
+                    }
                 }
             }
             x += stepX
@@ -184,8 +214,14 @@ private fun sampleDualZoneTone(bitmap: Bitmap): PhotoAmbientTone? {
 
     val dominant = pack(allR, allG, allB, allW, Color.Gray)
     val upper = pack(topR, topG, topB, topW, dominant)
+    val middle = pack(midR, midG, midB, midW, dominant)
     val lower = pack(botR, botG, botB, botW, dominant)
-    return PhotoAmbientTone(dominant = dominant, upper = upper, lower = lower)
+    return PhotoAmbientTone(
+        dominant = dominant,
+        upper = upper,
+        lower = lower,
+        chips = listOf(upper, middle, lower)
+    )
 }
 
 @Composable
@@ -194,7 +230,7 @@ internal fun rememberPhotoAmbientTone(photo: PhotoItemEntity?): PhotoAmbientTone
     val fallbackGold = DecoGold
     val initial = remember(photo?.id, fallbackGold) {
         photo?.let { PhotoAmbientToneCache.get(it.id) ?: fallbackEditorialTone(it) }
-            ?: PhotoAmbientTone(fallbackGold, fallbackGold, fallbackGold)
+            ?: PhotoAmbientTone(fallbackGold, fallbackGold, fallbackGold, listOf(fallbackGold))
     }
     var tone by remember(photo?.id) { mutableStateOf(initial) }
     LaunchedEffect(photo?.id) {

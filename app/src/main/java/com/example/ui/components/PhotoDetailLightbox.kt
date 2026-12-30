@@ -650,11 +650,11 @@ private fun PhotoDetailLightboxContent(
             .pointerInput(Unit) {}
             .testTag("photo_detail_lightbox")
     ) {
-        // Ambient blurred-pigment photo radiance behind sculpted darkroom veil
+        // Soft lithograph darkroom mist behind sculpted darkroom veil
         BlurredAmbientPhotoBackdrop(
             photo = currentPhoto,
-            alpha = 0.56f,
-            blurRadius = 36.dp,
+            alpha = 0.36f,
+            blurRadius = 44.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -672,10 +672,10 @@ private fun PhotoDetailLightboxContent(
                     val fade = reveal * (1f - pullProgress * 0.55f)
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0f to DecoScrimInk.copy(alpha = 0.56f * fade),
-                            0.35f to DecoScrimInk.copy(alpha = 0.42f * fade),
-                            0.65f to DecoScrimInk.copy(alpha = 0.42f * fade),
-                            1f to DecoScrimInk.copy(alpha = 0.58f * fade)
+                            0f to DecoScrimInk.copy(alpha = 0.52f * fade),
+                            0.35f to DecoScrimInk.copy(alpha = 0.34f * fade),
+                            0.65f to DecoScrimInk.copy(alpha = 0.34f * fade),
+                            1f to DecoScrimInk.copy(alpha = 0.54f * fade)
                         )
                     )
                 }

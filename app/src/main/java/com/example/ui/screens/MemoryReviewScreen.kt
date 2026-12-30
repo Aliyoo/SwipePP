@@ -1340,6 +1340,7 @@ private fun EditorialPhotoPrintMount(
             PhotoMat(
                 photo = photo,
                 modifier = Modifier.fillMaxSize(),
+                showEditorialMargins = true,
                 testTag = if (isPrimary) "memory_review_photo_mat" else null
             )
             mediaContent()

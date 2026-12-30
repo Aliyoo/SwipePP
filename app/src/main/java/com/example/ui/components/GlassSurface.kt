@@ -491,8 +491,12 @@ fun BlurredAmbientPhotoBackdrop(
         modifier = modifier
     ) { cover ->
         val tone = rememberPhotoAmbientTone(cover)
-        val upperTint = remember(tone.upper, scrim) { lerp(scrim, tone.upper, 0.42f) }
-        val lowerTint = remember(tone.lower, scrim) { lerp(scrim, tone.lower, 0.42f) }
+        val upperTint = remember(tone.upper, scrim) {
+            tone.upper.toMineralMatTone(scrim, weight = 0.34f, maxSaturation = 0.44f)
+        }
+        val lowerTint = remember(tone.lower, scrim) {
+            tone.lower.toMineralMatTone(scrim, weight = 0.34f, maxSaturation = 0.44f)
+        }
         val contentUri = cover.contentUri
         val drawableName = cover.drawableName
         val isVideo = cover.isVideo
@@ -510,7 +514,7 @@ fun BlurredAmbientPhotoBackdrop(
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(tone.dominant.copy(alpha = 0.28f), Color.Transparent),
+                            colors = listOf(tone.dominant.copy(alpha = 0.18f), Color.Transparent),
                             center = Offset(size.width * 0.5f, size.height * 0.5f),
                             radius = size.maxDimension * 0.65f
                         ),
@@ -522,8 +526,8 @@ fun BlurredAmbientPhotoBackdrop(
             val blurModifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = 1.22f
-                    scaleY = 1.22f
+                    scaleX = 1.26f
+                    scaleY = 1.26f
                 }
                 .then(
                     if (supportsHardwareBlur) {
@@ -532,7 +536,7 @@ fun BlurredAmbientPhotoBackdrop(
                         Modifier
                     }
                 )
-            val resolvedAlpha = if (supportsHardwareBlur) alpha else (alpha * 0.48f).coerceAtMost(0.32f)
+            val resolvedAlpha = if (supportsHardwareBlur) alpha else (alpha * 0.42f).coerceAtMost(0.22f)
 
             if (!contentUri.isNullOrBlank()) {
                 val imageLoader = remember(context) { FlipYearImageLoaders.getMediaImageLoader(context) }
@@ -544,7 +548,7 @@ fun BlurredAmbientPhotoBackdrop(
                         accessEpoch = epoch,
                         isVideo = isVideo,
                         tier = ImageDownsampleTier.AMBIENT_BLUR,
-                        overrideSizePx = if (supportsHardwareBlur) 96 else 24,
+                        overrideSizePx = if (supportsHardwareBlur) 64 else 20,
                         enableCrossfade = false
                     )
                 }

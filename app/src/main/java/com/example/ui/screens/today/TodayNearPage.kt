@@ -92,6 +92,7 @@ import com.example.ui.components.DecoIconKind
 import com.example.ui.components.DecoIconControl
 import com.example.ui.components.PhotoArtwork
 import com.example.ui.components.PhotoMat
+import com.example.ui.components.PhotoMatStyle
 import com.example.ui.components.formatEditorialPhotoTitle
 import com.example.ui.screens.chineseYearCount
 import com.example.ui.theme.DecoDataFontFamily
@@ -522,8 +523,13 @@ private fun TodayPlate(
 
     Box(Modifier.fillMaxSize().background(scrim)) {
         if (photo.isUltraWidePanorama()) {
-            // Ultra-wide panorama: preserve full sweep over matching ambient darkroom wash
-            PhotoMat(photo = photo, darkroom = true, alwaysRender = true, modifier = Modifier.fillMaxSize())
+            // Ultra-wide panorama: preserve full sweep over matching darkroom mist wash
+            PhotoMat(
+                photo = photo,
+                style = PhotoMatStyle.DARKROOM_MIST,
+                alwaysRender = true,
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
