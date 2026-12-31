@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,16 +25,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Multi-zone editorial pigment extracted from a tiny 24×24 downsample of a photo so archival
- * cotton-paper mats, foot-margin chromatic chips, and darkroom mists harmonize with the photograph's
- * real atmosphere across every Android API level with zero bitmap bloat.
+ * Multi-zone editorial pigment extracted from a tiny 24×24 downsample of a photo, paired with its
+ * EXIF-normalized [displayAspect] (`width / height`) so archival cotton-paper mats, corner ticks,
+ * and head/foot margins adapt with pixel accuracy and never collide with rotated or portrait edges.
  */
 @Immutable
 internal data class PhotoAmbientTone(
     val dominant: Color,
     val upper: Color,
     val lower: Color,
-    val chips: List<Color>
+    val chips: List<Color>,
+    val displayAspect: Float? = null
 )
 
 private object PhotoAmbientToneCache {
@@ -96,16 +98,24 @@ internal fun fallbackEditorialTone(photo: PhotoItemEntity): PhotoAmbientTone {
         dominant = primary,
         upper = primary,
         lower = lower,
-        chips = listOf(primary, mid, lower)
+        chips = listOf(primary, mid, lower),
+        displayAspect = null
     )
 }
 
-/** Extracts cached multi-zone pigment tone from a 24×24 downsample of [photo]. */
+private fun isExifTransposed(orientation: Int): Boolean =
+    orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+        orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+        orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+        orientation == ExifInterface.ORIENTATION_TRANSVERSE
+
+/** Extracts cached multi-zone pigment tone and EXIF-aware display aspect from [photo]. */
 internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemEntity): PhotoAmbientTone {
     PhotoAmbientToneCache.get(photo.id)?.let { return it }
     val extracted = withContext(Dispatchers.IO) {
         runCatching {
             val contentUri = photo.contentUri
+            var resolvedAspect: Float? = null
             val bitmap: Bitmap? = if (!contentUri.isNullOrBlank()) {
                 val uri = Uri.parse(contentUri)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -115,6 +125,19 @@ internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemE
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
                     null
                 } else {
+                    val orientation = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { exifStream ->
+                            ExifInterface(exifStream).getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            )
+                        } ?: ExifInterface.ORIENTATION_NORMAL
+                    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+                    val displayW = if (isExifTransposed(orientation)) bounds.outHeight else bounds.outWidth
+                    val displayH = if (isExifTransposed(orientation)) bounds.outWidth else bounds.outHeight
+                    if (displayW > 0 && displayH > 0) {
+                        resolvedAspect = displayW.toFloat() / displayH.toFloat()
+                    }
                     val minDim = min(bounds.outWidth, bounds.outHeight)
                     val sampleSize = max(1, minDim / 24)
                     val opts = BitmapFactory.Options().apply {
@@ -132,6 +155,7 @@ internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemE
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
                     null
                 } else {
+                    resolvedAspect = bounds.outWidth.toFloat() / bounds.outHeight.toFloat()
                     val minDim = min(bounds.outWidth, bounds.outHeight)
                     val sampleSize = max(1, minDim / 24)
                     val opts = BitmapFactory.Options().apply {
@@ -143,7 +167,7 @@ internal suspend fun extractPhotoAmbientTone(context: Context, photo: PhotoItemE
             }
             if (bitmap == null) return@runCatching null
             try {
-                sampleTriZoneTone(bitmap)
+                sampleTriZoneTone(bitmap)?.copy(displayAspect = resolvedAspect)
             } finally {
                 bitmap.recycle()
             }

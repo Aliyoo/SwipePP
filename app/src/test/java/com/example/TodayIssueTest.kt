@@ -44,6 +44,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.MemoryReviewMode
+import com.example.ui.components.computePhotoMatLayout
 import com.example.ui.screens.MemoryReviewScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.today.EndIssuePage
@@ -1278,7 +1279,7 @@ class TodayIssueTest {
         context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE).edit().clear().commit()
         val pool = listOf(
             photo(10, 2022, 5, 1),
-            photo(11, 2023, 6, 2),
+            photo(11, 2023, 6, 2, widthPx = 4000, heightPx = 3000),
             photo(12, 2024, 7, 3)
         )
         composeRule.setContent {
@@ -1308,6 +1309,7 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("memory_review_card_date", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("memory_review_photo_mat", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("photo_mat_head_margin", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("photo_mat_head_sunburst", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("photo_mat_foot_palette", useUnmergedTree = true).assertExists()
         val curatedPrefs = context.getSharedPreferences("memory_review_curated", Context.MODE_PRIVATE)
         assertEquals("10,11,12", curatedPrefs.getString("ids", null))
@@ -1610,5 +1612,49 @@ class TodayIssueTest {
         composeRule.onNodeWithTag("today_end_palette_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("today_end_ex_libris").assertIsDisplayed()
         composeRule.onNodeWithText("本月第 4 期 · 阅毕", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun photoMatLayoutDynamicallyAdaptsMarginsToPreventPhotoOverlap() {
+        val wellW = 336f
+        val wellH = 520f
+
+        // 4:3 landscape: generous headroom -> full sunburst + head label + foot palette + corners
+        val landscape = computePhotoMatLayout(wellW, wellH, 4f / 3f, showEditorialMargins = true)
+        assertTrue(landscape.showCorners)
+        assertTrue(landscape.showHeadLabel)
+        assertTrue(landscape.showHeadSunburst)
+        assertTrue(landscape.sunburstHeightDp <= landscape.marginTopBottomDp - 24f + 0.01f)
+        assertTrue(landscape.showFootPalette)
+
+        // 4:5 slightly tall: medium headroom (~50dp) -> compact head label & foot palette, NO sunburst
+        val fourFive = computePhotoMatLayout(wellW, wellH, 4f / 5f, showEditorialMargins = true)
+        assertTrue(fourFive.showCorners)
+        assertTrue(fourFive.showHeadLabel)
+        assertFalse(fourFive.showHeadSunburst)
+        assertTrue(fourFive.showFootPalette)
+
+        // 3:4 portrait (~36dp margin): corners fit with clearance, NO cramped head/foot typography
+        val threeFour = computePhotoMatLayout(wellW, wellH, 3f / 4f, showEditorialMargins = true)
+        assertTrue(threeFour.showCorners)
+        assertTrue(threeFour.cornerInsetDp + threeFour.cornerArmVerticalDp <= threeFour.marginTopBottomDp - 7.9f)
+        assertFalse(threeFour.showHeadLabel)
+        assertFalse(threeFour.showHeadSunburst)
+        assertFalse(threeFour.showFootPalette)
+
+        // 9:16 portrait (~21.75dp side margin): suppress corners & ornaments so nothing gets half-chopped
+        val nineSixteen = computePhotoMatLayout(wellW, wellH, 9f / 16f, showEditorialMargins = true)
+        assertFalse(nineSixteen.showCorners)
+        assertFalse(nineSixteen.showHeadLabel)
+        assertFalse(nineSixteen.showFootPalette)
+        assertFalse(nineSixteen.showSideHairlines)
+
+        // 9:21 narrow long image (~56.6dp side margin): side-safe corners + subtle side hairlines, NO head/foot
+        val nineTwentyOne = computePhotoMatLayout(wellW, wellH, 9f / 21f, showEditorialMargins = true)
+        assertTrue(nineTwentyOne.showCorners)
+        assertTrue(nineTwentyOne.cornerInsetDp + nineTwentyOne.cornerArmHorizontalDp <= nineTwentyOne.marginLeftRightDp - 7.9f)
+        assertTrue(nineTwentyOne.showSideHairlines)
+        assertFalse(nineTwentyOne.showHeadLabel)
+        assertFalse(nineTwentyOne.showFootPalette)
     }
 }

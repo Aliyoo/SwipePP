@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -53,8 +54,8 @@ import kotlin.math.abs
 internal enum class PhotoMatStyle {
     /**
      * Archival Tinted Passe-Partout for editorial cards: mineral-dyed cotton paper derived from
-     * the photograph's upper/lower tones, fine rag-paper grain, Art Deco registration corner ticks,
-     * and optional head/foot editorial margin typography + 3-chip pigment swatches.
+     * the photograph's upper/lower tones, fine rag-paper grain, dynamically bounded Art Deco
+     * corner registration ticks, and headroom-aware head/foot editorial margins.
      */
     EDITORIAL_PASSE_PARTOUT,
 
@@ -63,6 +64,113 @@ internal enum class PhotoMatStyle {
      * gradient, whisper-soft veiled atmospheric radiance, film grain, and darkroom vignette.
      */
     DARKROOM_MIST
+}
+
+/**
+ * Exact, collision-free geometry plan for every ornament inside [PhotoMatStyle.EDITORIAL_PASSE_PARTOUT].
+ * Guarantees every corner tick, sunburst, eyebrow rule, and palette chip stays strictly inside
+ * the exposed mat margin with generous breathing space away from the photo edge.
+ */
+@Immutable
+internal data class PhotoMatLayout(
+    val marginTopBottomDp: Float,
+    val marginLeftRightDp: Float,
+    val showCorners: Boolean,
+    val cornerInsetDp: Float,
+    val cornerArmHorizontalDp: Float,
+    val cornerArmVerticalDp: Float,
+    val showHeadLabel: Boolean,
+    val showHeadSunburst: Boolean,
+    val sunburstHeightDp: Float,
+    val showFootPalette: Boolean,
+    val showSideHairlines: Boolean
+)
+
+internal fun computePhotoMatLayout(
+    containerWidthDp: Float,
+    containerHeightDp: Float,
+    photoAspect: Float?,
+    showEditorialMargins: Boolean
+): PhotoMatLayout {
+    if (containerWidthDp <= 0f || containerHeightDp <= 0f || photoAspect == null || photoAspect <= 0f) {
+        return PhotoMatLayout(
+            marginTopBottomDp = 0f,
+            marginLeftRightDp = 0f,
+            showCorners = false,
+            cornerInsetDp = 0f,
+            cornerArmHorizontalDp = 0f,
+            cornerArmVerticalDp = 0f,
+            showHeadLabel = false,
+            showHeadSunburst = false,
+            sunburstHeightDp = 0f,
+            showFootPalette = false,
+            showSideHairlines = false
+        )
+    }
+
+    val containerAspect = containerWidthDp / containerHeightDp
+    val marginTopBottomDp: Float
+    val marginLeftRightDp: Float
+    if (photoAspect > containerAspect) {
+        val renderedHeightDp = containerWidthDp / photoAspect
+        marginTopBottomDp = ((containerHeightDp - renderedHeightDp) / 2f).coerceAtLeast(0f)
+        marginLeftRightDp = 0f
+    } else {
+        val renderedWidthDp = containerHeightDp * photoAspect
+        marginTopBottomDp = 0f
+        marginLeftRightDp = ((containerWidthDp - renderedWidthDp) / 2f).coerceAtLeast(0f)
+    }
+
+    // Corner registration ticks require at least 26dp of clear exposed margin along either axis
+    // (9dp inset + >=9dp arm + >=8dp breathing gap before the photograph edge).
+    val cornerInsetDp = 9f
+    val clearanceGapDp = 8f
+    val maxArmDp = 10f
+    val minCornerMarginDp = 26f
+    val hasVerticalCornerRoom = marginTopBottomDp >= minCornerMarginDp && containerWidthDp >= 96f
+    val hasHorizontalCornerRoom = marginLeftRightDp >= minCornerMarginDp && containerHeightDp >= 96f
+    val showCorners = hasVerticalCornerRoom || hasHorizontalCornerRoom
+    val cornerArmVerticalDp = when {
+        hasVerticalCornerRoom -> (marginTopBottomDp - cornerInsetDp - clearanceGapDp).coerceIn(6f, maxArmDp)
+        hasHorizontalCornerRoom -> maxArmDp
+        else -> 0f
+    }
+    val cornerArmHorizontalDp = when {
+        hasHorizontalCornerRoom -> (marginLeftRightDp - cornerInsetDp - clearanceGapDp).coerceIn(6f, maxArmDp)
+        hasVerticalCornerRoom -> maxArmDp
+        else -> 0f
+    }
+
+    // Editorial Head & Foot margins:
+    // - < 40dp: clean mineral cotton paper only (prevents cramped/clipped typography on 3:4 portraits)
+    // - 40dp..75dp: centered single-line `PLATE · YYYY` & 3-chip palette mark, NO sunburst
+    // - >= 76dp: full dynamically scaled DecoSunburst + `PLATE · YYYY` + 3-chip palette mark
+    val allowMargins = showEditorialMargins && containerWidthDp >= 180f
+    val showHeadLabel = allowMargins && marginTopBottomDp >= 40f
+    val showHeadSunburst = allowMargins && marginTopBottomDp >= 76f
+    val sunburstHeightDp = if (showHeadSunburst) {
+        (marginTopBottomDp - 24f).coerceIn(36f, 52f)
+    } else {
+        0f
+    }
+    val showFootPalette = allowMargins && marginTopBottomDp >= 40f
+
+    // Delicate vertical side hairlines only for narrow tall pillarboxed images (e.g. 9:20 / 9:21)
+    val showSideHairlines = marginLeftRightDp >= 32f && containerHeightDp >= 180f
+
+    return PhotoMatLayout(
+        marginTopBottomDp = marginTopBottomDp,
+        marginLeftRightDp = marginLeftRightDp,
+        showCorners = showCorners,
+        cornerInsetDp = cornerInsetDp,
+        cornerArmHorizontalDp = cornerArmHorizontalDp,
+        cornerArmVerticalDp = cornerArmVerticalDp,
+        showHeadLabel = showHeadLabel,
+        showHeadSunburst = showHeadSunburst,
+        sunburstHeightDp = sunburstHeightDp,
+        showFootPalette = showFootPalette,
+        showSideHairlines = showSideHairlines
+    )
 }
 
 private data class PaperGrainSpec(
@@ -89,7 +197,7 @@ private val ArchivalPaperGrain: List<PaperGrainSpec> = List(140) { index ->
 /**
  * Fills a letterboxed frame's unused aspect ratio in the app's Modern Art Deco Pictorial language:
  * - Card frames use [PhotoMatStyle.EDITORIAL_PASSE_PARTOUT] (tinted mineral cotton paper + grain +
- *   optional head `PLATE · YYYY` eyebrow and foot 3-chip pigment swatches).
+ *   headroom-aware corner ticks, head `PLATE · YYYY` eyebrow, and foot 3-chip pigment swatches).
  * - Fullscreen darkroom frames use [PhotoMatStyle.DARKROOM_MIST] (silky lithograph color mist).
  */
 @Composable
@@ -115,15 +223,20 @@ internal fun PhotoMat(
             .clipToBounds()
             .then(if (testTag == null) Modifier else Modifier.testTag(testTag))
     ) {
-        val widthPx = constraints.maxWidth
-        val heightPx = constraints.maxHeight
-        val containerAspect = if (widthPx > 0 && heightPx > 0) widthPx.toFloat() / heightPx.toFloat() else 0.75f
-        val photoAspect = if (photo.widthPx > 0 && photo.heightPx > 0) {
+        val containerWidthDp = maxWidth.value
+        val containerHeightDp = maxHeight.value
+        val containerAspect = if (containerWidthDp > 0f && containerHeightDp > 0f) {
+            containerWidthDp / containerHeightDp
+        } else {
+            0.75f
+        }
+        val fallbackAspect = if (photo.widthPx > 0 && photo.heightPx > 0) {
             photo.widthPx.toFloat() / photo.heightPx.toFloat()
         } else {
             null
         }
-        if (!alwaysRender && photoAspect != null && abs(photoAspect - containerAspect) < 0.015f) {
+        val effectivePhotoAspect = tone.displayAspect ?: fallbackAspect
+        if (!alwaysRender && effectivePhotoAspect != null && abs(effectivePhotoAspect - containerAspect) < 0.015f) {
             return@BoxWithConstraints
         }
 
@@ -131,6 +244,14 @@ internal fun PhotoMat(
 
         when (style) {
             PhotoMatStyle.EDITORIAL_PASSE_PARTOUT -> {
+                val layout = remember(containerWidthDp, containerHeightDp, effectivePhotoAspect, showEditorialMargins) {
+                    computePhotoMatLayout(
+                        containerWidthDp = containerWidthDp,
+                        containerHeightDp = containerHeightDp,
+                        photoAspect = effectivePhotoAspect,
+                        showEditorialMargins = showEditorialMargins
+                    )
+                }
                 val basePaper = if (isDark) groundDeep else cardMat
                 val tintWeight = if (isDark) 0.36f else 0.20f
                 val maxSat = if (isDark) 0.38f else 0.30f
@@ -157,7 +278,8 @@ internal fun PhotoMat(
                     label = "passe_partout_glow"
                 )
 
-                // Layer 1 & 2: Mineral-dyed cotton paper wash + fine archival paper grain + Art Deco corner ticks
+                // Layer 1 & 2: Mineral-dyed cotton paper wash + fine archival paper grain +
+                // mathematically clearance-checked Art Deco corner ticks / side hairlines
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -186,10 +308,13 @@ internal fun PhotoMat(
                             val lightSpeckColor = DecoPaperCream.copy(alpha = if (isDark) 0.028f else 0.16f)
                             val darkSpeckColor = scrim.copy(alpha = if (isDark) 0.075f else 0.032f)
                             val cornerColor = gold.copy(alpha = if (isDark) 0.34f else 0.42f)
-                            val inset = 10.dp.toPx()
-                            val arm = 10.dp.toPx()
+                            val sideLineColor = gold.copy(alpha = if (isDark) 0.24f else 0.30f)
+                            val inset = layout.cornerInsetDp.dp.toPx()
+                            val armH = layout.cornerArmHorizontalDp.dp.toPx()
+                            val armV = layout.cornerArmVerticalDp.dp.toPx()
                             val stroke = 0.85.dp.toPx()
-                            val dotRadius = 1.25.dp.toPx()
+                            val dotRadius = 1.2.dp.toPx()
+                            val sideMarginPx = layout.marginLeftRightDp.dp.toPx()
 
                             onDrawBehind {
                                 drawRect(brush = verticalWash)
@@ -198,7 +323,6 @@ internal fun PhotoMat(
                                     radius = size.maxDimension * 0.62f,
                                     center = Offset(size.width * 0.5f, size.height * 0.5f)
                                 )
-                                // Fine cotton-paper grain specks
                                 ArchivalPaperGrain.forEach { speck ->
                                     drawCircle(
                                         color = if (speck.isLight) lightSpeckColor else darkSpeckColor,
@@ -208,88 +332,104 @@ internal fun PhotoMat(
                                 }
                                 drawRect(brush = perimeterVignette)
 
-                                // Art Deco hairline registration brackets at all 4 mat corners
-                                if (size.width > inset * 4f && size.height > inset * 4f) {
+                                if (layout.showCorners && armH > 0f && armV > 0f) {
                                     // Top-left
-                                    drawLine(cornerColor, Offset(inset, inset), Offset(inset + arm, inset), stroke)
-                                    drawLine(cornerColor, Offset(inset, inset), Offset(inset, inset + arm), stroke)
+                                    drawLine(cornerColor, Offset(inset, inset), Offset(inset + armH, inset), stroke)
+                                    drawLine(cornerColor, Offset(inset, inset), Offset(inset, inset + armV), stroke)
                                     // Top-right
-                                    drawLine(cornerColor, Offset(size.width - inset, inset), Offset(size.width - inset - arm, inset), stroke)
-                                    drawLine(cornerColor, Offset(size.width - inset, inset), Offset(size.width - inset, inset + arm), stroke)
+                                    drawLine(cornerColor, Offset(size.width - inset, inset), Offset(size.width - inset - armH, inset), stroke)
+                                    drawLine(cornerColor, Offset(size.width - inset, inset), Offset(size.width - inset, inset + armV), stroke)
                                     // Bottom-left
-                                    drawLine(cornerColor, Offset(inset, size.height - inset), Offset(inset + arm, size.height - inset), stroke)
-                                    drawLine(cornerColor, Offset(inset, size.height - inset), Offset(inset, size.height - inset - arm), stroke)
+                                    drawLine(cornerColor, Offset(inset, size.height - inset), Offset(inset + armH, size.height - inset), stroke)
+                                    drawLine(cornerColor, Offset(inset, size.height - inset), Offset(inset, size.height - inset - armV), stroke)
                                     // Bottom-right
-                                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset - arm, size.height - inset), stroke)
-                                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - arm), stroke)
-                                    // Subtle corner registration dots
-                                    val dotOffset = inset + 3.5.dp.toPx()
-                                    drawCircle(cornerColor, dotRadius, Offset(dotOffset, dotOffset))
-                                    drawCircle(cornerColor, dotRadius, Offset(size.width - dotOffset, dotOffset))
-                                    drawCircle(cornerColor, dotRadius, Offset(dotOffset, size.height - dotOffset))
-                                    drawCircle(cornerColor, dotRadius, Offset(size.width - dotOffset, size.height - dotOffset))
+                                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset - armH, size.height - inset), stroke)
+                                    drawLine(cornerColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - armV), stroke)
+                                    // Subtle corner registration dots safely inside the bracket angle
+                                    val dotOffsetX = inset + (armH * 0.36f).coerceAtMost(3.5.dp.toPx())
+                                    val dotOffsetY = inset + (armV * 0.36f).coerceAtMost(3.5.dp.toPx())
+                                    drawCircle(cornerColor, dotRadius, Offset(dotOffsetX, dotOffsetY))
+                                    drawCircle(cornerColor, dotRadius, Offset(size.width - dotOffsetX, dotOffsetY))
+                                    drawCircle(cornerColor, dotRadius, Offset(dotOffsetX, size.height - dotOffsetY))
+                                    drawCircle(cornerColor, dotRadius, Offset(size.width - dotOffsetX, size.height - dotOffsetY))
+                                }
+
+                                if (layout.showSideHairlines && sideMarginPx > 0f) {
+                                    val leftX = sideMarginPx * 0.5f
+                                    val rightX = size.width - sideMarginPx * 0.5f
+                                    val lineTop = size.height * 0.36f
+                                    val lineBottom = size.height * 0.64f
+                                    drawLine(sideLineColor, Offset(leftX, lineTop), Offset(leftX, lineBottom), stroke)
+                                    drawLine(sideLineColor, Offset(rightX, lineTop), Offset(rightX, lineBottom), stroke)
                                 }
                             }
                         }
                 )
 
-                // Layer 3: Editorial Head Margin (天头 PLATE · YYYY) & Foot Margin (地脚 3-Chip Palette)
-                // Only rendered when vertical letterbox headroom exists; sits behind the foreground photo.
-                val hasVerticalHeadroom = showEditorialMargins &&
-                    maxHeight >= 320.dp &&
-                    containerAspect < 0.88f &&
-                    (photoAspect == null || photoAspect > containerAspect * 1.15f)
-
-                if (hasVerticalHeadroom) {
-                    if (photo.year > 0) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 14.dp)
-                                .then(if (testTag != null) Modifier.testTag("photo_mat_head_margin") else Modifier)
-                        ) {
+                // Layer 3: Headroom-centered Editorial Head Margin (天头) & Foot Margin (地脚)
+                // Strictly bounded to [0, marginTopBottomDp] and [H - marginTopBottomDp, H] so no
+                // element can ever touch or be truncated by the photograph edge.
+                if (layout.showHeadLabel && photo.year > 0) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(layout.marginTopBottomDp.dp)
+                            .then(if (testTag != null) Modifier.testTag("photo_mat_head_margin") else Modifier)
+                    ) {
+                        if (layout.showHeadSunburst && layout.sunburstHeightDp > 0f) {
                             DecoSunburst(
-                                modifier = Modifier.size(width = 112.dp, height = 56.dp),
+                                modifier = Modifier
+                                    .size(
+                                        width = (layout.sunburstHeightDp * 2f).dp,
+                                        height = layout.sunburstHeightDp.dp
+                                    )
+                                    .then(if (testTag != null) Modifier.testTag("photo_mat_head_sunburst") else Modifier),
                                 opacity = if (isDark) 0.08f else 0.09f,
                                 fadeOut = true
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(16.dp)
-                                        .height(0.75.dp)
-                                        .background(gold.copy(alpha = 0.44f))
-                                )
-                                Text(
-                                    text = stringResource(R.string.photo_mat_plate_header, photo.year),
-                                    fontFamily = DecoDataFontFamily,
-                                    fontSize = 9.5.sp,
-                                    letterSpacing = 2.0.sp,
-                                    color = gold.copy(alpha = if (isDark) 0.66f else 0.78f),
-                                    maxLines = 1
-                                )
-                                Box(
-                                    Modifier
-                                        .width(16.dp)
-                                        .height(0.75.dp)
-                                        .background(gold.copy(alpha = 0.44f))
-                                )
-                            }
                         }
-                    }
-
-                    if (tone.chips.isNotEmpty()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 18.dp)
-                                .then(if (testTag != null) Modifier.testTag("photo_mat_foot_palette") else Modifier)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(16.dp)
+                                    .height(0.75.dp)
+                                    .background(gold.copy(alpha = 0.44f))
+                            )
+                            Text(
+                                text = stringResource(R.string.photo_mat_plate_header, photo.year),
+                                fontFamily = DecoDataFontFamily,
+                                fontSize = 9.5.sp,
+                                letterSpacing = 2.0.sp,
+                                color = gold.copy(alpha = if (isDark) 0.66f else 0.78f),
+                                maxLines = 1
+                            )
+                            Box(
+                                Modifier
+                                    .width(16.dp)
+                                    .height(0.75.dp)
+                                    .background(gold.copy(alpha = 0.44f))
+                            )
+                        }
+                    }
+                }
+
+                if (layout.showFootPalette && tone.chips.isNotEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(layout.marginTopBottomDp.dp)
+                            .then(if (testTag != null) Modifier.testTag("photo_mat_foot_palette") else Modifier)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Box(
                                 Modifier
