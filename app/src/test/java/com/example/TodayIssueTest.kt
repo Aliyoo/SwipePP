@@ -838,12 +838,14 @@ class TodayIssueTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("today_story_header").assertIsDisplayed()
-        composeRule.onNodeWithTag("today_story_position").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_story_position").assertDoesNotExist()
+        composeRule.onNodeWithTag("today_zen_toggle").assertIsDisplayed()
         composeRule.onNodeWithTag("today_story_more").assertIsDisplayed()
         composeRule.onNodeWithTag("today_next_chapter_cue").assertIsDisplayed()
         composeRule.onNodeWithTag("today_near_next_photo").assertDoesNotExist()
         composeRule.onNodeWithTag("today_issue_lip").assertDoesNotExist()
         composeRule.onNodeWithTag("today_open_date_index").assertIsDisplayed()
+        composeRule.onNodeWithText("历年近日").assertIsDisplayed()
         assertEquals(1, composeRule.onAllNodesWithTag("today_open_date_index").fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("today_year_ticks").assertDoesNotExist()
 

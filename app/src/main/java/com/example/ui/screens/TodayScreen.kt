@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -631,7 +632,6 @@ fun TodayScreen(
                 }
             }
 
-            val pageIndex = pages.indexOf(currentPage).coerceAtLeast(0)
             val chromeInk by animateColorAsState(
                 targetValue = if (overPortraitPhoto) OnPhoto else DecoInkOnGround,
                 animationSpec = tween(durationMillis = if (motion.reduced) 0 else 200),
@@ -643,12 +643,7 @@ fun TodayScreen(
                 label = "today_masthead_gold"
             )
             val mastheadLabel = when (currentPage) {
-                TodayPage.NEAR -> stringResource(
-                    R.string.today_masthead_issue,
-                    stringResource(R.string.today_title_near),
-                    today.month,
-                    today.day
-                )
+                TodayPage.NEAR -> stringResource(R.string.today_title_near)
                 TodayPage.REUNION -> stringResource(R.string.today_title_reunion)
                 TodayPage.TIDY -> stringResource(R.string.today_title_tidy)
                 TodayPage.END -> stringResource(R.string.today_masthead_end)
@@ -663,8 +658,6 @@ fun TodayScreen(
             ) {
                 TodayStoryHeader(
                     sectionLabel = mastheadLabel,
-                    currentPage = if (pages.isEmpty()) 0 else pageIndex + 1,
-                    pageCount = pages.size,
                     ink = chromeInk,
                     gold = chromeGold,
                     overPhoto = overPortraitPhoto,
@@ -678,12 +671,6 @@ fun TodayScreen(
                         {
                             haptic.bookshelfDetent()
                             dateIndexOpen = true
-                        }
-                    } else null,
-                    onAdvancePage = if (pages.size > 1) {
-                        {
-                            haptic.pageFlipSettle()
-                            jumpTo((pageIndex + 1) % pages.size)
                         }
                     } else null,
                     onToggleZen = if (currentPage == TodayPage.NEAR && selectedNearPhoto != null) {
@@ -747,180 +734,196 @@ fun TodayScreen(
 @Composable
 private fun TodayStoryHeader(
     sectionLabel: String,
-    currentPage: Int,
-    pageCount: Int,
     ink: Color,
     gold: Color,
     overPhoto: Boolean,
     onCloseToYearbook: (() -> Unit)? = null,
     onOpenDateIndex: (() -> Unit)?,
-    onAdvancePage: (() -> Unit)?,
     onToggleZen: (() -> Unit)? = null,
     onOpenMore: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val capsuleShape = RoundedCornerShape(3.dp)
-    val backdrop = if (overPhoto) DecoThemeScrim.copy(alpha = 0.50f) else DecoMat.copy(alpha = 0.90f)
-    val borderColor = gold.copy(alpha = if (overPhoto) 0.48f else 0.38f)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    val sealShape = RoundedCornerShape(3.dp)
+    val sealBackdrop = if (overPhoto) DecoThemeScrim.copy(alpha = 0.36f) else DecoMat.copy(alpha = 0.84f)
+    val sealBorder = gold.copy(alpha = if (overPhoto) 0.50f else 0.42f)
+    val hasTwinRight = onToggleZen != null && onOpenMore != null
+    val scrimModifier = if (overPhoto) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to DecoThemeScrim.copy(alpha = 0.42f),
+                    0.65f to DecoThemeScrim.copy(alpha = 0.14f),
+                    1.0f to Color.Transparent
+                )
+            )
+        )
+    } else {
+        Modifier
+    }
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(scrimModifier)
             .statusBarsPadding()
-            .padding(start = if (onCloseToYearbook != null) 8.dp else 16.dp, end = 10.dp, top = 4.dp)
+            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (overPhoto) 10.dp else 4.dp)
+            .heightIn(min = 48.dp)
             .testTag("today_story_header")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            if (onCloseToYearbook != null) {
-                val closeCd = stringResource(R.string.cd_close_today_to_yearbook)
+        // Left wing: single Art Deco square seal to fold Today back into Yearbook
+        if (onCloseToYearbook != null) {
+            val closeCd = stringResource(R.string.cd_close_today_to_yearbook)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(48.dp)
+                    .clip(sealShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = closeCd,
+                        onClick = onCloseToYearbook
+                    )
+                    .semantics { contentDescription = closeCd }
+                    .testTag("today_close_to_yearbook")
+            ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = closeCd,
-                            onClick = onCloseToYearbook
-                        )
-                        .semantics { contentDescription = closeCd }
-                        .testTag("today_close_to_yearbook")
+                        .size(32.dp)
+                        .clip(sealShape)
+                        .background(sealBackdrop)
+                        .border(0.75.dp, sealBorder, sealShape)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(capsuleShape)
-                            .background(backdrop)
-                            .border(0.75.dp, borderColor, capsuleShape)
-                    ) {
-                        DecoIcon(
-                            kind = DecoIconKind.ARROW_BACK,
-                            color = ink,
-                            iconSize = 16.dp
-                        )
-                    }
+                    DecoIcon(
+                        kind = DecoIconKind.ARROW_BACK,
+                        color = ink,
+                        iconSize = 16.dp
+                    )
                 }
             }
-            val dateIndexLabel = stringResource(R.string.today_date_index_title)
+        }
+
+        // Center masthead: quiet frameless running title on static pages; light gold-underlined
+        // interactive selector on Near page (without redundant date text).
+        val dateIndexLabel = stringResource(R.string.today_date_index_title)
+        val centerSafeHorizontalPadding = if (hasTwinRight) 98.dp else 56.dp
+        if (onOpenDateIndex != null) {
             Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = if (onOpenDateIndex != null) {
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = dateIndexLabel,
-                            onClick = onOpenDateIndex
-                        )
-                        .testTag("today_open_date_index")
-                } else {
-                    Modifier.heightIn(min = 48.dp)
-                }
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = centerSafeHorizontalPadding)
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = dateIndexLabel,
+                        onClick = onOpenDateIndex
+                    )
+                    .testTag("today_open_date_index")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(capsuleShape)
-                        .background(backdrop)
-                        .border(0.75.dp, borderColor, capsuleShape)
-                        .padding(horizontal = 10.dp)
+                        .clip(sealShape)
+                        .background(if (overPhoto) DecoThemeScrim.copy(alpha = 0.20f) else Color.Transparent)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
-                    Box(
-                        Modifier
-                            .size(5.dp)
-                            .rotate(45f)
-                            .background(gold)
-                    )
-                    Text(
-                        text = sectionLabel,
-                        fontFamily = DecoDataFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.85.sp,
-                        color = ink,
-                        maxLines = 1
-                    )
-                    if (onOpenDateIndex != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(4.5.dp)
+                                .rotate(45f)
+                                .background(gold)
+                        )
+                        Text(
+                            text = sectionLabel,
+                            fontFamily = DecoDataFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.2.sp,
+                            color = ink,
+                            maxLines = 1
+                        )
                         DecoIcon(
                             kind = DecoIconKind.CHEVRON_DOWN,
                             color = gold,
                             iconSize = 12.dp
                         )
                     }
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(0.75.dp)
+                            .background(gold.copy(alpha = if (overPhoto) 0.62f else 0.48f))
+                    )
                 }
             }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            val positionCd = if (pageCount > 0) {
-                stringResource(R.string.today_page_position_cd, currentPage, pageCount)
-            } else {
-                ""
-            }
-            Box(
-                contentAlignment = Alignment.Center,
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .then(
-                        if (onAdvancePage != null) {
-                            Modifier.clickable(role = Role.Button, onClick = onAdvancePage)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .semantics {
-                        if (positionCd.isNotEmpty()) contentDescription = positionCd
-                    }
-                    .testTag("today_story_position")
+                    .align(Alignment.Center)
+                    .padding(horizontal = centerSafeHorizontalPadding)
             ) {
                 Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(32.dp)
-                        .clip(capsuleShape)
-                        .background(backdrop)
-                        .border(0.75.dp, borderColor, capsuleShape)
-                        .padding(horizontal = 9.dp)
-                ) {
-                    Text(
-                        text = if (pageCount > 0) {
-                            stringResource(R.string.today_story_position, currentPage, pageCount)
-                        } else {
-                            "— / —"
-                        },
-                        fontFamily = DecoDataFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.6.sp,
-                        color = ink
-                    )
-                }
+                    Modifier
+                        .size(4.dp)
+                        .rotate(45f)
+                        .background(gold.copy(alpha = 0.78f))
+                )
+                Text(
+                    text = sectionLabel,
+                    fontFamily = DecoDataFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.4.sp,
+                    color = ink.copy(alpha = 0.84f),
+                    maxLines = 1
+                )
             }
-            if (onToggleZen != null) {
-                val zenCd = stringResource(R.string.today_zen_enter_cd)
+        }
+
+        // Right wing: unified twin-cell Art Deco bar [⤢ | ···] on Near page,
+        // or single symmetrical [···] seal on static chapters.
+        if (hasTwinRight) {
+            val zenCd = stringResource(R.string.today_zen_enter_cd)
+            val moreCd = stringResource(R.string.today_more_cd)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                // Shared 80x32dp gold-framed twin-cell visual bar centered under two 48dp hit zones
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clickable(role = Role.Button, onClick = onToggleZen)
-                        .semantics { contentDescription = zenCd }
-                        .testTag("today_zen_toggle")
+                        .size(width = 80.dp, height = 32.dp)
+                        .clip(sealShape)
+                        .background(sealBackdrop)
+                        .border(0.75.dp, sealBorder, sealShape)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(0.75.dp)
+                            .height(16.dp)
+                            .background(gold.copy(alpha = if (overPhoto) 0.44f else 0.36f))
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(capsuleShape)
-                            .background(backdrop)
-                            .border(0.75.dp, borderColor, capsuleShape)
+                            .size(48.dp)
+                            .clickable(role = Role.Button, onClick = onToggleZen!!)
+                            .semantics { contentDescription = zenCd }
+                            .testTag("today_zen_toggle")
+                            .padding(start = 8.dp)
                     ) {
                         DecoIcon(
                             kind = DecoIconKind.EXPAND,
@@ -928,25 +931,14 @@ private fun TodayStoryHeader(
                             iconSize = 15.dp
                         )
                     }
-                }
-            }
-            if (onOpenMore != null) {
-                val moreCd = stringResource(R.string.today_more_cd)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clickable(role = Role.Button, onClick = onOpenMore)
-                        .semantics { contentDescription = moreCd }
-                        .testTag("today_story_more")
-                ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(capsuleShape)
-                            .background(backdrop)
-                            .border(0.75.dp, borderColor, capsuleShape)
+                            .size(48.dp)
+                            .clickable(role = Role.Button, onClick = onOpenMore!!)
+                            .semantics { contentDescription = moreCd }
+                            .testTag("today_story_more")
+                            .padding(end = 8.dp)
                     ) {
                         DecoIcon(
                             kind = DecoIconKind.MORE_HORIZ,
@@ -954,6 +946,58 @@ private fun TodayStoryHeader(
                             iconSize = 16.dp
                         )
                     }
+                }
+            }
+        } else if (onToggleZen != null) {
+            val zenCd = stringResource(R.string.today_zen_enter_cd)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onToggleZen)
+                    .semantics { contentDescription = zenCd }
+                    .testTag("today_zen_toggle")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(sealShape)
+                        .background(sealBackdrop)
+                        .border(0.75.dp, sealBorder, sealShape)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.EXPAND,
+                        color = ink,
+                        iconSize = 15.dp
+                    )
+                }
+            }
+        } else if (onOpenMore != null) {
+            val moreCd = stringResource(R.string.today_more_cd)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onOpenMore)
+                    .semantics { contentDescription = moreCd }
+                    .testTag("today_story_more")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(sealShape)
+                        .background(sealBackdrop)
+                        .border(0.75.dp, sealBorder, sealShape)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.MORE_HORIZ,
+                        color = ink,
+                        iconSize = 16.dp
+                    )
                 }
             }
         }
