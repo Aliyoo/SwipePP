@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import com.example.ui.components.AtlasCompassAndScaleBadge
 import com.example.ui.components.AtlasGold
 import com.example.ui.components.AtlasGround
 import com.example.ui.components.AtlasGroundDeep
+import com.example.ui.components.FootprintAtlasFinish
+import com.example.ui.components.normYToLat
+import com.example.ui.components.rememberAtlasColors
 import com.example.ui.screens.issue.EditorialText
 import com.example.ui.screens.issue.FittedArtText
 import com.example.ui.screens.issue.GoldCircleButton
@@ -253,6 +257,12 @@ fun FootprintMapScreen(
     val mapStyle = remember(mapStyleName) {
         runCatching { FootprintMapStyle.valueOf(mapStyleName) }.getOrDefault(FootprintMapStyle.AMAP_ZH)
     }
+    var atlasFinishName by rememberSaveable { mutableStateOf(FootprintAtlasFinish.EDITORIAL.name) }
+    val atlasFinish = remember(atlasFinishName) {
+        runCatching { FootprintAtlasFinish.valueOf(atlasFinishName) }.getOrDefault(FootprintAtlasFinish.EDITORIAL)
+    }
+    var showJourneyArcs by rememberSaveable { mutableStateOf(true) }
+    val atlas = rememberAtlasColors(atlasFinish)
     val context = LocalContext.current
     val networkAvailable = rememberMapNetworkAvailable(context)
     var tileRetryTrigger by remember { mutableIntStateOf(0) }
@@ -546,6 +556,10 @@ fun FootprintMapScreen(
                 selectedCluster = selectedCluster,
                 cameraState = cameraState,
                 mapStyle = mapStyle,
+                atlasFinish = atlasFinish,
+                showJourneyArcs = showJourneyArcs,
+                neatlineTopSafePx = (overlayHeightPx - frame.topPx).coerceAtLeast(0).toFloat(),
+                neatlineBottomSafePx = (sheetReservePx + dockReservePx - frame.bottomPx).coerceAtLeast(0f),
                 onSelectCluster = { cluster ->
                     selectedLocationName = cluster.locationName
                     isCardExpanded = true
@@ -668,11 +682,21 @@ fun FootprintMapScreen(
                                     Text(filterLabel, style = DecoType.Action, color = cream)
                                     DecoIcon(DecoIconKind.CHEVRON_DOWN, cream, iconSize = 16.dp)
                                 }
-                                DropdownMenu(expanded = showMediaFilterMenu, onDismissRequest = { showMediaFilterMenu = false }) {
+                                DropdownMenu(
+                                    expanded = showMediaFilterMenu,
+                                    onDismissRequest = { showMediaFilterMenu = false },
+                                    containerColor = atlas.sheet
+                                ) {
                                     filterOptions.forEach { (filter, label) ->
                                         val active = filter == uiState.mediaFilter
                                         DropdownMenuItem(
-                                            text = { Text(stringResource(label), style = DecoType.Action) },
+                                            text = {
+                                                Text(
+                                                    stringResource(label),
+                                                    style = DecoType.Action,
+                                                    color = atlas.sheetInk
+                                                )
+                                            },
                                             trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, AtlasGold, iconSize = 16.dp) }} else null,
                                             onClick = { changeFilter(filter) },
                                             modifier = Modifier.semantics { selected = active }
@@ -956,6 +980,18 @@ fun FootprintMapScreen(
             )
         }
 
+        // Bottom-left Editorial Brass Compass Rose & Live Metric Scale Bar
+        AtlasCompassAndScaleBadge(
+            zoom = cameraState.zoom,
+            centerLat = normYToLat(cameraState.centerY),
+            atlas = atlas,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 16.dp, bottom = 14.dp + floatingDockInset)
+                .graphicsLayer { translationY = controlsShiftYState.value }
+        )
+
         // Map utilities stay separate from the media filter and above the bottom surface.
         DecoPosterPanel(
             radius = 3.dp, borderAlpha = 0.32f, shadowElevation = 2.dp,
@@ -969,11 +1005,85 @@ fun FootprintMapScreen(
                         DecoIcon(DecoIconKind.LAYERS, ink, contentDescription =
                             stringResource(R.string.footprint_map_layer_label, mapStyle.label))
                     }
-                    DropdownMenu(expanded = showMapLayerMenu, onDismissRequest = { showMapLayerMenu = false }) {
+                    DropdownMenu(
+                        expanded = showMapLayerMenu,
+                        onDismissRequest = { showMapLayerMenu = false },
+                        containerColor = atlas.sheet
+                    ) {
+                        Text(
+                            text = stringResource(R.string.footprint_atlas_finish_section),
+                            style = DecoType.Stamp,
+                            color = atlas.sheetGold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                        FootprintAtlasFinish.entries.forEach { finish ->
+                            val active = atlasFinish == finish
+                            DropdownMenuItem(
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = stringResource(finish.labelRes),
+                                            style = DecoType.Action,
+                                            color = if (active) atlas.gold else atlas.sheetInk
+                                        )
+                                        Text(
+                                            text = stringResource(finish.subtitleRes),
+                                            style = DecoType.Meta,
+                                            color = atlas.sheetMeta
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
+                                onClick = { atlasFinishName = finish.name; showMapLayerMenu = false },
+                                modifier = Modifier
+                                    .semantics { selected = active }
+                                    .testTag("map_finish_${finish.name.lowercase(Locale.ROOT)}")
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .height(1.dp)
+                                .background(gold.copy(alpha = 0.24f))
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.footprint_atlas_journey_arcs),
+                                    style = DecoType.Action,
+                                    color = if (showJourneyArcs) atlas.gold else atlas.sheetInk
+                                )
+                            },
+                            trailingIcon = if (showJourneyArcs) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
+                            onClick = { showJourneyArcs = !showJourneyArcs },
+                            modifier = Modifier
+                                .semantics { selected = showJourneyArcs }
+                                .testTag("map_toggle_journey_arcs")
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .height(1.dp)
+                                .background(gold.copy(alpha = 0.24f))
+                        )
+                        Text(
+                            text = stringResource(R.string.footprint_atlas_source_section),
+                            style = DecoType.Stamp,
+                            color = atlas.sheetGold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
                         FootprintMapStyle.entries.forEach { style ->
                             val active = mapStyle == style
                             DropdownMenuItem(
-                                text = { Text(style.label, style = DecoType.Action) },
+                                text = {
+                                    Text(
+                                        style.label,
+                                        style = DecoType.Action,
+                                        color = if (active) atlas.gold else atlas.sheetInk
+                                    )
+                                },
                                 trailingIcon = if (active) {{ DecoIcon(DecoIconKind.CHECK, gold, iconSize = 16.dp) }} else null,
                                 onClick = { mapStyleName = style.name; showMapLayerMenu = false },
                                 modifier = Modifier.semantics { selected = active }

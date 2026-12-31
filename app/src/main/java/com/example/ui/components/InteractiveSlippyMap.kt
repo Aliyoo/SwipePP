@@ -80,14 +80,14 @@ import coil.size.Size
 import com.example.data.FlipYearImageLoaders
 import com.example.data.ImageDownsampleTier
 import com.example.ui.LocationCluster
+import com.example.ui.theme.DecoInkDeep
 import com.example.ui.theme.DecoPaperCream
-import com.example.ui.theme.LocalIsDarkTheme
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.Immutable
 import com.example.ui.theme.DecoType
 import com.example.ui.theme.LocalFlipYearPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -123,88 +123,7 @@ private const val CHINA_MIN_FIT_ZOOM = 3.45f
 private const val CHINA_MAX_FIT_ZOOM = 7.2f
 
 
-// 画报版「山河图」：瓦片按亮度映射成双色调，并随日夜主题切换纸本与暗房两种版式。
-// 深色：白陆地 → 墨绿底，深色道路与字 → 旧金（暗房山河图）。
-private val AtlasDarkTileColorFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            -0.135f, -0.454f, -0.046f, 0f, 180f,
-            -0.084f, -0.283f, -0.029f, 0f, 145f,
-            -0.026f, -0.087f, -0.009f, 0f, 70f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-)
-
-// 浅色：白陆地 → 画报纸色，深色道路与字 → 赭墨（纸本山河图），和年鉴、印样同一张纸。
-private val AtlasLightTileColorFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            0.1076f, 0.3619f, 0.0365f, 0f, 110f,
-            0.1242f, 0.4178f, 0.0422f, 0f, 86f,
-            0.1542f, 0.5189f, 0.0524f, 0f, 40f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-)
-
-/** 山河图一整套颜色：地图、刊头字、底单。跟随画报主题，浅色是纸本、深色是暗房。 */
-@Immutable
-internal data class AtlasColors(
-    val ground: Color,
-    val groundDeep: Color,
-    val land: Color,
-    val gold: Color,
-    val verm: Color,
-    /** 地图上的刊头、筛选字。 */
-    val title: Color,
-    /** 底部「所有地方」底单和地点目录的纸面。 */
-    val sheet: Color,
-    val sheetInk: Color,
-    val sheetGold: Color,
-    val sheetMeta: Color,
-    val tileFilter: ColorFilter,
-    val isDark: Boolean
-)
-
-internal val LightAtlasColors = AtlasColors(
-    ground = Color(0xFFF6F4EF),
-    groundDeep = Color(0xFFEDEBE4),
-    land = Color(0xFFE1D6C0),
-    gold = Color(0xFF7E6018),
-    verm = Color(0xFFA02A1E),
-    title = Color(0xFF1A1D1B),
-    sheet = Color(0xFFFBFAF6),
-    sheetInk = Color(0xFF1A1D1B),
-    sheetGold = Color(0xFF6E5313),
-    sheetMeta = Color(0xFF5A4A2A),
-    tileFilter = AtlasLightTileColorFilter,
-    isDark = false
-)
-
-internal val DarkAtlasColors = AtlasColors(
-    ground = Color(0xFF17352F),
-    groundDeep = Color(0xFF122C27),
-    land = Color(0xFF1F463D),
-    gold = Color(0xFFC9A24A),
-    verm = Color(0xFF9E2A1D),
-    title = Color(0xFFEFE3C8),
-    sheet = Color(0xFF143029),
-    sheetInk = Color(0xFFEFE3C8),
-    sheetGold = Color(0xFFC9A24A),
-    sheetMeta = Color(0xB3EFE3C8),
-    tileFilter = AtlasDarkTileColorFilter,
-    isDark = true
-)
-
-internal val atlasColors: AtlasColors
-    @Composable @ReadOnlyComposable get() = if (LocalIsDarkTheme.current) DarkAtlasColors else LightAtlasColors
-
-internal val AtlasGround: Color @Composable @ReadOnlyComposable get() = atlasColors.ground
-internal val AtlasGroundDeep: Color @Composable @ReadOnlyComposable get() = atlasColors.groundDeep
-internal val AtlasLand: Color @Composable @ReadOnlyComposable get() = atlasColors.land
-internal val AtlasGold: Color @Composable @ReadOnlyComposable get() = atlasColors.gold
-internal val AtlasVerm: Color @Composable @ReadOnlyComposable get() = atlasColors.verm
+// AtlasColors、动态主题染色矩阵、经纬刻度与罗盘比例尺由 EditorialAtlasCartography.kt 统一提供。
 
 
 fun lonToNormX(lon: Double): Double {
@@ -340,7 +259,8 @@ private data class TileCandidate(
     val url: String,
     val userAgent: String,
     val referer: String? = null,
-    val isGcj02: Boolean = false
+    val isGcj02: Boolean = false,
+    val overlayUrl: String? = null
 )
 
 internal data class FootprintFitViewport(
@@ -577,12 +497,23 @@ private const val OSM_APP_UA =
 private fun buildTileCandidates(style: FootprintMapStyle, z: Int, x: Int, y: Int): List<TileCandidate> {
     val sub = ((x + y) and 3)
     val amapHost = (sub % 4) + 1
-    val cartoSub = when (sub) {
-        0 -> "a"
-        1 -> "b"
-        2 -> "c"
-        else -> "d"
-    }
+    // Esri Canvas Light Gray Base + Reference: ultra-clean minimal editorial cartography (no API key, no watermark)
+    val esriMinimalCanvas = TileCandidate(
+        url = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/$z/$y/$x",
+        overlayUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/$z/$y/$x",
+        userAgent = MOBILE_BROWSER_UA,
+        isGcj02 = false
+    )
+    val esriNatGeo = TileCandidate(
+        url = "https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/$z/$y/$x",
+        userAgent = MOBILE_BROWSER_UA,
+        isGcj02 = false
+    )
+    val esriWorldStreet = TileCandidate(
+        url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
+        userAgent = MOBILE_BROWSER_UA,
+        isGcj02 = false
+    )
     return when (style) {
         FootprintMapStyle.AMAP_ZH -> listOf(
             // Primary: AMap standard Chinese road & city map (crisp Chinese labels, works globally & in China)
@@ -599,31 +530,20 @@ private fun buildTileCandidates(style: FootprintMapStyle, z: Int, x: Int, y: Int
                 referer = "https://www.amap.com/",
                 isGcj02 = true
             ),
-            // Fallback 1: ArcGIS World Street Map (if Autonavi is blocked on an overseas/restricted network)
-            TileCandidate(
-                url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            ),
-            // Fallback 2: CartoDB Voyager CDN
-            TileCandidate(
-                url = "https://$cartoSub.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            )
+            // Fallback 1: Esri Minimalist Canvas (clean low-clutter international editorial basemap)
+            esriMinimalCanvas,
+            // Fallback 2: Esri World Street Map
+            esriWorldStreet
         )
 
         FootprintMapStyle.GLOBAL -> listOf(
-            TileCandidate(
-                url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            ),
-            TileCandidate(
-                url = "https://$cartoSub.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            ),
+            // Primary: Esri Light Gray Canvas + Reference labels (editorial minimal cartography)
+            esriMinimalCanvas,
+            // Secondary: National Geographic editorial shaded atlas
+            esriNatGeo,
+            // Fallback 1: Esri World Street Map
+            esriWorldStreet,
+            // Fallback 2: AMap English road map
             TileCandidate(
                 url = "https://wprd0$amapHost.is.autonavi.com/appmaptile?x=$x&y=$y&z=$z&lang=en&size=1&scl=1&style=7",
                 userAgent = MOBILE_BROWSER_UA,
@@ -638,16 +558,8 @@ private fun buildTileCandidates(style: FootprintMapStyle, z: Int, x: Int, y: Int
                 userAgent = OSM_APP_UA,
                 isGcj02 = false
             ),
-            TileCandidate(
-                url = "https://$cartoSub.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y.png",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            ),
-            TileCandidate(
-                url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x",
-                userAgent = MOBILE_BROWSER_UA,
-                isGcj02 = false
-            )
+            esriMinimalCanvas,
+            esriWorldStreet
         )
 
         FootprintMapStyle.VECTOR -> emptyList()
@@ -665,7 +577,11 @@ internal fun InteractiveSlippyMap(
     onTileStatusChanged: (MapTileStatus) -> Unit,
     modifier: Modifier = Modifier,
     onSelectGroup: (List<LocationCluster>) -> Unit,
-    onBlankMapTap: () -> Unit = {}
+    onBlankMapTap: () -> Unit = {},
+    atlasFinish: FootprintAtlasFinish = FootprintAtlasFinish.EDITORIAL,
+    showJourneyArcs: Boolean = true,
+    neatlineTopSafePx: Float = 0f,
+    neatlineBottomSafePx: Float = 0f
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -675,19 +591,17 @@ internal fun InteractiveSlippyMap(
     val reportTileStatus by rememberUpdatedState(onTileStatusChanged)
     val handleBlankMapTap by rememberUpdatedState(onBlankMapTap)
 
-    // 山河图跟随画报主题：浅色是纸本，深色是暗房。
-    val atlas = atlasColors
+    // 山河图 100% 动态跟随画报主题（日光画廊 + 墨绿/镜黑/暖炭/靛夜 4 套暗房）与印制质感。
+    val atlas = rememberAtlasColors(atlasFinish)
     val isDark = atlas.isDark
-    // 摩登画报 · 山河图配色：地面为画报 ground 渐变，经纬网/陆块/航线全部从主题金派生
     val goldAccent = atlas.gold
     val reusableContinentPath = remember { Path() }
     val reusableArcPath = remember { Path() }
     val oceanGradient = remember(atlas) {
-        Brush.verticalGradient(colors = listOf(atlas.ground, atlas.groundDeep))
+        Brush.verticalGradient(colors = listOf(atlas.ground, atlas.water))
     }
-    // 陆块：纸本是浅赭陆地、暗房是墨绿陆地，都用主题金描边
     val landFillColor = atlas.land
-    val landStrokeColor = atlas.gold.copy(alpha = 0.55f)
+    val landStrokeColor = atlas.landStroke
     val tileColorFilter = atlas.tileFilter
 
     BoxWithConstraints(
@@ -873,6 +787,12 @@ internal fun InteractiveSlippyMap(
                         }
                         if (started && maxX >= -20f && minX <= size.width + 20f && maxY >= -20f && minY <= size.height + 20f) {
                             reusableContinentPath.close()
+                            // Subtle coastal water halo for offline editorial vector map
+                            drawPath(
+                                path = reusableContinentPath,
+                                color = goldAccent.copy(alpha = if (isDark) 0.12f else 0.14f),
+                                style = Stroke(width = 4.5.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
+                            )
                             drawPath(path = reusableContinentPath, color = landFill)
                             drawPath(path = reusableContinentPath, color = landStroke, style = strokeStyle)
                         }
@@ -889,7 +809,7 @@ internal fun InteractiveSlippyMap(
                             viewport.load(coordinate, batch) { style, tile ->
                                 val candidates = buildTileCandidates(style, tile.zoom, tile.x, tile.y)
                                 candidates.firstNotNullOfOrNull { candidate ->
-                                    val request = ImageRequest.Builder(context)
+                                    val baseRequest = ImageRequest.Builder(context)
                                         .data(candidate.url)
                                         .size(Size.ORIGINAL)
                                         .allowHardware(false)
@@ -897,8 +817,40 @@ internal fun InteractiveSlippyMap(
                                         .addHeader("Accept", "image/webp,image/png,image/*;q=0.8")
                                         .apply { candidate.referer?.let { addHeader("Referer", it) } }
                                         .build()
-                                    val result = tileImageLoader.execute(request) as? SuccessResult
-                                    result?.let { LoadedMapTile(it.drawable.toBitmap().asImageBitmap(), candidate.isGcj02) }
+                                    val overlayUrl = candidate.overlayUrl
+                                    if (overlayUrl == null) {
+                                        val result = tileImageLoader.execute(baseRequest) as? SuccessResult
+                                        result?.let { LoadedMapTile(it.drawable.toBitmap().asImageBitmap(), candidate.isGcj02) }
+                                    } else {
+                                        coroutineScope {
+                                            val baseJob = async { tileImageLoader.execute(baseRequest) as? SuccessResult }
+                                            val overlayRequest = ImageRequest.Builder(context)
+                                                .data(overlayUrl)
+                                                .size(Size.ORIGINAL)
+                                                .allowHardware(false)
+                                                .addHeader("User-Agent", candidate.userAgent)
+                                                .addHeader("Accept", "image/png,image/*;q=0.8")
+                                                .build()
+                                            val overlayJob = async { tileImageLoader.execute(overlayRequest) as? SuccessResult }
+                                            val baseRes = baseJob.await() ?: return@coroutineScope null
+                                            val overlayRes = overlayJob.await()
+                                            val baseBmp = baseRes.drawable.toBitmap()
+                                            val combined = if (overlayRes != null) {
+                                                val overlayBmp = overlayRes.drawable.toBitmap()
+                                                val mutable = baseBmp.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                                                android.graphics.Canvas(mutable).drawBitmap(
+                                                    overlayBmp,
+                                                    null,
+                                                    android.graphics.Rect(0, 0, mutable.width, mutable.height),
+                                                    null
+                                                )
+                                                mutable
+                                            } else {
+                                                baseBmp
+                                            }
+                                            LoadedMapTile(combined.asImageBitmap(), candidate.isGcj02)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -924,6 +876,46 @@ internal fun InteractiveSlippyMap(
                         )
                     }
                 }
+            }
+
+            // Layer 2.5: Editorial Vignette + Chronological Journey Arcs + Atlas Neatline & Graticule Ticks
+            val journeyEdges = remember(projectedMeta, selectedCluster?.locationName, showJourneyArcs) {
+                if (showJourneyArcs && projectedMeta.size >= 2) {
+                    buildChronologicalJourneyEdges(
+                        metas = projectedMeta,
+                        selectedLocationName = selectedCluster?.locationName
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawEditorialAtlasVignette(
+                    groundColor = atlas.ground,
+                    isDark = isDark
+                )
+                if (journeyEdges.isNotEmpty()) {
+                    drawAtlasJourneyArcs(
+                        metas = projectedMeta,
+                        edges = journeyEdges,
+                        selectedLocationName = selectedCluster?.locationName,
+                        goldColor = atlas.gold,
+                        vermColor = atlas.verm,
+                        isDark = isDark,
+                        reusablePath = reusableArcPath,
+                        project = ::projectToScreen
+                    )
+                }
+                drawAtlasNeatlineAndGraticuleTicks(
+                    zoom = zoom,
+                    centerX = centerX,
+                    centerY = centerY,
+                    goldColor = atlas.gold,
+                    isDark = isDark,
+                    topSafePx = neatlineTopSafePx,
+                    bottomSafePx = neatlineBottomSafePx,
+                    project = ::projectToScreen
+                )
             }
 
             // The photo prints, not an arbitrary geographic radius, decide which pins collide.
@@ -1139,6 +1131,7 @@ private fun FootprintPinMarker(
 ) {
     val palette = LocalFlipYearPalette.current
     val gold = palette.decoGold
+    val verm = palette.decoVerm
     val mat = palette.decoMat
     val inkOnGround = palette.decoInkOnGround
     val cream = DecoPaperCream
@@ -1197,9 +1190,9 @@ private fun FootprintPinMarker(
                         spotColor = Color.Black.copy(alpha = 0.55f)
                     )
                     .clip(RoundedCornerShape(cornerRadius))
-                    .background(AtlasVerm)
+                    .background(verm)
                     .then(
-                        if (isSelected) Modifier.border(1.5.dp, AtlasGold, RoundedCornerShape(cornerRadius))
+                        if (isSelected) Modifier.border(1.5.dp, gold, RoundedCornerShape(cornerRadius))
                         else Modifier
                     )
                     .padding(3.dp)
@@ -1237,7 +1230,7 @@ private fun FootprintPinMarker(
                         .copy(fontSize = 9.5.sp, lineHeight = 11.sp),
                     maxLines = 1,
                     softWrap = false,
-                    color = Color(0xFF1A1D1B),
+                    color = DecoInkDeep,
                     modifier = Modifier.clearAndSetSemantics { }
                 )
             }
@@ -1265,8 +1258,8 @@ private fun FootprintPinMarker(
             modifier = Modifier
                 .size(if (isSelected) 7.dp else 5.5.dp)
                 .clip(CircleShape)
-                .background(if (isSelected) AtlasGold else cream)
-                .border(1.dp, AtlasVerm, CircleShape)
+                .background(if (isSelected) gold else cream)
+                .border(1.dp, verm, CircleShape)
         )
     }
 }

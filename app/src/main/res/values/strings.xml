@@ -726,7 +726,16 @@
     <string name="footprint_media_all">媒体</string>
     <string name="footprint_map_summary">%1$d 个地点 · %2$d 项%3$s有位置</string>
     <string name="footprint_unlocated_access">无定位 · %1$d 项</string>
-    <string name="footprint_map_layer_label">底图 · %1$s</string>
+    <string name="footprint_map_layer_label">舆图版式 · %1$s</string>
+    <string name="footprint_atlas_finish_section">印制质感</string>
+    <string name="footprint_atlas_source_section">舆图图源</string>
+    <string name="footprint_atlas_journey_arcs">行迹金弧</string>
+    <string name="footprint_finish_editorial">画报素印</string>
+    <string name="footprint_finish_editorial_desc">跟随主题纸色 · 保海陆层次</string>
+    <string name="footprint_finish_engraving">复古铜版</string>
+    <string name="footprint_finish_engraving_desc">高反差版画 · 藏书刻本感</string>
+    <string name="footprint_finish_natural">清透本色</string>
+    <string name="footprint_finish_natural_desc">低饱和原色 · 保留真实地貌</string>
     <string name="footprint_clean_title">整理 %1$s · %2$s</string>
     <string name="footprint_organize_action">整理此地</string>
     <string name="footprint_organize_quantity">%1$s 项%2$s</string>
@@ -1371,6 +1380,8 @@
     <string name="today_end_favorited">，珍藏 %1$d 张</string>
     <string name="today_end_saved">，省 %1$s</string>
     <string name="today_end_back_to_cover">回到封面</string>
+    <string name="cd_open_today_issue">打开今日特刊</string>
+    <string name="cd_close_today_to_yearbook">收起并返回年鉴</string>
     <string name="cover_style_single">单图</string>
     <string name="cover_style_single_summary">每年选一张照片做封面，已单独定制的年份不受影响</string>
     <string name="cover_style_collage">拼图</string>

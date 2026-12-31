@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -125,6 +126,7 @@ fun TodayScreen(
     onUndoTidy: (() -> Unit)? = null,
     onToggleFavorite: ((PhotoItemEntity, Boolean) -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onCloseToYearbook: (() -> Unit)? = null,
     onZenModeChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     onRetryScan: () -> Unit = {}
@@ -315,6 +317,14 @@ fun TodayScreen(
     DisposableEffect(Unit) {
         onDispose { onZenModeChanged(false) }
     }
+    BackHandler(enabled = onCloseToYearbook != null && inspectPhoto == null) {
+        when {
+            actionsSheetOpen -> actionsSheetOpen = false
+            dateIndexOpen -> dateIndexOpen = false
+            zenMode -> zenMode = false
+            else -> onCloseToYearbook?.invoke()
+        }
+    }
     val offsetMap = remember(selectedOffsetEntries) {
         selectedOffsetEntries.mapNotNull { entry ->
             val parts = entry.split(':')
@@ -432,14 +442,16 @@ fun TodayScreen(
                 uiState = uiState,
                 isPreparing = history == null,
                 onRequestMediaPermission = onRequestMediaPermission,
-                onRetryScan = onRetryScan
+                onRetryScan = onRetryScan,
+                onCloseToYearbook = onCloseToYearbook
             )
         } else if (issue.isEmpty) {
             TodayEmpty(
                 uiState = uiState,
                 isPreparing = false,
                 onRequestMediaPermission = onRequestMediaPermission,
-                onRetryScan = onRetryScan
+                onRetryScan = onRetryScan,
+                onCloseToYearbook = onCloseToYearbook
             )
         } else {
             TodayAmbientCanvas(
@@ -656,6 +668,12 @@ fun TodayScreen(
                     ink = chromeInk,
                     gold = chromeGold,
                     overPhoto = overPortraitPhoto,
+                    onCloseToYearbook = onCloseToYearbook?.let { close ->
+                        {
+                            haptic.bookshelfDetent()
+                            close()
+                        }
+                    },
                     onOpenDateIndex = if (currentPage == TodayPage.NEAR) {
                         {
                             haptic.bookshelfDetent()
@@ -734,6 +752,7 @@ private fun TodayStoryHeader(
     ink: Color,
     gold: Color,
     overPhoto: Boolean,
+    onCloseToYearbook: (() -> Unit)? = null,
     onOpenDateIndex: (() -> Unit)?,
     onAdvancePage: (() -> Unit)?,
     onToggleZen: (() -> Unit)? = null,
@@ -749,56 +768,91 @@ private fun TodayStoryHeader(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 10.dp, top = 4.dp)
+            .padding(start = if (onCloseToYearbook != null) 8.dp else 16.dp, end = 10.dp, top = 4.dp)
             .testTag("today_story_header")
     ) {
-        val dateIndexLabel = stringResource(R.string.today_date_index_title)
-        Box(
-            contentAlignment = Alignment.CenterStart,
-            modifier = if (onOpenDateIndex != null) {
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = dateIndexLabel,
-                        onClick = onOpenDateIndex
-                    )
-                    .testTag("today_open_date_index")
-            } else {
-                Modifier.heightIn(min = 48.dp)
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(capsuleShape)
-                    .background(backdrop)
-                    .border(0.75.dp, borderColor, capsuleShape)
-                    .padding(horizontal = 10.dp)
-            ) {
+            if (onCloseToYearbook != null) {
+                val closeCd = stringResource(R.string.cd_close_today_to_yearbook)
                 Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = closeCd,
+                            onClick = onCloseToYearbook
+                        )
+                        .semantics { contentDescription = closeCd }
+                        .testTag("today_close_to_yearbook")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(capsuleShape)
+                            .background(backdrop)
+                            .border(0.75.dp, borderColor, capsuleShape)
+                    ) {
+                        DecoIcon(
+                            kind = DecoIconKind.ARROW_BACK,
+                            color = ink,
+                            iconSize = 16.dp
+                        )
+                    }
+                }
+            }
+            val dateIndexLabel = stringResource(R.string.today_date_index_title)
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = if (onOpenDateIndex != null) {
                     Modifier
-                        .size(5.dp)
-                        .rotate(45f)
-                        .background(gold)
-                )
-                Text(
-                    text = sectionLabel,
-                    fontFamily = DecoDataFontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.85.sp,
-                    color = ink,
-                    maxLines = 1
-                )
-                if (onOpenDateIndex != null) {
-                    DecoIcon(
-                        kind = DecoIconKind.CHEVRON_DOWN,
-                        color = gold,
-                        iconSize = 12.dp
+                        .heightIn(min = 48.dp)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = dateIndexLabel,
+                            onClick = onOpenDateIndex
+                        )
+                        .testTag("today_open_date_index")
+                } else {
+                    Modifier.heightIn(min = 48.dp)
+                }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(capsuleShape)
+                        .background(backdrop)
+                        .border(0.75.dp, borderColor, capsuleShape)
+                        .padding(horizontal = 10.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .rotate(45f)
+                            .background(gold)
                     )
+                    Text(
+                        text = sectionLabel,
+                        fontFamily = DecoDataFontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.85.sp,
+                        color = ink,
+                        maxLines = 1
+                    )
+                    if (onOpenDateIndex != null) {
+                        DecoIcon(
+                            kind = DecoIconKind.CHEVRON_DOWN,
+                            color = gold,
+                            iconSize = 12.dp
+                        )
+                    }
                 }
             }
         }
@@ -1015,7 +1069,8 @@ private fun TodayEmpty(
     uiState: FlipYearUiState,
     isPreparing: Boolean,
     onRequestMediaPermission: () -> Unit,
-    onRetryScan: () -> Unit
+    onRetryScan: () -> Unit,
+    onCloseToYearbook: (() -> Unit)? = null
 ) {
     val isLoading = isPreparing || uiState.isLoading
     val isPartialPermissionError = uiState.scanError?.kind == ScanErrorKind.PERMISSION_PARTIAL
@@ -1039,53 +1094,88 @@ private fun TodayEmpty(
         }
         else -> R.string.today_empty_detail
     }
-    Column(
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp).testTag("today_empty")
-    ) {
-        if (isLoading || uiState.isScanningDevice) {
-            CircularProgressIndicator(
-                modifier = Modifier.padding(bottom = 16.dp).size(24.dp),
-                color = DecoGold,
-                strokeWidth = 2.dp
-            )
+    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        if (onCloseToYearbook != null) {
+            val closeCd = stringResource(R.string.cd_close_today_to_yearbook)
+            val capsuleShape = RoundedCornerShape(3.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 8.dp, top = 4.dp)
+                    .size(48.dp)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = closeCd,
+                        onClick = onCloseToYearbook
+                    )
+                    .semantics { contentDescription = closeCd }
+                    .testTag("today_close_to_yearbook")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(capsuleShape)
+                        .background(DecoMat.copy(alpha = 0.90f))
+                        .border(0.75.dp, DecoGold.copy(alpha = 0.42f), capsuleShape)
+                ) {
+                    DecoIcon(
+                        kind = DecoIconKind.ARROW_BACK,
+                        color = DecoInkOnGround,
+                        iconSize = 16.dp
+                    )
+                }
+            }
         }
-        Text(
-            stringResource(title),
-            fontFamily = DecoDisplayFontFamily,
-            fontSize = 32.sp,
-            lineHeight = 42.sp,
-            color = DecoInkOnGround
-        )
-        Text(
-            stringResource(detail),
-            style = DecoType.Reading,
-            color = DecoInkOnGround.copy(alpha = 0.76f),
-            modifier = Modifier.padding(top = 10.dp)
-        )
-        when {
-            uiState.mediaAccessLevel == MediaAccessLevel.NONE -> {
-                TextButton(
-                    onClick = onRequestMediaPermission,
-                    modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_grant_media")
-                ) {
-                    Text(stringResource(R.string.action_grant_media), style = DecoType.Action, color = DecoInkOnGround)
-                }
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp).testTag("today_empty")
+        ) {
+            if (isLoading || uiState.isScanningDevice) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(bottom = 16.dp).size(24.dp),
+                    color = DecoGold,
+                    strokeWidth = 2.dp
+                )
             }
-            uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL -> {
-                TextButton(
-                    onClick = onRequestMediaPermission,
-                    modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_expand_media_access")
-                ) {
-                    Text(stringResource(R.string.gallery_partial_access_expand), style = DecoType.Action, color = DecoInkOnGround)
+            Text(
+                stringResource(title),
+                fontFamily = DecoDisplayFontFamily,
+                fontSize = 32.sp,
+                lineHeight = 42.sp,
+                color = DecoInkOnGround
+            )
+            Text(
+                stringResource(detail),
+                style = DecoType.Reading,
+                color = DecoInkOnGround.copy(alpha = 0.76f),
+                modifier = Modifier.padding(top = 10.dp)
+            )
+            when {
+                uiState.mediaAccessLevel == MediaAccessLevel.NONE -> {
+                    TextButton(
+                        onClick = onRequestMediaPermission,
+                        modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_grant_media")
+                    ) {
+                        Text(stringResource(R.string.action_grant_media), style = DecoType.Action, color = DecoInkOnGround)
+                    }
                 }
-            }
-            hasRetryableError -> {
-                TextButton(
-                    onClick = onRetryScan,
-                    modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_retry_scan")
-                ) {
-                    Text(stringResource(R.string.action_retry_scan), style = DecoType.Action, color = DecoInkOnGround)
+                uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL -> {
+                    TextButton(
+                        onClick = onRequestMediaPermission,
+                        modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_expand_media_access")
+                    ) {
+                        Text(stringResource(R.string.gallery_partial_access_expand), style = DecoType.Action, color = DecoInkOnGround)
+                    }
+                }
+                hasRetryableError -> {
+                    TextButton(
+                        onClick = onRetryScan,
+                        modifier = Modifier.padding(top = 12.dp).heightIn(min = 48.dp).testTag("today_retry_scan")
+                    ) {
+                        Text(stringResource(R.string.action_retry_scan), style = DecoType.Action, color = DecoInkOnGround)
+                    }
                 }
             }
         }

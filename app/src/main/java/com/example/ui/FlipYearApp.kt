@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -129,6 +130,8 @@ import com.example.ui.components.LocalFullScreenOverlayHost
 import com.example.ui.components.OnboardingGestureGuideOverlay
 import com.example.ui.components.PhotoTransitionRegistry
 import com.example.ui.components.LocalPhotoTransitionRegistry
+import com.example.ui.components.TodayAnchorState
+import com.example.ui.components.TodayYearbookMorphOverlay
 import com.example.ui.components.monthChineseName
 import com.example.ui.screens.ArcCleanerScreen
 import com.example.ui.screens.BookshelfScreen
@@ -229,7 +232,6 @@ object FlipYearRoutes {
 }
 
 internal val TOP_LEVEL_ROUTE_ORDER = listOf(
-    FlipYearRoutes.TODAY,
     FlipYearRoutes.BOOKSHELF,
     FlipYearRoutes.GALLERY,
     FlipYearRoutes.MAP
@@ -316,10 +318,32 @@ fun FlipYearApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     var todayFocusPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
 
+    val startWithTodayOnLaunch = remember { userPreferences.defaultStartTab == DefaultStartTab.TODAY }
+    val initialStartDestination = remember {
+        if (startWithTodayOnLaunch) FlipYearRoutes.BOOKSHELF else userPreferences.defaultStartTab.route
+    }
+    var isTodayOpen by rememberSaveable { mutableStateOf(startWithTodayOnLaunch) }
+    var suppressTodayMorph by remember { mutableStateOf(false) }
+    var isTodayOverlayVisible by remember { mutableStateOf(startWithTodayOnLaunch) }
+    val todayAnchorState = remember { TodayAnchorState() }
+    val todaySaveableStateHolder = rememberSaveableStateHolder()
+    val todayPreferences = remember(context) { TodayPreferences(context) }
+    var todayCalendarDay by remember { mutableStateOf(CalendarDay.today()) }
+    var todayHasUnread by remember(todayCalendarDay) {
+        mutableStateOf(!todayPreferences.hasReadIssue(todayCalendarDay))
+    }
+
+    LaunchedEffect(isTodayOpen, isTodayOverlayVisible, todayCalendarDay) {
+        todayHasUnread = !todayPreferences.hasReadIssue(todayCalendarDay)
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissionAndScan(silent = true)
+                val freshDay = CalendarDay.today()
+                todayCalendarDay = freshDay
+                todayHasUnread = !todayPreferences.hasReadIssue(freshDay)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -332,8 +356,6 @@ fun FlipYearApp(
     LaunchedEffect(userPreferences.yearbookCoverStyle) {
         viewModel.setDefaultYearbookCoverStyle(userPreferences.yearbookCoverStyle)
     }
-
-    val initialStartDestination = remember { userPreferences.defaultStartTab.route }
 
     val onboardingPrefs = remember(context) { ThemePreferences(context) }
     val hasSeenOnboarding by onboardingPrefs.hasSeenOnboardingGuide.collectAsStateWithLifecycle()
@@ -474,12 +496,6 @@ fun FlipYearApp(
     val tabs = remember {
         listOf(
             TopLevelTab(
-                route = FlipYearRoutes.TODAY,
-                labelRes = R.string.nav_today,
-                iconKind = DecoIconKind.TODAY,
-                testTag = "nav_tab_today"
-            ),
-            TopLevelTab(
                 route = FlipYearRoutes.BOOKSHELF,
                 labelRes = R.string.nav_bookshelf,
                 iconKind = DecoIconKind.ALBUM,
@@ -504,16 +520,30 @@ fun FlipYearApp(
 
     var isGallerySelectionMode by remember { mutableStateOf(false) }
     var isTodayZenMode by remember { mutableStateOf(false) }
-    LaunchedEffect(currentRoute) {
+    LaunchedEffect(currentRoute, isTodayOverlayVisible) {
         if (currentRoute != FlipYearRoutes.GALLERY) {
             isGallerySelectionMode = false
         }
-        if (currentRoute != FlipYearRoutes.TODAY) {
+        if (!isTodayOverlayVisible) {
             isTodayZenMode = false
         }
     }
 
+    val openTodayFromBookshelf: () -> Unit = {
+        suppressTodayMorph = false
+        isTodayOpen = true
+    }
+
+    val closeTodayToBookshelf: () -> Unit = {
+        suppressTodayMorph = false
+        isTodayOpen = false
+    }
+
     val navigateToTab: (String) -> Unit = { route ->
+        if (route == FlipYearRoutes.BOOKSHELF && isTodayOpen) {
+            suppressTodayMorph = true
+            isTodayOpen = false
+        }
         if (currentRoute != route) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             navController.navigate(route) {
@@ -526,7 +556,34 @@ fun FlipYearApp(
         }
     }
 
+    val openTodayFromAnywhere: () -> Unit = {
+        if (currentRoute == FlipYearRoutes.BOOKSHELF) {
+            openTodayFromBookshelf()
+        } else {
+            suppressTodayMorph = true
+            isTodayOpen = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            navController.navigate(FlipYearRoutes.BOOKSHELF) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    val leaveTodayForTab: (String) -> Unit = { route ->
+        suppressTodayMorph = true
+        isTodayOpen = false
+        navigateToTab(route)
+    }
+
     val navigateToTabDiscardingIntermediates: (String) -> Unit = { route ->
+        if (route == FlipYearRoutes.BOOKSHELF && isTodayOpen) {
+            suppressTodayMorph = true
+            isTodayOpen = false
+        }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -558,7 +615,7 @@ fun FlipYearApp(
     val resumableCleanup = uiState.activeCleanerSession.resumableCleanup()
     val expandContinueCleanup = rememberCleanupResumeExpanded(
         sessionId = resumableCleanup?.sessionId,
-        homeVisible = currentRoute == FlipYearRoutes.BOOKSHELF && hasSeenOnboarding
+        homeVisible = currentRoute == FlipYearRoutes.BOOKSHELF && !isTodayOverlayVisible && hasSeenOnboarding
     )
     var cleanupResumeHint by remember { mutableStateOf<Pair<String, ActiveCleanerSession>?>(null) }
     var showTodaySettingsSheet by remember { mutableStateOf(false) }
@@ -599,7 +656,7 @@ fun FlipYearApp(
                     request.widgetDateKey == null || request.widgetDateKey == todayDateKey
                 }
                 todayFocusPhotoId = validFocusPhotoId
-                navigateToTab(FlipYearRoutes.TODAY)
+                openTodayFromAnywhere()
             }
             com.example.widget.DecoMemoryWidgetProvider.DESTINATION_CONTINUE_CLEANUP -> {
                 val activeSession = uiState.activeCleanerSession.resumableCleanup()
@@ -929,7 +986,7 @@ fun FlipYearApp(
             (currentRoute == FlipYearRoutes.GALLERY || currentRoute == FlipYearRoutes.MAP) &&
                 memoryContinuityController.current?.origin == MemoryContextOrigin.TODAY
         BackHandler(enabled = shouldReturnToTodayFromContext) {
-            navigateToTab(FlipYearRoutes.TODAY)
+            openTodayFromAnywhere()
         }
         val editorialCoverHandoff = remember { EditorialCoverHandoff() }
         val activePhotosByYear = remember(
@@ -1032,7 +1089,6 @@ fun FlipYearApp(
                             val toRoute = targetState.destination.route
                             val isTabSwitch = fromRoute in TOP_LEVEL_ROUTES && toRoute in TOP_LEVEL_ROUTES
                             when {
-                                fromRoute == FlipYearRoutes.TODAY && toRoute == FlipYearRoutes.BOOKSHELF -> motion.sheetEnter()
                                 isTabSwitch -> motion.fadeThroughEnter()
                                 // 年鉴→目录→月特写自带共享照片缩放，宿主只做纯柔和淡入，不叠加冲突缩放。
                                 toRoute?.startsWith("flipbook") == true -> motion.editorialEnter()
@@ -1075,69 +1131,6 @@ fun FlipYearApp(
                         },
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        composable(FlipYearRoutes.TODAY) {
-                            TodayScreen(
-                                uiState = uiState,
-                                onOpenMemory = { photo ->
-                                    navController.navigate(
-                                        FlipYearRoutes.memoryReview(
-                                            autoMode = MemoryReviewMode.ON_THIS_DAY,
-                                            focusPhotoId = photo.id,
-                                            launchToken = System.currentTimeMillis()
-                                        )
-                                    )
-                                },
-                                onOpenReunionPhoto = { photo ->
-                                    navController.navigate(
-                                        FlipYearRoutes.memoryReview(
-                                            autoMode = MemoryReviewMode.RANDOM,
-                                            focusPhotoId = photo.id,
-                                            launchToken = System.currentTimeMillis()
-                                        )
-                                    )
-                                },
-                                onOpenCuratedPhotos = { pool, photo ->
-                                    navController.navigate(
-                                        FlipYearRoutes.memoryReview(
-                                            autoMode = MemoryReviewMode.RANDOM,
-                                            focusPhotoId = photo.id,
-                                            curatedPhotoIds = pool.map { it.id },
-                                            launchToken = System.currentTimeMillis()
-                                        )
-                                    )
-                                },
-                                onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
-                                onOpenYearbook = { navigateToTab(FlipYearRoutes.BOOKSHELF) },
-                                onOpenYearbookForYear = { year -> navController.navigate(FlipYearRoutes.flipbook(year)) },
-                                onTrash = viewModel::bulkTrashPhotos,
-                                onKeep = { viewModel.bulkKeepPhotos(it) },
-                                onRequestMediaPermission = requestMediaAccess,
-                                onRetryScan = viewModel::retryScanDeviceMedia,
-                                loadImpressions = viewModel::loadTodayImpressions,
-                                onRecordImpressions = viewModel::recordTodayImpressions,
-                                focusPhotoId = todayFocusPhotoId,
-                                onFocusConsumed = { todayFocusPhotoId = null },
-                                onOpenVault = {
-                                    viewModel.setVaultSessionFilter(null)
-                                    openVault()
-                                },
-                                onUndoTidy = { viewModel.undoLastAction() },
-                                onToggleFavorite = { photo, favorite ->
-                                    viewModel.toggleFavoritePhoto(photo, favorite)
-                                },
-                                onOpenSettings = { showTodaySettingsSheet = true },
-                                onOpenGallery = { photo ->
-                                    showTodayPhotoContext(photo)
-                                    navigateToTab(FlipYearRoutes.GALLERY)
-                                },
-                                onOpenMap = { photo ->
-                                    showTodayPhotoContext(photo)
-                                    navigateToTab(FlipYearRoutes.MAP)
-                                },
-                                onZenModeChanged = { isTodayZenMode = it }
-                            )
-                        }
-
                         composable(FlipYearRoutes.BOOKSHELF) {
                             EditorialRoute(this) {
                             BookshelfScreen(
@@ -1204,7 +1197,11 @@ fun FlipYearApp(
                                 onRemoveDemoArchive = viewModel::removeDemoArchive,
                                 onSaveYearbookCover = viewModel::saveYearbookCover,
                                 onResetYearbookCover = viewModel::resetYearbookCoverToSmart,
-                                onExportYearbookCollage = viewModel::exportYearbookCollage
+                                onExportYearbookCollage = viewModel::exportYearbookCollage,
+                                onOpenToday = openTodayFromBookshelf,
+                                todayAnchorState = todayAnchorState,
+                                todayHasUnread = todayHasUnread,
+                                todayDayOfMonth = todayCalendarDay.day
                             )
                             }
                         }
@@ -1258,7 +1255,7 @@ fun FlipYearApp(
                                     viewModel.setVaultSessionFilter(null)
                                     openVault()
                                 },
-                                onReturnToToday = { navigateToTab(FlipYearRoutes.TODAY) },
+                                onReturnToToday = openTodayFromAnywhere,
                                 onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
                                 onResumeGalleryCleanup = { session ->
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerAfterDrawer(session)
@@ -1392,7 +1389,7 @@ fun FlipYearApp(
                                     },
                                     onGeocodeLocation = viewModel::geocodeLocationQuery,
                                     onMediaFilterChanged = viewModel::setMediaFilter,
-                                    onReturnToToday = { navigateToTab(FlipYearRoutes.TODAY) },
+                                    onReturnToToday = openTodayFromAnywhere,
                                     onBack = if (mapRoute == FlipYearRoutes.PHOTO_MAP) ({ navController.popBackStack() }) else null
                                 )
                             }
@@ -1401,6 +1398,7 @@ fun FlipYearApp(
                         composable(FlipYearRoutes.VAULT) {
                             val vaultParentRoute = remember { navController.previousBackStackEntry?.destination?.route }
                             val vaultBackLabel = when {
+                                vaultParentRoute == FlipYearRoutes.BOOKSHELF && isTodayOpen -> stringResource(R.string.nav_today)
                                 vaultParentRoute == FlipYearRoutes.BOOKSHELF -> stringResource(R.string.back_parent_yearbook)
                                 vaultParentRoute == FlipYearRoutes.GALLERY -> stringResource(R.string.back_parent_gallery)
                                 vaultParentRoute == FlipYearRoutes.MAP || vaultParentRoute == FlipYearRoutes.PHOTO_MAP ->
@@ -2138,6 +2136,89 @@ fun FlipYearApp(
                     )
                 }
 
+                // Today editorial issue hosted over Yearbook: opens immediately when DefaultStartTab.TODAY
+                // is configured and folds smoothly into the daily-issue seal beside Settings when closed.
+                TodayYearbookMorphOverlay(
+                    isOpen = isTodayOpen,
+                    isHostRouteActive = currentRoute == FlipYearRoutes.BOOKSHELF,
+                    suppressNextTransition = suppressTodayMorph,
+                    onTransitionSuppressedConsumed = { suppressTodayMorph = false },
+                    dayOfMonth = todayCalendarDay.day,
+                    showUnreadDot = todayHasUnread,
+                    anchorState = todayAnchorState,
+                    onMorphVisibilityChanged = { isTodayOverlayVisible = it },
+                    modifier = Modifier.zIndex(30f)
+                ) {
+                    CompositionLocalProvider(
+                        LocalFloatingDockInset provides 0.dp,
+                        LocalDockTopYPx provides Float.NaN
+                    ) {
+                        todaySaveableStateHolder.SaveableStateProvider("today_issue_overlay") {
+                            TodayScreen(
+                                uiState = uiState,
+                                onOpenMemory = { photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.ON_THIS_DAY,
+                                            focusPhotoId = photo.id,
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
+                                onOpenReunionPhoto = { photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.RANDOM,
+                                            focusPhotoId = photo.id,
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
+                                onOpenCuratedPhotos = { pool, photo ->
+                                    navController.navigate(
+                                        FlipYearRoutes.memoryReview(
+                                            autoMode = MemoryReviewMode.RANDOM,
+                                            focusPhotoId = photo.id,
+                                            curatedPhotoIds = pool.map { it.id },
+                                            launchToken = System.currentTimeMillis()
+                                        )
+                                    )
+                                },
+                                onOpenMonth = { year, month -> navController.navigate(FlipYearRoutes.chapter(year, month)) },
+                                onOpenYearbook = closeTodayToBookshelf,
+                                onCloseToYearbook = closeTodayToBookshelf,
+                                onOpenYearbookForYear = { year -> navController.navigate(FlipYearRoutes.flipbook(year)) },
+                                onTrash = viewModel::bulkTrashPhotos,
+                                onKeep = { viewModel.bulkKeepPhotos(it) },
+                                onRequestMediaPermission = requestMediaAccess,
+                                onRetryScan = viewModel::retryScanDeviceMedia,
+                                loadImpressions = viewModel::loadTodayImpressions,
+                                onRecordImpressions = viewModel::recordTodayImpressions,
+                                focusPhotoId = todayFocusPhotoId,
+                                onFocusConsumed = { todayFocusPhotoId = null },
+                                onOpenVault = {
+                                    viewModel.setVaultSessionFilter(null)
+                                    openVault()
+                                },
+                                onUndoTidy = { viewModel.undoLastAction() },
+                                onToggleFavorite = { photo, favorite ->
+                                    viewModel.toggleFavoritePhoto(photo, favorite)
+                                },
+                                onOpenSettings = { showTodaySettingsSheet = true },
+                                onOpenGallery = { photo ->
+                                    showTodayPhotoContext(photo)
+                                    leaveTodayForTab(FlipYearRoutes.GALLERY)
+                                },
+                                onOpenMap = { photo ->
+                                    showTodayPhotoContext(photo)
+                                    leaveTodayForTab(FlipYearRoutes.MAP)
+                                },
+                                onZenModeChanged = { isTodayZenMode = it }
+                            )
+                        }
+                    }
+                }
+
                 // True full-screen edge-to-edge overlay layer (e.g. PhotoDetailLightbox) inside
                 // MainActivity's window so system bars, cutouts, and bottom docks never clip.
                 FullScreenOverlayLayer(host = fullScreenOverlayHost)
@@ -2149,6 +2230,7 @@ fun FlipYearApp(
                 val isOnboardingVisible = !hasSeenOnboarding && !uiState.isLoading
                 val snackbarBottomPadding = when {
                     isFullScreenOverlayVisible -> 152.dp
+                    isTodayOverlayVisible -> 16.dp
                     currentRoute == FlipYearRoutes.VAULT && vaultActionDockHeight > 0.dp ->
                         floatingDockInset + vaultActionDockHeight + 22.dp
                     dockVisible -> floatingDockInset + 2.dp
@@ -2241,20 +2323,22 @@ fun FlipYearApp(
 
                 // Stage 4: One-time skippable gesture guide shown once on first launch
                 if (isOnboardingVisible) {
-                    OnboardingGestureGuideOverlay(
-                        onDismiss = { onboardingPrefs.markOnboardingGuideSeen() },
-                        onRequestAccess = if (access.level == MediaAccessLevel.NONE) ({
-                            onboardingPrefs.markOnboardingGuideSeen()
-                            requestMediaAccess()
-                        }) else null,
-                        onTryDemo = if (access.level == MediaAccessLevel.NONE) ({
-                            onboardingPrefs.markOnboardingGuideSeen()
-                            viewModel.loadDemoArchive()
-                            if (currentRoute != FlipYearRoutes.TODAY && currentRoute != FlipYearRoutes.BOOKSHELF) {
-                                navigateToTabDiscardingIntermediates(FlipYearRoutes.BOOKSHELF)
-                            }
-                        }) else null
-                    )
+                    Box(modifier = Modifier.fillMaxSize().zIndex(110f)) {
+                        OnboardingGestureGuideOverlay(
+                            onDismiss = { onboardingPrefs.markOnboardingGuideSeen() },
+                            onRequestAccess = if (access.level == MediaAccessLevel.NONE) ({
+                                onboardingPrefs.markOnboardingGuideSeen()
+                                requestMediaAccess()
+                            }) else null,
+                            onTryDemo = if (access.level == MediaAccessLevel.NONE) ({
+                                onboardingPrefs.markOnboardingGuideSeen()
+                                viewModel.loadDemoArchive()
+                                if (currentRoute != FlipYearRoutes.BOOKSHELF) {
+                                    navigateToTabDiscardingIntermediates(FlipYearRoutes.BOOKSHELF)
+                                }
+                            }) else null
+                        )
+                    }
                 }
 
                 if (showTodaySettingsSheet) {

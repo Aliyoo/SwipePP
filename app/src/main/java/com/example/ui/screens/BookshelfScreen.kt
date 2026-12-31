@@ -117,6 +117,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.wrapContentHeight
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DecoGold
+import com.example.ui.CalendarDay
+import com.example.ui.components.TodayAnchorState
+import com.example.ui.components.TodayHeaderSquareSeal
 import com.example.ui.theme.DecoGround
 import com.example.ui.theme.DecoInkOnGround
 import com.example.ui.theme.DecoMat
@@ -203,6 +206,10 @@ fun BookshelfScreen(
     ) -> CollageExportResult = { _, _, _, _, _, _, _, _ ->
         CollageExportResult(false, "", "导出服务未就绪") // hardcoded-string-ok
     },
+    onOpenToday: (() -> Unit)? = null,
+    todayAnchorState: TodayAnchorState? = null,
+    todayHasUnread: Boolean = false,
+    todayDayOfMonth: Int = CalendarDay.today().day,
     modifier: Modifier = Modifier
 ) {
     val books = uiState.yearbooks
@@ -237,6 +244,7 @@ fun BookshelfScreen(
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var resumeCardRect by remember { mutableStateOf<Rect?>(null) }
     var resumeIconRect by remember { mutableStateOf<Rect?>(null) }
+    var todayButtonRect by remember { mutableStateOf<Rect?>(null) }
     var settingsButtonRect by remember { mutableStateOf<Rect?>(null) }
     var isMorphingToDock by remember { mutableStateOf(false) }
     var morphSnapshotFrom by remember { mutableStateOf<Rect?>(null) }
@@ -252,12 +260,13 @@ fun BookshelfScreen(
             val from = resumeCardRect
             val sealPx = with(density) { 48.dp.toPx() }
             val gapPx = with(density) { 2.dp.toPx() }
-            val to = resumeIconRect ?: settingsButtonRect?.let { settings ->
+            val rightNeighbor = todayButtonRect ?: settingsButtonRect
+            val to = resumeIconRect ?: rightNeighbor?.let { neighbor ->
                 Rect(
-                    left = settings.left - gapPx - sealPx,
-                    top = settings.top,
-                    right = settings.left - gapPx,
-                    bottom = settings.bottom
+                    left = neighbor.left - gapPx - sealPx,
+                    top = neighbor.top,
+                    right = neighbor.left - gapPx,
+                    bottom = neighbor.bottom
                 )
             }
             if (from != null && to != null && from.width > 1f && to.width > 1f) {
@@ -345,6 +354,18 @@ fun BookshelfScreen(
                             )
                         }
                     }
+                }
+                if (onOpenToday != null) {
+                    TodayHeaderSquareSeal(
+                        dayOfMonth = todayDayOfMonth,
+                        showUnreadDot = todayHasUnread,
+                        anchorState = todayAnchorState,
+                        onClick = {
+                            haptics.bookshelfDetent()
+                            onOpenToday()
+                        },
+                        modifier = Modifier.onGloballyPositioned { todayButtonRect = it.boundsInRoot() }
+                    )
                 }
                 DecoHeaderSquareSeal(
                     onClick = { showSettingsSheet = true },

@@ -445,6 +445,11 @@ class TodayPreferences(context: Context) {
         return current.size
     }
 
+    fun hasReadIssue(day: CalendarDay): Boolean {
+        val entry = "%04d-%02d-%02d".format(day.year, day.month, day.day)
+        return entry in preferences.getStringSet(KEY_READ_DAYS, emptySet()).orEmpty()
+    }
+
     fun monthlyIssuesReadCount(day: CalendarDay): Int {
         val monthPrefix = "%04d-%02d-".format(day.year, day.month)
         return preferences.getStringSet(KEY_READ_DAYS, emptySet()).orEmpty()
