@@ -83,6 +83,9 @@ internal fun EditorialPhotoReader(
         }
         val title = stringResource(R.string.caption_review_title,
             members.first().year, members.first().month, members.size)
+        val matchedCategory = remember(groups, fixed.groupId) {
+            fixed.groupId?.let { gid -> groups.firstOrNull { it.groupId == gid }?.categoryKind }
+        }
         GallerySimilarityCompare(
             photos = members,
             representativeId = draft.baselineId ?: members.first().id,
@@ -97,7 +100,8 @@ internal fun EditorialPhotoReader(
                 val targets = members.filter { it.id == chosen.id || it.id in ids }
                 if (targets.size > 1) navigation.move(targets, chosen)
                 onDismiss()
-            }
+            },
+            groupCategory = matchedCategory
         )
         return
     }

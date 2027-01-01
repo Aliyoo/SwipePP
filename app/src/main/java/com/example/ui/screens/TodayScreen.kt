@@ -1117,8 +1117,9 @@ private fun TodayEmpty(
     onCloseToYearbook: (() -> Unit)? = null
 ) {
     val isLoading = isPreparing || uiState.isLoading
-    val isPartialPermissionError = uiState.scanError?.kind == ScanErrorKind.PERMISSION_PARTIAL
-    val hasRetryableError = uiState.scanError != null && !isPartialPermissionError
+    val scanError = uiState.scanError
+    val isPartialPermissionError = scanError?.kind == ScanErrorKind.PERMISSION_PARTIAL
+    val hasRetryableError = scanError != null && !isPartialPermissionError
     val title = when {
         uiState.isScanningDevice -> R.string.today_scanning_title
         isLoading -> R.string.today_loading_title
@@ -1131,7 +1132,7 @@ private fun TodayEmpty(
         uiState.isScanningDevice -> R.string.today_scanning_detail
         isLoading -> R.string.today_loading_detail
         uiState.mediaAccessLevel == MediaAccessLevel.NONE -> R.string.today_empty_access_detail
-        hasRetryableError -> todayScanErrorMessage(uiState.scanError!!.kind)
+        scanError != null && !isPartialPermissionError -> todayScanErrorMessage(scanError.kind)
         uiState.mediaAccessLevel == MediaAccessLevel.PARTIAL -> {
             if (isPartialPermissionError) R.string.scan_error_permission_partial
             else R.string.today_empty_partial_detail

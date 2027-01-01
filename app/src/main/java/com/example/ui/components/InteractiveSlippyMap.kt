@@ -131,6 +131,11 @@ fun lonToNormX(lon: Double): Double {
     return (safeLon + 180.0) / 360.0
 }
 
+fun normXToLon(normX: Double): Double {
+    val safeX = if (normX.isFinite()) ((normX % 1.0) + 1.0) % 1.0 else 0.5
+    return (safeX * 360.0 - 180.0).coerceIn(-180.0, 180.0)
+}
+
 fun latToNormY(lat: Double): Double {
     val safeLat = if (lat.isFinite()) lat.coerceIn(-85.0511, 85.0511) else 0.0
     val rad = Math.toRadians(safeLat)
@@ -143,7 +148,7 @@ fun isInsideChinaMainland(lat: Double, lon: Double): Boolean {
     return lat in 0.8293..55.8271 && lon in 72.004..137.8347
 }
 
-private fun wgs84ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
+internal fun wgs84ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
     if (!isInsideChinaMainland(lat, lon)) return lat to lon
     val a = 6378245.0
     val ee = 0.00669342162296594323
@@ -166,6 +171,25 @@ private fun wgs84ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
     dLat = (dLat * 180.0) / ((a * (1.0 - ee)) / (magic * sqrtMagic) * PI)
     dLon = (dLon * 180.0) / (a / sqrtMagic * cos(radLat) * PI)
     return (lat + dLat) to (lon + dLon)
+}
+
+/**
+ * Iterative exact inverse of [wgs84ToGcj02] (converges to <0.5 meter within 4 steps).
+ * Used when the user picks a point on an AMAP_ZH (GCJ-02) map so EXIF & Room always store WGS-84.
+ */
+internal fun gcj02ToWgs84(gcjLat: Double, gcjLon: Double): Pair<Double, Double> {
+    if (!isInsideChinaMainland(gcjLat, gcjLon)) return gcjLat to gcjLon
+    var wgsLat = gcjLat
+    var wgsLon = gcjLon
+    repeat(5) {
+        val (estLat, estLon) = wgs84ToGcj02(wgsLat, wgsLon)
+        val dLat = estLat - gcjLat
+        val dLon = estLon - gcjLon
+        wgsLat -= dLat
+        wgsLon -= dLon
+        if (abs(dLat) < 1e-7 && abs(dLon) < 1e-7) return wgsLat to wgsLon
+    }
+    return wgsLat to wgsLon
 }
 
 private fun wrapNormX(x: Double): Double {

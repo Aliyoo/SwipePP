@@ -33,7 +33,13 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,9 +66,14 @@ import com.example.data.SameDayLocationMatch
 import com.example.data.isSafelyCompressibleImage
 import com.example.data.isSafelyCompressibleVideo
 import com.example.ui.LocationCluster
+import com.example.ui.domain.LocationSignalSource
+import com.example.ui.domain.LocationSuggestionConfidence
+import com.example.ui.domain.SmartLocationInferenceResult
+import com.example.ui.domain.SmartLocationSuggestion
 import com.example.ui.theme.DecoGold
 import com.example.ui.theme.DecoMat
 import com.example.ui.theme.DecoVerm
+import com.example.ui.theme.DecoVermInk
 import com.example.ui.theme.DecoPaperCream
 import com.example.ui.theme.DecoDisplayFontFamily
 import com.example.ui.theme.DecoType
@@ -325,7 +336,7 @@ fun BatchCompressBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BatchLocationEditorSheet(
     targetPhotos: List<PhotoItemEntity>,
@@ -334,7 +345,10 @@ fun BatchLocationEditorSheet(
     onResolveQuery: suspend (String) -> ResolvedGeoLocation?,
     onApplySameDayInference: (List<SameDayLocationMatch>, writeExif: Boolean) -> Unit,
     onConfirmManualLocation: (locationName: String, latitude: Double, longitude: Double, writeExif: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    smartInferenceLoader: (suspend () -> SmartLocationInferenceResult)? = null,
+    onReverseGeocode: (suspend (Double, Double) -> ResolvedGeoLocation)? = null,
+    initialOpenMapPicker: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -358,6 +372,34 @@ fun BatchLocationEditorSheet(
     val locationApplyName = locationInput.trim()
     val paperShape = RoundedCornerShape(3.dp)
     var writeExifToFile by remember { mutableStateOf(true) }
+    var showMapPicker by remember { mutableStateOf(initialOpenMapPicker) }
+
+    var smartResult by remember { mutableStateOf<SmartLocationInferenceResult?>(null) }
+    var isAnalyzingSmart by remember { mutableStateOf(smartInferenceLoader != null) }
+    var reviewSectionExpanded by remember { mutableStateOf(false) }
+    var selectedReviewIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    val targetIdsKey = remember(targetPhotos) { targetPhotos.map { it.id } }
+    LaunchedEffect(targetIdsKey, smartInferenceLoader) {
+        if (smartInferenceLoader == null) {
+            smartResult = null
+            isAnalyzingSmart = false
+            return@LaunchedEffect
+        }
+        isAnalyzingSmart = true
+        val loaded = try {
+            smartInferenceLoader()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        smartResult = loaded
+        selectedReviewIds = loaded?.mediumConfidence
+            ?.mapTo(linkedSetOf()) { it.photo.id }
+            .orEmpty()
+        isAnalyzingSmart = false
+    }
 
     val missingLocationCount = remember(targetPhotos) {
         targetPhotos.count {
@@ -366,6 +408,24 @@ fun BatchLocationEditorSheet(
     }
     val hasRealDeviceImages = remember(targetPhotos) {
         targetPhotos.any { !it.isSample && !it.isVideo && !it.contentUri.isNullOrBlank() }
+    }
+
+    if (showMapPicker) {
+        LocationMapPickerDialog(
+            existingClusters = existingClusters,
+            initialLatitude = selectedLat,
+            initialLongitude = selectedLon,
+            initialPlaceName = locationInput,
+            onReverseGeocode = onReverseGeocode,
+            onConfirm = { pickedName, pickedLat, pickedLon ->
+                locationInput = pickedName
+                selectedLat = pickedLat
+                selectedLon = pickedLon
+                geocodeHint = R.string.batch_location_resolved
+                showMapPicker = false
+            },
+            onDismiss = { showMapPicker = false }
+        )
     }
 
     ModalBottomSheet(
@@ -400,8 +460,221 @@ fun BatchLocationEditorSheet(
                 )
             }
 
-            // Smart Same-Day GPS Inference Card (one-tap fill from nearest geotagged photo within 24h)
-            if (sameDayMatches.isNotEmpty()) {
+            // Multi-signal Smart Local Inference Section (or fallback to sameDayMatches)
+            val resolvedSmart = smartResult
+            if (isAnalyzingSmart) {
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = InkPrimary.copy(alpha = 0.04f),
+                    border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = DecoGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.smart_location_analyzing),
+                            style = DecoType.Reading,
+                            color = InkSecondary
+                        )
+                    }
+                }
+            } else if (resolvedSmart != null && (resolvedSmart.highConfidence.isNotEmpty() || resolvedSmart.mediumConfidence.isNotEmpty() || resolvedSmart.reviewNeeded.isNotEmpty() || resolvedSmart.transitConflictCount > 0)) {
+                val reviewItems = remember(resolvedSmart) {
+                    resolvedSmart.mediumConfidence + resolvedSmart.reviewNeeded
+                }
+                if (resolvedSmart.highConfidence.isNotEmpty()) {
+                    val highMatches = remember(resolvedSmart.highConfidence) {
+                        resolvedSmart.highConfidence.map { it.toSameDayLocationMatch() }
+                    }
+                    val sourceBadges = remember(resolvedSmart.highConfidence) {
+                        resolvedSmart.highConfidence.map { it.source }.distinct()
+                    }
+                    val previewCities = remember(resolvedSmart.highConfidence) {
+                        resolvedSmart.highConfidence.map { it.suggestedLocationName }.distinct().take(3).joinToString("、")
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = InkPrimary.copy(alpha = 0.05f),
+                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.50f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_location_high_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DecoIcon(
+                                    kind = DecoIconKind.SPARKLE,
+                                    color = DecoGold,
+                                    iconSize = 18.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.smart_location_high_title, resolvedSmart.highConfidence.size),
+                                        style = DecoType.Section,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.batch_location_infer_hint, resolvedSmart.highConfidence.size, previewCities),
+                                        style = DecoType.Reading,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                sourceBadges.forEach { source ->
+                                    SmartLocationSourceBadge(source = source)
+                                }
+                            }
+                            LocationSheetAction(
+                                label = stringResource(R.string.smart_location_apply_high, highMatches.size),
+                                icon = DecoIconKind.GPS,
+                                onClick = { onApplySameDayInference(highMatches, writeExifToFile) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("apply_same_day_location_button")
+                            )
+                        }
+                    }
+                }
+
+                if (resolvedSmart.transitConflictCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = DecoVerm.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, DecoVerm.copy(alpha = 0.42f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_location_transit_warning")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DecoIcon(DecoIconKind.INFO, DecoVermInk, iconSize = 16.dp)
+                            Text(
+                                text = stringResource(
+                                    R.string.smart_location_transit_warning,
+                                    resolvedSmart.transitConflictCount
+                                ),
+                                style = DecoType.Reading,
+                                color = InkPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                if (reviewItems.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = InkPrimary.copy(alpha = 0.04f),
+                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.32f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("smart_location_review_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { reviewSectionExpanded = !reviewSectionExpanded }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("smart_location_review_toggle"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.smart_location_review_title, reviewItems.size),
+                                        style = DecoType.Section,
+                                        color = InkPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.smart_location_review_subtitle),
+                                        style = DecoType.Meta,
+                                        color = InkSecondary
+                                    )
+                                }
+                                DecoIcon(
+                                    kind = if (reviewSectionExpanded) DecoIconKind.CHEVRON_UP else DecoIconKind.CHEVRON_DOWN,
+                                    color = DecoGold,
+                                    iconSize = 18.dp
+                                )
+                            }
+
+                            if (reviewSectionExpanded) {
+                                HorizontalDivider(color = DecoGold.copy(alpha = 0.20f))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    reviewItems.take(20).forEach { item ->
+                                        val checked = item.photo.id in selectedReviewIds
+                                        SmartLocationReviewRow(
+                                            suggestion = item,
+                                            checked = checked,
+                                            onToggle = {
+                                                selectedReviewIds = if (checked) {
+                                                    selectedReviewIds - item.photo.id
+                                                } else {
+                                                    selectedReviewIds + item.photo.id
+                                                }
+                                            }
+                                        )
+                                    }
+                                    val chosenReviewMatches = reviewItems
+                                        .filter { it.photo.id in selectedReviewIds }
+                                        .map { it.toSameDayLocationMatch() }
+                                    if (chosenReviewMatches.isNotEmpty()) {
+                                        LocationSheetAction(
+                                            label = stringResource(
+                                                R.string.smart_location_apply_selected,
+                                                chosenReviewMatches.size
+                                            ),
+                                            icon = DecoIconKind.CHECK,
+                                            onClick = { onApplySameDayInference(chosenReviewMatches, writeExifToFile) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("apply_review_location_button")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (sameDayMatches.isNotEmpty()) {
+                // Fallback Smart Same-Day GPS Inference Card when smartInferenceLoader is not supplied
                 Surface(
                     shape = RoundedCornerShape(3.dp),
                     color = InkPrimary.copy(alpha = 0.05f),
@@ -590,18 +863,53 @@ fun BatchLocationEditorSheet(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (hasResolvedLocationCoordinates(selectedLat, selectedLon)) {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DecoIcon(DecoIconKind.COMPASS, InkSecondary, iconSize = 16.dp)
-                    Text(
-                        text = String.format(Locale.US, "%.4f°%s  %.4f°%s",
-                            abs(selectedLat ?: 0.0), if ((selectedLat ?: 0.0) >= 0) "N" else "S",
-                            abs(selectedLon ?: 0.0), if ((selectedLon ?: 0.0) >= 0) "E" else "W"),
-                        style = DecoType.Data, color = InkPrimary
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (hasResolvedLocationCoordinates(selectedLat, selectedLon)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            DecoIcon(DecoIconKind.COMPASS, InkSecondary, iconSize = 16.dp)
+                            Text(
+                                text = String.format(
+                                    Locale.US, "%.4f°%s  %.4f°%s",
+                                    abs(selectedLat ?: 0.0), if ((selectedLat ?: 0.0) >= 0) "N" else "S",
+                                    abs(selectedLon ?: 0.0), if ((selectedLon ?: 0.0) >= 0) "E" else "W"
+                                ),
+                                style = DecoType.Data, color = InkPrimary
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Surface(
+                        onClick = { showMapPicker = true },
+                        shape = paperShape,
+                        color = DecoGold.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("batch_location_pick_on_map_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            DecoIcon(DecoIconKind.FOOTPRINT, DecoGold, iconSize = 15.dp)
+                            Text(
+                                text = stringResource(R.string.smart_location_pick_on_map),
+                                style = DecoType.Action,
+                                color = InkPrimary
+                            )
+                        }
+                    }
                 }
                 geocodeHint?.let { Text(stringResource(it), style = DecoType.Reading, color = InkSecondary) }
             }
@@ -736,3 +1044,104 @@ private fun LocationSheetAction(
         }
     }
 }
+
+@Composable
+private fun SmartLocationSourceBadge(source: LocationSignalSource) {
+    val labelRes = when (source) {
+        LocationSignalSource.BRACKETED_STAY -> R.string.smart_location_source_bracket
+        LocationSignalSource.NEARBY_ANCHOR -> R.string.smart_location_source_nearby
+        LocationSignalSource.TRANSIT_CONFLICT -> R.string.smart_location_source_transit
+        LocationSignalSource.VISUAL_MATCH -> R.string.smart_location_source_visual
+        LocationSignalSource.OCR_TEXT -> R.string.smart_location_source_ocr
+        LocationSignalSource.ALBUM_CLUE -> R.string.smart_location_source_album
+    }
+    val isWarning = source == LocationSignalSource.TRANSIT_CONFLICT
+    Surface(
+        shape = RoundedCornerShape(3.dp),
+        color = if (isWarning) DecoVerm.copy(alpha = 0.12f) else DecoGold.copy(alpha = 0.12f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isWarning) DecoVerm.copy(alpha = 0.45f) else DecoGold.copy(alpha = 0.42f)
+        )
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            style = DecoType.Stamp,
+            color = if (isWarning) DecoVermInk else InkPrimary,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun SmartLocationReviewRow(
+    suggestion: SmartLocationSuggestion,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(3.dp),
+        color = if (checked) DecoGold.copy(alpha = 0.10f) else InkPrimary.copy(alpha = 0.03f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (checked) DecoGold.copy(alpha = 0.55f) else DecoGold.copy(alpha = 0.22f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .testTag("smart_location_review_item_${suggestion.photo.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = DecoGold,
+                    uncheckedColor = InkSecondary,
+                    checkmarkColor = DecoPaperCream
+                )
+            )
+            PhotoArtwork(
+                photo = suggestion.photo,
+                contentDescription = suggestion.photo.caption.ifBlank { suggestion.suggestedLocationName },
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = suggestion.suggestedLocationName,
+                        style = DecoType.Place,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    SmartLocationSourceBadge(source = suggestion.source)
+                }
+                Text(
+                    text = suggestion.evidenceText,
+                    style = DecoType.Meta,
+                    color = InkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

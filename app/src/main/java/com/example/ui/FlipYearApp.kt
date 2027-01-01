@@ -135,7 +135,9 @@ import com.example.ui.components.TodayYearbookMorphOverlay
 import com.example.ui.components.monthChineseName
 import com.example.ui.screens.ArcCleanerScreen
 import com.example.ui.screens.BookshelfScreen
+import com.example.ui.screens.CleanupWorkbenchScreen
 import com.example.ui.screens.EditorialPhotoReader
+import com.example.ui.screens.GalleryLaunchRequest
 import com.example.ui.screens.issue.IssueContentsScreen
 import com.example.ui.screens.issue.MonthFeatureScreen
 import com.example.ui.screens.issue.buildIssueContents
@@ -194,6 +196,7 @@ object FlipYearRoutes {
     const val GALLERY = "gallery"
     const val MAP = "footprint_map"
     const val VAULT = "trash_vault"
+    const val WORKBENCH = "cleanup_workbench"
     const val PRIVATE_ALBUM = "private_album"
     const val MEMORY_REVIEW = "memory_review?reviewYear={reviewYear}&autoMode={autoMode}&focusPhotoId={focusPhotoId}&launchToken={launchToken}&curatedIds={curatedIds}"
     fun memoryReview(
@@ -599,6 +602,13 @@ fun FlipYearApp(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         navController.navigate(FlipYearRoutes.VAULT) { launchSingleTop = true }
     }
+
+    val openWorkbench: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        navController.navigate(FlipYearRoutes.WORKBENCH) { launchSingleTop = true }
+    }
+
+    var galleryLaunchRequest by remember { mutableStateOf<GalleryLaunchRequest?>(null) }
 
     val cleanerLaunchScope = rememberCoroutineScope()
     var cleanerSessionConflict by remember {
@@ -1199,6 +1209,7 @@ fun FlipYearApp(
                                 onResetYearbookCover = viewModel::resetYearbookCoverToSmart,
                                 onExportYearbookCollage = viewModel::exportYearbookCollage,
                                 onOpenToday = openTodayFromBookshelf,
+                                onOpenWorkbench = openWorkbench,
                                 todayAnchorState = todayAnchorState,
                                 todayHasUnread = todayHasUnread,
                                 todayDayOfMonth = todayCalendarDay.day
@@ -1244,6 +1255,8 @@ fun FlipYearApp(
                                     )
                                 },
                                 onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                onInferSmartLocations = viewModel::inferSmartLocations,
+                                onReverseGeocodeLocation = viewModel::reverseGeocodeCoordinates,
                                 semanticIndexScope = semanticIndexScope,
                                 semanticIndexRowsRevision = viewModel.semanticIndexRowsRevision,
                                 isGalleryActive = activeEntry == galleryEntry,
@@ -1257,6 +1270,9 @@ fun FlipYearApp(
                                 },
                                 onReturnToToday = openTodayFromAnywhere,
                                 onOpenPrivateAlbum = { navController.navigate(FlipYearRoutes.PRIVATE_ALBUM) },
+                                onOpenWorkbench = openWorkbench,
+                                launchRequest = galleryLaunchRequest,
+                                onConsumeLaunchRequest = { galleryLaunchRequest = null },
                                 onResumeGalleryCleanup = { session ->
                                     if (resumableCleanup?.sessionId == session.sessionId) openCleanerAfterDrawer(session)
                                 },
@@ -1294,7 +1310,43 @@ fun FlipYearApp(
                                 onStartSimilarityIndex = viewModel::startSimilarityIndexRebuild,
                                 onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
                                 onClearSimilarityIndex = viewModel::clearSimilarityIndex,
+                                onSelectSimilaritySensitivity = viewModel::setSimilaritySensitivity,
                                 onKeepOnlySimilarPhoto = viewModel::keepOnlySimilarPhoto
+                            )
+                        }
+
+                        composable(FlipYearRoutes.WORKBENCH) {
+                            CleanupWorkbenchScreen(
+                                uiState = uiState,
+                                onBack = { navController.popBackStack() },
+                                onOpenGalleryFilter = { filter, autoSequential ->
+                                    galleryLaunchRequest = GalleryLaunchRequest(
+                                        token = System.nanoTime(),
+                                        smartFilter = filter,
+                                        autoStartSequentialSimilar = autoSequential
+                                    )
+                                    navController.popBackStack()
+                                    navigateToTab(FlipYearRoutes.GALLERY)
+                                },
+                                onStartSimilarityIndex = { viewModel.startSimilarityIndexRebuild() },
+                                onCancelSimilarityIndex = viewModel::cancelSimilarityIndex,
+                                onOpenVault = {
+                                    viewModel.setVaultSessionFilter(null)
+                                    openVault()
+                                },
+                                onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                onInferSmartLocations = viewModel::inferSmartLocations,
+                                onReverseGeocodeLocation = viewModel::reverseGeocodeCoordinates,
+                                onBatchManualLocation = { photos, name, lat, lon, writeExif ->
+                                    launchWriteIfNeeded(
+                                        viewModel.requestBatchManualLocation(photos, name, lat, lon, writeExif)
+                                    )
+                                },
+                                onBatchSameDayLocation = { matches, writeExif ->
+                                    launchWriteIfNeeded(
+                                        viewModel.requestBatchSameDayLocation(matches, writeExif)
+                                    )
+                                }
                             )
                         }
 
@@ -1388,6 +1440,8 @@ fun FlipYearApp(
                                         )
                                     },
                                     onGeocodeLocation = viewModel::geocodeLocationQuery,
+                                    onInferSmartLocations = viewModel::inferSmartLocations,
+                                    onReverseGeocodeLocation = viewModel::reverseGeocodeCoordinates,
                                     onMediaFilterChanged = viewModel::setMediaFilter,
                                     onReturnToToday = openTodayFromAnywhere,
                                     onBack = if (mapRoute == FlipYearRoutes.PHOTO_MAP) ({ navController.popBackStack() }) else null

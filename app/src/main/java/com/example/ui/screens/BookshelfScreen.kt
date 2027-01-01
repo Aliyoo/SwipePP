@@ -207,6 +207,7 @@ fun BookshelfScreen(
         CollageExportResult(false, "", "导出服务未就绪") // hardcoded-string-ok
     },
     onOpenToday: (() -> Unit)? = null,
+    onOpenWorkbench: (() -> Unit)? = null,
     todayAnchorState: TodayAnchorState? = null,
     todayHasUnread: Boolean = false,
     todayDayOfMonth: Int = CalendarDay.today().day,
@@ -353,6 +354,22 @@ fun BookshelfScreen(
                                 contentDescription = stringResource(R.string.cleanup_resume_action)
                             )
                         }
+                    }
+                }
+                if (onOpenWorkbench != null) {
+                    DecoHeaderSquareSeal(
+                        onClick = {
+                            haptics.bookshelfDetent()
+                            onOpenWorkbench()
+                        },
+                        modifier = Modifier.testTag("bookshelf_open_workbench_button")
+                    ) {
+                        DecoIcon(
+                            kind = DecoIconKind.DASHBOARD,
+                            color = groundInk,
+                            iconSize = 16.dp,
+                            contentDescription = stringResource(R.string.workbench_entry_cd)
+                        )
                     }
                 }
                 if (onOpenToday != null) {

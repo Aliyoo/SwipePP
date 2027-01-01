@@ -1109,6 +1109,14 @@ class PhotoRepository(
         return batchEditor.geocodeLocationQuery(query)
     }
 
+    suspend fun reverseGeocodeCoordinates(
+        latitude: Double,
+        longitude: Double,
+        fallbackLabel: String? = null
+    ): ResolvedGeoLocation {
+        return batchEditor.reverseGeocodeCoordinates(latitude, longitude, fallbackLabel)
+    }
+
     suspend fun vaultTargets(operationId: String): List<PhotoItemEntity> {
         val selected = dao.openVaultSelection(operationId)
         val rows = getPhotosByIds(selected.map { it.photoId }).associateBy { it.id }

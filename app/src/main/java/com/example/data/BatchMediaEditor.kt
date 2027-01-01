@@ -443,6 +443,68 @@ class BatchMediaEditor(private val context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Reverse-geocodes a WGS-84 coordinate picked on the map into a human-friendly place name.
+     * Falls back to nearby curated preset or formatted coordinates when offline.
+     */
+    suspend fun reverseGeocodeCoordinates(
+        latitude: Double,
+        longitude: Double,
+        fallbackLabel: String? = null
+    ): ResolvedGeoLocation = withContext(Dispatchers.IO) {
+        if (Geocoder.isPresent()) {
+            val geocoded = runCatching {
+                val geocoder = Geocoder(context, Locale.CHINA)
+                @Suppress("DEPRECATION")
+                val results = geocoder.getFromLocation(latitude, longitude, 1)
+                val first = results?.firstOrNull()
+                if (first != null) {
+                    listOfNotNull(
+                        first.locality?.takeIf { it.isNotBlank() },
+                        first.subLocality?.takeIf { it.isNotBlank() }
+                    ).distinct().joinToString(" · ").ifBlank {
+                        first.adminArea?.takeIf { it.isNotBlank() }
+                            ?: first.featureName?.takeIf { it.isNotBlank() }
+                            ?: first.countryName?.takeIf { it.isNotBlank() }
+                    }
+                } else {
+                    null
+                }
+            }.getOrNull()
+            if (!geocoded.isNullOrBlank()) {
+                return@withContext ResolvedGeoLocation(
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationName = geocoded
+                )
+            }
+        }
+        val nearestPreset = com.example.ui.domain.SmartLocationInferenceEngine.EXTENDED_OFFLINE_PLACES
+            .minByOrNull { preset ->
+                com.example.ui.domain.SmartLocationInferenceEngine.haversineMeters(
+                    latitude, longitude, preset.latitude, preset.longitude
+                )
+            }
+            ?.takeIf { preset ->
+                com.example.ui.domain.SmartLocationInferenceEngine.haversineMeters(
+                    latitude, longitude, preset.latitude, preset.longitude
+                ) <= 45_000.0
+            }
+        val resolvedName = nearestPreset?.name
+            ?: fallbackLabel?.takeIf { it.isNotBlank() }
+            ?: String.format(
+                Locale.US,
+                "%.2f°%s, %.2f°%s",
+                abs(latitude), if (latitude >= 0) "N" else "S",
+                abs(longitude), if (longitude >= 0) "E" else "W"
+            )
+        ResolvedGeoLocation(
+            latitude = latitude,
+            longitude = longitude,
+            locationName = resolvedName
+        )
+    }
+
     private sealed interface SingleCompressOutcome {
         data class Compressed(val update: CompressedPhotoUpdate) : SingleCompressOutcome
         data object SkippedOptimal : SingleCompressOutcome

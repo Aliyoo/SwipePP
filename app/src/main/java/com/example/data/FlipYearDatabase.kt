@@ -29,9 +29,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubjectClusterEntity::class,
         SubjectClusterMemberEntity::class,
         SubjectPhotoIndexEntity::class,
-        TodayImpressionEntity::class
+        TodayImpressionEntity::class,
+        PhotoVisualFingerprintEntity::class
     ],
-    version = 24,
+    version = 25,
     exportSchema = true
 )
 abstract class FlipYearDatabase : RoomDatabase() {
@@ -398,6 +399,35 @@ abstract class FlipYearDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_24_25 = object : Migration(24, 25) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `photo_visual_fingerprints` (" +
+                        "`photoId` INTEGER NOT NULL, " +
+                        "`sourceSignature` TEXT NOT NULL, " +
+                        "`dHash64` INTEGER NOT NULL, " +
+                        "`aHash64` INTEGER NOT NULL, " +
+                        "`colorSignature` BLOB NOT NULL, " +
+                        "`aspectMilli` INTEGER NOT NULL, " +
+                        "`fingerprintVersion` INTEGER NOT NULL, " +
+                        "`updatedAtMillis` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`photoId`))"
+                )
+                db.execSQL(
+                    "ALTER TABLE `similarity_groups` ADD COLUMN `groupCategory` TEXT NOT NULL DEFAULT 'SAME_SCENE_RETAKE'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `similarity_groups` ADD COLUMN `bestReasonSummary` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `similarity_groups` ADD COLUMN `reclaimableBytes` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `similarity_groups` ADD COLUMN `engineSource` TEXT NOT NULL DEFAULT 'CLIP_ONLY'"
+                )
+            }
+        }
+
         private data class BurstMemberCandidate(
             val id: Long,
             val qualityScore: Int,
@@ -545,7 +575,7 @@ abstract class FlipYearDatabase : RoomDatabase() {
                     FlipYearDatabase::class.java,
                     "flipyear_cleaner.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
                     .build()
                     .also { INSTANCE = it }
             }

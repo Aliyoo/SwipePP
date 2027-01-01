@@ -63,7 +63,19 @@ class SpaceLedgerMigrationTest {
     }
 
     private fun open(name: String) = Room.databaseBuilder(context, FlipYearDatabase::class.java, name)
-        .addMigrations(FlipYearDatabase.MIGRATION_14_15, FlipYearDatabase.MIGRATION_15_16, FlipYearDatabase.MIGRATION_16_17, FlipYearDatabase.MIGRATION_17_18, FlipYearDatabase.MIGRATION_18_19, FlipYearDatabase.MIGRATION_19_20, FlipYearDatabase.MIGRATION_20_21, FlipYearDatabase.MIGRATION_21_22, FlipYearDatabase.MIGRATION_22_23, FlipYearDatabase.MIGRATION_23_24).allowMainThreadQueries().build()
+        .addMigrations(
+            FlipYearDatabase.MIGRATION_14_15,
+            FlipYearDatabase.MIGRATION_15_16,
+            FlipYearDatabase.MIGRATION_16_17,
+            FlipYearDatabase.MIGRATION_17_18,
+            FlipYearDatabase.MIGRATION_18_19,
+            FlipYearDatabase.MIGRATION_19_20,
+            FlipYearDatabase.MIGRATION_20_21,
+            FlipYearDatabase.MIGRATION_21_22,
+            FlipYearDatabase.MIGRATION_22_23,
+            FlipYearDatabase.MIGRATION_23_24,
+            FlipYearDatabase.MIGRATION_24_25
+        ).allowMainThreadQueries().build()
 
     private suspend fun withMigratedDatabase(name: String, check: suspend (FlipYearDatabase) -> Unit) {
         val room = open(name)
@@ -449,6 +461,54 @@ class SpaceLedgerMigrationTest {
             assertEquals(emptyList<TodayImpressionEntity>(), dao.getTodayImpressionsSince(0L))
             dao.recordTodayImpressions("NEAR", listOf(5L), 100L)
             assertEquals(TodayImpressionEntity(5L, "NEAR", 100L, 100L, 1), dao.getTodayImpressionsSince(100L).single())
+        }
+    }
+
+    @Test
+    fun v24UpgradeCreatesVisualFingerprintsTableAndExtendsSimilarityGroups() = runTest {
+        val name = "smart-cleanup-v24-to-v25"
+        schemaFixture(name, version = 24) {
+            photo(70, false) {
+                put("mediaType", "IMAGE")
+                put("mediaVisibility", "VISIBLE")
+                put("status", "UNREVIEWED")
+            }
+            photo(71, false) {
+                put("mediaType", "IMAGE")
+                put("mediaVisibility", "VISIBLE")
+                put("status", "UNREVIEWED")
+            }
+            execSQL(
+                "INSERT INTO similarity_groups VALUES " +
+                    "('sim-v24',1,70,'70,71',2,2000,500)"
+            )
+        }
+        withMigratedDatabase(name) { room ->
+            val dao = room.flipYearDao()
+            val fp = com.example.data.PhotoVisualFingerprintEntity(
+                photoId = 70L,
+                sourceSignature = "sig-70",
+                dHash64 = 123456789L,
+                aHash64 = 987654321L,
+                colorSignature = ByteArray(27) { it.toByte() },
+                aspectMilli = 1333,
+                fingerprintVersion = 1,
+                updatedAtMillis = 1000L
+            )
+            dao.upsertVisualFingerprints(listOf(fp))
+            val loaded = dao.getVisualFingerprintsForIds(listOf(70L)).single()
+            assertEquals(123456789L, loaded.dHash64)
+            assertEquals(1333, loaded.aspectMilli)
+            val groupCursor = room.openHelper.readableDatabase.query(
+                "SELECT groupCategory, bestReasonSummary, reclaimableBytes, engineSource FROM similarity_groups WHERE groupId = 'sim-v24'"
+            )
+            groupCursor.use { cursor ->
+                cursor.moveToFirst()
+                assertEquals("SAME_SCENE_RETAKE", cursor.getString(0))
+                assertEquals("", cursor.getString(1))
+                assertEquals(0L, cursor.getLong(2))
+                assertEquals("CLIP_ONLY", cursor.getString(3))
+            }
         }
     }
 }

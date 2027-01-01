@@ -76,6 +76,43 @@ interface FlipYearDao {
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertVisualFingerprints(rows: List<PhotoVisualFingerprintEntity>)
+
+    @Query("SELECT * FROM photo_visual_fingerprints WHERE photoId IN (:ids)")
+    suspend fun getVisualFingerprintsForIds(ids: List<Long>): List<PhotoVisualFingerprintEntity>
+
+    @Query(
+        "SELECT f.* FROM photo_visual_fingerprints f INNER JOIN photos p ON f.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND f.fingerprintVersion = :version " +
+            "AND f.photoId > :afterId ORDER BY f.photoId LIMIT :limit"
+    )
+    suspend fun getVisibleVisualFingerprintsPage(
+        version: Int,
+        afterId: Long,
+        limit: Int,
+        includeDevice: Boolean = true
+    ): List<PhotoVisualFingerprintEntity>
+
+    @Query(
+        "SELECT p.* FROM photos p LEFT JOIN photo_visual_fingerprints f ON f.photoId = p.id " +
+            "WHERE $SEMANTIC_MEDIA_SCOPE AND p.mediaType = 'IMAGE' AND " +
+            "(f.photoId IS NULL OR f.fingerprintVersion < :version) AND p.id > :afterId " +
+            "ORDER BY p.id LIMIT :limit"
+    )
+    suspend fun getPendingVisualFingerprintPhotosAfter(
+        version: Int,
+        afterId: Long,
+        limit: Int,
+        includeDevice: Boolean = true
+    ): List<PhotoItemEntity>
+
+    @Query("DELETE FROM photo_visual_fingerprints")
+    suspend fun clearVisualFingerprints()
+
+    @Query("DELETE FROM photo_visual_fingerprints WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = photo_visual_fingerprints.photoId AND p.status != 'PURGED' AND p.mediaVisibility != 'CONFIRMED_REMOVED')")
+    suspend fun deleteOrphanedVisualFingerprints(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecommendationFeedback(feedback: RecommendationFeedbackEntity)
 
     @Query("DELETE FROM recommendation_feedback WHERE photoId = :photoId")
@@ -551,6 +588,9 @@ interface FlipYearDao {
 
     @Query("DELETE FROM photo_text_index WHERE photoId IN (:ids)")
     suspend fun deletePhotoTextStatesForIds(ids: List<Long>)
+
+    @Query("SELECT * FROM photo_text_index WHERE photoId IN (:ids)")
+    suspend fun getPhotoTextIndexForIds(ids: List<Long>): List<PhotoTextIndexEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPhotoTextFtsRows(rows: List<PhotoTextFtsEntity>)

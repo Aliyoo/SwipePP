@@ -104,10 +104,12 @@ import com.example.data.PhotoStatus
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
 import com.example.data.SimilarityGroupEntity
+import com.example.data.SimilaritySensitivity
 import com.example.data.inferSameDayLocations
 import com.example.data.isSafelyCompressibleImage
 import com.example.data.isSafelyCompressibleVideo
 import com.example.sensor.rememberHapticEngine
+import com.example.ui.domain.SmartLocationInferenceResult
 import com.example.ui.DateRangeFilter
 import com.example.ui.DescriptiveTag
 import com.example.ui.FlipYearUiState
@@ -322,6 +324,12 @@ internal fun galleryGridColumnsForLayout(preferredColumns: Int, availableWidthDp
     else -> preferredColumns.coerceIn(3, 4)
 }
 
+data class GalleryLaunchRequest(
+    val token: Long,
+    val smartFilter: GallerySmartFilter,
+    val autoStartSequentialSimilar: Boolean = false
+)
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 fun GalleryScreen(
@@ -339,6 +347,8 @@ fun GalleryScreen(
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
+    onInferSmartLocations: (suspend (List<PhotoItemEntity>) -> SmartLocationInferenceResult)? = null,
+    onReverseGeocodeLocation: (suspend (Double, Double) -> ResolvedGeoLocation)? = null,
     semanticIndexScope: SemanticIndexScope = SemanticIndexScope(includeDevice = true),
     semanticIndexRowsRevision: Flow<Long> = flowOf(0L),
     resumableGalleryCleanup: ActiveCleanerSession? = null,
@@ -359,6 +369,7 @@ fun GalleryScreen(
     onStartSimilarityIndex: () -> Unit = {},
     onCancelSimilarityIndex: () -> Unit = {},
     onClearSimilarityIndex: () -> Unit = {},
+    onSelectSimilaritySensitivity: (SimilaritySensitivity) -> Unit = {},
     onKeepOnlySimilarPhoto: (List<PhotoItemEntity>, PhotoItemEntity) -> Unit = { _, _ -> },
     onStartMonthCleanup: (year: Int, month: Int, includeReviewed: Boolean) -> Unit = { _, _, _ -> },
     onResetGlobalMediaFilter: () -> Unit = {},
@@ -366,6 +377,9 @@ fun GalleryScreen(
     onOpenVault: () -> Unit = {},
     onReturnToToday: () -> Unit = {},
     onOpenPrivateAlbum: () -> Unit = {},
+    onOpenWorkbench: (() -> Unit)? = null,
+    launchRequest: GalleryLaunchRequest? = null,
+    onConsumeLaunchRequest: () -> Unit = {},
     galleryColumns: Int = 3,
     editorial: EditorialNavigation? = null,
     modifier: Modifier = Modifier
@@ -377,6 +391,13 @@ fun GalleryScreen(
     var selectedSimilarityGroup by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityGroupToReopen by remember { mutableStateOf<SimilarityGroupEntity?>(null) }
     var similarityLightboxPhotos by remember { mutableStateOf<List<PhotoItemEntity>?>(null) }
+    var sequentialGroupQueue by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sequentialCursor by remember { mutableIntStateOf(0) }
+    var sequentialReviewedCount by remember { mutableIntStateOf(0) }
+    var sequentialCleanedCount by remember { mutableIntStateOf(0) }
+    var sequentialCleanedBytes by remember { mutableStateOf(0L) }
+    var sequentialDoneSummary by remember { mutableStateOf<Triple<Int, Int, Long>?>(null) }
+    var pendingAutoSequential by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var similarityDraft by remember { mutableStateOf(SimilarityDraft()) }
     var ignoredSimilaritySignatures by remember(context) {
@@ -767,6 +788,51 @@ fun GalleryScreen(
         }
     }
     val ignoredSimilarityGroupCount = allFilteredSimilarityGroups.size - visibleSimilarityGroups.size
+
+    fun startSequentialSimilarityReview(orderedGroups: List<SimilarityGroupEntity>) {
+        if (orderedGroups.isEmpty()) return
+        sequentialDoneSummary = null
+        sequentialGroupQueue = orderedGroups.map { it.groupId }
+        sequentialCursor = 0
+        sequentialReviewedCount = 0
+        sequentialCleanedCount = 0
+        sequentialCleanedBytes = 0L
+        similarityDraft = SimilarityDraft()
+        selectedSimilarityGroup = orderedGroups.first()
+    }
+
+    LaunchedEffect(launchRequest?.token) {
+        val req = launchRequest ?: return@LaunchedEffect
+        explicitSelectionMode = false
+        selectedPhotoIds = emptySet()
+        rawSearchKeyword = ""
+        searchQuery = TimelineSearchQuery()
+        selectedAlbumFilter = null
+        smartFilter = req.smartFilter
+        if (req.smartFilter == GallerySmartFilter.SIMILAR_PHOTOS && req.autoStartSequentialSimilar) {
+            pendingAutoSequential = true
+        }
+        if (uiState.mediaFilter != MediaFilter.ALL) {
+            onResetGlobalMediaFilter()
+        }
+        onConsumeLaunchRequest()
+    }
+
+    LaunchedEffect(pendingAutoSequential, visibleSimilarityGroups, uiState.isIndexingSimilarity) {
+        if (!pendingAutoSequential) return@LaunchedEffect
+        if (visibleSimilarityGroups.isNotEmpty()) {
+            pendingAutoSequential = false
+            startSequentialSimilarityReview(visibleSimilarityGroups)
+        } else if (!uiState.isIndexingSimilarity) {
+            pendingAutoSequential = false
+        }
+    }
+
+    LaunchedEffect(sequentialDoneSummary) {
+        val summary = sequentialDoneSummary ?: return@LaunchedEffect
+        delay(5_000L)
+        if (sequentialDoneSummary == summary) sequentialDoneSummary = null
+    }
 
     val fullSearchEntries = remember(chipFilteredEntries, searchQuery, semanticScores) {
         filterGalleryEntriesBySearch(chipFilteredEntries, searchQuery, semanticScores)
@@ -1197,6 +1263,17 @@ fun GalleryScreen(
                                                 explicitSelectionMode = true
                                             },
                                             Modifier.testTag("gallery_enter_multiselect_button"),
+                                            iconSize = 19.dp
+                                        )
+                                        if (onOpenWorkbench != null) DecoIconControl(
+                                            DecoIconKind.DASHBOARD,
+                                            stringResource(R.string.workbench_entry_cd),
+                                            DecoGold,
+                                            {
+                                                hapticEngine.pageFlipLift()
+                                                onOpenWorkbench()
+                                            },
+                                            Modifier.testTag("gallery_open_workbench_button"),
                                             iconSize = 19.dp
                                         )
                                         Box {
@@ -1681,6 +1758,51 @@ fun GalleryScreen(
                 }
 
                 if (smartFilter == GallerySmartFilter.SIMILAR_PHOTOS) {
+                    sequentialDoneSummary?.let { (reviewedGroups, cleanedPhotos, cleanedBytes) ->
+                        Surface(
+                            shape = GalleryTileOutline,
+                            color = DecoGold.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, DecoGold.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 6.dp)
+                                .testTag("similarity_sequential_done_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DecoIcon(DecoIconKind.CHECK_CIRCLE, DecoGold, iconSize = 18.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.gallery_similarity_seq_done_title),
+                                        style = DecoType.Action,
+                                        color = DecoInkOnGround
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.gallery_similarity_seq_done_summary,
+                                            reviewedGroups,
+                                            cleanedPhotos,
+                                            formatStorageSize(cleanedBytes)
+                                        ),
+                                        style = DecoType.Meta,
+                                        color = DecoInkOnGround.copy(alpha = 0.76f)
+                                    )
+                                }
+                                DecoIconControl(
+                                    DecoIconKind.CLOSE,
+                                    stringResource(R.string.cd_close_sheet),
+                                    DecoGold,
+                                    { sequentialDoneSummary = null },
+                                    iconSize = 16.dp
+                                )
+                            }
+                        }
+                    }
                     SimilarityGalleryIndex(
                         uiState = uiState,
                         groups = visibleSimilarityGroups,
@@ -1691,12 +1813,17 @@ fun GalleryScreen(
                         onShowPhotos = onResetGlobalMediaFilter,
                         onClearConditions = clearConditions,
                         onOpenGroup = { group ->
+                            sequentialGroupQueue = emptyList()
                             similarityDraft = SimilarityDraft()
                             selectedSimilarityGroup = group
+                        },
+                        onStartSequentialReview = { orderedGroups ->
+                            startSequentialSimilarityReview(orderedGroups)
                         },
                         onRebuildIndex = onStartSimilarityIndex,
                         onCancelIndex = onCancelSimilarityIndex,
                         onClearIndex = onClearSimilarityIndex,
+                        onSelectSensitivity = onSelectSimilaritySensitivity,
                         ignoredGroupCount = ignoredSimilarityGroupCount,
                         onRestoreIgnoredGroups = {
                             ignoredSimilaritySignatures = emptySet()
@@ -2158,7 +2285,9 @@ fun GalleryScreen(
                 showLocationSheet = false
                 exitSelectionMode()
             },
-            onDismiss = { showLocationSheet = false }
+            onDismiss = { showLocationSheet = false },
+            smartInferenceLoader = onInferSmartLocations?.let { loader -> { loader(selectedPhotos) } },
+            onReverseGeocode = onReverseGeocodeLocation
         )
     }
 
@@ -2169,12 +2298,65 @@ fun GalleryScreen(
                 .mapNotNull { similarityPhotosById[it] }
                 .filter { it.photoStatus != PhotoStatus.TRASHED && it.photoStatus != PhotoStatus.PURGED }
         }
+        val inSequentialMode = sequentialGroupQueue.isNotEmpty()
         val closeComparison = {
             selectedSimilarityGroup = null
             similarityDraft = SimilarityDraft()
+            sequentialGroupQueue = emptyList()
+        }
+        fun advanceSequentialOrClose(
+            cleanedDelta: Int = 0,
+            cleanedBytesDelta: Long = 0L,
+            newlyIgnoredSig: String? = null
+        ) {
+            if (!inSequentialMode) {
+                closeComparison()
+                return
+            }
+            val nextReviewed = sequentialReviewedCount + 1
+            val nextCleaned = sequentialCleanedCount + cleanedDelta
+            val nextBytes = sequentialCleanedBytes + cleanedBytesDelta
+            sequentialReviewedCount = nextReviewed
+            sequentialCleanedCount = nextCleaned
+            sequentialCleanedBytes = nextBytes
+
+            val groupsById = visibleSimilarityGroups.associateBy { it.groupId }
+            var foundIdx = -1
+            var foundGroup: SimilarityGroupEntity? = null
+            for (idx in (sequentialCursor + 1) until sequentialGroupQueue.size) {
+                val candidateId = sequentialGroupQueue[idx]
+                val candidateGroup = groupsById[candidateId] ?: continue
+                if (newlyIgnoredSig != null) {
+                    val sig = sourceSimilaritySignatures[candidateId] ?: similarityGroupSignature(candidateGroup)
+                    if (sig == newlyIgnoredSig) continue
+                }
+                val activeCount = candidateGroup.photoIdsCsv.split(',')
+                    .mapNotNull { it.toLongOrNull() }
+                    .count { id ->
+                        val p = similarityPhotosById[id]
+                        p != null && p.photoStatus != PhotoStatus.TRASHED && p.photoStatus != PhotoStatus.PURGED
+                    }
+                if (activeCount >= 2) {
+                    foundIdx = idx
+                    foundGroup = candidateGroup
+                    break
+                }
+            }
+            if (foundGroup != null) {
+                sequentialCursor = foundIdx
+                similarityDraft = SimilarityDraft()
+                selectedSimilarityGroup = foundGroup
+            } else {
+                selectedSimilarityGroup = null
+                similarityDraft = SimilarityDraft()
+                sequentialGroupQueue = emptyList()
+                sequentialDoneSummary = Triple(nextReviewed, nextCleaned, nextBytes)
+            }
         }
         if (groupPhotos.size < 2) {
-            LaunchedEffect(group.groupId, groupPhotos.size) { closeComparison() }
+            LaunchedEffect(group.groupId, groupPhotos.size) {
+                if (inSequentialMode) advanceSequentialOrClose() else closeComparison()
+            }
         } else {
             val groupEdges = remember(uiState.similarityEdges, group.groupId) {
                 uiState.similarityEdges.filter { it.groupId == group.groupId }
@@ -2195,7 +2377,7 @@ fun GalleryScreen(
                 },
                 onKeepGroup = {
                     onBulkKeepPhotos(groupPhotos, false)
-                    closeComparison()
+                    advanceSequentialOrClose()
                 },
                 onIgnoreGroup = {
                     val originalGroup = uiState.similarityGroups.firstOrNull { it.groupId == group.groupId }
@@ -2203,7 +2385,7 @@ fun GalleryScreen(
                     val updated = ignoredSimilaritySignatures + sig
                     ignoredSimilaritySignatures = updated
                     saveIgnoredSimilaritySignatures(context, updated)
-                    closeComparison()
+                    advanceSequentialOrClose(newlyIgnoredSig = sig)
                 },
                 onReviewIndividually = {
                     val ids = groupPhotos.mapTo(linkedSetOf()) { it.id }
@@ -2213,9 +2395,19 @@ fun GalleryScreen(
                 },
                 onMove = { chosen, targetIds ->
                     val targets = groupPhotos.filter { it.id == chosen.id || it.id in targetIds }
+                    val removedPhotos = groupPhotos.filter { it.id in targetIds && it.id != chosen.id }
+                    val removedBytes = removedPhotos.sumOf { it.fileSizeBytes }
                     if (targets.size > 1) onKeepOnlySimilarPhoto(targets, chosen)
-                    closeComparison()
-                }
+                    advanceSequentialOrClose(
+                        cleanedDelta = removedPhotos.size,
+                        cleanedBytesDelta = removedBytes
+                    )
+                },
+                groupCategory = currentGroup?.categoryKind ?: group.categoryKind,
+                sequentialIndex = if (inSequentialMode) (sequentialCursor + 1).coerceAtMost(sequentialGroupQueue.size) else null,
+                sequentialTotal = if (inSequentialMode) sequentialGroupQueue.size else null,
+                sequentialCleanedCount = sequentialCleanedCount,
+                sequentialCleanedBytes = sequentialCleanedBytes
             )
         }
     }

@@ -227,6 +227,70 @@ data class DeviceFavoriteTimestampEntity(
     val fileSizeBytes: Long
 )
 
+enum class SimilarityGroupCategory(val storageKey: String) {
+    EXACT_DUPLICATE("EXACT_DUPLICATE"),
+    SAME_SCENE_RETAKE("SAME_SCENE_RETAKE"),
+    VISUAL_LOOKALIKE("VISUAL_LOOKALIKE");
+
+    companion object {
+        fun fromStorageKey(key: String?): SimilarityGroupCategory =
+            entries.firstOrNull { it.storageKey == key } ?: SAME_SCENE_RETAKE
+    }
+}
+
+enum class SimilarityEngineSource(val storageKey: String) {
+    FINGERPRINT_ONLY("FINGERPRINT_ONLY"),
+    HYBRID_CLIP("HYBRID_CLIP"),
+    CLIP_ONLY("CLIP_ONLY");
+
+    companion object {
+        fun fromStorageKey(key: String?): SimilarityEngineSource =
+            entries.firstOrNull { it.storageKey == key } ?: FINGERPRINT_ONLY
+    }
+}
+
+enum class SimilaritySensitivity(val storageKey: String) {
+    STRICT("STRICT"),
+    BALANCED("BALANCED"),
+    RELAXED("RELAXED");
+
+    companion object {
+        fun fromStorageKey(key: String?): SimilaritySensitivity =
+            entries.firstOrNull { it.storageKey == key } ?: BALANCED
+    }
+}
+
+@Entity(tableName = "photo_visual_fingerprints")
+data class PhotoVisualFingerprintEntity(
+    @PrimaryKey val photoId: Long,
+    val sourceSignature: String,
+    val dHash64: Long,
+    val aHash64: Long,
+    val colorSignature: ByteArray,
+    val aspectMilli: Int,
+    val fingerprintVersion: Int,
+    val updatedAtMillis: Long
+) {
+    override fun equals(other: Any?): Boolean =
+        other is PhotoVisualFingerprintEntity &&
+            other.photoId == photoId &&
+            other.dHash64 == dHash64 &&
+            other.aHash64 == aHash64 &&
+            other.aspectMilli == aspectMilli &&
+            other.fingerprintVersion == fingerprintVersion &&
+            other.colorSignature.contentEquals(colorSignature)
+
+    override fun hashCode(): Int {
+        var result = photoId.hashCode()
+        result = 31 * result + dHash64.hashCode()
+        result = 31 * result + aHash64.hashCode()
+        result = 31 * result + colorSignature.contentHashCode()
+        result = 31 * result + aspectMilli
+        result = 31 * result + fingerprintVersion
+        return result
+    }
+}
+
 @Entity(tableName = "similarity_groups")
 data class SimilarityGroupEntity(
     @PrimaryKey val groupId: String,
@@ -235,8 +299,18 @@ data class SimilarityGroupEntity(
     val photoIdsCsv: String,
     val photoCount: Int,
     val totalBytes: Long,
-    val updatedAtMillis: Long
-)
+    val updatedAtMillis: Long,
+    @ColumnInfo(defaultValue = "'SAME_SCENE_RETAKE'") val groupCategory: String = SimilarityGroupCategory.SAME_SCENE_RETAKE.storageKey,
+    @ColumnInfo(defaultValue = "''") val bestReasonSummary: String = "",
+    @ColumnInfo(defaultValue = "0") val reclaimableBytes: Long = 0L,
+    @ColumnInfo(defaultValue = "'CLIP_ONLY'") val engineSource: String = SimilarityEngineSource.CLIP_ONLY.storageKey
+) {
+    val categoryKind: SimilarityGroupCategory
+        get() = SimilarityGroupCategory.fromStorageKey(groupCategory)
+
+    val engineSourceKind: SimilarityEngineSource
+        get() = SimilarityEngineSource.fromStorageKey(engineSource)
+}
 
 @Entity(
     tableName = "similarity_edges",

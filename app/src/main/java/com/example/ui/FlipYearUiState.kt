@@ -13,7 +13,9 @@ import com.example.data.MonthStampEntity
 import com.example.data.PhotoItemEntity
 import com.example.data.RecommendationFeedbackEntity
 import com.example.data.SimilarityEdgeEntity
+import com.example.data.SimilarityEngineSource
 import com.example.data.SimilarityGroupEntity
+import com.example.data.SimilaritySensitivity
 import com.example.data.YearbookCoverMode
 import com.example.ui.components.TimelineClusterLayout
 import com.example.ui.theme.TimelineSortOrder
@@ -514,7 +516,9 @@ data class FlipYearUiState(
     val similarityIndexMessage: String? = null,
     val similarityIndexProcessed: Int = 0,
     val similarityIndexTotal: Int = 0,
-    val similarityScanCompleted: Boolean = false
+    val similarityScanCompleted: Boolean = false,
+    val similaritySensitivity: SimilaritySensitivity = SimilaritySensitivity.BALANCED,
+    val similarityEngineSource: SimilarityEngineSource = SimilarityEngineSource.FINGERPRINT_ONLY
 ) {
     /** Active photos visible under current media access level and mediaFilter. */
     fun activePhotosForCurrentFilter(): List<PhotoItemEntity> {

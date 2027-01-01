@@ -129,6 +129,7 @@ import com.example.data.inferSameDayLocations
 import com.example.sensor.rememberHapticEngine
 import com.example.ui.CleanerSessionSpec
 import com.example.ui.domain.LibraryDerivationEngine
+import com.example.ui.domain.SmartLocationInferenceResult
 import com.example.ui.domain.footprintFrameInsets
 import com.example.ui.domain.footprintCleanerSpec
 import com.example.ui.FlipYearUiState
@@ -192,6 +193,8 @@ fun FootprintMapScreen(
     onBatchManualLocation: (List<PhotoItemEntity>, String, Double, Double, Boolean) -> Unit = { _, _, _, _, _ -> },
     onBatchSameDayLocation: (List<SameDayLocationMatch>, Boolean) -> Unit = { _, _ -> },
     onGeocodeLocation: suspend (String) -> ResolvedGeoLocation? = { null },
+    onInferSmartLocations: (suspend (List<PhotoItemEntity>) -> SmartLocationInferenceResult)? = null,
+    onReverseGeocodeLocation: (suspend (Double, Double) -> ResolvedGeoLocation)? = null,
     onToggleFavorite: (PhotoItemEntity, Boolean) -> Unit = { p, f -> onKeepPhoto(p, f) },
     onMediaFilterChanged: (MediaFilter) -> Unit = {},
     focusPhotoId: Long? = null,
@@ -1796,7 +1799,9 @@ fun FootprintMapScreen(
                 onBatchManualLocation(unlocatedPhotos, locName, lat, lon, writeExif)
                 showBatchLocationSheet = false
             },
-            onDismiss = { showBatchLocationSheet = false }
+            onDismiss = { showBatchLocationSheet = false },
+            smartInferenceLoader = onInferSmartLocations?.let { loader -> { loader(unlocatedPhotos) } },
+            onReverseGeocode = onReverseGeocodeLocation
         )
     }
 

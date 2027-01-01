@@ -27,17 +27,22 @@ import com.example.data.LocationBatchUpdate
 import com.example.data.MediaAccessSnapshot
 import com.example.data.MediaAccessLevel
 import com.example.data.MonthStampEntity
+import com.example.data.PhotoEmbeddingEntity
 import com.example.data.PhotoItemEntity
 import com.example.data.PhotoRepository
 import com.example.data.PhotoRestoreSpec
 import com.example.data.PhotoStatus
+import com.example.data.PhotoVisualFingerprintEntity
 import com.example.data.SimilarityEdgeEntity
+import com.example.data.SimilarityEngineSource
 import com.example.data.SimilarityGroupEntity
+import com.example.data.SimilaritySensitivity
 import com.example.data.RecommendationFeedbackAction
 import com.example.data.MediaVisibility
 import com.example.data.TodayImpressionEntity
 import com.example.data.ResolvedGeoLocation
 import com.example.data.SameDayLocationMatch
+import com.example.data.ocrSourceSignature
 import com.example.data.SystemFavoriteWriteStatus
 import com.example.data.CollageBackdropStyle
 import com.example.data.CollageExportResult
@@ -55,6 +60,7 @@ import com.example.data.smarttag.SmartTagAnalyzer
 import com.example.data.smarttag.SmartTaggingPipeline
 import com.example.data.smarttag.SmartTagHeuristics
 import com.example.data.smarttag.ClipEmbedder
+import com.example.data.smarttag.VisualFingerprintExtractor
 import com.example.data.textindex.MlKitPhotoTextRecognizer
 import com.example.data.textindex.OCR_ERROR_BATCH_WRITE_FAILED
 import com.example.data.textindex.OCR_ERROR_DECODE_FAILED
@@ -73,6 +79,8 @@ import com.example.ui.domain.LibraryDerivationEngine
 import com.example.ui.domain.SimilarPhotoGroupingEngine
 import com.example.ui.domain.SimilarityPhotoInput
 import com.example.ui.domain.SimilarityPhase
+import com.example.ui.domain.SmartLocationInferenceEngine
+import com.example.ui.domain.SmartLocationInferenceResult
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.TimelineSortOrder
 import com.example.ui.theme.YearbookCoverStyle
@@ -322,8 +330,15 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
     private var backgroundRetryJob: Job? = null
     private val gpsIndexProgress = MutableStateFlow(GpsIndexProgress())
     private val smartTagProgress = MutableStateFlow(SmartTagIndexProgress())
+    private val similarityPrefs = application.getSharedPreferences("swipepp_similarity_prefs", Context.MODE_PRIVATE)
     private val batchTaskProgress = MutableStateFlow(BatchTaskProgress())
-    private val similarityIndexProgress = MutableStateFlow(BatchTaskProgress())
+    private val similarityIndexProgress = MutableStateFlow(
+        BatchTaskProgress(
+            sensitivity = SimilaritySensitivity.fromStorageKey(
+                similarityPrefs.getString("sensitivity", SimilaritySensitivity.BALANCED.storageKey)
+            )
+        )
+    )
     private val snackbarMessage = MutableStateFlow<SnackbarMessage?>(null)
     private val recentlyStampedMonthKey = MutableStateFlow<String?>(null)
     private val vaultSessionFilterIds = MutableStateFlow<Set<Long>?>(null)
@@ -453,7 +468,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         val processed: Int = 0,
         val total: Int = 0,
         val runId: Long = 0,
-        val completed: Boolean = false
+        val completed: Boolean = false,
+        val sensitivity: SimilaritySensitivity = SimilaritySensitivity.BALANCED,
+        val engineSource: SimilarityEngineSource = SimilarityEngineSource.FINGERPRINT_ONLY
     )
 
     private data class RecoveryMeta(
@@ -776,7 +793,9 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
             similarityIndexMessage = meta.similarityProgress.message,
             similarityIndexProcessed = meta.similarityProgress.processed,
             similarityIndexTotal = meta.similarityProgress.total,
-            similarityScanCompleted = meta.similarityProgress.completed
+            similarityScanCompleted = meta.similarityProgress.completed,
+            similaritySensitivity = meta.similarityProgress.sensitivity,
+            similarityEngineSource = similarityGroups.firstOrNull()?.engineSourceKind ?: meta.similarityProgress.engineSource
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1725,67 +1744,191 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
         cancelSimilarityIndex()
     }
 
-    fun startSimilarityIndexRebuild() {
+    fun setSimilaritySensitivity(sensitivity: SimilaritySensitivity, autoRebuild: Boolean = true) {
+        similarityPrefs.edit().putString("sensitivity", sensitivity.storageKey).apply()
+        similarityIndexProgress.update { it.copy(sensitivity = sensitivity) }
+        if (autoRebuild) {
+            if (similarityIndexJob?.isActive == true) {
+                cancelSimilarityIndex()
+            }
+            startSimilarityIndexRebuild(sensitivityOverride = sensitivity)
+        }
+    }
+
+    fun startSimilarityIndexRebuild(sensitivityOverride: SimilaritySensitivity? = null) {
         if (similarityIndexJob?.isActive == true || semanticIndexScope.value.refreshingAccess) return
         val access = semanticIndexScope.value
+        val activeSensitivity = sensitivityOverride ?: similarityIndexProgress.value.sensitivity
         val runId = ++similarityRunId
         val previouslyCompleted = similarityIndexProgress.value.completed
+        val previousEngine = similarityIndexProgress.value.engineSource
         similarityIndexProgress.value = BatchTaskProgress(
-            message = getApplication<Application>().getString(R.string.gallery_similarity_reading),
+            message = getApplication<Application>().getString(R.string.gallery_similarity_fingerprints),
             runId = runId,
-            completed = previouslyCompleted
+            completed = previouslyCompleted,
+            sensitivity = activeSensitivity,
+            engineSource = previousEngine
         )
         similarityIndexJob = viewModelScope.launch {
             val dao = database.flipYearDao()
+            val appContext = getApplication<Application>()
             var completed = previouslyCompleted
+            var detectedEngine = previousEngine
             try {
-                val (inputs, photoBytes) = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    val inputs = ArrayList<SimilarityPhotoInput>()
-                    val photoBytes = HashMap<Long, Long>()
+                // Phase 0: Incrementally extract zero-model perceptual fingerprints for any visible photos missing them
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val pendingPhotos = ArrayList<PhotoItemEntity>()
                     var afterId = 0L
                     while (true) {
                         ensureActive()
-                        val page = dao.getVisibleEmbeddingsPage(
-                            SmartTagHeuristics.CONTENT_LABEL_VERSION, afterId, 512, access.includeDevice
+                        val page = dao.getPendingVisualFingerprintPhotosAfter(
+                            VisualFingerprintExtractor.FINGERPRINT_VERSION,
+                            afterId,
+                            256,
+                            access.includeDevice
                         )
                         if (page.isEmpty()) break
-                        afterId = page.last().photoId
-                        val photos = repository.getPhotosByIds(page.map { it.photoId }).associateBy { it.id }
-                        for (row in page) {
+                        afterId = page.last().id
+                        pendingPhotos.addAll(page)
+                    }
+                    if (pendingPhotos.isNotEmpty()) {
+                        val totalPending = pendingPhotos.size
+                        val fpLabel = appContext.getString(R.string.gallery_similarity_fingerprints)
+                        similarityIndexProgress.update { progress ->
+                            if (progress.runId == runId) progress.copy(message = fpLabel, processed = 0, total = totalPending) else progress
+                        }
+                        val batch = ArrayList<PhotoVisualFingerprintEntity>(32)
+                        pendingPhotos.forEachIndexed { index, photo ->
                             ensureActive()
-                            val photo = photos[row.photoId] ?: continue
-                            if (photo.isVideo || row.embeddingFp16.size != ClipEmbedder.EMBEDDING_DIM * 2) continue
+                            VisualFingerprintExtractor.extract(appContext, photo)?.let { batch.add(it) }
+                            if (batch.size >= 32 || index == pendingPhotos.lastIndex) {
+                                if (batch.isNotEmpty()) {
+                                    dao.upsertVisualFingerprints(batch.toList())
+                                    batch.clear()
+                                }
+                                similarityIndexProgress.update { progress ->
+                                    if (progress.runId == runId) progress.copy(
+                                        message = fpLabel,
+                                        processed = index + 1,
+                                        total = totalPending
+                                    ) else progress
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Phase 1: Assemble dual-engine inputs (visual fingerprints + optional CN-CLIP embeddings)
+                similarityIndexProgress.update { progress ->
+                    if (progress.runId == runId) progress.copy(
+                        message = appContext.getString(R.string.gallery_similarity_reading),
+                        processed = 0,
+                        total = 0
+                    ) else progress
+                }
+                val (inputs, photoBytes, resolvedEngine) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    val fpById = HashMap<Long, PhotoVisualFingerprintEntity>()
+                    var afterFpId = 0L
+                    while (true) {
+                        ensureActive()
+                        val page = dao.getVisibleVisualFingerprintsPage(
+                            VisualFingerprintExtractor.FINGERPRINT_VERSION,
+                            afterFpId,
+                            512,
+                            access.includeDevice
+                        )
+                        if (page.isEmpty()) break
+                        afterFpId = page.last().photoId
+                        for (row in page) fpById[row.photoId] = row
+                    }
+
+                    val embById = HashMap<Long, ByteArray>()
+                    var afterEmbId = 0L
+                    while (true) {
+                        ensureActive()
+                        val page = dao.getVisibleEmbeddingsPage(
+                            SmartTagHeuristics.CONTENT_LABEL_VERSION,
+                            afterEmbId,
+                            512,
+                            access.includeDevice
+                        )
+                        if (page.isEmpty()) break
+                        afterEmbId = page.last().photoId
+                        for (row in page) {
+                            if (row.embeddingFp16.size == ClipEmbedder.EMBEDDING_DIM * 2) {
+                                embById[row.photoId] = row.embeddingFp16
+                            }
+                        }
+                    }
+
+                    val allIds = LinkedHashSet<Long>(fpById.size + embById.size).apply {
+                        addAll(fpById.keys)
+                        addAll(embById.keys)
+                    }.toList()
+
+                    val inputs = ArrayList<SimilarityPhotoInput>(allIds.size)
+                    val photoBytes = HashMap<Long, Long>(allIds.size)
+                    for (chunk in allIds.chunked(512)) {
+                        ensureActive()
+                        val photos = repository.getPhotosByIds(chunk)
+                        for (photo in photos) {
+                            ensureActive()
+                            if (photo.isVideo) continue
+                            val fp = fpById[photo.id]?.takeIf { it.sourceSignature == photo.ocrSourceSignature() }
+                            val emb = embById[photo.id]
+                            if (fp == null && emb == null) continue
                             photoBytes[photo.id] = photo.fileSizeBytes
                             inputs.add(
                                 SimilarityPhotoInput(
                                     photoId = photo.id,
-                                    embeddingFp16 = row.embeddingFp16,
+                                    embeddingFp16 = emb,
                                     burstGroupId = photo.burstGroupId,
                                     pairedMediaKeys = setOfNotNull(
                                         photo.mediaStoreKey, photo.contentUri, photo.pairedMediaStoreKey, photo.motionVideoUri
                                     ).filter { it.isNotBlank() }.toSet(),
                                     qualityScore = photo.qualityScore,
                                     isBestInStack = photo.isBestInStack,
-                                    isFavorite = photo.isFavorite
+                                    isFavorite = photo.isFavorite,
+                                    dHash64 = fp?.dHash64,
+                                    aHash64 = fp?.aHash64,
+                                    colorSignature = fp?.colorSignature,
+                                    aspectMilli = fp?.aspectMilli ?: 0,
+                                    takenAtMillis = photo.takenAtMillis,
+                                    fileSizeBytes = photo.fileSizeBytes,
+                                    widthPx = photo.widthPx,
+                                    heightPx = photo.heightPx,
+                                    hasLocation = !photo.locationName.isNullOrBlank() || (photo.latitude != null && photo.longitude != null),
+                                    isKept = photo.photoStatus == PhotoStatus.KEPT,
+                                    visualVariant = photo.visualVariant,
+                                    mediaSubtype = photo.mediaSubtype
                                 )
                             )
                         }
                     }
-                    inputs to photoBytes
+                    val engine = when {
+                        fpById.isNotEmpty() && embById.isNotEmpty() -> SimilarityEngineSource.HYBRID_CLIP
+                        fpById.isNotEmpty() -> SimilarityEngineSource.FINGERPRINT_ONLY
+                        else -> SimilarityEngineSource.CLIP_ONLY
+                    }
+                    Triple(inputs, photoBytes, engine)
                 }
-                if (inputs.isEmpty()) {
-                    showSnackbar(getApplication<Application>().getString(R.string.gallery_similarity_no_vectors))
+                detectedEngine = resolvedEngine
+                if (inputs.size < 2) {
+                    showSnackbar(appContext.getString(R.string.gallery_similarity_no_photos_to_scan))
                     return@launch
                 }
                 val (groups, edges) = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    val groups = SimilarPhotoGroupingEngine.buildGroups(inputs) { phase, processed, total ->
+                    val groups = SimilarPhotoGroupingEngine.buildGroups(
+                        inputs = inputs,
+                        sensitivity = activeSensitivity
+                    ) { phase, processed, total ->
                         val label = when (phase) {
                             SimilarityPhase.SIGNATURES -> R.string.gallery_similarity_signatures
                             SimilarityPhase.CANDIDATES -> R.string.gallery_similarity_candidates
                             SimilarityPhase.SCORING -> R.string.gallery_similarity_scoring
                             SimilarityPhase.GROUPING -> R.string.gallery_similarity_grouping
                         }
-                        val message = getApplication<Application>().getString(label)
+                        val message = appContext.getString(label)
                         similarityIndexProgress.update { progress ->
                             if (progress.runId == runId) progress.copy(message = message, processed = processed, total = total) else progress
                         }
@@ -1800,7 +1943,7 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                             .joinToString("") { "%02x".format(it) }
                             .take(24)
                         val version = SimilarPhotoGroupingEngine.ALGORITHM_VERSION
-                        val groupId = "sim_v${version}_$digest"
+                        val groupId = "sim_v${version}_${activeSensitivity.storageKey.lowercase()}_$digest"
                         groupEntities.add(
                             SimilarityGroupEntity(
                                 groupId = groupId,
@@ -1809,7 +1952,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                                 photoIdsCsv = group.photoIds.joinToString(","),
                                 photoCount = group.photoIds.size,
                                 totalBytes = group.photoIds.sumOf { photoBytes.getValue(it) },
-                                updatedAtMillis = now
+                                updatedAtMillis = now,
+                                groupCategory = group.category.storageKey,
+                                bestReasonSummary = group.bestReasonSummary,
+                                reclaimableBytes = group.reclaimableBytes,
+                                engineSource = group.engineSource.storageKey
                             )
                         )
                         for (edge in group.edges) {
@@ -1821,9 +1968,11 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 }
                 ensureActive()
                 similarityIndexProgress.value = BatchTaskProgress(
-                    message = getApplication<Application>().getString(R.string.gallery_similarity_writing),
+                    message = appContext.getString(R.string.gallery_similarity_writing),
                     runId = runId,
-                    completed = previouslyCompleted
+                    completed = previouslyCompleted,
+                    sensitivity = activeSensitivity,
+                    engineSource = detectedEngine
                 )
                 dao.replaceSimilarityIndex(groups, edges)
                 ensureActive()
@@ -1834,13 +1983,29 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
                 android.util.Log.w("FlipYearViewModel", "similarity index failed", t)
                 showSnackbar("相似照片索引失败，请稍后重试")
             } finally {
-                similarityIndexProgress.update { if (it.runId == runId) BatchTaskProgress(completed = completed) else it }
+                similarityIndexProgress.update {
+                    if (it.runId == runId) {
+                        BatchTaskProgress(
+                            completed = completed,
+                            sensitivity = activeSensitivity,
+                            engineSource = detectedEngine
+                        )
+                    } else {
+                        it
+                    }
+                }
             }
         }
     }
 
     fun cancelSimilarityIndex() {
-        similarityIndexProgress.update { BatchTaskProgress(completed = it.completed) }
+        similarityIndexProgress.update {
+            BatchTaskProgress(
+                completed = it.completed,
+                sensitivity = it.sensitivity,
+                engineSource = it.engineSource
+            )
+        }
         similarityIndexJob?.cancel()
         similarityIndexJob = null
     }
@@ -3261,6 +3426,63 @@ class FlipYearViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun geocodeLocationQuery(query: String): ResolvedGeoLocation? {
         return repository.geocodeLocationQuery(query)
+    }
+
+    suspend fun reverseGeocodeCoordinates(
+        latitude: Double,
+        longitude: Double,
+        fallbackLabel: String? = null
+    ): ResolvedGeoLocation {
+        return repository.reverseGeocodeCoordinates(latitude, longitude, fallbackLabel)
+    }
+
+    /**
+     * Multi-signal local location inference combining:
+     * 1) Anti-cross-city bracketed spatio-temporal trajectory inference
+     * 2) Local visual fingerprint + CN-CLIP scene match against already-located photos
+     * 3) Local OCR text index + album/folder clue matching
+     */
+    suspend fun inferSmartLocations(
+        targets: List<PhotoItemEntity>
+    ): SmartLocationInferenceResult = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        if (targets.isEmpty()) {
+            return@withContext SmartLocationInferenceResult(emptyList(), 0, 0)
+        }
+        val allPhotos = uiState.value.allPhotos
+        val dao = database.flipYearDao()
+        val locatedIds = allPhotos.asSequence()
+            .filter { p ->
+                p.photoStatus != PhotoStatus.TRASHED &&
+                    p.photoStatus != PhotoStatus.PURGED &&
+                    !p.locationName.isNullOrBlank() &&
+                    p.latitude != null && p.longitude != null
+            }
+            .map { it.id }
+            .toList()
+        val targetIds = targets.map { it.id }
+        val relevantIds = (targetIds + locatedIds).distinct()
+
+        val fpMap = HashMap<Long, PhotoVisualFingerprintEntity>()
+        val embMap = HashMap<Long, PhotoEmbeddingEntity>()
+        for (chunk in relevantIds.chunked(400)) {
+            ensureActive()
+            dao.getVisualFingerprintsForIds(chunk).forEach { fpMap[it.photoId] = it }
+            dao.getEmbeddingsForIds(chunk).forEach { embMap[it.photoId] = it }
+        }
+        val ocrMap = HashMap<Long, String>()
+        for (chunk in targetIds.chunked(400)) {
+            ensureActive()
+            dao.getPhotoTextIndexForIds(chunk).forEach { row ->
+                if (row.ocrText.isNotBlank()) ocrMap[row.photoId] = row.ocrText
+            }
+        }
+        SmartLocationInferenceEngine.infer(
+            targets = targets,
+            allPhotos = allPhotos,
+            fingerprintsByPhotoId = fpMap,
+            embeddingsByPhotoId = embMap,
+            ocrTextByPhotoId = ocrMap
+        )
     }
 
     private fun executeBatchCompress(
